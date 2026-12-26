@@ -74,7 +74,7 @@ describe("API proxy optional authentication", () => {
       context: {
         orgId: "org-1",
         userId: "admin-1",
-        role: "admin",
+        roleGrants: [{ roleKey: "admin", grantOrgIds: ["org-1"] }],
       },
     });
     const app = createApiProxyRoutes();
@@ -106,7 +106,7 @@ describe("API proxy optional authentication", () => {
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "shopper",
+        roleGrants: [{ roleKey: "customer", grantOrgIds: ["org-1"] }],
       },
     });
     const app = createApiProxyRoutes();
@@ -142,7 +142,7 @@ describe("API proxy optional authentication", () => {
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "shopper",
+        roleGrants: [{ roleKey: "customer", grantOrgIds: ["org-1"] }],
       },
     });
     const app = createApiProxyRoutes();
@@ -174,7 +174,7 @@ describe("API proxy optional authentication", () => {
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "shopper",
+        roleGrants: [{ roleKey: "customer", grantOrgIds: ["org-1"] }],
       },
     });
     const app = createApiProxyRoutes();
@@ -248,7 +248,11 @@ describe("avatar upload declared length at the edge (L60)", () => {
     vi.clearAllMocks();
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
-      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+      context: {
+        orgId: "org-1",
+        userId: "user-1",
+        roleGrants: [{ roleKey: "admin", grantOrgIds: ["org-1"] }],
+      },
     });
   });
 
@@ -327,7 +331,11 @@ describe("public avatar read through the edge (L60)", () => {
   it("validates a presented token and forwards it, so team mode can be enforced at the origin", async () => {
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
-      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+      context: {
+        orgId: "org-1",
+        userId: "user-1",
+        roleGrants: [{ roleKey: "admin", grantOrgIds: ["org-1"] }],
+      },
     });
     const fetchMock = mockOrigin();
 
@@ -394,7 +402,7 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
         aud: "client-id",
         sub: "attacker",
         exp: Math.floor(Date.now() / 1000) + 3600,
-        "urn:zitadel:iam:org:project:proj-1:roles": { admin: { "proj-1": "org-1" } },
+        "urn:zitadel:iam:org:project:proj-1:roles": { admin: { "org-1": "Org" } },
         "urn:zitadel:iam:org:projects:roles": ["admin"],
       }),
       "forged-signature",
@@ -567,7 +575,11 @@ describe("API proxy agent-write upstream timeout (D-028)", () => {
     vi.clearAllMocks();
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
-      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+      context: {
+        orgId: "org-1",
+        userId: "user-1",
+        roleGrants: [{ roleKey: "admin", grantOrgIds: ["org-1"] }],
+      },
     });
   });
 

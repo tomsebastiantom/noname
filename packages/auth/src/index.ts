@@ -59,9 +59,14 @@ export { orgIdFromTokenPayload } from "./jwt/claims";
 export { decodeAccessTokenPayload, userIdFromAccessToken } from "./jwt/decode";
 export {
   allowProjectIdFallbackFromEnv,
+  type RoleClaimOptions,
   type RoleLookupOptions,
+  roleGrantsFromClaim,
+  roleGrantsFromTokenPayload,
   roleKeysFromTokenPayload,
+  roleKeysGrantedInOrg,
   rolesFromTokenPayload,
+  type ZitadelRoleGrant,
   zitadelProjectRolesClaimKey,
 } from "./jwt/roles";
 export {
@@ -72,6 +77,7 @@ export {
 } from "./jwt/verify";
 export {
   type AuthContextOptions,
+  type EdgeIdentityOptions,
   permissionsFromJwt,
   resolveAuthContextFromVerifiedPayload,
   resolveIdentityFromTokenPayload,
@@ -83,7 +89,7 @@ export {
   verticalPermissionsFromJwt,
   verticalRoleKeysFromJwt,
 } from "./oidc/resolve-auth-context";
-export { fetchUserinfo, rolesFromUserinfo } from "./oidc/userinfo";
+export { fetchUserinfo, roleGrantsFromUserinfo, rolesFromUserinfo } from "./oidc/userinfo";
 export {
   canDraft,
   canDraftFromPermissions,

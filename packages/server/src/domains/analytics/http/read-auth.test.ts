@@ -17,12 +17,12 @@ installTestJwks();
 
 const adminToken = signTestToken({
   sub: "user-admin",
-  [zitadelProjectRolesClaimKey("proj-123")]: { admin: {} },
+  [zitadelProjectRolesClaimKey("proj-123")]: { admin: { "org-1": "Tenant One" } },
 });
 
 const editorToken = signTestToken({
   sub: "user-editor",
-  [zitadelProjectRolesClaimKey("proj-123")]: { editor: {} },
+  [zitadelProjectRolesClaimKey("proj-123")]: { editor: { "org-1": "Tenant One" } },
 });
 
 function testApp(

@@ -4,17 +4,40 @@ export function zitadelProjectRolesClaimKey(projectId: string): string {
   return `urn:zitadel:iam:org:project:${projectId}:roles`;
 }
 
-function rawRoleKeysFromClaim(claim: unknown): string[] {
-  if (!claim || typeof claim !== "object" || Array.isArray(claim)) return [];
-  return Object.keys(claim as Record<string, unknown>);
+/**
+ * One ZITADEL project-role grant: the role key and every organization it was granted in.
+ *
+ * ZITADEL emits a project-role claim as `{ <roleKey>: { <grantOrgId>: <orgName> } }`
+ * (docs/2026-11-07/PLATFORM-OPERATOR-DESIGN.md). The inner map is keyed by organization id, not by a
+ * literal `orgId` property: `{ admin: { "org-a": "Tenant A", "org-b": "Tenant B" } }` is one grant
+ * map for two organizations. The *org keys* are the authority; the display values are ignored.
+ */
+export interface ZitadelRoleGrant {
+  roleKey: string;
+  grantOrgIds: string[];
 }
 
-function roleKeysFromClaim(claim: unknown): PlatformRole[] {
-  const roles: PlatformRole[] = [];
-  for (const key of rawRoleKeysFromClaim(claim)) {
-    if (isPlatformRole(key)) roles.push(key);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Parse one project-role claim map into grants.
+ *
+ * Fail closed on a malformed entry: a role whose value is not an org-keyed map (a string, an array,
+ * null) proves no grant and is dropped rather than read as a role name. An empty org map proves no
+ * grant either. Only non-empty organization ids are kept.
+ */
+export function roleGrantsFromClaim(claim: unknown): ZitadelRoleGrant[] {
+  if (!isRecord(claim)) return [];
+  const grants: ZitadelRoleGrant[] = [];
+  for (const [roleKey, grantMap] of Object.entries(claim)) {
+    if (!roleKey.trim() || !isRecord(grantMap)) continue;
+    const grantOrgIds = Object.keys(grantMap).filter((orgId) => orgId.trim() !== "");
+    if (grantOrgIds.length === 0) continue;
+    grants.push({ roleKey, grantOrgIds });
   }
-  return roles;
+  return grants;
 }
 
 function projectRolesClaimKeys(payload: Record<string, unknown>, projectId?: string): string[] {
@@ -24,43 +47,95 @@ function projectRolesClaimKeys(payload: Record<string, unknown>, projectId?: str
   );
 }
 
+/** Options for reading role grants out of a verified payload. */
+export interface RoleClaimOptions {
+  /** The configured ZITADEL project whose role claim is trusted. */
+  projectId?: string;
+  /**
+   * Opt-in ONLY, and never in a deployed environment.
+   *
+   * When the configured `ZITADEL_PROJECT_ID` yields no role grants, this makes the lookup
+   * scan EVERY `urn:zitadel:iam:org:project:*:roles` claim in the token. Role *names* are not
+   * namespaced per project, so a role called `admin` in an unrelated project then reads as the
+   * platform `admin`. It exists solely to survive a stale local `ZITADEL_PROJECT_ID` during
+   * development. The acting-org filter still applies to whatever is read.
+   */
+  allowProjectIdFallback?: boolean;
+}
+
+/** Options for turning grants into role keys for a request. */
+export interface RoleLookupOptions extends RoleClaimOptions {
+  /**
+   * The organization the request acts for (resolved from host/path at the edge, or the tenant the
+   * origin route resolved). A role is kept only when its grant map contains this org.
+   *
+   * Absent/empty means "no acting org known", and then no role is granted: the filter fails closed
+   * rather than treating a missing org as a wildcard. Platform-org grants are not special-cased
+   * here — they match only when this value is the platform org itself.
+   */
+  actingOrgId?: string;
+}
+
 /**
- * Every role key carried by the trusted project-role claims, platform or vertical.
+ * Every role grant carried by the trusted project-role claims, keyed by role and grant org.
+ *
+ * Read from the *verified* payload only, and only from project-scoped claim keys — never the
+ * cross-project aggregate (`urn:zitadel:iam:org:projects:roles`).
+ */
+export function roleGrantsFromTokenPayload(
+  payload: Record<string, unknown>,
+  options?: RoleClaimOptions,
+): ZitadelRoleGrant[] {
+  const byRole = new Map<string, Set<string>>();
+  const add = (claimKey: string) => {
+    for (const grant of roleGrantsFromClaim(payload[claimKey])) {
+      const orgs = byRole.get(grant.roleKey) ?? new Set<string>();
+      for (const orgId of grant.grantOrgIds) orgs.add(orgId);
+      byRole.set(grant.roleKey, orgs);
+    }
+  };
+
+  for (const claimKey of projectRolesClaimKeys(payload, options?.projectId)) add(claimKey);
+
+  // Local-dev only, and off unless explicitly enabled — see RoleClaimOptions.
+  if (byRole.size === 0 && options?.projectId && options.allowProjectIdFallback === true) {
+    for (const claimKey of projectRolesClaimKeys(payload)) add(claimKey);
+  }
+
+  return [...byRole].map(([roleKey, orgs]) => ({ roleKey, grantOrgIds: [...orgs] }));
+}
+
+/**
+ * Role keys whose grant map contains the acting org.
+ *
+ * This is the one place the acting-org filter is applied to grants. The edge uses it before
+ * minting an assertion; the origin uses it for token claims.
+ */
+export function roleKeysGrantedInOrg(
+  grants: readonly ZitadelRoleGrant[],
+  actingOrgId: string | undefined,
+): string[] {
+  const org = actingOrgId?.trim();
+  if (!org) return [];
+  const found = new Set<string>();
+  for (const grant of grants) {
+    if (grant.grantOrgIds.includes(org)) found.add(grant.roleKey);
+  }
+  return [...found];
+}
+
+/**
+ * Every role key carried by the trusted project-role claims and granted in the acting org.
  *
  * `rolesFromTokenPayload` keeps only `PLATFORM_ROLES`; a vertical's role keys (`commerce:viewer`)
  * are not platform roles and must still be visible to the manifest seed, so `@noname/auth`'s
- * vertical-permission expansion reads the raw keys through this function. Trust rules are identical
- * to `rolesFromTokenPayload`: only project-scoped claim keys, never the cross-project aggregate.
+ * vertical-permission expansion reads the raw keys through this function.
  */
 export function roleKeysFromTokenPayload(
   payload: Record<string, unknown>,
   options?: RoleLookupOptions,
 ): string[] {
-  const found = new Set<string>();
-  const claimKeys = projectRolesClaimKeys(payload, options?.projectId);
-  for (const claimKey of claimKeys) {
-    for (const key of rawRoleKeysFromClaim(payload[claimKey])) found.add(key);
-  }
-  if (found.size === 0 && options?.projectId && options.allowProjectIdFallback === true) {
-    for (const claimKey of projectRolesClaimKeys(payload)) {
-      for (const key of rawRoleKeysFromClaim(payload[claimKey])) found.add(key);
-    }
-  }
-  return [...found];
-}
-
-export interface RoleLookupOptions {
-  projectId?: string;
-  /**
-   * Opt-in ONLY, and never in a deployed environment.
-   *
-   * When the configured `ZITADEL_PROJECT_ID` yields no roles, this makes the
-   * lookup scan EVERY `urn:zitadel:iam:org:project:*:roles` claim in the token.
-   * Role *names* are not namespaced per project, so a role called `admin` in an
-   * unrelated project then reads as the platform `admin`. It exists solely to
-   * survive a stale local `ZITADEL_PROJECT_ID` during development.
-   */
-  allowProjectIdFallback?: boolean;
+  return roleKeysGrantedInOrg(roleGrantsFromTokenPayload(payload, options), options?.actingOrgId);
 }
 
 /**
@@ -75,33 +150,15 @@ export function allowProjectIdFallbackFromEnv(env: {
   return env.ZITADEL_ALLOW_PROJECT_ID_FALLBACK === "true";
 }
 
-/** Parse platform role keys from a ZITADEL JWT or userinfo payload. */
+/** Parse platform role keys from a ZITADEL JWT or userinfo payload for the acting org. */
 export function rolesFromTokenPayload(
   payload: Record<string, unknown>,
   options?: RoleLookupOptions,
 ): PlatformRole[] {
-  const found = new Set<PlatformRole>();
-
-  const claimKeys = projectRolesClaimKeys(payload, options?.projectId);
-  for (const claimKey of claimKeys) {
-    for (const role of roleKeysFromClaim(payload[claimKey])) {
-      found.add(role);
-    }
-  }
-
-  // Local-dev only, and off unless explicitly enabled — see RoleLookupOptions.
-  if (found.size === 0 && options?.projectId && options.allowProjectIdFallback === true) {
-    for (const claimKey of projectRolesClaimKeys(payload)) {
-      for (const role of roleKeysFromClaim(payload[claimKey])) {
-        found.add(role);
-      }
-    }
-  }
-
-  // NOTE: `urn:zitadel:iam:org:projects:roles` is deliberately NOT accepted.
-  // It aggregates role *names* across every project the token can see, so a role
-  // called `admin` in an unrelated project would be read as the platform `admin`.
-  // Only project-scoped claim keys (above) are trusted.
-
-  return [...found];
+  return roleKeysFromTokenPayload(payload, options).filter(isPlatformRole);
 }
+
+// NOTE: `urn:zitadel:iam:org:projects:roles` is deliberately NOT accepted.
+// It aggregates role *names* across every project the token can see, so a role
+// called `admin` in an unrelated project would be read as the platform `admin`.
+// Only project-scoped claim keys (above) are trusted.

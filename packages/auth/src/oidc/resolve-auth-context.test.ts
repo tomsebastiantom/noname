@@ -13,6 +13,8 @@ import {
 } from "./resolve-auth-context";
 
 const PROJECT_ID = "proj-123";
+const ORG_A = "org-a";
+const ORG_B = "org-b";
 
 // The vertical a test payload carries: a role key that is NOT a platform role, and the bundle it grants.
 registerVerticalManifest({
@@ -24,54 +26,77 @@ registerVerticalManifest({
 const verticalPayload = {
   sub: "user-1",
   [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
-    editor: { orgId: "org-1" },
-    "shop:viewer": { orgId: "org-1" },
+    editor: { [ORG_A]: "Tenant A" },
+    "shop:viewer": { [ORG_A]: "Tenant A" },
   },
 };
 
 describe("rolesFromJwt", () => {
-  it("reads roles from project-scoped ZITADEL claim", () => {
+  it("reads roles from project-scoped ZITADEL claim for the acting org", () => {
     const payload = {
       sub: "user-1",
       [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
-        editor: { orgId: "org-1" },
+        editor: { [ORG_A]: "Tenant A" },
       },
     };
-    expect(rolesFromJwt(payload, { projectId: PROJECT_ID })).toEqual(["editor"]);
+    expect(rolesFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A })).toEqual([
+      "editor",
+    ]);
   });
 
   it("ignores unknown role keys", () => {
     const payload = {
       [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
-        superuser: { orgId: "org-1" },
-        editor: { orgId: "org-1" },
+        superuser: { [ORG_A]: "Tenant A" },
+        editor: { [ORG_A]: "Tenant A" },
       },
     };
-    expect(rolesFromJwt(payload, { projectId: PROJECT_ID })).toEqual(["editor"]);
+    expect(rolesFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A })).toEqual([
+      "editor",
+    ]);
   });
 
   it("expands permissions from jwt roles", () => {
     const payload = {
       [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
-        editor: { orgId: "org-1" },
+        editor: { [ORG_A]: "Tenant A" },
       },
     };
-    const perms = permissionsFromJwt(payload, { projectId: PROJECT_ID });
+    const perms = permissionsFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A });
     expect(perms).toContain(PERMISSIONS.CONTENT_DRAFT_WRITE);
     expect(perms).not.toContain(PERMISSIONS.CONTENT_PUBLISH);
+  });
+
+  it("keeps only the acting org's grants when the same role is granted in two orgs", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+        admin: { [ORG_A]: "Tenant A", [ORG_B]: "Tenant B" },
+        editor: { [ORG_B]: "Tenant B" },
+      },
+    };
+
+    expect(rolesFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A })).toEqual(["admin"]);
+    expect(rolesFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_B })).toEqual([
+      "admin",
+      "editor",
+    ]);
   });
 
   it("teamRoleFromJwt returns admin or editor only", () => {
     expect(
       teamRoleFromJwt(
-        { [zitadelProjectRolesClaimKey(PROJECT_ID)]: { admin: {} } },
-        { projectId: PROJECT_ID },
+        {
+          [zitadelProjectRolesClaimKey(PROJECT_ID)]: { admin: { [ORG_A]: "Tenant A" } },
+        },
+        { projectId: PROJECT_ID, actingOrgId: ORG_A },
       ),
     ).toBe("admin");
     expect(
       teamRoleFromJwt(
-        { [zitadelProjectRolesClaimKey(PROJECT_ID)]: { customer: {} } },
-        { projectId: PROJECT_ID },
+        {
+          [zitadelProjectRolesClaimKey(PROJECT_ID)]: { customer: { [ORG_A]: "Tenant A" } },
+        },
+        { projectId: PROJECT_ID, actingOrgId: ORG_A },
       ),
     ).toBeNull();
   });
@@ -80,23 +105,28 @@ describe("rolesFromJwt", () => {
 describe("vertical permissions from a token", () => {
   it("keeps a vertical role key out of the platform role list but reads it for the manifest seed", () => {
     // `rolesFromJwt` must keep describing staff roles only; the raw keys are what the seed reads.
-    expect(rolesFromJwt(verticalPayload, { projectId: PROJECT_ID })).toEqual(["editor"]);
-    expect(roleKeysFromTokenPayload(verticalPayload, { projectId: PROJECT_ID }).sort()).toEqual([
+    expect(rolesFromJwt(verticalPayload, { projectId: PROJECT_ID, actingOrgId: ORG_A })).toEqual([
       "editor",
-      "shop:viewer",
     ]);
-    expect(verticalPermissionsFromJwt(verticalPayload, { projectId: PROJECT_ID })).toEqual([
-      "shop:read",
-    ]);
+    expect(
+      roleKeysFromTokenPayload(verticalPayload, {
+        projectId: PROJECT_ID,
+        actingOrgId: ORG_A,
+      }).sort(),
+    ).toEqual(["editor", "shop:viewer"]);
+    expect(
+      verticalPermissionsFromJwt(verticalPayload, { projectId: PROJECT_ID, actingOrgId: ORG_A }),
+    ).toEqual(["shop:read"]);
     // A vertical key is never expanded into the core vocabulary.
-    expect(permissionsFromJwt(verticalPayload, { projectId: PROJECT_ID })).not.toContain(
-      "shop:read",
-    );
+    expect(
+      permissionsFromJwt(verticalPayload, { projectId: PROJECT_ID, actingOrgId: ORG_A }),
+    ).not.toContain("shop:read");
   });
 
   it("returns both vocabularies from the verified payload resolver", async () => {
     const context = await resolveAuthContextFromVerifiedPayload("token", verticalPayload, {
       projectId: PROJECT_ID,
+      actingOrgId: ORG_A,
     });
     expect(context.permissions).toContain(PERMISSIONS.CONTENT_DRAFT_WRITE);
     expect(context.verticalPermissions).toEqual(["shop:read"]);
@@ -104,9 +134,27 @@ describe("vertical permissions from a token", () => {
 
   it("grants nothing for a role no manifest declares", () => {
     const payload = {
-      [zitadelProjectRolesClaimKey(PROJECT_ID)]: { "shop:unknown": { orgId: "org-1" } },
+      [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+        "shop:unknown": { [ORG_A]: "Tenant A" },
+      },
     };
-    expect(verticalPermissionsFromJwt(payload, { projectId: PROJECT_ID })).toEqual([]);
+    expect(
+      verticalPermissionsFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A }),
+    ).toEqual([]);
+  });
+
+  it("does not grant a vertical role from another org", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+        "shop:viewer": { [ORG_A]: "Tenant A" },
+      },
+    };
+    expect(
+      verticalPermissionsFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_B }),
+    ).toEqual([]);
+    expect(verticalRoleKeysFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_B })).toEqual(
+      [],
+    );
   });
 });
 
@@ -114,53 +162,67 @@ describe("vertical permissions from a token", () => {
  * D-001c — the keys a *carrier* (the edge assertion) has to hand the origin.
  *
  * The permission list above is not enough: the origin projects a vertical surface from the role key,
- * so the key itself must cross the boundary, and only when a registered manifest declares it.
+ * so the key itself must cross the boundary, and only when a registered manifest declares it. Since
+ * D-005 the edge receives **grants** (role key + orgs) and filters them to the acting org itself.
  */
 describe("declared vertical role keys from a verified payload", () => {
   it("returns a declared vertical role key and ignores an undeclared one", () => {
     const payload = {
       sub: "user-1",
       [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
-        editor: { orgId: "org-1" },
-        "shop:viewer": { orgId: "org-1" },
+        editor: { [ORG_A]: "Tenant A" },
+        "shop:viewer": { [ORG_A]: "Tenant A" },
         // Same namespace, but no manifest declares this role: a typo or a stale grant.
-        "shop:ghost": { orgId: "org-1" },
+        "shop:ghost": { [ORG_A]: "Tenant A" },
         // A vertical that is not deployed here at all.
-        "warehouse:operator": { orgId: "org-1" },
+        "warehouse:operator": { [ORG_A]: "Tenant A" },
       },
     };
 
-    expect(verticalRoleKeysFromJwt(payload, { projectId: PROJECT_ID })).toEqual(["shop:viewer"]);
+    expect(verticalRoleKeysFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A })).toEqual(
+      ["shop:viewer"],
+    );
   });
 
-  it("carries the declared keys on the identity without widening the platform role list", async () => {
+  it("hands the edge the role grants with their orgs, so it can filter to the acting org", async () => {
     const identity = await resolveIdentityFromTokenPayload("token", verticalPayload, {
       projectId: PROJECT_ID,
     });
 
-    // The kernel view is unchanged: a vertical key is not a platform role.
-    expect(identity.roles).toEqual(["editor"]);
-    expect(identity.role).toBe("editor");
-    // The asserted facts include the vertical grant, which is what the origin projects from.
-    expect(identity.verticalRoles).toEqual(["shop:viewer"]);
+    expect(identity.orgId).toBe("");
+    expect(identity.userId).toBe("user-1");
+    expect(identity.roleGrants).toEqual([
+      { roleKey: "editor", grantOrgIds: [ORG_A] },
+      { roleKey: "shop:viewer", grantOrgIds: [ORG_A] },
+    ]);
   });
 
-  it("leaves the identity unchanged for a payload that carries no vertical role", async () => {
+  it("carries grants for two orgs rather than a pre-filtered role name list", async () => {
     const payload = {
       sub: "user-1",
-      [zitadelProjectRolesClaimKey(PROJECT_ID)]: { editor: { orgId: "org-1" } },
+      [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+        admin: { [ORG_A]: "Tenant A", [ORG_B]: "Tenant B" },
+      },
     };
     const identity = await resolveIdentityFromTokenPayload("token", payload, {
       projectId: PROJECT_ID,
     });
 
-    expect(identity.roles).toEqual(["editor"]);
-    expect(identity.verticalRoles).toEqual([]);
+    expect(identity.roleGrants).toEqual([{ roleKey: "admin", grantOrgIds: [ORG_A, ORG_B] }]);
+  });
+
+  it("returns no grants for a payload that carries no project-role claim", () => {
+    const payload = { sub: "user-1" };
+    return expect(
+      resolveIdentityFromTokenPayload("token", payload, { projectId: PROJECT_ID }),
+    ).resolves.toEqual({ orgId: "", userId: "user-1", roleGrants: [] });
   });
 
   it("does not read the cross-project aggregate claim, which is not trusted", () => {
-    const payload = { "urn:zitadel:iam:org:projects:roles": { "shop:viewer": { orgId: "org-1" } } };
+    const payload = { "urn:zitadel:iam:org:projects:roles": { "shop:viewer": { [ORG_A]: "A" } } };
 
-    expect(verticalRoleKeysFromJwt(payload, { projectId: PROJECT_ID })).toEqual([]);
+    expect(verticalRoleKeysFromJwt(payload, { projectId: PROJECT_ID, actingOrgId: ORG_A })).toEqual(
+      [],
+    );
   });
 });

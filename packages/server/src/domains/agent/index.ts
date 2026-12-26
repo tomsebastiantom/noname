@@ -1,6 +1,7 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
 import { type AgentPolicies, agentCatalogueEntry } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
+import { projectIdForActingOrg } from "../../kernel/auth/role-grants";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
 import { createZitadelIdentityResolver } from "../../kernel/auth/zitadel/user-directory";
 import type {
@@ -231,11 +232,12 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     storage: registryStorage,
     authorization: deps.authorization,
     provisioner: deps.provisioner,
-    resolveCreatorPermissions: async (_userId, userToken) => {
+    resolveCreatorPermissions: async (orgId, _userId, userToken) => {
       const payload = await verifyTokenPayload(userToken);
       if (!payload) return [];
       const { permissions } = await resolveAuthContextFromVerifiedPayload(userToken, payload, {
-        projectId: zitadelProjectIdOrNull() ?? undefined,
+        projectId: projectIdForActingOrg(orgId, zitadelProjectIdOrNull() ?? undefined),
+        actingOrgId: orgId,
         issuer: zitadelIssuer(),
         allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
       });

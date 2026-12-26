@@ -26,7 +26,9 @@ function jwt(userId: string, ...roles: string[]): string {
   const keys = roles.length > 0 ? roles : ["admin", "commerce:operator"];
   return signTestToken({
     sub: userId,
-    [zitadelProjectRolesClaimKey("proj-123")]: Object.fromEntries(keys.map((role) => [role, {}])),
+    [zitadelProjectRolesClaimKey("proj-123")]: Object.fromEntries(
+      keys.map((role) => [role, { "org-1": "Tenant One", "org-b": "Tenant B" }]),
+    ),
   });
 }
 

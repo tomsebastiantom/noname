@@ -1,7 +1,11 @@
 import { EDGE_ASSERTION_HEADER } from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseToken } from "../auth";
+import { registerEdgeVerticalManifests } from "../vertical-manifests";
 import { createApiProxyRoutes } from "./proxy";
+import { resolveProxyOrg } from "./resolve-proxy-org";
+
+registerEdgeVerticalManifests();
 
 /**
  * Pins the three identity contracts at the edge. They used to be one boolean plus an inline regex exception,
@@ -55,6 +59,14 @@ async function forwardedHeaders(
   return new Headers(init.headers);
 }
 
+function adminContext(orgId: string, grantOrgIds: string[]) {
+  return {
+    orgId,
+    userId: "account-1",
+    roleGrants: [{ roleKey: "admin", grantOrgIds }],
+  };
+}
+
 describe("proxy identity contract", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -63,7 +75,7 @@ describe("proxy identity contract", () => {
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "shopper",
+        roleGrants: [{ roleKey: "customer", grantOrgIds: ["org-1"] }],
       },
     });
   });
@@ -108,29 +120,32 @@ describe("proxy identity contract", () => {
 
 describe("edge identity assertion forwarding", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "shopper",
-        roles: ["shopper"],
+        roleGrants: [{ roleKey: "customer", grantOrgIds: ["org-1"] }],
       },
     });
   });
 
-  async function forwarded(headers: Record<string, string>): Promise<Headers> {
+  async function forwarded(headers: Record<string, string>, path = "/api/documents/page") {
     const fetchMock = mockOrigin();
     const app = createApiProxyRoutes();
-    await app.request("http://store.test/api/documents/page", { headers }, env);
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    return new Headers(init.headers);
+    await app.request(`http://store.test${path}`, { headers }, env);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    return {
+      sent: init ? new Headers(init.headers) : new Headers(),
+      fetchMock,
+    };
   }
 
   it("attaches the edge-minted assertion", async () => {
     vi.mocked(mintEdgeAssertion).mockResolvedValue("edge.minted.token");
 
-    const sent = await forwarded({ Authorization: "Bearer user-token" });
+    const { sent } = await forwarded({ Authorization: "Bearer user-token" });
 
     expect(sent.get(EDGE_ASSERTION_HEADER)).toBe("edge.minted.token");
   });
@@ -138,7 +153,7 @@ describe("edge identity assertion forwarding", () => {
   it("replaces a client-supplied assertion instead of forwarding it", async () => {
     vi.mocked(mintEdgeAssertion).mockResolvedValue("edge.minted.token");
 
-    const sent = await forwarded({
+    const { sent } = await forwarded({
       Authorization: "Bearer user-token",
       [EDGE_ASSERTION_HEADER]: "forged.by.client",
     });
@@ -149,7 +164,7 @@ describe("edge identity assertion forwarding", () => {
   it("forwards no assertion at all when the deployment is not configured", async () => {
     vi.mocked(mintEdgeAssertion).mockResolvedValue(null);
 
-    const sent = await forwarded({
+    const { sent } = await forwarded({
       Authorization: "Bearer user-token",
       [EDGE_ASSERTION_HEADER]: "forged.by.client",
     });
@@ -169,9 +184,10 @@ describe("edge identity assertion forwarding", () => {
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "admin",
-        roles: ["admin"],
-        verticalRoles: ["commerce:operator"],
+        roleGrants: [
+          { roleKey: "admin", grantOrgIds: ["org-1"] },
+          { roleKey: "commerce:operator", grantOrgIds: ["org-1"] },
+        ],
       },
     });
     const mint = vi.mocked(mintEdgeAssertion);
@@ -183,14 +199,20 @@ describe("edge identity assertion forwarding", () => {
     expect(mint.mock.calls[0]?.[1]?.roles).toEqual(["admin", "commerce:operator"]);
   });
 
-  it("asserts exactly the platform roles for a token that carries no vertical role", async () => {
+  it("asserts exactly the staff and declared vertical roles, never service roles (D-004)", async () => {
+    // A token (or a mis-scoped edge) carrying service keys must not turn them into an asserted grant:
+    // the origin resolves service roles from ZITADEL's authorizations, keyed by acting org/subject/project.
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
       context: {
         orgId: "org-1",
         userId: "account-1",
-        role: "admin",
-        roles: ["admin"],
+        roleGrants: [
+          { roleKey: "admin", grantOrgIds: ["org-1"] },
+          { roleKey: "platform_operator", grantOrgIds: ["org-1"] },
+          { roleKey: "eval_operator", grantOrgIds: ["org-1"] },
+          { roleKey: "eval_reader", grantOrgIds: ["org-1"] },
+        ],
       },
     });
     const mint = vi.mocked(mintEdgeAssertion);
@@ -199,21 +221,69 @@ describe("edge identity assertion forwarding", () => {
 
     await forwarded({ Authorization: "Bearer user-token" });
 
-    // Unchanged behaviour: no empty entry, no reordering, no widened vocabulary.
     expect(mint.mock.calls[0]?.[1]?.roles).toEqual(["admin"]);
   });
+});
 
-  it("keeps the primary-role fallback for a context with no role list", async () => {
+/**
+ * D-005 — the acting org is resolved from host/path, but the token's grants belong to the token's
+ * own org map. A role granted for org A may never be asserted (or counted) for org B.
+ */
+describe("acting-org role filtering at the edge (D-005)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(mintEdgeAssertion).mockResolvedValue("edge.minted.token");
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
-      context: { orgId: "org-1", userId: "account-1", role: "shopper" },
+      context: adminContext("org-a", ["org-a"]),
     });
+  });
+
+  it("fails a private request closed when the token's org-A admin has no org-B grant", async () => {
+    vi.mocked(resolveProxyOrg).mockResolvedValueOnce({ kind: "resolved", orgId: "org-b" });
+    const fetchMock = mockOrigin();
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/documents/page",
+      { headers: { Authorization: "Bearer user-token" } },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asserts no org-A role for a public schema read on org B, but still serves the storefront", async () => {
+    vi.mocked(resolveProxyOrg).mockResolvedValueOnce({ kind: "resolved", orgId: "org-b" });
+    const fetchMock = mockOrigin();
     const mint = vi.mocked(mintEdgeAssertion);
     mint.mockClear();
-    mint.mockResolvedValue("edge.minted.token");
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/edge/schema/site-1",
+      { headers: { Authorization: "Bearer user-token" } },
+      env,
+    );
 
-    await forwarded({ Authorization: "Bearer user-token" });
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mint.mock.calls[0]?.[1]?.roles).toEqual([]);
+    expect(mint.mock.calls[0]?.[1]?.orgId).toBe("org-b");
+  });
 
-    expect(mint.mock.calls[0]?.[1]?.roles).toEqual(["shopper"]);
+  it("keeps a genuine org-B grant for a token whose home org is A (shared multi-domain flow)", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: adminContext("org-a", ["org-b"]),
+    });
+    vi.mocked(resolveProxyOrg).mockResolvedValueOnce({ kind: "resolved", orgId: "org-b" });
+    const fetchMock = mockOrigin();
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/documents/page",
+      { headers: { Authorization: "Bearer user-token" } },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(mintEdgeAssertion).mock.calls[0]?.[1]?.roles).toEqual(["admin"]);
   });
 });

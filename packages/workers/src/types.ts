@@ -1,14 +1,15 @@
+import type { ZitadelRoleGrant } from "@noname/auth";
+
 export interface EdgeContext {
+  /** The verified token's home org (the `org` claim). Not the request's acting org: host/path wins. */
   orgId: string;
   userId: string;
-  role: string;
-  roles?: string[];
   /**
-   * Declared vertical role keys from the verified token (`commerce:operator`), kept apart from `roles`
-   * because a vertical key is not a platform role (D-001c). The origin projects vertical surfaces from
-   * these keys, so the assertion must carry them; a kernel consumer must never read this field.
+   * Project-role grants from the verified token: role key plus the organizations it was granted in
+   * (`{ roleKey, grantOrgIds }`). The proxy filters this to the request's acting org before minting
+   * the assertion (D-005); unfiltered role names must never cross the boundary.
    */
-  verticalRoles?: string[];
+  roleGrants: ZitadelRoleGrant[];
 }
 
 export interface Env {

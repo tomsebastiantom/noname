@@ -78,25 +78,29 @@ describe("identity facts for the assertion", () => {
     return { verify: vi.fn(async () => ({ valid: true, payload })) };
   }
 
-  it("carries a declared vertical role key with the platform roles, and drops an undeclared one", async () => {
+  it("hands the edge every role grant with its orgs; the proxy filters families and orgs", async () => {
     const outcome = await parseToken(
       request({ Authorization: "Bearer a.b.c" }),
       env,
       verified({
         sub: "user-1",
         [zitadelProjectRolesClaimKey("project-id")]: {
-          admin: { orgId: "org-1" },
-          "commerce:operator": { orgId: "org-1" },
-          "commerce:ghost": { orgId: "org-1" },
+          admin: { "org-1": "Tenant One" },
+          "commerce:operator": { "org-1": "Tenant One" },
+          "commerce:ghost": { "org-1": "Tenant One" },
         },
       }),
     );
 
     expect(outcome.kind).toBe("ok");
     if (outcome.kind !== "ok") return;
-    // Kernel consumers keep staff roles only; the vertical keys travel beside them.
-    expect(outcome.context.roles).toEqual(["admin"]);
-    expect(outcome.context.verticalRoles).toEqual(["commerce:operator"]);
+    // No role name is asserted from this context directly: the proxy filters to the acting org and
+    // to the edge-assertable families (staff + declared vertical), so `commerce:ghost` never crosses.
+    expect(outcome.context.roleGrants).toEqual([
+      { roleKey: "admin", grantOrgIds: ["org-1"] },
+      { roleKey: "commerce:operator", grantOrgIds: ["org-1"] },
+      { roleKey: "commerce:ghost", grantOrgIds: ["org-1"] },
+    ]);
   });
 
   it("leaves the context unchanged for a token without a vertical role", async () => {
@@ -105,7 +109,7 @@ describe("identity facts for the assertion", () => {
       env,
       verified({
         sub: "user-1",
-        [zitadelProjectRolesClaimKey("project-id")]: { editor: { orgId: "org-1" } },
+        [zitadelProjectRolesClaimKey("project-id")]: { editor: { "org-1": "Tenant One" } },
       }),
     );
 
@@ -114,10 +118,27 @@ describe("identity facts for the assertion", () => {
     expect(outcome.context).toEqual({
       orgId: "",
       userId: "user-1",
-      roles: ["editor"],
-      role: "editor",
-      verticalRoles: [],
+      roleGrants: [{ roleKey: "editor", grantOrgIds: ["org-1"] }],
     });
+  });
+
+  it("keeps a role granted in two orgs as one grant map for the proxy to filter (D-005)", async () => {
+    const outcome = await parseToken(
+      request({ Authorization: "Bearer a.b.c" }),
+      env,
+      verified({
+        sub: "user-1",
+        [zitadelProjectRolesClaimKey("project-id")]: {
+          admin: { "org-a": "Tenant A", "org-b": "Tenant B" },
+        },
+      }),
+    );
+
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind !== "ok") return;
+    expect(outcome.context.roleGrants).toEqual([
+      { roleKey: "admin", grantOrgIds: ["org-a", "org-b"] },
+    ]);
   });
 
   /**
@@ -141,16 +162,15 @@ describe("identity facts for the assertion", () => {
         verified({
           sub: "user-1",
           [zitadelProjectRolesClaimKey("unrelated-project")]: {
-            "commerce:operator": { orgId: "org-1" },
+            "commerce:operator": { "org-1": "Tenant One" },
           },
         }),
       );
 
       expect(outcome.kind).toBe("ok");
       if (outcome.kind !== "ok") return;
-      // Not a platform role, so never in `roles`; and no declared-role filter lets a foreign claim through.
-      expect(outcome.context.roles).toEqual([]);
-      expect(outcome.context.verticalRoles).toEqual([]);
+      // No role grant is read from a project that is not the configured one.
+      expect(outcome.context.roleGrants).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }

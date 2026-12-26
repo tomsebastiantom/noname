@@ -1,6 +1,11 @@
 import { DEFAULT_FETCH_TIMEOUT_MS, fetchWithTimeout, MAX_JSON_BODY_BYTES } from "@noname/http";
-import { rolesFromTokenPayload } from "../jwt/roles";
-import type { PlatformRole } from "../permissions";
+import {
+  type RoleClaimOptions,
+  roleGrantsFromTokenPayload,
+  roleKeysGrantedInOrg,
+  type ZitadelRoleGrant,
+} from "../jwt/roles";
+import { isPlatformRole, type PlatformRole } from "../permissions";
 
 /** OIDC userinfo — includes project roles when omitted from access token JWT. */
 export async function fetchUserinfo(
@@ -33,15 +38,30 @@ export async function fetchUserinfo(
   return body as Record<string, unknown>;
 }
 
-export async function rolesFromUserinfo(
+/**
+ * Project-role grants from OIDC userinfo (the fallback when the access token carries no role claim).
+ *
+ * Returns the org-keyed grant map, so the caller can apply the same acting-org filter as a token
+ * claim. A userinfo read failure is an empty grant list, never a grant.
+ */
+export async function roleGrantsFromUserinfo(
   accessToken: string,
   issuer: string,
-  projectId?: string,
-): Promise<PlatformRole[]> {
+  options?: RoleClaimOptions,
+): Promise<ZitadelRoleGrant[]> {
   try {
     const body = await fetchUserinfo(accessToken, issuer);
-    return rolesFromTokenPayload(body, { projectId });
+    return roleGrantsFromTokenPayload(body, options);
   } catch {
     return [];
   }
+}
+
+export async function rolesFromUserinfo(
+  accessToken: string,
+  issuer: string,
+  options?: RoleClaimOptions & { actingOrgId?: string },
+): Promise<PlatformRole[]> {
+  const grants = await roleGrantsFromUserinfo(accessToken, issuer, options);
+  return roleKeysGrantedInOrg(grants, options?.actingOrgId).filter(isPlatformRole);
 }

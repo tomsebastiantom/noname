@@ -1,13 +1,64 @@
 import { describe, expect, it } from "vitest";
 import { canDraft, primaryRoleFromKeys } from "../permissions";
-import { allowProjectIdFallbackFromEnv, rolesFromTokenPayload } from "./roles";
+import {
+  allowProjectIdFallbackFromEnv,
+  roleGrantsFromClaim,
+  roleGrantsFromTokenPayload,
+  roleKeysGrantedInOrg,
+  rolesFromTokenPayload,
+  zitadelProjectRolesClaimKey,
+} from "./roles";
+
+const ORG_A = "org-a";
+const ORG_B = "org-b";
+const PLATFORM_ORG = "platform-org";
+
+describe("roleGrantsFromClaim (ZITADEL org-keyed role map)", () => {
+  it("returns each role with the organizations it was granted in", () => {
+    const grants = roleGrantsFromClaim({
+      admin: { "org-a": "Tenant A", "org-b": "Tenant B" },
+      editor: { "org-b": "Tenant B" },
+    });
+
+    expect(grants).toEqual([
+      { roleKey: "admin", grantOrgIds: ["org-a", "org-b"] },
+      { roleKey: "editor", grantOrgIds: ["org-b"] },
+    ]);
+  });
+
+  it("fails closed on a malformed role entry instead of reading its shape as an org", () => {
+    // `{ admin: { orgId: "org-a" } }` is the inflated fixture that hid D-005: its inner key is a
+    // literal property name, not an organization id. A real grant map is org-id keyed.
+    expect(
+      roleGrantsFromClaim({
+        admin: { orgId: "org-a" },
+        editor: "org-b",
+        viewer: ["org-b"],
+        analyst: null,
+        publisher: 7,
+      }),
+    ).toEqual([{ roleKey: "admin", grantOrgIds: ["orgId"] }]);
+  });
+
+  it("drops a role whose grant map has no organization", () => {
+    expect(roleGrantsFromClaim({ admin: {}, editor: { "": "blank" } })).toEqual([]);
+  });
+
+  it("drops a non-object claim entirely", () => {
+    expect(roleGrantsFromClaim(["admin"])).toEqual([]);
+    expect(roleGrantsFromClaim("admin")).toEqual([]);
+    expect(roleGrantsFromClaim(null)).toEqual([]);
+  });
+});
 
 describe("rolesFromTokenPayload", () => {
-  it("reads editor role from project claim", () => {
+  it("reads editor role from the project claim for the acting org", () => {
     const payload = {
-      "urn:zitadel:iam:org:project:proj-1:roles": { editor: { "org-1": "Org" } },
+      [zitadelProjectRolesClaimKey("proj-1")]: { editor: { "org-1": "Org" } },
     };
-    expect(rolesFromTokenPayload(payload, { projectId: "proj-1" })).toEqual(["editor"]);
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "org-1" })).toEqual([
+      "editor",
+    ]);
     expect(primaryRoleFromKeys(["editor"])).toBe("editor");
     expect(canDraft(["editor"])).toBe(true);
   });
@@ -17,31 +68,118 @@ describe("rolesFromTokenPayload", () => {
     expect(canDraft([])).toBe(false);
   });
 
+  it("keeps only roles granted in the acting org when a role is granted in two orgs", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("proj-1")]: {
+        admin: { "org-a": "Tenant A", "org-b": "Tenant B" },
+        editor: { "org-b": "Tenant B" },
+      },
+    };
+
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: ORG_A })).toEqual([
+      "admin",
+    ]);
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: ORG_B })).toEqual([
+      "admin",
+      "editor",
+    ]);
+    // A third org has no grant at all: no role is carried for it.
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "org-c" })).toEqual(
+      [],
+    );
+  });
+
+  it("treats a platform-org grant as valid only when acting for the platform org", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("platform-project")]: {
+        admin: { [PLATFORM_ORG]: "Platform" },
+      },
+    };
+
+    expect(
+      rolesFromTokenPayload(payload, { projectId: "platform-project", actingOrgId: PLATFORM_ORG }),
+    ).toEqual(["admin"]);
+    expect(
+      rolesFromTokenPayload(payload, { projectId: "platform-project", actingOrgId: ORG_A }),
+    ).toEqual([]);
+  });
+
+  it("fails closed when the acting org is absent or blank", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("proj-1")]: { editor: { "org-1": "Org" } },
+    };
+
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1" })).toEqual([]);
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "  " })).toEqual([]);
+  });
+
   it("does NOT fall back to another project's role claim by default", () => {
     // Regression: role NAMES are not namespaced per project, so accepting any
     // project claim let a role called `admin` in an unrelated project read as
     // the platform `admin`.
     const payload = {
-      "urn:zitadel:iam:org:project:new-proj:roles": { admin: { "org-1": "Org" } },
+      [zitadelProjectRolesClaimKey("new-proj")]: { admin: { "org-1": "Org" } },
     };
-    expect(rolesFromTokenPayload(payload, { projectId: "stale-proj" })).toEqual([]);
+    expect(
+      rolesFromTokenPayload(payload, { projectId: "stale-proj", actingOrgId: "org-1" }),
+    ).toEqual([]);
   });
 
   it("falls back across project claims only when explicitly opted in", () => {
     const payload = {
-      "urn:zitadel:iam:org:project:new-proj:roles": { admin: { "org-1": "Org" } },
+      [zitadelProjectRolesClaimKey("new-proj")]: { admin: { "org-1": "Org" } },
     };
     expect(
-      rolesFromTokenPayload(payload, { projectId: "stale-proj", allowProjectIdFallback: true }),
+      rolesFromTokenPayload(payload, {
+        projectId: "stale-proj",
+        actingOrgId: "org-1",
+        allowProjectIdFallback: true,
+      }),
     ).toEqual(["admin"]);
   });
 
   it("never reads the aggregate projects-roles claim", () => {
     const payload = { "urn:zitadel:iam:org:projects:roles": ["admin"] };
-    expect(rolesFromTokenPayload(payload, { projectId: "proj-1" })).toEqual([]);
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "org-1" })).toEqual(
+      [],
+    );
     expect(
-      rolesFromTokenPayload(payload, { projectId: "proj-1", allowProjectIdFallback: true }),
+      rolesFromTokenPayload(payload, {
+        projectId: "proj-1",
+        actingOrgId: "org-1",
+        allowProjectIdFallback: true,
+      }),
     ).toEqual([]);
+  });
+});
+
+describe("role grants for the assertion boundary", () => {
+  it("returns grants (role key + orgs) and filters them by the acting org", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("proj-1")]: {
+        admin: { [ORG_A]: "Tenant A" },
+        "commerce:operator": { [ORG_A]: "Tenant A", [ORG_B]: "Tenant B" },
+      },
+    };
+    const grants = roleGrantsFromTokenPayload(payload, { projectId: "proj-1" });
+
+    expect(grants).toEqual([
+      { roleKey: "admin", grantOrgIds: [ORG_A] },
+      { roleKey: "commerce:operator", grantOrgIds: [ORG_A, ORG_B] },
+    ]);
+    expect(roleKeysGrantedInOrg(grants, ORG_A)).toEqual(["admin", "commerce:operator"]);
+    expect(roleKeysGrantedInOrg(grants, ORG_B)).toEqual(["commerce:operator"]);
+    expect(roleKeysGrantedInOrg(grants, "org-c")).toEqual([]);
+  });
+
+  it("drops a malformed grant map before it can become an assertion role", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("proj-1")]: {
+        admin: "org-a",
+        "commerce:operator": ["org-a"],
+      },
+    };
+    expect(roleGrantsFromTokenPayload(payload, { projectId: "proj-1" })).toEqual([]);
   });
 });
 

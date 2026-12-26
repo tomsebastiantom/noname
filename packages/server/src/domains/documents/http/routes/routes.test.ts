@@ -33,7 +33,7 @@ const testCodec = createCursorCodec({ keys: [{ version: "k1", secret: CURSOR_KEY
 function adminToken(): string {
   return signTestToken({
     sub: "user-admin",
-    [zitadelProjectRolesClaimKey("proj-123")]: { admin: {} },
+    [zitadelProjectRolesClaimKey("proj-123")]: { admin: { "org-1": "Tenant One" } },
   });
 }
 

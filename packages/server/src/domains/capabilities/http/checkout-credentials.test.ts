@@ -181,7 +181,9 @@ function harness(options: HarnessOptions) {
 function tokenFor(userId: string, roles: readonly string[] = ["customer"]): string {
   return signTestToken({
     sub: userId,
-    [zitadelProjectRolesClaimKey("proj-123")]: Object.fromEntries(roles.map((role) => [role, {}])),
+    [zitadelProjectRolesClaimKey("proj-123")]: Object.fromEntries(
+      roles.map((role) => [role, { "org-1": "Tenant One" }]),
+    ),
   });
 }
 
