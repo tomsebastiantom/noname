@@ -14,7 +14,7 @@ function buildService(options: { contacts?: boolean } = {}) {
     secrets: { resolveCommsCredentials: vi.fn() },
     storage: {} as unknown as NotificationsStorage,
     queue: (() => ({ add: vi.fn() })) as never,
-    content: { findById: vi.fn(), findByType: vi.fn(), resolve: vi.fn() },
+    content: { findById: vi.fn(), listEntriesPage: vi.fn(), resolve: vi.fn() },
     ...(options.contacts === false ? {} : { contacts: { upsertContact } as never }),
   });
 

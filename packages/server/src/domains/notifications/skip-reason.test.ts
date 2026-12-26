@@ -183,17 +183,20 @@ function notifyHarness(options: {
 }) {
   const content = {
     findById: vi.fn(async () => null),
-    findByType: vi.fn(async () => [
-      {
-        id: "tpl-1",
-        orgId: ORG,
-        type: "notification_email",
-        environment: "live",
-        key: "tpl-1",
-        status: "published",
-        data: { template_key: "welcome" },
-      },
-    ]),
+    listEntriesPage: vi.fn(async () => ({
+      items: [
+        {
+          id: "tpl-1",
+          orgId: ORG,
+          type: "notification_email",
+          environment: "live",
+          key: "tpl-1",
+          status: "published",
+          data: { template_key: "welcome" },
+        },
+      ],
+      nextCursor: null,
+    })),
     resolve: vi.fn(async () => ({
       template_key: "welcome",
       subject: "Welcome",

@@ -16,17 +16,20 @@ function buildService(overrides: {
 
   const content = {
     findById: vi.fn(),
-    findByType: vi.fn(async () => [
-      {
-        id: "tpl-1",
-        orgId: ORG,
-        type: "notification_email",
-        environment: "live",
-        key: "tpl-1",
-        status: "published",
-        data: { template_key: "welcome" },
-      },
-    ]),
+    listEntriesPage: vi.fn(async () => ({
+      items: [
+        {
+          id: "tpl-1",
+          orgId: ORG,
+          type: "notification_email",
+          environment: "live",
+          key: "tpl-1",
+          status: "published",
+          data: { template_key: "welcome" },
+        },
+      ],
+      nextCursor: null,
+    })),
     resolve: vi.fn(async () => ({
       template_key: "welcome",
       subject: "Hello",
@@ -150,7 +153,7 @@ describe("broadcast to an audience", () => {
       secrets: { resolveCommsCredentials: vi.fn() },
       storage: {} as never,
       queue: (() => ({ add: vi.fn() })) as never,
-      content: { findById: vi.fn(), findByType: vi.fn(), resolve: vi.fn() },
+      content: { findById: vi.fn(), listEntriesPage: vi.fn(), resolve: vi.fn() },
     });
 
     const err = await service

@@ -183,3 +183,17 @@ older clients continue to parse the response. Rollback does not delete tenant-au
   - repair walks active tenants synchronously per request and audits per-tenant results; for a very large estate a
     queued/batched repair with progress reporting is the follow-up (the current operator route is bounded by the
     active tenant count and is idempotent/rerunnable).
+
+## Review round 3 (two P3s)
+
+- **Ordered loader fallback:** `loadPublishedNotificationEmail` now resolves the fallback through
+  `listEntriesPage` cursor pages (`created_at DESC, id ASC`, live-only) instead of unordered offset/limit
+  `findByType`. The loader dependency type and notification service composition were narrowed to
+  `findById`/`listEntriesPage`/`resolve`, and test mocks were updated. The paging test supplies an unordered
+  `findByType` that throws if called and asserts the cursor pages are followed.
+- **Console notice carries `skipped`:** `PlatformNotice.notificationTemplatesRepaired` and the action now carry
+  `skipped`; the en and fr-CA notice templates render it; action/component tests assert `skipped` is stored and
+  displayed. Existing labels/seed vocabulary tests updated.
+- **Accepted/scheduled residuals (owner coordinator/owner):** the tenant-editor live-welcome race (follow-up
+  unique partial index) and the queued/batched large-estate repair remain recorded here and in `L102.md`; they
+  are scheduled follow-ups, not silent gaps.

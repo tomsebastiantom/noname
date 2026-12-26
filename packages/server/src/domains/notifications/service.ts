@@ -40,7 +40,7 @@ export interface NotificationsServiceDeps {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
   storage: NotificationsStorage;
   queue: (lane: CommsLane) => Queue<CommsJobData>;
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-001 §4.1 — absent means the gate is off (feature flag until backfill lands). */
   contacts?: CommsContactStorage;

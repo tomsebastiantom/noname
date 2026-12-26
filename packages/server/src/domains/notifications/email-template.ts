@@ -135,7 +135,7 @@ export function truncateSms(text: string, max = NOTIFICATION_SMS_MAX_CHARS): str
 }
 
 export async function loadPublishedNotificationEmail(
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">,
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">,
   orgId: string,
   templateId: string,
   locale = "en-US",
@@ -155,19 +155,20 @@ export async function loadPublishedNotificationEmail(
   if (!usable(row)) row = null;
 
   if (!row) {
-    // The fallback pages live entries to the end: findByType used to cap at 200 rows, so a tenant
-    // with a large template library lost a welcome template past that page. A preview clone is
-    // never eligible even when it shares the key (or its UUID is supplied explicitly).
+    // The fallback walks the ordered live cursor page to the end (created_at DESC, id ASC): findByType
+    // had no ORDER BY and capped at 200 rows, so a tenant with a large template library could skip or
+    // repeat entries. A preview clone is never eligible even when it shares the key (or its UUID is
+    // supplied explicitly).
     const key = trimmed.toLowerCase();
     const pageSize = 200;
-    for (let offset = 0; row === null; offset += pageSize) {
-      const entries = await content.findByType(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+    let cursor: string | null = null;
+    while (row === null) {
+      const page = await content.listEntriesPage(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
         limit: pageSize,
-        offset,
-        environment: "live",
+        cursor,
       });
       row =
-        entries.find(
+        page.items.find(
           (entry) =>
             entry.environment === "live" &&
             entry.status === "published" &&
@@ -175,7 +176,8 @@ export async function loadPublishedNotificationEmail(
               .trim()
               .toLowerCase() === key,
         ) ?? null;
-      if (row !== null || entries.length < pageSize) break;
+      if (row !== null || !page.nextCursor) break;
+      cursor = page.nextCursor;
     }
   }
 

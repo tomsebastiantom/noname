@@ -410,7 +410,7 @@
         "releaseHistoryTitleTemplate": "Historique des versions — {orgId}",
         "historyFromTemplate": " (depuis {from})",
         "backfillNoticeTemplate": "Rattrapage : {examined} examiné(s), {created} créé(s).",
-        "repairTemplatesNoticeTemplate": "Modèles de notification : {examined} examiné(s), {ensured} assuré(s), {failed} échec(s), {noRecord} sans enregistrement.",
+        "repairTemplatesNoticeTemplate": "Modèles de notification : {examined} examiné(s), {skipped} ignoré(s), {ensured} assuré(s), {failed} échec(s), {noRecord} sans enregistrement.",
         "invitedNoticeTemplate": "{email} a été invité.",
         "inviteEmailQueuedMessage": "Courriel d'invitation mis en file pour livraison.",
         "inviteEmailNotQueuedMessage": "Le courriel d'invitation n'a pas été mis en file pour livraison.",

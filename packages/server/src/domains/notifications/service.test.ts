@@ -6,7 +6,7 @@ import { createNotificationsService } from "./service";
 
 const mockContent = {
   findById: vi.fn(),
-  findByType: vi.fn(),
+  listEntriesPage: vi.fn(),
   resolve: vi.fn(),
 };
 
@@ -104,20 +104,23 @@ describe("createNotificationsService", () => {
 
   it("enqueueTemplatedEmail renders json-render email spec and queues", async () => {
     mockContent.findById.mockReset();
-    mockContent.findByType.mockReset();
+    mockContent.listEntriesPage.mockReset();
     mockContent.resolve.mockReset();
 
-    mockContent.findByType.mockResolvedValue([
-      {
-        id: "tpl-1",
-        orgId: "org-1",
-        type: "notification_email",
-        environment: "live",
-        key: "tpl-1",
-        status: "published",
-        data: { template_key: "agent-task-complete" },
-      },
-    ]);
+    mockContent.listEntriesPage.mockResolvedValue({
+      items: [
+        {
+          id: "tpl-1",
+          orgId: "org-1",
+          type: "notification_email",
+          environment: "live",
+          key: "tpl-1",
+          status: "published",
+          data: { template_key: "agent-task-complete" },
+        },
+      ],
+      nextCursor: null,
+    });
     mockContent.resolve.mockResolvedValue({
       template_key: "agent-task-complete",
       subject: "Agent task complete",
@@ -158,17 +161,20 @@ describe("createNotificationsService", () => {
   });
 
   it("enqueueTemplatedEmail skips when operational preference is off", async () => {
-    mockContent.findByType.mockResolvedValue([
-      {
-        id: "tpl-1",
-        orgId: "org-1",
-        type: "notification_email",
-        environment: "live",
-        key: "tpl-1",
-        status: "published",
-        data: { template_key: "agent-task-complete" },
-      },
-    ]);
+    mockContent.listEntriesPage.mockResolvedValue({
+      items: [
+        {
+          id: "tpl-1",
+          orgId: "org-1",
+          type: "notification_email",
+          environment: "live",
+          key: "tpl-1",
+          status: "published",
+          data: { template_key: "agent-task-complete" },
+        },
+      ],
+      nextCursor: null,
+    });
     mockContent.resolve.mockResolvedValue({
       template_key: "agent-task-complete",
       subject: "Done",
@@ -239,17 +245,20 @@ describe("createNotificationsService", () => {
   });
 
   it("notify resolves trigger to template id", async () => {
-    mockContent.findByType.mockResolvedValue([
-      {
-        id: "tpl-1",
-        orgId: "org-1",
-        type: "notification_email",
-        environment: "live",
-        key: "tpl-1",
-        status: "published",
-        data: { template_key: "order-shipped" },
-      },
-    ]);
+    mockContent.listEntriesPage.mockResolvedValue({
+      items: [
+        {
+          id: "tpl-1",
+          orgId: "org-1",
+          type: "notification_email",
+          environment: "live",
+          key: "tpl-1",
+          status: "published",
+          data: { template_key: "order-shipped" },
+        },
+      ],
+      nextCursor: null,
+    });
     mockContent.resolve.mockResolvedValue({
       template_key: "order-shipped",
       subject: "Shipped",

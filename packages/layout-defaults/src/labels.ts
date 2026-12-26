@@ -1842,7 +1842,7 @@ export const PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE = "Invite failed for {email}
 /** Console fallback for the existing-tenant notification-template repair button/notice. */
 export const PLATFORM_REPAIR_TEMPLATES_LABEL = "Repair notification templates";
 export const PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE =
-  "Notification templates: examined {examined}, ensured {ensured}, failed {failed}, no record {noRecord}.";
+  "Notification templates: examined {examined}, skipped {skipped}, ensured {ensured}, failed {failed}, no record {noRecord}.";
 export const PLATFORM_REPAIR_TEMPLATES_FAILED_MESSAGE = "Notification-template repair failed";
 /** Platform console tenant list path (onboarding result link). */
 export const PLATFORM_TENANT_LIST_PATH = "/admin/platform";

@@ -58,7 +58,7 @@ export type NotifyDeps = {
   /** The clock, injected so quiet hours and `delayMs` are testable; production omits it. */
   now?: () => Date;
   storage: NotificationsStorage;
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-001 §4.1 — absent means the gate is off (feature flag until backfill lands). */
   contacts?: CommsContactStorage;

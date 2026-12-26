@@ -139,22 +139,25 @@ describe("notification email template", () => {
     };
     const content = {
       findById: async () => null,
-      findByType: async () => [
-        {
-          id: "preview-row",
-          environment: "preview",
-          status: "published",
-          type: "notification_email",
-          data: { ...liveData, subject: "Preview copy" },
-        },
-        {
-          id: "live-row",
-          environment: "live",
-          status: "published",
-          type: "notification_email",
-          data: liveData,
-        },
-      ],
+      listEntriesPage: async () => ({
+        items: [
+          {
+            id: "preview-row",
+            environment: "preview",
+            status: "published",
+            type: "notification_email",
+            data: { ...liveData, subject: "Preview copy" },
+          },
+          {
+            id: "live-row",
+            environment: "live",
+            status: "published",
+            type: "notification_email",
+            data: liveData,
+          },
+        ],
+        nextCursor: null,
+      }),
       resolve: async (_orgId: string, _type: string, id: string) =>
         id === "live-row" ? liveData : null,
     } as never;
@@ -180,15 +183,18 @@ describe("notification email template", () => {
         type: "notification_email",
         data: { ...liveData, subject: "Preview copy" },
       }),
-      findByType: async () => [
-        {
-          id: "live-row",
-          environment: "live",
-          status: "published",
-          type: "notification_email",
-          data: liveData,
-        },
-      ],
+      listEntriesPage: async () => ({
+        items: [
+          {
+            id: "live-row",
+            environment: "live",
+            status: "published",
+            type: "notification_email",
+            data: liveData,
+          },
+        ],
+        nextCursor: null,
+      }),
       resolve: async (_orgId: string, _type: string, id: string) =>
         id === "live-row" ? liveData : null,
     } as never;
@@ -221,17 +227,23 @@ describe("notification email template", () => {
       type: "notification_email",
       data: liveData,
     });
-    const offsets: number[] = [];
+    const cursors: Array<string | null> = [];
     const content = {
       findById: async () => null,
-      findByType: async (
+      findByType: async () => {
+        // The old fallback was unordered; the loader must not use it any more.
+        throw new Error("loader used the unordered findByType fallback");
+      },
+      listEntriesPage: async (
         _orgId: string,
         _type: string,
-        page?: { limit?: number; offset?: number; environment?: string },
+        page: { limit: number; cursor: string | null },
       ) => {
-        const offset = page?.offset ?? 0;
-        offsets.push(offset);
-        return rows.slice(offset, offset + (page?.limit ?? 200));
+        cursors.push(page.cursor);
+        const start = page.cursor ? Number(page.cursor.replace("cursor-", "")) : 0;
+        const items = rows.slice(start, start + page.limit);
+        const end = start + items.length;
+        return { items, nextCursor: end < rows.length ? `cursor-${end}` : null };
       },
       resolve: async (_orgId: string, _type: string, id: string) =>
         id === "welcome-late" ? liveData : null,
@@ -240,6 +252,6 @@ describe("notification email template", () => {
     const loaded = await loadPublishedNotificationEmail(content, "org-1", "welcome");
 
     expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
-    expect(offsets).toEqual([0, 200]);
+    expect(cursors).toEqual([null, "cursor-200"]);
   });
 });

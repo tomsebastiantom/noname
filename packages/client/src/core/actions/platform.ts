@@ -78,6 +78,7 @@ export type PlatformNotice =
   | {
       kind: "notificationTemplatesRepaired";
       examined: number;
+      skipped: number;
       ensured: number;
       failed: number;
       noRecord: number;
@@ -312,6 +313,7 @@ export const platformActions = {
       setState(STATE.notice, {
         kind: "notificationTemplatesRepaired",
         examined: result.examined,
+        skipped: result.skipped,
         ensured: result.ensured,
         failed: result.failed,
         noRecord: result.noRecord,

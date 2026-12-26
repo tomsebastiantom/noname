@@ -146,6 +146,7 @@ describe("PlatformTenantsAdmin", () => {
     store.set(ADMIN_STATE.platform.notice, {
       kind: "notificationTemplatesRepaired",
       examined: 2,
+      skipped: 1,
       ensured: 1,
       failed: 1,
       noRecord: 0,
@@ -157,7 +158,7 @@ describe("PlatformTenantsAdmin", () => {
     );
     expect(button).toBeDefined();
     expect(container.textContent).toContain(
-      "Notification templates: examined 2, ensured 1, failed 1, no record 0.",
+      "Notification templates: examined 2, skipped 1, ensured 1, failed 1, no record 0.",
     );
   });
 

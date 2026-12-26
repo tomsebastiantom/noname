@@ -325,6 +325,7 @@ describe("platform onboarding actions", () => {
     expect(writes.get(ADMIN_STATE.platform.notice)).toEqual({
       kind: "notificationTemplatesRepaired",
       examined: 3,
+      skipped: 1,
       ensured: 2,
       failed: 1,
       noRecord: 1,

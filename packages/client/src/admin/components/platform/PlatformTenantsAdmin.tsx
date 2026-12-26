@@ -59,6 +59,7 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
         props.repairTemplatesNoticeTemplate ?? PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE,
         {
           examined: notice.examined,
+          skipped: notice.skipped,
           ensured: notice.ensured,
           failed: notice.failed,
           noRecord: notice.noRecord,
