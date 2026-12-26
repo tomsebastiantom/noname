@@ -90,24 +90,38 @@ describe("capability tables", () => {
     expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.forms, customer)).toBe(false);
   });
 
-  it("opens the workflow surface to a workflow drafter, while publish stays a separate capability", () => {
-    // D-019: an editor/publisher role holds workflows:draft and may author through the UI, but its session has no
-    // runtime:define — the component/route gate must not imply the publish right, and the customer gets neither.
-    const editor = new Set<string>(expandPermissions(["editor"]));
-    const customer = new Set<string>(expandPermissions(["customer"]));
-    expect(editor.has(PERMISSIONS.WORKFLOWS_DRAFT)).toBe(true);
-    expect(editor.has(PERMISSIONS.RUNTIME_DEFINE)).toBe(false);
-    for (const rule of [
+  it("opens the workflow surface to workflows:draft or runtime:read — not runtime:define alone", () => {
+    // The route and both components use the same rule as the server's `definition-reader`: a drafter (`workflows:draft`)
+    // or a reader (`runtime:read`) may open, and publish remains a separate `runtime:define` capability. Editor/publisher
+    // hold neither (P1), and a runtime:define-only session is not admitted by the read gate (it could publish but not
+    // open the list); a customer gets nothing.
+    const rules = [
       ADMIN_ROUTE_PERMISSIONS.workflows,
       COMPONENT_PERMISSIONS.WorkflowsAdmin,
       COMPONENT_PERMISSIONS.WorkflowEditorAdmin,
-    ]) {
-      expect(matchesPermissionRule(rule, editor)).toBe(true);
-      expect(matchesPermissionRule(rule, customer)).toBe(false);
-    }
+    ];
+    expect(ADMIN_ROUTE_PERMISSIONS.workflows).toEqual({
+      any: [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_READ],
+    });
+    expect(COMPONENT_PERMISSIONS.WorkflowsAdmin).toEqual(ADMIN_ROUTE_PERMISSIONS.workflows);
+    expect(COMPONENT_PERMISSIONS.WorkflowEditorAdmin).toEqual(ADMIN_ROUTE_PERMISSIONS.workflows);
+    const draftOnly = new Set<string>([PERMISSIONS.WORKFLOWS_DRAFT]);
+    const readOnly = new Set<string>([PERMISSIONS.RUNTIME_READ]);
+    const defineOnly = new Set<string>([PERMISSIONS.RUNTIME_DEFINE]);
+    const editor = new Set<string>(expandPermissions(["editor"]));
     const admin = new Set<string>(expandPermissions(["admin"]));
+    const customer = new Set<string>(expandPermissions(["customer"]));
+    expect(editor.has(PERMISSIONS.WORKFLOWS_DRAFT)).toBe(false);
     expect(admin.has(PERMISSIONS.WORKFLOWS_DRAFT)).toBe(true);
     expect(admin.has(PERMISSIONS.RUNTIME_DEFINE)).toBe(true);
+    for (const rule of rules) {
+      expect(matchesPermissionRule(rule, draftOnly)).toBe(true);
+      expect(matchesPermissionRule(rule, readOnly)).toBe(true);
+      expect(matchesPermissionRule(rule, defineOnly)).toBe(false);
+      expect(matchesPermissionRule(rule, editor)).toBe(false);
+      expect(matchesPermissionRule(rule, admin)).toBe(true);
+      expect(matchesPermissionRule(rule, customer)).toBe(false);
+    }
   });
 
   it("classifies the account-security link as explicit self-service, not unlisted", () => {

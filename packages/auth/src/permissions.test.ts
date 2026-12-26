@@ -52,19 +52,20 @@ describe("permissions", () => {
   });
 
   it("gives workflow drafting its own tenant-grantable key, separate from runtime:define", () => {
-    // D-019: a draft is not a publish. The key is in the tenant grant list (so an org role can hold it and an agent
-    // grant can carry it), in every drafting role, and distinct from the runtime key that gates publish/retire/start.
+    // D-019: a draft is not a publish. The key is tenant-grantable (so an org/agent grant can carry it) and distinct
+    // from the runtime key that gates publish/retire/start. Only admin among the built-in human roles receives it:
+    // editor/publisher stay content roles and do not gain workflow-admin access (Standards review P1).
     const draft = PERMISSIONS.WORKFLOWS_DRAFT;
     expect(draft).toBe("workflows:draft");
     expect(draft).not.toBe(PERMISSIONS.RUNTIME_DEFINE);
     expect(TENANT_GRANTABLE_PERMISSIONS.has(draft)).toBe(true);
     expect(PLATFORM_ONLY_PERMISSIONS.has(draft)).toBe(false);
-    for (const role of ["admin", "editor", "publisher"] as const) {
-      expect(ROLE_PERMISSIONS[role], role).toContain(draft);
-      expect(expandPermissions([role]), role).toContain(draft);
-    }
-    for (const role of ["analyst", "access_manager", "customer"] as const) {
+    expect(ROLE_PERMISSIONS.admin).toContain(draft);
+    expect(expandPermissions(["admin"])).toContain(draft);
+    for (const role of STAFF_ROLES) {
+      if (role === "admin") continue;
       expect(ROLE_PERMISSIONS[role], role).not.toContain(draft);
+      expect(expandPermissions([role]), role).not.toContain(draft);
     }
     // Nothing about the new key widens runtime:define's role grants: only the admin bundle holds that key.
     for (const role of STAFF_ROLES) {

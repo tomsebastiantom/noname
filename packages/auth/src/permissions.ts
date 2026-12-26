@@ -177,26 +177,16 @@ const DRAFT_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.PAGE_DRAFT_WRITE,
 ];
 
-/**
- * Workflow drafting is its own capability, not part of the content/layout/page draft bundle: a workflow draft is a
- * different authoring surface with its own publish gate (`runtime:define`), and agents may hold only this half.
- */
-const WORKFLOW_DRAFT_PERMISSIONS: readonly PermissionKey[] = [PERMISSIONS.WORKFLOWS_DRAFT];
-
 const PUBLISH_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.CONTENT_PUBLISH,
   PERMISSIONS.LAYOUT_PUBLISH,
   PERMISSIONS.PAGE_PUBLISH,
 ];
 
-const EDITOR_PERMISSIONS: readonly PermissionKey[] = [
-  ...DRAFT_PERMISSIONS,
-  ...WORKFLOW_DRAFT_PERMISSIONS,
-];
+const EDITOR_PERMISSIONS: readonly PermissionKey[] = DRAFT_PERMISSIONS;
 
 const PUBLISHER_PERMISSIONS: readonly PermissionKey[] = [
   ...DRAFT_PERMISSIONS,
-  ...WORKFLOW_DRAFT_PERMISSIONS,
   ...PUBLISH_PERMISSIONS,
 ];
 

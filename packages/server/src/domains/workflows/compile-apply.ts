@@ -12,10 +12,10 @@ import type { WorkflowOperation, WorkflowService } from "./service";
  *
  * 1. **It goes through RFC-005's lifecycle, not around it.** Every document is `createDraft` then `publish` (or just
  *    `publish` for a version the plan says already carries the right content). Publishing stays **human-only** — the
- *    lifecycle table lists `human` for `author`/`publish`, and the engine's kind cannot reach it — so the caller must pass a
- *    named human operator, and this module refuses before writing anything when it is not one. There is no bypass flag and
- *    no "system" actor: a migration that could publish without a person would be the governance hole RFC-005 exists to
- *    close.
+ *    lifecycle table lists `human` for `publish`/`retire` (authorship admits `human`/`agent`), and the engine's kind
+ *    cannot reach it — so the caller must pass a named human operator, and this module refuses before writing anything
+ *    when it is not one. There is no bypass flag and no "system" actor: a migration that could publish without a person
+ *    would be the governance hole RFC-005 exists to close.
  * 2. **It refuses on any gate failure, before writing.** `refused`, `collisions`, `parity` and `estateComplete` are gates
  *    (L29 made the last two real). An apply over a plan with a refused definition or a truncated read would publish part of
  *    an estate and leave the rest silently un-migrated, which is precisely the failure the gates were added for.

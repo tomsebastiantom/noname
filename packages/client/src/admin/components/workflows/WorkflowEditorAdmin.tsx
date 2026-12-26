@@ -12,7 +12,10 @@ import { useAdminSession } from "../../../auth/admin-access";
 import type { WorkflowNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import { workflowAuthoringGate } from "../../../core/workflows/authoring";
+import {
+  workflowAuthoringGate,
+  workflowEditorAffordances,
+} from "../../../core/workflows/authoring";
 import { draftOf, liveOf, newestVersion, workflowStatus } from "../../../core/workflows/grouping";
 import {
   type AudienceOption,
@@ -166,13 +169,23 @@ export function WorkflowEditorAdmin({
   };
 
   const generatedReadOnly = workflow !== null && workflow.source !== null;
-  // Fail closed while the session is unresolved: a draft-only session must never see the publish/start affordances.
-  const readOnly = generatedReadOnly || !authoring.canDraft;
+  const affordances = workflowEditorAffordances(authoring, generatedReadOnly);
+  // Editing/saving needs `workflows:draft`; publish/AI/start stay independent and need only `runtime:define`.
+  const readOnly = !affordances.canEditDraft;
 
   const save = async (publish: boolean) => {
     if (!draft || !workflow) return;
     setSaving(true);
     try {
+      if (publish && !affordances.canSaveDraft) {
+        // A runtime:define session without workflows:draft may publish the stored draft, but must not save first (the
+        // save route would refuse it). Publish is independent of editing (review P2).
+        await executeRef.current({
+          action: "publishWorkflow",
+          params: { workflowId: workflow.id },
+        });
+        return;
+      }
       // saveDraftCommand stops before publishing when the save was refused (a failed save must never freeze the older
       // stored draft and report success — S1).
       await saveDraftCommand(
@@ -310,9 +323,9 @@ export function WorkflowEditorAdmin({
           </span>
         ) : null}
         <span className="ml-auto flex flex-wrap items-center gap-2">
-          {workflow && readOnly === false ? (
+          {workflow && !generatedReadOnly ? (
             <>
-              {authoring.canPublish && !aiOpen ? (
+              {affordances.canShowAi && !aiOpen ? (
                 <button
                   type="button"
                   className="rounded border border-border px-3 py-1 text-sm"
@@ -321,15 +334,17 @@ export function WorkflowEditorAdmin({
                   {labels.aiButtonLabel}
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="rounded border border-border px-3 py-1 text-sm"
-                disabled={saving}
-                onClick={() => void save(false)}
-              >
-                {saving ? labels.savingDraftLabel : labels.saveDraftButtonLabel}
-              </button>
-              {authoring.canPublish ? (
+              {affordances.canSaveDraft ? (
+                <button
+                  type="button"
+                  className="rounded border border-border px-3 py-1 text-sm"
+                  disabled={saving}
+                  onClick={() => void save(false)}
+                >
+                  {saving ? labels.savingDraftLabel : labels.saveDraftButtonLabel}
+                </button>
+              ) : null}
+              {affordances.canPublish ? (
                 <button
                   type="button"
                   className="rounded border border-border px-3 py-1 text-sm"
@@ -436,51 +451,55 @@ export function WorkflowEditorAdmin({
             <p className="text-sm text-muted-foreground">{labels.loadingWorkflowLabel}</p>
           )}
 
-          {!readOnly && workflow && live && authoring.canReadRuns && authoring.canPublish ? (
+          {workflow && live && (affordances.canShowRunHistory || affordances.canShowStartRun) ? (
             <details className="rounded border border-border p-2 text-xs">
               <summary className="cursor-pointer font-medium">{labels.runHistoryTitle}</summary>
-              <div className="mt-2 flex flex-wrap items-end gap-2">
-                <label className="text-xs">
-                  <span className="block text-muted-foreground">{labels.runToLabel}</span>
-                  <input
-                    className="rounded border border-border px-2 py-1 text-sm"
-                    value={runTo}
-                    onChange={(event) => setRunTo(event.target.value)}
-                    placeholder={labels.runToPlaceholder}
-                  />
-                </label>
-                <label className="text-xs">
-                  <span className="block text-muted-foreground">
-                    {needsUserId ? labels.runUserIdRequiredLabel : labels.runUserIdOptionalLabel}
-                  </span>
-                  <input
-                    className="rounded border border-border px-2 py-1 text-sm"
-                    value={runUser}
-                    onChange={(event) => setRunUser(event.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="rounded border border-border px-3 py-1 text-sm"
-                  disabled={!runTo.trim() || (needsUserId && !runUser.trim())}
-                  onClick={() => void startRun()}
-                >
-                  {labels.startRunLabel}
-                </button>
-              </div>
-              <RunHistory
-                workflows={
-                  workflows?.some((entry) => entry.id === workflow.id)
-                    ? workflows
-                    : [workflow, ...(workflows ?? [])]
-                }
-                openRunId={startedRunId}
-                labels={labels}
-              />
+              {affordances.canShowStartRun ? (
+                <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <label className="text-xs">
+                    <span className="block text-muted-foreground">{labels.runToLabel}</span>
+                    <input
+                      className="rounded border border-border px-2 py-1 text-sm"
+                      value={runTo}
+                      onChange={(event) => setRunTo(event.target.value)}
+                      placeholder={labels.runToPlaceholder}
+                    />
+                  </label>
+                  <label className="text-xs">
+                    <span className="block text-muted-foreground">
+                      {needsUserId ? labels.runUserIdRequiredLabel : labels.runUserIdOptionalLabel}
+                    </span>
+                    <input
+                      className="rounded border border-border px-2 py-1 text-sm"
+                      value={runUser}
+                      onChange={(event) => setRunUser(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-3 py-1 text-sm"
+                    disabled={!runTo.trim() || (needsUserId && !runUser.trim())}
+                    onClick={() => void startRun()}
+                  >
+                    {labels.startRunLabel}
+                  </button>
+                </div>
+              ) : null}
+              {affordances.canShowRunHistory ? (
+                <RunHistory
+                  workflows={
+                    workflows?.some((entry) => entry.id === workflow.id)
+                      ? workflows
+                      : [workflow, ...(workflows ?? [])]
+                  }
+                  openRunId={startedRunId}
+                  labels={labels}
+                />
+              ) : null}
             </details>
           ) : null}
 
-          {!readOnly && aiOpen && authoring.canPublish ? (
+          {aiOpen && affordances.canShowAi ? (
             <WorkflowAiPanel
               labels={labels}
               proposal={aiProposal}
@@ -507,7 +526,7 @@ export function WorkflowEditorAdmin({
             />
           ) : null}
 
-          {workflow && authoring.canDraft ? (
+          {workflow && affordances.canCopyAsWorkflow ? (
             <div className="flex flex-wrap items-end gap-2 text-xs">
               <label className="text-xs">
                 <span className="block text-muted-foreground">

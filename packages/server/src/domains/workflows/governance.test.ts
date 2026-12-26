@@ -165,6 +165,32 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
     expect(saved.ok).toBe(true);
   });
 
+  it("lets an agent save a human-created draft, while the human still owns publishing", async () => {
+    // The service-level half of the review finding: the in-process author gate admits the agent for saveDraft, and the
+    // publish gate refuses that same agent even on a draft it just saved; the human publish still works.
+    const { service } = setup();
+    const created = await service.createWorkflow(ORG, ACTOR, finishing("agent-save", "one"));
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const saved = await service.saveDraft(
+      ORG,
+      AGENT,
+      created.value.id,
+      finishing("agent-save", "two"),
+    );
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    const draft = saved.value.versions.find((version) => version.status === "draft");
+    expect(draft?.document.steps[0]?.id).toBe("two");
+    if (!draft) return;
+
+    const refused = await service.publish(ORG, AGENT, draft.id);
+    expect(refused).toMatchObject({ ok: false, status: 403 });
+    const published = await service.publish(ORG, ACTOR, draft.id);
+    expect(published.ok).toBe(true);
+  });
+
   it("refuses an agent identity publish, retire and start, without touching the store", async () => {
     const { store, service } = setup();
     // Publish a version as a human first, so the refusals below are about the actor, not the state.

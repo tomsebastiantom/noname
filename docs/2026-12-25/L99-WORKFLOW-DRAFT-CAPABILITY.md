@@ -19,10 +19,10 @@ choice is **which capability authoring needs**, not whether authoring and publis
 
 ## Decision
 
-1. **A distinct tenant-grantable `workflows:draft` permission.** It is in `TENANT_GRANTABLE_PERMISSIONS`, in the
-   editor and publisher human drafting bundles, and admin receives every tenant-grantable permission. It is in
-   `AGENT_ALLOWED_PERMISSIONS`; `runtime:define` is not. Granting the draft key to an agent therefore cannot reach
-   publish/retire/start or the legacy runtime routes.
+1. **A distinct tenant-grantable `workflows:draft` permission.** It is in `TENANT_GRANTABLE_PERMISSIONS` and
+   `AGENT_ALLOWED_PERMISSIONS`; admin receives it through `TENANT_PERMISSIONS`, and no other built-in human role bundle
+   was widened (Standards review P1). `runtime:define` is not in the agent allowlist. Granting the draft key to an
+   agent therefore cannot reach publish/retire/start or the legacy runtime routes.
 2. **The minting intersection is the second gate.** `intersectAgentPermissions(creator, requested)` keeps a
    permission only when the **creator** holds it and it is agent-allowable. The guard then intersects the token's
    role-derived permissions with the recorded grant. A creator without `workflows:draft` cannot mint it; a creator's
@@ -39,10 +39,16 @@ choice is **which capability authoring needs**, not whether authoring and publis
    `workflow.definition.drafted` / `.draft_saved` in the evidence chain with the actor id/kind and the verified
    `onBehalfOf`; publish/retire remain human-only audited acts. An agent-authored draft executes only after a person
    publishes it. `onBehalfOf` is carried on the `WorkflowActor` as attribution only; it never enters `mayPerform`.
-6. **Client capability/route gating.** `@noname/auth` capability rules open the workflow list/editor to a
-   `workflows:draft` session, and the editor reads the same keys: Save is offered with `workflows:draft`; Publish,
-   AI generation and the start/run-history panel require `runtime:define` (and run history `runtime:read`). The server
-   remains the authority; the UI does not offer actions it would refuse.
+   The draft audit is written by the HTTP routes (the existing seam); direct in-process `WorkflowService` draft calls
+   enforce `mayPerform` but do not write that seam. That is a named residual in [`L99.md`](../progress/L99.md) and RFC
+   §7, owned by the coordinator/workflows owner.
+6. **Client capability/route gating.** `@noname/auth` capability rules open the workflow list/editor to
+   `workflows:draft` **or** `runtime:read` (never `runtime:define` alone), matching the server's `definition-reader`.
+   Editing/Save/copy need `workflows:draft`; Publish/AI/start need `runtime:define` independently, so a
+   `runtime:define` session can publish the stored draft but cannot edit it. A read-only session sees neither Publish
+   nor copy/AI. The server remains the authority; the UI does not offer actions it would refuse.
+7. **The seeder marker stays out of draft authoring.** `POST /api/workflows` with a `seedKey` requires a human holding
+   `runtime:define`; a drafter/agent supplying one is refused with 403 before the service runs.
 
 ## Alternatives
 
@@ -51,7 +57,7 @@ choice is **which capability authoring needs**, not whether authoring and publis
 | **A. Keep authoring human-only on `runtime:define`** | 0 | D7 stays undelivered; agent proposals must be re-posted by a person, losing the attribution the feature exists for | — | The delivered interim; it leaves D-019 open. |
 | **B. Add `agent` to the `author` rule while keeping `runtime:define`** | one actor list entry | Unreachable for real agents (the allowlist excludes `runtime:define`) or, if the allowlist widened, would open publish/retire/start | one line | A rule no authorization path can reach is not policy; widening `runtime:define` is the exact thing D-019 forbids. |
 | **C1. A second agent-draft endpoint** | new route family + contract + tests | drifts from the one route table and the one lifecycle table; two authoring surfaces | delete the route family | The existing authoring routes are the right surface; the credential/actor split belongs in the caller, not a parallel API. |
-| **C2. A distinct draft-only `workflows:draft` (chosen)** | one key + role grants + agent allowlist + client map + mode/test changes | `packages/auth`, workflow `author`/routes, editor/publisher/admin bundles, client editor gating | code-only (see Rollback) | Fixes the capability root cause; publish/retire/start remain untouched on `runtime:define`, and the key is grantable, revocable and agent-holdable. |
+| **C2. A distinct draft-only `workflows:draft` (chosen)** | one key + agent allowlist + admin grant + client map + mode/test changes | `packages/auth`, workflow `author`/routes, agent allowlist, client editor gating | code-only (see Rollback) | Fixes the capability root cause; publish/retire/start remain untouched on `runtime:define`, and the key is grantable, revocable and agent-holdable. |
 
 ## OSS precedent
 
@@ -71,44 +77,50 @@ authoring key also opened publish/retire/start.
 
 ## Shape changes to note for callers
 
-- `@noname/auth`: new `PERMISSIONS.WORKFLOWS_DRAFT` (`"workflows:draft"`), in `TENANT_GRANTABLE_PERMISSIONS`,
-  `AGENT_ALLOWED_PERMISSIONS`, and the editor/publisher/admin role bundles; `COMPONENT_PERMISSIONS`/`WORKFLOWS` nav
-  admit `workflows:draft`; `STAFF_PERMISSION_ANY` now includes it (it is a staff capability).
+- `@noname/auth`: new `PERMISSIONS.WORKFLOWS_DRAFT` (`"workflows:draft"`), in `TENANT_GRANTABLE_PERMISSIONS` and
+  `AGENT_ALLOWED_PERMISSIONS`; admin holds it through `TENANT_PERMISSIONS`; `COMPONENT_PERMISSIONS`/`WORKFLOWS` nav
+  admit `workflows:draft` or `runtime:read` (not `runtime:define`); `STAFF_PERMISSION_ANY` now includes it (it is a
+  staff capability).
 - Workflows: `WORKFLOW_DRAFT_CAPABILITY`, `WorkflowTransitionActor` gains `"agent"`,
   `WorkflowActor.onBehalfOf?`, `WorkflowSessionMode` gains `"definition-reader"` and `"drafter"`, draft audit actions
   `workflow.definition.drafted` / `workflow.definition.draft_saved` (with `onBehalfOf` metadata).
-- Client: `packages/client/src/core/workflows/authoring.ts` is the single editor affordance gate; the workflow list
-  hides New when the session cannot draft, and the editor hides publish/start/AI unless the session holds
-  `runtime:define`.
+- Client: `packages/client/src/core/workflows/authoring.ts` is the single editor affordance gate
+  (`workflowEditorAffordances`/`workflowListAffordances`); the list hides New and copy when the session cannot draft,
+  and the editor hides Publish/copy/AI/edit according to the independent `workflows:draft` and `runtime:define` keys. A
+  publish-only session keeps Publish but the action calls the publish route directly (no save).
 - No database migration, no wire-format change, no ZITADEL role/config change. Existing human admins receive
-  `workflows:draft` through `TENANT_PERMISSIONS` (`admin`) and editors/publishers through the role bundles; no
-  re-login is required because permissions are expanded from role claims server-side.
+  `workflows:draft` through `TENANT_PERMISSIONS` (`admin`); editor/publisher do not. No re-login is required because
+  permissions are expanded from role claims server-side.
 - **L97 inheritance (D-005/D-004):** no org-filtering code changed. The new key is resolved through the same
   acting-org-filtered permission resolver; an agent's grant is minted from the acting-org-filtered creator
   permissions and the guard re-intersects the recorded grant. `onBehalfOf` is recorded metadata, never a permission.
 - Seeded admin-route required permissions follow `ADMIN_ROUTE_PERMISSIONS.workflows` at seed time. An existing
   deployment whose persisted route row is not re-seeded keeps the old `runtime:read + tenant:manage` requirement
-  (admins still see the surface); re-seeding is what gives a draft-only human the nav entry.
+  (admins still see the surface); re-seeding changes it to `runtime:read` or `workflows:draft`, matching the server.
 
 ## Rollback
 
 Code-only, one revert: remove `workflows:draft` from `PERMISSIONS`, `TENANT_GRANTABLE_PERMISSIONS`,
-`AGENT_ALLOWED_PERMISSIONS`, the role bundles and the capability tables; restore `author` to
+`AGENT_ALLOWED_PERMISSIONS` and the capability tables; restore `author` to
 `WORKFLOW_DEFINE_CAPABILITY` with actors `["human"]`; drop the `definition-reader`/`drafter` modes and the draft audit
 events. Already-issued agent grants that contain `workflows:draft` stop being usable in the old code's allowlist
 intersection; the draft rows they authored remain as ordinary drafts and human publish/retire behaviour is unchanged.
-No stored format, migration or IdP state is to unwind. If a deployment wants to keep drafts but stop new agent
-authoring without a deploy, remove `workflows:draft` from the relevant built-in human roles or revoke the agent grant;
-revoking the agent token grant is the existing revocation path.
+No stored format, migration or IdP state is to unwind. If a deployment wants to stop new agent authoring without a
+deploy, revoke the agent token grants; admin human authoring is controlled by the code-level tenant grant.
 
 ## Open questions / follow-ups
 
-- Whether a tenant needs a **custom** workflow-only role key in ZITADEL (the code grant is already tenant-grantable
-  but the built-in role names are admin/editor/publisher).
+- Whether a tenant needs a **custom** workflow-only role key in ZITADEL (the code grant is tenant-grantable, but only
+  admin among the built-in role names holds it; editor/publisher were deliberately not widened by review P1).
 - Whether a future separate publish scope (`workflows:publish`) is useful; this lane deliberately keeps
   `runtime:define` so the legacy runtime-definition routes and live sessions are not migrated.
-- The live browser walk must use a re-seeded admin manifest to exercise the draft-only editor path; the lane only ran
-  scoped tests/typecheck/biome (per brief).
-- A draft-only human (editor/publisher) can open the list/editor and save drafts, but the audience picker still calls
-  the audience-definition list, which requires `tenant:manage`, so it is empty for that session. Allowing that read
-  is a separate audience-domain decision, not a widening of `tenant:manage` in this lane.
+- The live browser walk must use a re-seeded admin manifest to exercise the workflow surface; a built-in draft-only
+  human role no longer exists, so the draft-only editor path needs a custom tenant grant (or the agent API path). The
+  lane only ran scoped tests/typecheck/biome (per brief).
+- If a custom `workflows:draft` human grant is used, the audience picker still calls the audience-definition list,
+  which requires `tenant:manage`, so it is empty for that session. Allowing that read is a separate audience-domain
+  decision, not a widening of `tenant:manage` in this lane.
+- **Named residual:** draft create/save audit is emitted at the HTTP route after service success; a direct in-process
+  `WorkflowService.createWorkflow`/`saveDraft` call enforces `mayPerform` but writes no evidence row. Owner:
+  coordinator/workflows owner; trigger: an in-process agent/tool authoring path or a decision to move lifecycle audit
+  into the service as one seam.

@@ -35,6 +35,7 @@ import type { WorkflowDocumentAudit } from "../definition-audit";
 import { recordWorkflowDocumentAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
+import { WORKFLOW_DEFINE_CAPABILITY } from "../lifecycle";
 import {
   assertWorkflowListCursorPosition,
   assertWorkflowRunCursorPosition,
@@ -407,6 +408,14 @@ export function createWorkflowsRoutes(
     if (caller instanceof Response) return caller;
     const parsed = workflowCreateWorkflowBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid workflow request", 400, "BAD_REQUEST");
+    // `seedKey` is the seeder's idempotency marker, not a drafter capability: keep it on the accountable runtime path.
+    // An agent actor is never `human`, and agents cannot hold runtime:define in production; both checks are explicit.
+    if (
+      parsed.data.seedKey &&
+      (caller.actor.kind !== "human" || !caller.permissions.includes(WORKFLOW_DEFINE_CAPABILITY))
+    ) {
+      return error(c, "A workflow seedKey requires runtime:define", 403, "FORBIDDEN");
+    }
     const result = parsed.data.seedKey
       ? await service.createWorkflow(caller.orgId, caller.actor, parsed.data.document, {
           seedKey: parsed.data.seedKey,
