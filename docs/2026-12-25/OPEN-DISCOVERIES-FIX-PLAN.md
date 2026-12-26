@@ -61,8 +61,9 @@ dual review, full gates, and live verification. Tooling debt is explicitly skipp
 | **L99** workflow draft capability | reuse after wave 1 | D-019 | `auth/src/{permissions,actors}*`, `server/src/domains/workflows/{lifecycle,http/caller,http/api,service}*`, tests | L97 merged (shared auth files) |
 | **L100** lifecycle residuals | reuse after wave 1 | D-021 | `server/src/domains/auth/**` lifecycle/identity/zitadel/composition, `client` team drawer, migrations if the audit protocol needs them | L97 merged if auth guard files overlap; L99 review ordering |
 | **L101** access summary reverse read | reuse after L100 | D-022 | `server/src/domains/auth/scope/**`, Keto adapter, contracts scope, `TeamMemberDrawer.tsx` | L100 merged (drawer/team UI ownership) |
+| **L102** provisioning notification templates | reuse after wave 1 | D-034 | `seeding` notification fixtures, `tenant-registry/provisioning/**`, `identity-service.ts` invite/welcome path, tests | none (bootstrap wiring owned by L100 if it overlaps) |
 
-Wave 1: L96, L97, L98. Wave 2: L99, L100. Wave 3: L101. L101 waits for L100 because both own the drawer/team UI.
+Wave 1: L96, L97, L98. Wave 2: L99, L100, L102. Wave 3: L101. L101 waits for L100 because both own the drawer/team UI.
 D-019 is deliberately separate from L97 (new security-reviewed capability; must inherit L97's org filtering).
 
 ## OSS precedent / recommended shapes
