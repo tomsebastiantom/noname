@@ -95,11 +95,14 @@ let root: Root;
 async function renderPanel(
   users: TeamUser[],
   overrides: Record<string, unknown> = {},
+  state: Record<string, unknown> = {},
 ): Promise<void> {
   hoisted.state = {
     [ADMIN_STATE.team.users]: users,
     [ADMIN_STATE.team.loading]: false,
     [ADMIN_STATE.team.error]: null,
+    [ADMIN_STATE.team.inviteWarnings]: [],
+    ...state,
   };
   await act(async () => {
     root.render(
@@ -196,6 +199,22 @@ describe("UsersAdminForm page affords the read surface", () => {
 });
 
 describe("UsersAdminForm invite action", () => {
+  it("shows the typed welcome warning beside the roster when the invite response warned", async () => {
+    await renderPanel(
+      [member("user-1", "admin")],
+      {},
+      {
+        [ADMIN_STATE.team.inviteWarnings]: [
+          "The welcome email was not queued: this tenant has no published welcome notification template.",
+        ],
+      },
+    );
+
+    expect(container.textContent).toContain(
+      "The welcome email was not queued: this tenant has no published welcome notification template.",
+    );
+  });
+
   it("opens the invite drawer from a button, submits, closes it and reports success on the page", async () => {
     await renderPanel([member("user-1", "admin")]);
     await settle(ADMIN_SESSION);

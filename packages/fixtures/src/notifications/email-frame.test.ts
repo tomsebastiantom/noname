@@ -1,10 +1,10 @@
+import { welcomeEmailSpec } from "@noname/notification-defaults";
 import { describe, expect, it } from "vitest";
 import {
   agentReviewRequestedEmailSpec,
   agentTaskCompleteEmailSpec,
   formConfirmationEmailSpec,
   formSubmittedEmailSpec,
-  welcomeEmailSpec,
 } from "./email-specs";
 
 const specs = {

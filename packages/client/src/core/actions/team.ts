@@ -13,6 +13,7 @@ import {
   updateTeamUserRole,
 } from "../../auth/team-users";
 import { ApiFailureError } from "../../lib/api";
+import { ADMIN_STATE } from "../admin-state";
 import {
   changeTeamUsersPage as changeTeamUsersPageRequest,
   reloadTeamUsersPage,
@@ -94,13 +95,14 @@ function isUnansweredFailure(cause: unknown): boolean {
  * 3. **No answer (5xx / timeout / network)** — re-read, then throw `UnconfirmedTeamMutationError` so the surface
  *    says "couldn't confirm" with the roster's actual state behind it, never "failed" and never "succeeded".
  */
-async function reconcileRosterMutation(
+async function reconcileRosterMutation<T>(
   setState: CatalogSetState,
-  mutate: () => Promise<void>,
-): Promise<void> {
+  mutate: () => Promise<T>,
+): Promise<T | undefined> {
+  let result: T | undefined;
   let failure: { cause: unknown } | null = null;
   try {
-    await mutate();
+    result = await mutate();
   } catch (cause) {
     failure = { cause };
   }
@@ -114,7 +116,7 @@ async function reconcileRosterMutation(
     if (!failure) throw cause;
   }
 
-  if (!failure) return;
+  if (!failure) return result;
   if (!isUnansweredFailure(failure.cause)) throw failure.cause;
   throw new UnconfirmedTeamMutationError(reconcile, { cause: failure.cause });
 }
@@ -137,9 +139,17 @@ export const teamActions = {
       familyName?: string;
       role: StaffRole;
     };
-    await reconcileRosterMutation(setState, () =>
+    setState(ADMIN_STATE.team.inviteWarnings, []);
+    const result = await reconcileRosterMutation(setState, () =>
       inviteTeamUser({ email, givenName, familyName, role }),
     );
+    const warnings = result?.warnings ?? [];
+    if (warnings.length > 0) {
+      setState(
+        ADMIN_STATE.team.inviteWarnings,
+        warnings.map((warning) => warning.message),
+      );
+    }
   }) satisfies CatalogActionHandler,
 
   updateTeamUserRole: (async (params, setState) => {

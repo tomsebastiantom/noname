@@ -4,7 +4,11 @@ import {
   agentTaskCompleteEmailSpec,
 } from "@noname/fixtures/notifications";
 import { describe, expect, it } from "vitest";
-import { parseNotificationEmailEntry, renderNotificationEmail } from "./email-template";
+import {
+  loadPublishedNotificationEmail,
+  parseNotificationEmailEntry,
+  renderNotificationEmail,
+} from "./email-template";
 
 describe("notification email template", () => {
   it("parseNotificationEmailEntry requires template_key, subject, and spec", () => {
@@ -124,5 +128,130 @@ describe("notification email template", () => {
     expect(rendered.html).toContain("2 draft(s)");
     expect(rendered.html).toContain("layout, content");
     expect(rendered.html).toContain("please review");
+  });
+
+  it("ignores a preview clone when resolving the live welcome template", async () => {
+    const liveData = {
+      template_key: "welcome",
+      subject: "Welcome",
+      spec: agentTaskCompleteEmailSpec,
+      category: "transactional",
+    };
+    const content = {
+      findById: async () => null,
+      listEntriesPage: async () => ({
+        items: [
+          {
+            id: "preview-row",
+            environment: "preview",
+            status: "published",
+            type: "notification_email",
+            data: { ...liveData, subject: "Preview copy" },
+          },
+          {
+            id: "live-row",
+            environment: "live",
+            status: "published",
+            type: "notification_email",
+            data: liveData,
+          },
+        ],
+        nextCursor: null,
+      }),
+      resolve: async (_orgId: string, _type: string, id: string) =>
+        id === "live-row" ? liveData : null,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", "welcome");
+
+    expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
+  });
+
+  it("does not resolve a preview clone by its UUID for a live send", async () => {
+    const liveData = {
+      template_key: "welcome",
+      subject: "Live welcome",
+      spec: agentTaskCompleteEmailSpec,
+      category: "transactional",
+    };
+    const previewId = "00000000-0000-4000-8000-000000000001";
+    const content = {
+      findById: async () => ({
+        id: previewId,
+        environment: "preview",
+        status: "published",
+        type: "notification_email",
+        data: { ...liveData, subject: "Preview copy" },
+      }),
+      listEntriesPage: async () => ({
+        items: [
+          {
+            id: "live-row",
+            environment: "live",
+            status: "published",
+            type: "notification_email",
+            data: liveData,
+          },
+        ],
+        nextCursor: null,
+      }),
+      resolve: async (_orgId: string, _type: string, id: string) =>
+        id === "live-row" ? liveData : null,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", previewId);
+
+    // A preview row id is not a live template id: it must not resolve, and the key fallback cannot
+    // match a UUID against template_key either.
+    expect(loaded).toBeNull();
+  });
+
+  it("pages every live template when welcome is beyond the first 200 rows", async () => {
+    const liveData = {
+      template_key: "welcome",
+      subject: "Welcome",
+      spec: agentTaskCompleteEmailSpec,
+      category: "transactional",
+    };
+    const rows = Array.from({ length: 205 }, (_, index) => ({
+      id: `other-${index}`,
+      environment: "live",
+      status: "published",
+      type: "notification_email",
+      data: { ...liveData, template_key: `other-${index}` },
+    }));
+    rows.push({
+      id: "welcome-late",
+      environment: "live",
+      status: "published",
+      type: "notification_email",
+      data: liveData,
+    });
+    const cursors: Array<string | null> = [];
+    const content = {
+      findById: async () => null,
+      findByType: async () => {
+        // The old fallback was unordered; the loader must not use it any more.
+        throw new Error("loader used the unordered findByType fallback");
+      },
+      listEntriesPage: async (
+        _orgId: string,
+        _type: string,
+        page: { limit: number; cursor: string | null },
+      ) => {
+        cursors.push(page.cursor);
+        const start = page.cursor ? Number(page.cursor.replace("cursor-", "")) : 0;
+        const items = rows.slice(start, start + page.limit);
+        const end = start + items.length;
+        return { items, nextCursor: end < rows.length ? `cursor-${end}` : null };
+      },
+      resolve: async (_orgId: string, _type: string, id: string) =>
+        id === "welcome-late" ? liveData : null,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", "welcome");
+
+    expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
+    expect(cursors).toEqual([null, "cursor-200"]);
   });
 });

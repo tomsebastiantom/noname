@@ -303,6 +303,35 @@ describe("platform onboarding actions", () => {
     });
   });
 
+  it("runs the existing-tenant notification-template repair and stores its counts", async () => {
+    apiMocks.apiFetchDataParsed
+      .mockResolvedValueOnce({
+        examined: 3,
+        skipped: 1,
+        ensured: 2,
+        failed: 1,
+        noRecord: 1,
+        results: [],
+      })
+      .mockResolvedValueOnce({ tenants: [] });
+    const { writes, setState } = harness();
+
+    await platformActions.repairPlatformNotificationTemplates({}, setState);
+
+    expect(apiMocks.apiFetchDataParsed.mock.calls[0]?.[0]).toBe(
+      "/api/platform/tenants/notification-templates/repair",
+    );
+    expect(apiMocks.apiFetchDataParsed.mock.calls[0]?.[2]).toEqual({ method: "POST" });
+    expect(writes.get(ADMIN_STATE.platform.notice)).toEqual({
+      kind: "notificationTemplatesRepaired",
+      examined: 3,
+      skipped: 1,
+      ensured: 2,
+      failed: 1,
+      noRecord: 1,
+    });
+  });
+
   it("refreshes the onboarding result from the provisioning record", async () => {
     apiMocks.apiFetchDataParsed.mockResolvedValue({
       ...PROVISIONING_RECORD,

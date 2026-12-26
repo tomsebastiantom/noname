@@ -426,6 +426,10 @@ importers:
         version: 7.0.2
 
   packages/fixtures:
+    dependencies:
+      '@noname/notification-defaults':
+        specifier: workspace:*
+        version: link:../notification-defaults
     devDependencies:
       typescript:
         specifier: ^7.0.0
@@ -454,6 +458,16 @@ importers:
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared
+    devDependencies:
+      typescript:
+        specifier: ^7.0.0
+        version: 7.0.2
+
+  packages/notification-defaults:
+    dependencies:
+      '@noname/documents':
+        specifier: workspace:*
+        version: link:../documents
     devDependencies:
       typescript:
         specifier: ^7.0.0
@@ -488,6 +502,9 @@ importers:
       '@noname/layout-defaults':
         specifier: workspace:*
         version: link:../layout-defaults
+      '@noname/notification-defaults':
+        specifier: workspace:*
+        version: link:../notification-defaults
       '@noname/server':
         specifier: workspace:*
         version: link:../server
@@ -573,6 +590,9 @@ importers:
       '@noname/layout-defaults':
         specifier: workspace:*
         version: link:../layout-defaults
+      '@noname/notification-defaults':
+        specifier: workspace:*
+        version: link:../notification-defaults
       '@noname/retry':
         specifier: workspace:*
         version: link:../retry

@@ -203,6 +203,34 @@ describe("lifecycle route descriptors", () => {
     expect(teamRouteTable.invite.response.safeParse({}).success).toBe(false);
   });
 
+  it("carries a typed warning when the welcome notification could not be queued", () => {
+    expect(
+      teamRouteTable.invite.response.parse({
+        userId: "user-1",
+        warnings: [
+          {
+            code: "WELCOME_TEMPLATE_MISSING",
+            message: "No published welcome template",
+          },
+        ],
+      }),
+    ).toEqual({
+      userId: "user-1",
+      warnings: [
+        {
+          code: "WELCOME_TEMPLATE_MISSING",
+          message: "No published welcome template",
+        },
+      ],
+    });
+    expect(
+      teamRouteTable.invite.response.safeParse({
+        userId: "user-1",
+        warnings: [{ code: "SOMETHING_ELSE", message: "x" }],
+      }).success,
+    ).toBe(false);
+  });
+
   it("describes the self-service profile path under /me, beside the manager route", () => {
     // Two authorities, two descriptors: `updateProfile` is the admin/access-manager target, `updateOwnProfile` is the
     // verified caller editing themselves (no user segment — the server derives it from the session).

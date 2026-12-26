@@ -9,6 +9,7 @@ import { normalizeEmail, normalizePhone } from "../contacts";
 import type { DeliveryPlan } from "../delivery/types";
 import type { DigestItem } from "../digest";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "../email-template";
+import { NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY } from "../errors";
 import type { FatigueCap } from "../fatigue";
 import { overridesInObserve, readGateMode } from "../gate-mode";
 import { loadUserPreferences } from "../outbound";
@@ -57,7 +58,7 @@ export type NotifyDeps = {
   /** The clock, injected so quiet hours and `delayMs` are testable; production omits it. */
   now?: () => Date;
   storage: NotificationsStorage;
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-001 §4.1 — absent means the gate is off (feature flag until backfill lands). */
   contacts?: CommsContactStorage;
@@ -92,7 +93,7 @@ export function createNotifyModule(deps: NotifyDeps) {
         input.locale ?? "en-US",
       );
       if (!template) {
-        throw new NotFoundError("Notification template", templateId);
+        throw new NotFoundError(NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY, templateId);
       }
 
       const preferences = input.userId

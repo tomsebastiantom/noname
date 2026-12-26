@@ -32,41 +32,6 @@ export const editorPrefsContentType = {
   ],
 };
 
-export const notificationEmailContentType = {
-  fields: [
-    {
-      key: "template_key",
-      type: "text",
-      required: true,
-      isLocalizable: false,
-      label: "Template key",
-    },
-    { key: "subject", type: "text", required: true, isLocalizable: false, label: "Email subject" },
-    {
-      key: "spec",
-      type: "json",
-      required: true,
-      isLocalizable: false,
-      label: "Email layout (json-render spec)",
-    },
-    {
-      key: "category",
-      type: "enum",
-      required: false,
-      isLocalizable: false,
-      label: "Preference category",
-      options: ["transactional", "operational", "marketing"],
-    },
-    {
-      key: "channels",
-      type: "json",
-      required: false,
-      isLocalizable: false,
-      label: "Per-channel content (in-app, push and SMS copy and deep links)",
-    },
-  ],
-};
-
 export const authProviderContentType = {
   fields: [
     { key: "name", type: "text", required: true, isLocalizable: false, label: "Display name" },

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { ConflictError } from "../../kernel/errors/domain-error";
+import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import type { NotifyInput, SendEmailResult } from "../notifications/ports";
 import { createIdentityService } from "./identity-service";
 
@@ -246,5 +246,59 @@ describe("inviteTeamUser: role, set-password link, branded mail and unchanged we
       "[auth.inviteTeamUser] set-password link or mail failed; ACTIVE account and role kept:",
       "Error",
     );
+  });
+
+  it("reports a missing welcome template as a typed warning and still sends set-password", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notify = vi.fn<NotifyFn>(async () => {
+      throw new NotFoundError("Notification template", "welcome");
+    });
+    const { identity, issue, send } = service({ notify });
+
+    const result = await identity.inviteTeamUser("org-1", {
+      email: "new@example.com",
+      role: "editor",
+    });
+
+    expect(result).toEqual({
+      userId: "user-new-1",
+      warnings: [
+        {
+          code: "WELCOME_TEMPLATE_MISSING",
+          message: expect.stringContaining("no published welcome notification template"),
+        },
+      ],
+    });
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      "[auth.inviteTeamUser] welcome notification not queued (WELCOME_TEMPLATE_MISSING):",
+      "NotFoundError: Notification template not found: welcome",
+    );
+  });
+
+  it("reports any other welcome enqueue failure as a typed warning, not a silent catch", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notify = vi.fn<NotifyFn>(async () => {
+      throw new Error("queue down");
+    });
+    const { identity, issue, send } = service({ notify });
+
+    const result = await identity.inviteTeamUser("org-1", {
+      email: "new@example.com",
+      role: "editor",
+    });
+
+    expect(result).toEqual({
+      userId: "user-new-1",
+      warnings: [
+        {
+          code: "WELCOME_NOTIFICATION_FAILED",
+          message: "The welcome email was not queued; set-password delivery is unaffected.",
+        },
+      ],
+    });
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

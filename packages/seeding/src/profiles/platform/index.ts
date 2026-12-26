@@ -11,6 +11,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signHmacIdentity } from "@noname/auth";
 import { NOTIFICATION_TRIGGERS } from "@noname/fixtures/notifications";
+import {
+  NOTIFICATION_EMAIL_CONTENT_TYPE,
+  notificationEmailContentType,
+} from "@noname/notification-defaults";
 import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
@@ -24,11 +28,7 @@ import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
 import type { SeedContext } from "../../index";
 import { schemaDrifted } from "../../schema-digest";
 import { upsertPublished } from "../../upsert-published";
-import {
-  authProviderContentType,
-  editorPrefsContentType,
-  notificationEmailContentType,
-} from "./demo-content-types";
+import { authProviderContentType, editorPrefsContentType } from "./demo-content-types";
 import { demoSpec } from "./demo-spec";
 import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
@@ -349,7 +349,7 @@ async function runPlatformSeed(context: SeedContext) {
 async function ensureNotificationEmailContentType(): Promise<void> {
   await ensure<{ name: string }>({
     label: "content type",
-    key: "notification_email",
+    key: NOTIFICATION_EMAIL_CONTENT_TYPE,
     list: async () => {
       const { data } = await api<{ data: ContentTypeListData }>(
         "GET",
@@ -362,17 +362,17 @@ async function ensureNotificationEmailContentType(): Promise<void> {
     needsUpdate: async () => {
       const { data: typeDef } = await api<{
         data: { schema: typeof notificationEmailContentType };
-      }>("GET", "/api/documents/content-types/notification_email");
+      }>("GET", `/api/documents/content-types/${NOTIFICATION_EMAIL_CONTENT_TYPE}`);
       return schemaDrifted(typeDef.schema, notificationEmailContentType);
     },
     create: async () => {
       await api("POST", "/api/documents/content-types", {
-        name: "notification_email",
+        name: NOTIFICATION_EMAIL_CONTENT_TYPE,
         schema: notificationEmailContentType,
       });
     },
     update: async () => {
-      await api("PUT", "/api/documents/content-types/notification_email", {
+      await api("PUT", `/api/documents/content-types/${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
         schema: notificationEmailContentType,
       });
     },
@@ -385,23 +385,23 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
   for (const template of templates) {
     // SEED-05: one procedure per template, its own matcher (the key lives inside `data` for content entries).
     const result = await upsertPublished<ContentEntryRow>(api, {
-      listPath: "/api/documents/notification_email",
+      listPath: `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}`,
       listPage: true,
       match: (entry) =>
         String(entry.data.template_key ?? "")
           .trim()
           .toLowerCase() === template.template_key,
-      createPath: "/api/documents/notification_email",
+      createPath: `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}`,
       createBody: template,
-      updatePath: (id) => `/api/documents/notification_email/${id}`,
+      updatePath: (id) => `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}/${id}`,
       updateBody: template,
-      publishPath: (id) => `/api/documents/notification_email/${id}/publish`,
+      publishPath: (id) => `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}/${id}/publish`,
       publishBody: (row) => ({ locales: ["en-US"], expectedRevision: row.revision }),
       alwaysPublish: true,
-      label: `notification_email/${template.template_key}`,
+      label: `${NOTIFICATION_EMAIL_CONTENT_TYPE}/${template.template_key}`,
     });
     console.log(
-      `notification_email/${template.template_key} ${result.created ? "created and published" : result.published ? "updated" : "already published"}.`,
+      `${NOTIFICATION_EMAIL_CONTENT_TYPE}/${template.template_key} ${result.created ? "created and published" : result.published ? "updated" : "already published"}.`,
     );
   }
 }

@@ -8,6 +8,10 @@ import {
   ValidationError,
 } from "../../../kernel/errors/domain-error";
 import type {
+  NotificationTemplateDefaultsReport,
+  NotificationTemplatesEnsurerPort,
+} from "./notification-templates";
+import type {
   CreateProvisioningInput,
   ProvisioningRecord,
   ProvisioningService,
@@ -75,7 +79,15 @@ export type ProvisionerPort = {
 export type DirectoryPort = {
   /** Moves the tenant out of the promotable set. */
   setStatus(orgId: string, status: "offboarding"): Promise<void>;
-  list(): Promise<Array<{ orgId: string; slug: string }>>;
+  /** One directory page, ordered by slug; the store defaults to 500 rows when paging is omitted. */
+  list(filter?: { limit?: number; offset?: number }): Promise<
+    Array<{
+      orgId: string;
+      slug: string;
+      status?: string;
+      isPlatform?: boolean;
+    }>
+  >;
   /** Ensures the inventory row exists and sets its provisioning state. */
   upsert(input: {
     orgId: string;
@@ -83,6 +95,38 @@ export type DirectoryPort = {
     provisioningState: "in_progress" | "ready";
   }): Promise<void>;
 };
+
+/**
+ * Walk every directory tenant in stable pages. `TenantDirectoryStore.list` defaults to 500 rows and
+ * has no implicit continuation; a repair/backfill that calls it once silently skips every later tenant.
+ * `ORDER BY slug` is stable while the directory is unchanged; a tenant inserted or removed during the
+ * walk can shift offsets, so callers must be idempotent and rerunnable (repair/backfill are).
+ */
+export async function listAllTenants(
+  directory: Pick<DirectoryPort, "list">,
+  pageSize = 500,
+): Promise<
+  Array<{
+    orgId: string;
+    slug: string;
+    status?: string;
+    isPlatform?: boolean;
+  }>
+> {
+  const all: Array<{
+    orgId: string;
+    slug: string;
+    status?: string;
+    isPlatform?: boolean;
+  }> = [];
+  let offset = 0;
+  for (;;) {
+    const page = await directory.list({ limit: pageSize, offset });
+    all.push(...page);
+    if (page.length < pageSize) return all;
+    offset += page.length;
+  }
+}
 
 /**
  * Result of materializing the tenant-owned catalogue keys for an org.
@@ -176,6 +220,12 @@ export function createTenantProvisioningService(
    * reach ready: a new tenant must never become servable without an explicit default.
    */
   initializeSiteLocale?: SiteLocaleInitializerPort,
+  /**
+   * Ensures the shared `notification_email` content type and published `welcome` template (D-034).
+   * Runs after `site_locale` because publishing selects the tenant's enabled locales. Without it the
+   * step is recorded `unknown` (legacy/test compositions); the production composition requires it.
+   */
+  ensureNotificationTemplates?: NotificationTemplatesEnsurerPort,
 ): ProvisioningService {
   /**
    * Write step keys into the record without touching the ones this call does not name.
@@ -293,7 +343,7 @@ export function createTenantProvisioningService(
     },
 
     async backfill() {
-      const tenants = await directory.list();
+      const tenants = await listAllTenants(directory);
       let created = 0;
       for (const tenant of tenants) {
         if (await store.get(tenant.orgId)) continue;
@@ -312,6 +362,7 @@ export function createTenantProvisioningService(
           directory: { status: "done", at: now() },
           eval_account: { status: "unknown" },
           site_locale: { status: "unknown" },
+          notification_templates: { status: "unknown" },
         });
         await store.update(tenant.orgId, {
           state: "ready",
@@ -502,23 +553,32 @@ export function createTenantProvisioningService(
     // Only tenant-owned keys are materialized (`home`). Product keys — admin shell/panels, login,
     // no_access — resolve from the shared core and are never written into a new org.
     if (ensureLayouts) {
+      let layoutReport: LayoutDefaultsResult | undefined;
       try {
         const report = await ensureLayouts(orgId);
+        layoutReport = report;
         const problem = report.missing.length > 0 || report.conflicts.length > 0;
         const error = problem
           ? `layout defaults incomplete: missing=[${report.missing.join(", ")}] conflicts=[${report.conflicts
               .map((conflict) => `${conflict.key}:${conflict.status}`)
               .join(", ")}]`
           : undefined;
-        await mergeSteps(record, {
-          layouts: { status: problem ? "failed" : "done", at: now(), error, detail: report },
-        });
         if (problem) throw new Error(error);
+        await mergeSteps(record, {
+          layouts: { status: "done", at: now(), detail: report },
+        });
       } catch (cause) {
         const message = describeError(cause);
         await failRun(
           record,
-          { layouts: { status: "failed", error: message, at: now() } },
+          {
+            layouts: {
+              status: "failed",
+              error: message,
+              at: now(),
+              ...(layoutReport ? { detail: layoutReport } : {}),
+            },
+          },
           message,
         );
         throw cause;
@@ -561,6 +621,47 @@ export function createTenantProvisioningService(
         message,
       );
       throw cause;
+    }
+
+    // Step: notification template defaults ----------------------------------
+    // After site_locale: publishing a template selects the tenant's enabled locales (the explicit
+    // default written above), and a fresh tenant must have a published welcome before it is ready.
+    // The ensurer is ensure-only: an existing published/edited welcome is never overwritten.
+    if (ensureNotificationTemplates) {
+      let templateReport: NotificationTemplateDefaultsReport | undefined;
+      try {
+        const report = await ensureNotificationTemplates(orgId);
+        templateReport = report;
+        const problem = report.missing.length > 0 || report.conflicts.length > 0;
+        const error = problem
+          ? `notification templates incomplete: missing=[${report.missing.join(", ")}] conflicts=[${report.conflicts.join(", ")}]`
+          : undefined;
+        if (problem) throw new Error(error);
+        await mergeSteps(record, {
+          notification_templates: {
+            status: "done",
+            at: now(),
+            detail: report,
+          },
+        });
+      } catch (cause) {
+        const message = describeError(cause);
+        await failRun(
+          record,
+          {
+            notification_templates: {
+              status: "failed",
+              error: message,
+              at: now(),
+              ...(templateReport ? { detail: templateReport } : {}),
+            },
+          },
+          message,
+        );
+        throw cause;
+      }
+    } else {
+      await mergeSteps(record, { notification_templates: { status: "unknown" } });
     }
 
     // Step: done ------------------------------------------------------------

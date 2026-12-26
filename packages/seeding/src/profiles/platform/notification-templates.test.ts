@@ -2,8 +2,11 @@ import {
   agentReviewRequestedEmailSpec,
   NOTIFICATION_TRIGGERS,
 } from "@noname/fixtures/notifications";
+import {
+  notificationEmailContentType,
+  welcomeNotificationTemplate,
+} from "@noname/notification-defaults";
 import { describe, expect, it } from "vitest";
-import { notificationEmailContentType } from "./demo-content-types";
 import { notificationEmailTemplateSeeds } from "./notification-email-templates";
 
 /**
@@ -49,5 +52,25 @@ describe("agent review notification seeds", () => {
     for (const variable of ["name", "requester", "runTitle", "draftCount", "draftKinds", "note"]) {
       expect(spec).toContain(`/${variable}`);
     }
+  });
+});
+
+describe("notification defaults shared with tenant provisioning", () => {
+  it("seeds the same welcome template the server provisions for a fresh tenant", () => {
+    const welcome = notificationEmailTemplateSeeds.find(
+      (template) => template.template_key === welcomeNotificationTemplate.template_key,
+    );
+    expect(welcome).toEqual(welcomeNotificationTemplate);
+    // The demo seed still publishes all five templates; only the welcome definition moved to the
+    // runtime defaults package.
+    expect(notificationEmailTemplateSeeds.map((template) => template.template_key).sort()).toEqual(
+      [
+        "agent-review-requested",
+        "agent-task-complete",
+        "form-confirmation",
+        "form-submitted",
+        "welcome",
+      ].sort(),
+    );
   });
 });

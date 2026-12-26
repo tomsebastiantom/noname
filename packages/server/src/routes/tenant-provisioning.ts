@@ -1,6 +1,11 @@
+import { sql } from "drizzle-orm";
 import type { createPlatformAccessDomain } from "../domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "../domains/auth/platform-access/actions";
 import type { SetPasswordLinks } from "../domains/auth/set-password-link";
+import type { createDocumentsDomain } from "../domains/documents";
+import { createPostgresDocumentStorage } from "../domains/documents/adapters/postgres";
+import { createDocumentsService } from "../domains/documents/service";
+import { ensureLayoutDefaults } from "../domains/documents/services/layout-defaults";
 import type { EvidenceService } from "../domains/evidence/ports";
 import type { TenantDirectoryStore } from "../domains/tenant-registry/ports";
 import {
@@ -9,12 +14,56 @@ import {
 } from "../domains/tenant-registry/provisioning";
 import { createTenantProvisioningStore } from "../domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "../domains/tenant-registry/provisioning/adapters/zitadel";
+import {
+  createNotificationTemplatesEnsurer,
+  NOTIFICATION_TEMPLATES_LOCK_NAMESPACE,
+  type NotificationTemplatesEnsurerPort,
+} from "../domains/tenant-registry/provisioning/notification-templates";
 import type { ProvisioningInviteMailer } from "../domains/tenant-registry/provisioning/ports";
 import type { Database } from "../drizzle";
 import type { SiteLocaleSettingsService } from "../kernel/documents/ports";
 import { NotFoundError } from "../kernel/errors/domain-error";
+import type { CursorCodec } from "../kernel/http/pagination";
 
 type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
+
+/**
+ * Builds the notification-template ensurer over a transaction that holds the per-org advisory
+ * lock. The content services are instantiated on the same transaction connection, so pool=1 does
+ * not deadlock (auth `createOrgLock` precedent).
+ */
+export function createNotificationTemplatesEnsurerForDb(
+  db: Database,
+  options: { cursorCodec?: CursorCodec } = {},
+): NotificationTemplatesEnsurerPort {
+  return createNotificationTemplatesEnsurer((orgId, work) =>
+    db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${NOTIFICATION_TEMPLATES_LOCK_NAMESPACE}), hashtext(${orgId}))`,
+      );
+      const storage = createPostgresDocumentStorage(tx as unknown as Database);
+      const locked = createDocumentsService(storage, undefined, {
+        ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
+      });
+      return work({ contentTypes: locked.contentTypes, content: locked.content });
+    }),
+  );
+}
+
+/**
+ * The document-backed defaults a provisioned tenant needs: its own `home` layout and the shared
+ * notification content type + published welcome template. Composed here so the bootstrap root only
+ * passes one spread (and does not grow; SRV-C-01).
+ */
+export function createProvisioningDefaults(
+  docs: ReturnType<typeof createDocumentsDomain>,
+  db: Database,
+) {
+  return {
+    ensureLayouts: (orgId: string) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
+    ensureNotificationTemplates: createNotificationTemplatesEnsurerForDb(db),
+  };
+}
 
 /**
  * Composes the tenant provisioning domain: the queue owns the run, so a request only records intent and returns 202.
@@ -39,6 +88,8 @@ export function createTenantProvisioning(options: {
   directoryStore: TenantDirectoryStore;
   /** The locale settings service; the run initializes/verifies the explicit site default through it. */
   siteLocales: SiteLocaleSettingsService;
+  /** Ensures the shared notification content type + published welcome template (D-034). */
+  ensureNotificationTemplates: NonNullable<ProvisioningDeps["ensureNotificationTemplates"]>;
   /** The shared auth `returnCode` issuer + branded Noname mail, built once by the composition root. */
   setPasswordLinks: SetPasswordLinks;
   /** Current site slug at invite time (settings), so a renamed tenant's invite mail uses the live host. */
@@ -57,6 +108,7 @@ export function createTenantProvisioning(options: {
     provisioner: createZitadelProvisioner(),
     // A new org must receive the tenant-owned catalogue keys (`home`) to render a page. Product keys resolve from the shared core.
     ensureLayouts: (orgId) => options.ensureLayouts(orgId),
+    ensureNotificationTemplates: options.ensureNotificationTemplates,
     initializeSiteLocale: createSiteLocaleInitializer(options.siteLocales),
     setPasswordLink: options.setPasswordLinks.issuer,
     inviteMailer,
@@ -93,10 +145,12 @@ export function createTenantProvisioning(options: {
       }
     },
     directory: {
-      list: async () =>
-        (await options.directoryStore.list({ excludePlatform: false })).map((entry) => ({
+      list: async (filter) =>
+        (await options.directoryStore.list({ excludePlatform: false, ...filter })).map((entry) => ({
           orgId: entry.orgId,
           slug: entry.slug,
+          status: entry.status,
+          isPlatform: entry.isPlatform,
         })),
       setStatus: async (orgId, status) => {
         const entry = await options.directoryStore.get(orgId);

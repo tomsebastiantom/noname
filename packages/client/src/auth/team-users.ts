@@ -10,6 +10,8 @@ import {
   type AuthSessionStatusDto,
   authSessionStatusSchema,
   type CursorPage,
+  type InviteTeamUserResponse,
+  inviteTeamUserResponseSchema,
   scopePath,
   scopeRouteTable,
   type TeamUserAccessEntry,
@@ -102,13 +104,17 @@ export async function inviteTeamUser(input: {
   givenName?: string;
   familyName?: string;
   role: StaffRole;
-}): Promise<void> {
+}): Promise<InviteTeamUserResponse> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(teamPath(teamRouteTable.invite, { orgId: storeSlug }), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  return apiFetchDataParsed(
+    teamPath(teamRouteTable.invite, { orgId: storeSlug }),
+    inviteTeamUserResponseSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export async function updateTeamUserRole(userId: string, role: StaffRole): Promise<void> {

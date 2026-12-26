@@ -1,3 +1,5 @@
+import type { InviteWarning } from "@noname/contracts";
+import { WELCOME_NOTIFICATION_TEMPLATE_KEY } from "@noname/notification-defaults";
 import {
   teamRoleAssignments,
   upsertUserProjectRoles,
@@ -31,6 +33,7 @@ import {
   resolveLoginProviders,
 } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
+import { isMissingNotificationTemplateError } from "../notifications/errors";
 import type { NotificationsService } from "../notifications/ports";
 import {
   buildOAuthAuthorizeUrl,
@@ -621,6 +624,7 @@ export function createIdentityService(
       const projectId = zitadelProjectId();
       await upsertUserTeamRole(orgId, projectId, userId, input.role);
 
+      const warnings: InviteWarning[] = [];
       if (notifications) {
         try {
           const fullName = [input.givenName, input.familyName]
@@ -629,14 +633,32 @@ export function createIdentityService(
             .join(" ");
           const name = fullName || input.email.split("@")[0] || "there";
           await notifications.notify(orgId, {
-            trigger: "welcome",
+            trigger: WELCOME_NOTIFICATION_TEMPLATE_KEY,
             to: input.email,
             userId,
             variables: { name, storeName: slug },
-            idempotencyKey: `welcome:${userId}`,
+            idempotencyKey: `${WELCOME_NOTIFICATION_TEMPLATE_KEY}:${userId}`,
           });
         } catch (err) {
-          console.warn("[auth.inviteTeamUser] welcome notification failed:", err);
+          // D-034: a missing welcome template is a provisioning/config outcome, not a silent
+          // notification failure. Report it as a typed warning on the invite result (the account
+          // and its role are already authoritative); every other enqueue failure is likewise named.
+          const templateMissing = isMissingNotificationTemplateError(err);
+          const warning: InviteWarning = templateMissing
+            ? {
+                code: "WELCOME_TEMPLATE_MISSING",
+                message:
+                  "The welcome email was not queued: this tenant has no published welcome notification template. Ask your platform administrator to repair the tenant's notification templates.",
+              }
+            : {
+                code: "WELCOME_NOTIFICATION_FAILED",
+                message: "The welcome email was not queued; set-password delivery is unaffected.",
+              };
+          warnings.push(warning);
+          console.warn(
+            `[auth.inviteTeamUser] welcome notification not queued (${warning.code}):`,
+            err instanceof Error ? `${err.constructor.name}: ${err.message}` : "unknown",
+          );
         }
       }
 
@@ -647,7 +669,7 @@ export function createIdentityService(
         console.warn(
           "[auth.inviteTeamUser] set-password delivery is not configured; invite has no emailed link",
         );
-        return { userId };
+        return { userId, ...(warnings.length > 0 ? { warnings } : {}) };
       }
       try {
         const { url } = await setPasswordLinks.issuer.issue({
@@ -676,7 +698,7 @@ export function createIdentityService(
         );
       }
 
-      return { userId };
+      return { userId, ...(warnings.length > 0 ? { warnings } : {}) };
     },
 
     async updateTeamUserRole(orgId, userId, role) {

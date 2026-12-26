@@ -38,7 +38,7 @@ export interface NotificationsDomainDeps {
   storage: NotificationsStorage;
   secrets: Pick<SecretsService, "resolveCommsCredentials"> &
     Partial<Pick<SecretsService, "resolveCommsProviderChain">>;
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-004: the audience → recipients reverse index, injected by the composition root. */
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;

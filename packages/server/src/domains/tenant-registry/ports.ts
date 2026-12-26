@@ -20,6 +20,7 @@ export type TenantListFilter = {
   status?: TenantStatus;
   excludePlatform?: boolean;
   limit?: number;
+  offset?: number;
 };
 
 export type UpsertTenantInput = {

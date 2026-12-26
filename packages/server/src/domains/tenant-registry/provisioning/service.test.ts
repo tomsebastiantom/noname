@@ -269,6 +269,129 @@ describe("tenant provisioning", () => {
   });
 });
 
+describe("provisioning notification template defaults (D-034)", () => {
+  const report = (overrides: Record<string, unknown> = {}) => ({
+    contentType: "created" as const,
+    welcome: "created" as const,
+    missing: [],
+    conflicts: [],
+    ...overrides,
+  });
+
+  it("ensures notification templates after site_locale and records the step before ready", async () => {
+    const store = memoryStore();
+    const calls: string[] = [];
+    const directory = {
+      ...directoryPort(),
+      upsert: vi.fn(async ({ provisioningState }: { provisioningState: string }) => {
+        calls.push(`directory:${provisioningState}`);
+      }),
+    };
+    const initializer = vi.fn(
+      async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => {
+        calls.push("site_locale");
+        return {
+          defaultLocale: input.defaultLocale ?? "en-US",
+          initialized: input.defaultLocale !== null,
+          slug: input.slug,
+        };
+      },
+    );
+    const ensureNotificationTemplates = vi.fn(async () => {
+      calls.push("notification_templates");
+      return report();
+    });
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      initializer,
+      ensureNotificationTemplates,
+    );
+
+    await store.create(input);
+    const done = await service.run("org-new");
+
+    expect(done.state).toBe("ready");
+    expect(done.steps.notification_templates).toMatchObject({
+      status: "done",
+      detail: report(),
+    });
+    expect(ensureNotificationTemplates).toHaveBeenCalledWith("org-new");
+    expect(calls).toEqual([
+      "directory:in_progress",
+      "site_locale",
+      "notification_templates",
+      "directory:ready",
+    ]);
+  });
+
+  it("fails the run, instead of ready, when the welcome template cannot be ensured", async () => {
+    const store = memoryStore();
+    const directory = directoryPort();
+    const ensureNotificationTemplates = vi.fn(async () =>
+      report({
+        contentType: "present",
+        welcome: "conflict",
+        missing: ["welcome"],
+        conflicts: ["welcome: template is archived"],
+      }),
+    );
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+      ensureNotificationTemplates,
+    );
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow("notification templates incomplete");
+
+    const row = await store.get("org-new");
+    expect(row?.state).toBe("failed");
+    expect(row?.steps.notification_templates).toMatchObject({ status: "failed" });
+    expect(row?.steps.notification_templates?.detail).toEqual(
+      report({
+        contentType: "present",
+        welcome: "conflict",
+        missing: ["welcome"],
+        conflicts: ["welcome: template is archived"],
+      }),
+    );
+    expect(row?.lastError).toContain("welcome");
+    expect(directory.upsert).not.toHaveBeenCalledWith(
+      expect.objectContaining({ provisioningState: "ready" }),
+    );
+  });
+
+  it("marks the notification_templates step unknown when no ensurer is configured", async () => {
+    const store = memoryStore();
+    const directory = directoryPort();
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+    );
+
+    await store.create(input);
+    const done = await service.run("org-new");
+
+    expect(done.state).toBe("ready");
+    expect(done.steps.notification_templates?.status).toBe("unknown");
+  });
+});
+
 /**
  * G3: the run's step writes must be per-key merges, never the snapshot it read.
  *

@@ -207,3 +207,32 @@ describe("every roster mutation reconciles (BUG-ADMIN-1)", () => {
     expect(unconfirmedReconcileOf(failure)).toBe("refreshed");
   });
 });
+
+describe("invite warning surfacing (D-034)", () => {
+  it("parses the typed warnings from the invite response and writes them for the roster page", async () => {
+    stubWire((call) =>
+      call.method === "POST"
+        ? jsonResponse({
+            data: {
+              userId: "user-new-1",
+              warnings: [
+                {
+                  code: "WELCOME_TEMPLATE_MISSING",
+                  message: "The welcome email was not queued: no published welcome template.",
+                },
+              ],
+            },
+          })
+        : jsonResponse({ data: { items: ROSTER, nextCursor: null } }),
+    );
+    const { writes, setState } = recorder();
+
+    await teamActions.inviteTeamUser({ email: "new@example.com", role: "editor" }, setState);
+
+    expect(writes).toContainEqual({ path: ADMIN_STATE.team.inviteWarnings, value: [] });
+    expect(writes).toContainEqual({
+      path: ADMIN_STATE.team.inviteWarnings,
+      value: ["The welcome email was not queued: no published welcome template."],
+    });
+  });
+});

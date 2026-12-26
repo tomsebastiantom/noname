@@ -10,6 +10,7 @@ import type { Admission } from "../admission";
 import type { CommsContactStorage } from "../contacts";
 import type { CommsJobData, CommsLane } from "../delivery/queue";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "../email-template";
+import { NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY } from "../errors";
 import {
   applyMarketingEmailCompliance,
   buildUnsubscribeUrl,
@@ -33,7 +34,7 @@ export type TemplatedEmailDeps = {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
   storage: NotificationsStorage;
   queue: (lane: CommsLane) => Queue<CommsJobData>;
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-001 §4.1 — absent means the gate is off (feature flag until backfill lands). */
   contacts?: CommsContactStorage;
@@ -61,7 +62,7 @@ export function createTemplatedEmailModule(deps: TemplatedEmailDeps) {
         input.locale ?? "en-US",
       );
       if (!template) {
-        throw new NotFoundError("Notification email template", input.templateId);
+        throw new NotFoundError(NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY, input.templateId);
       }
 
       if (input.userId) {

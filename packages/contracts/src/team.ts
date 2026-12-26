@@ -92,6 +92,24 @@ export type TeamAvatarUploadDto = z.infer<typeof teamAvatarUploadSchema>;
 export const teamActionOkSchema = z.object({ ok: z.literal(true) });
 
 /**
+ * A Team invite is identity-complete even when a secondary notification cannot be queued; the response
+ * carries a typed warning instead of hiding the failure in a server log (D-034).
+ */
+export const inviteWarningSchema = z.object({
+  code: z.enum(["WELCOME_TEMPLATE_MISSING", "WELCOME_NOTIFICATION_FAILED"]),
+  message: z.string(),
+});
+
+export type InviteWarning = z.infer<typeof inviteWarningSchema>;
+
+export const inviteTeamUserResponseSchema = z.object({
+  userId: z.string(),
+  warnings: z.array(inviteWarningSchema).optional(),
+});
+
+export type InviteTeamUserResponse = z.infer<typeof inviteTeamUserResponseSchema>;
+
+/**
  * Resetting MFA reports whether a factor was actually removed. A user with no TOTP factor is a success with
  * `removed: false`, not an error: the caller asked for the factor to be gone, and it is.
  */
@@ -116,7 +134,7 @@ export const teamRouteTable = {
     method: "POST",
     path: "/api/auth/:orgId/users/invite",
     // The route returns the created account id, not the full team row (which would need a read-after-write).
-    response: z.object({ userId: z.string() }),
+    response: inviteTeamUserResponseSchema,
   },
   updateRole: {
     method: "PUT",

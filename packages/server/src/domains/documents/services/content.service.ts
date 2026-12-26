@@ -333,6 +333,8 @@ export function createContentService(
       const rows = await storage.listDocuments(orgId, {
         type,
         ...(page?.limit !== undefined ? { limit: page.limit } : {}),
+        ...(page?.offset !== undefined ? { offset: page.offset } : {}),
+        ...(page?.environment !== undefined ? { environment: page.environment } : {}),
       });
       const summaries = await summariesFor(orgId, type, rows);
       return rows.map((row) => {

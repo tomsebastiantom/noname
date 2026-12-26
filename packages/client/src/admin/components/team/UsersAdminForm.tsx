@@ -34,6 +34,8 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.team.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.team.error) as string | null | undefined;
+  const inviteWarnings =
+    (useStateValue(ADMIN_STATE.team.inviteWarnings) as string[] | undefined) ?? [];
   const nextCursor = useStateValue(ADMIN_STATE.team.nextCursor) as string | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
     | Array<string | null>
@@ -162,6 +164,11 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
       {panelNotice ? (
         <Alert>
           <AlertDescription>{panelNotice}</AlertDescription>
+        </Alert>
+      ) : null}
+      {inviteWarnings.length > 0 ? (
+        <Alert>
+          <AlertDescription>{inviteWarnings.join(" ")}</AlertDescription>
         </Alert>
       ) : null}
 

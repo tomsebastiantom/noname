@@ -77,6 +77,34 @@ export const tenantBackfillResultSchema = z.object({
   created: z.number().int().nonnegative(),
 });
 
+/** What the notification-template ensurer did for one tenant. */
+export const notificationTemplateDefaultsReportSchema = z.object({
+  contentType: z.enum(["created", "present"]),
+  welcome: z.enum(["created", "published", "present", "conflict"]),
+  missing: z.array(z.string()),
+  conflicts: z.array(z.string()),
+});
+
+/** One tenant's notification-template repair outcome. */
+export const notificationTemplateRepairResultSchema = z.object({
+  orgId: z.string(),
+  slug: z.string(),
+  ok: z.boolean(),
+  report: notificationTemplateDefaultsReportSchema.optional(),
+  error: z.string().optional(),
+  stepRecorded: z.boolean(),
+});
+
+/** Existing-tenant notification-template repair run (D-034); idempotent by construction. */
+export const notificationTemplateRepairSummarySchema = z.object({
+  examined: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  ensured: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  noRecord: z.number().int().nonnegative(),
+  results: z.array(notificationTemplateRepairResultSchema),
+});
+
 export const rolloutResultSchema = z.object({
   results: z.array(
     z.object({ orgId: z.string(), status: z.string(), reason: z.string().optional() }),
@@ -163,6 +191,11 @@ export const platformRouteTable = {
     method: "POST",
     path: "/api/platform/tenants/backfill",
     response: tenantBackfillResultSchema,
+  },
+  repairNotificationTemplates: {
+    method: "POST",
+    path: "/api/platform/tenants/notification-templates/repair",
+    response: notificationTemplateRepairSummarySchema,
   },
   provisioning: {
     method: "GET",

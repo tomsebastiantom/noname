@@ -1,10 +1,11 @@
 import type { Spec } from "@json-render/core";
 import { renderToHtml, renderToPlainText } from "@json-render/react-email";
 import { parseRichTextFieldValue, renderRichTextForEmail } from "@noname/documents";
+import { NOTIFICATION_EMAIL_CONTENT_TYPE } from "@noname/notification-defaults";
 import { coerceScalarString } from "@noname/shared";
 import type { ContentDocumentService } from "../../kernel/documents/ports";
 
-export const NOTIFICATION_EMAIL_CONTENT_TYPE = "notification_email";
+export { NOTIFICATION_EMAIL_CONTENT_TYPE } from "@noname/notification-defaults";
 
 export type NotificationEmailCategory = "transactional" | "operational" | "marketing";
 
@@ -134,7 +135,7 @@ export function truncateSms(text: string, max = NOTIFICATION_SMS_MAX_CHARS): str
 }
 
 export async function loadPublishedNotificationEmail(
-  content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">,
+  content: Pick<ContentDocumentService, "findById" | "listEntriesPage" | "resolve">,
   orgId: string,
   templateId: string,
   locale = "en-US",
@@ -142,19 +143,42 @@ export async function loadPublishedNotificationEmail(
   const trimmed = templateId.trim();
   if (!trimmed) return null;
 
-  let row = UUID_PATTERN.test(trimmed) ? await content.findById(orgId, trimmed) : null;
+  const usable = (
+    entry: Awaited<ReturnType<ContentDocumentService["findById"]>>,
+  ): entry is NonNullable<typeof entry> =>
+    entry !== null &&
+    entry.type === NOTIFICATION_EMAIL_CONTENT_TYPE &&
+    entry.status === "published" &&
+    entry.environment === "live";
 
-  if (!row || row.type !== NOTIFICATION_EMAIL_CONTENT_TYPE || row.status !== "published") {
-    const entries = await content.findByType(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE);
+  let row = UUID_PATTERN.test(trimmed) ? await content.findById(orgId, trimmed) : null;
+  if (!usable(row)) row = null;
+
+  if (!row) {
+    // The fallback walks the ordered live cursor page to the end (created_at DESC, id ASC): findByType
+    // had no ORDER BY and capped at 200 rows, so a tenant with a large template library could skip or
+    // repeat entries. A preview clone is never eligible even when it shares the key (or its UUID is
+    // supplied explicitly).
     const key = trimmed.toLowerCase();
-    row =
-      entries.find(
-        (entry) =>
-          entry.status === "published" &&
-          String(entry.data.template_key ?? "")
-            .trim()
-            .toLowerCase() === key,
-      ) ?? null;
+    const pageSize = 200;
+    let cursor: string | null = null;
+    while (row === null) {
+      const page = await content.listEntriesPage(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+        limit: pageSize,
+        cursor,
+      });
+      row =
+        page.items.find(
+          (entry) =>
+            entry.environment === "live" &&
+            entry.status === "published" &&
+            String(entry.data.template_key ?? "")
+              .trim()
+              .toLowerCase() === key,
+        ) ?? null;
+      if (row !== null || !page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
   }
 
   if (row?.status !== "published") {

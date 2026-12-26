@@ -1,5 +1,5 @@
 import type { PermissionKey, PlatformRole, StaffRole, VerticalPermissionKey } from "@noname/auth";
-import type { CursorPage, TeamUserAccessEntry } from "@noname/contracts";
+import type { CursorPage, InviteWarning, TeamUserAccessEntry } from "@noname/contracts";
 import type { AuthSubject } from "../../kernel/auth/ports";
 import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
 
@@ -342,7 +342,7 @@ export interface IdentityService {
   inviteTeamUser(
     orgId: string,
     input: { email: string; givenName?: string; familyName?: string; role: string },
-  ): Promise<{ userId: string }>;
+  ): Promise<{ userId: string; warnings?: InviteWarning[] }>;
   /**
    * Set the person's project roles: a platform role, or a role a registered vertical declared (VER-03). The authority check happens in the route's guard; this
    * port only says which key to write.

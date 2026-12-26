@@ -49,7 +49,11 @@ export interface ContentDocumentService {
     data: Record<string, unknown>,
     opts?: ContentContentOpts,
   ): Promise<ContentEntryDTO>;
-  findByType(orgId: string, type: string, page?: { limit?: number }): Promise<ContentEntryDTO[]>;
+  findByType(
+    orgId: string,
+    type: string,
+    page?: { limit?: number; offset?: number; environment?: DocumentEnvironment },
+  ): Promise<ContentEntryDTO[]>;
   /**
    * Standard cursor page over one content type: live full entry rows, `created_at DESC, id ASC`.
    * Internal callers that need every row keep using `findByType`; HTTP list reads use this method.

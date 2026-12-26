@@ -257,6 +257,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   // platform console writes
   createPlatformTenant: WRITE_PLATFORM,
   backfillPlatformTenants: WRITE_PLATFORM,
+  repairPlatformNotificationTemplates: WRITE_PLATFORM,
   invitePlatformTenant: WRITE_PLATFORM,
   ackPlatformTenant: WRITE_PLATFORM,
   promotePlatformTenant: WRITE_PLATFORM,

@@ -35,7 +35,8 @@ export function createTenantDirectoryPostgresStore(
         .from(tenantDirectory)
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(tenantDirectory.slug)
-        .limit(filter.limit ?? 500);
+        .limit(filter.limit ?? 500)
+        .offset(filter.offset ?? 0);
       return rows.map(mapRow);
     },
 
