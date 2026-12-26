@@ -1,11 +1,11 @@
 # lead-admin-ux-research — admin UX research, issue register and AI-native top-bar proposal
 
 **State:** complete — docs-only research set committed; no product code changed
-**Branch / SHA:** main @ `cbc9b455` (research docs) plus the review-fix commit that accompanies
-this ledger update; source-read baseline was `91a362dde598cb97f6096f428301fba6714b4655`
+**Branch / SHA:** main @ `b61611b1` (review-fix commit, pushed; first docs commit `cbc9b455`);
+source-read baseline was `91a362dde598cb97f6096f428301fba6714b4655`
 **Wave:** docs-only UX research (no product code)
 **Owns:** `docs/2026-12-25/ADMIN-UX-*.md`, this ledger
-**Updated:** 2026-12-25T23:20:00-05:00
+**Updated:** 2026-12-25T23:55:00-05:00
 
 ## Done
 
@@ -38,7 +38,8 @@ this ledger update; source-read baseline was `91a362dde598cb97f6096f428301fba671
 
 ## In flight
 
-- Nothing. The docs are ready to commit; no implementation is started.
+- Nothing. The docs set and review fixes are committed and pushed; no implementation is started.
+  This ledger's final status update is the only pending docs commit.
 
 ## Decisions
 
@@ -60,6 +61,7 @@ this ledger update; source-read baseline was `91a362dde598cb97f6096f428301fba671
 | README additions resolve | `node .dsh/scratch/check-admin-ux-readme.mjs` | 0 | 7 new links, 0 errors |
 | Whitespace/conflict check | `git diff --check -- docs/2026-12-25/ADMIN-UX-*.md docs/progress/lead-admin-ux-research.md docs/README-2026-12.md` | 0 | no output |
 | ID coverage | scratch regex comparison over the 7 docs + register | 0 | all 137, register 137, 0 missing/extra |
+| Push | `git push origin main` | 0 | `402fe9be..b61611b1`; HEAD == origin/main at push time |
 | Repo docs site | not run — this set is outside `apps/docs/docs` | n/a | n/a |
 | Code tests / `pnpm verify` / build / live walk | not run — docs only, no code/contracts/seed changed | n/a | n/a |
 
@@ -84,6 +86,9 @@ this ledger update; source-read baseline was `91a362dde598cb97f6096f428301fba671
   by a scratch comparison: 137 in, 137 in the register, 0 missing, 0 extra).
 - Independent review corrected factual overclaims and marked the three accepted-decision
   reopenings; the full corrections list is in the Done section above.
+- Review evidence: `admin-ux-review` returned 11 items; 10 factual/scope corrections were applied,
+  and the one count disagreement ("138") was resolved by re-enumerating the documents: 137 unique
+  IDs (17 P1 + 120 P2/P3).
 
 ## Blockers
 
