@@ -9,6 +9,18 @@
 > (UX-ORDER-01/UX-DOMAIN-01), then P1 authoring/agents/trust waves. Gate `bun run verify`;
 > live DSH-sidebar walk on merged head.
 >
+> **Progress 2026-12-27 01:55:** wave 0 merged — L130 `3d0d34cf` (tag `l130-merged`), L131
+> `9cf77d16` (tag `l131-merged`); L136 `4709239d` (tag `l136-merged`) unblocked the Bun CLI build.
+> Both lanes passed Standards + Spec/DDD + spec-driven-ui review and delta re-review. `bun run
+> verify` on the merged code: exit 0, 9219 pass / 159 skip / 0 fail, 9378 tests / 1239 files.
+> Fresh DB reset 102→0, migrate, platform-accounts, demo, admin-registry (31 panels/42 routes),
+> admin-language (2 packs), demo:commerce; stack on Bun (Wrangler requires `XDG_CONFIG_HOME` in the
+> run scratch because of AppData EPERM). Live wave-0 walk at 600 px:
+> [WALK-ADMIN-UX-WAVE0.md](../2026-12-27/WALK-ADMIN-UX-WAVE0.md); L130 four rows PASS, L131
+> domain PASS, UX-ORDER-01 live dialog still owed (fresh demo has no orders; lane tests cover it).
+> Next: L132 authoring in flight on `lane/L132-admin-ux-authoring`; then L133/L135 concurrently,
+> then L134; remaining P2/P3 groups after P1.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

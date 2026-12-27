@@ -424,3 +424,20 @@ accepted.
 | **UX-GEN-02** | **PASS** — 20 distinct sidebar SVG icons; `seed:admin-registry` backfilled 25/25 nav route icons at revision 4; rail 224 → 64 px persisted across reload/new tab; Settings section collapse persisted by route ids and restored; positive Agents + Integrations badges (`…, 1 needing attention`) shown only when fixture data existed, then removed; zero review count showed no false zero; 375 px Playwright: no horizontal scroll, compact top bar, Open-navigation drawer with 20 links/icons/badges, Ctrl+K/Enter search | admin-shell-rail-collapsed.png, admin-shell-section-collapsed.png, admin-shell-both-badges.png, admin-shell-375-desktop.png, admin-shell-375-drawer.png; `AdminShell.test.tsx`, `AdminNav.test.tsx`, icon/storage/queue tests |
 | **Walk data** | **PASS** — demo tenant initially had 0 inbox/failed-delivery/review rows; temporary DB fixtures (2 inbox, 1 failed delivery, 1 task + 1 review request) proved the positive paths and were then deleted; post-walk DB check confirmed all absent; seed icon backfill of 25 published routes at rev 4 remains intentionally | DB probes recorded in walk doc; cleanup verified |
 | **Residuals** | Queue badges refresh on mount/active route/window focus, not immediately after own-page review/retry; no aria-live for async badge counts (accessible names carry them); notification write-failure UI and sign-out action covered by unit tests, not live-forced; two unrelated 403s from `/api/capabilities/commerce.orders.search` on the dashboard | walk doc |
+
+### Results — admin UX wave 0: shell consolidation + safety dialogs (L130/L131, 2026-12-27)
+
+Rows for [WALK-ADMIN-UX-WAVE0](../2026-12-27/WALK-ADMIN-UX-WAVE0.md); evidence in
+[walk-evidence](../2026-12-27/walk-evidence/). Merged main `4709239d` includes L130 `3d0d34cf`
+(tag `l130-merged`), L131 `9cf77d16` (tag `l131-merged`) and the Bun CLI build unblock L136
+`4709239d`. Fresh reset+seed (102→0 tables, migrations, platform accounts, demo, admin registry
+31 panels/42 routes, admin language 2 packs, commerce) on Bun; `bun run verify` exit 0 (9219 pass /
+159 skip / 0 fail, 1239 files); `bun run build` exit 0 after L136.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **L130 — UX-GEN-05/UX-HOME-03/UX-INT-01/UX-ACCOUNT-01** | **PASS** — navigation-only sidebar; profile owns storefront/sign-out/sign-in; dashboard personal notifications block gone and admin overview contract no longer reads the inbox; Integrations tabs are Email & delivery, Webhooks, External OAuth; My account embeds flat-channel notification preferences and shell bell links there. DSH 600 px + fresh reset/seed | admin-ux-dashboard-no-notifications.png, admin-ux-profile-menu.png, admin-ux-account-notification-prefs.png, admin-ux-integrations-no-inbox-tab.png, admin-ux-notification-settings-link.png |
+| **L131 — UX-DOMAIN-01** | **PASS** — Site domain save now shows current→new URL, old-address-stops warning and focused confirmation; Cancel leaves slug unchanged (DB verified) | admin-ux-site-domain-confirm.png |
+| **L131 — UX-ORDER-01** | **BUILT (walk owed)** — one consequence dialog for cancel/fulfill/refund with amount/items/currency, final state, required cancel reason, zero/invalid refund guard, draft reset and accessible modal; Orders page empty in fresh demo, so the dialog could not be opened live. Lane tests + standards/spec delta review cover it | docs/progress/L131.md; orders-admin.test.tsx |
+| **L136 — Bun build** | **PASS** — `bun run build` exit 0 after keeping CLI dependencies external (fixes bundled playwright-core/chromium-bidi resolution) | build output; packages/cli/package.json |
+| **Residuals** | UX-ORDER-01 live dialog owed until an order exists; full/admin notifications route and notification action URL remain out of scope; fresh reset+seed is a release precondition for old admin_account/admin_integrations panels; Wrangler required `XDG_CONFIG_HOME` in this environment; 600 px DSH walk did not capture browser console | walk doc |
