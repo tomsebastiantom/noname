@@ -38,6 +38,7 @@ import {
   type LlmModelRefreshJobInput,
   type LlmModelRefreshQueuePort,
 } from "../refresh-attempt";
+import { mergeSetupModelRows } from "../setup-models";
 import { usageCursorLiteral } from "../usage";
 
 /**
@@ -377,18 +378,10 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         }
         seen.add(entry.modelId);
       }
-      const models: LlmModelRecord[] = write.models.map((entry) => ({
-        id: nextId("model"),
+      const models = mergeSetupModelRows([], write.models, write.at, {
         providerId: write.provider.id,
-        modelId: entry.modelId,
-        displayName: entry.displayName ?? null,
-        source: "fetched",
-        available: true,
-        lastSeenAt: write.at,
-        metadata: entry.metadata ?? {},
-        createdAt: write.at,
-        updatedAt: write.at,
-      }));
+        newId: () => nextId("model"),
+      }).selected;
       state.providers.set(write.provider.id, { ...write.provider });
       state.credentials.set(write.credential.id, { ...write.credential });
       for (const entry of models) {
@@ -398,6 +391,49 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         provider: { ...write.provider },
         credential: { ...write.credential },
         models: models.map((entry) => ({ ...entry })),
+      };
+    },
+    async insertCredentialSetup(write) {
+      // L119 fake mirrors the Postgres transaction and merge rules: validate first, compute every
+      // row, then commit credential + selected model rows together. A failed lookup/duplicate leaves
+      // no credential and no model change.
+      if (!state.providers.has(write.providerId)) {
+        throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", {
+          providerId: write.providerId,
+        });
+      }
+      if (state.credentials.has(write.credential.id)) {
+        throw llmError("LLM_CREDENTIAL_INVALID", "The LLM credential already exists", {
+          credentialId: write.credential.id,
+        });
+      }
+      const seen = new Set<string>();
+      for (const entry of write.models) {
+        if (seen.has(entry.modelId)) {
+          throw llmError(
+            "LLM_MODEL_NOT_ALLOWED",
+            `Model ${entry.modelId} is already present in this credential setup`,
+            { providerId: write.providerId, modelId: entry.modelId },
+          );
+        }
+        seen.add(entry.modelId);
+      }
+      const existing = [...state.models.values()].filter(
+        (entry) => entry.providerId === write.providerId,
+      );
+      const merged = mergeSetupModelRows(existing, write.models, write.at, {
+        providerId: write.providerId,
+        newId: () => nextId("model"),
+      });
+      state.credentials.set(write.credential.id, { ...write.credential });
+      for (const row of merged.effective) {
+        state.models.set(modelKeyOf(row.providerId, row.modelId), { ...row });
+      }
+      return {
+        credential: { ...write.credential },
+        models: merged.selected
+          .map((entry) => ({ ...entry }))
+          .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
       };
     },
     async updateProvider(id, patch: LlmProviderPatch, at) {

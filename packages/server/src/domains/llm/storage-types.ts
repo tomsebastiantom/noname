@@ -3,6 +3,7 @@ import type {
   LlmFunding,
   LlmLimits,
   LlmModelRef,
+  LlmModelSource,
   LlmProviderKind,
   LlmProviderStatus,
   LlmScope,
@@ -112,13 +113,13 @@ export interface LlmCredentialPatch {
 /**
  * L116: the three rows a guided platform provider setup commits atomically. The service builds
  * the provider and credential records (including the Vault reference) and passes the selected
- * fetched model inputs; the storage adapter assigns model ids and commits all rows in one
+ * fetched/manual model inputs; the storage adapter assigns model ids and commits all rows in one
  * transaction (Postgres `db.transaction`, fake copy-then-commit).
  */
 export interface LlmProviderSetupWrite {
   provider: LlmProviderRecord;
   credential: LlmCredentialRecord;
-  models: readonly FetchedModelInput[];
+  models: readonly LlmSetupModelInput[];
   at: Date;
 }
 
@@ -126,6 +127,32 @@ export interface LlmProviderSetupResult {
   provider: LlmProviderRecord;
   credential: LlmCredentialRecord;
   models: LlmModelRecord[];
+}
+
+/**
+ * L119: an existing-provider credential setup commits one credential and the selected model rows
+ * in one transaction. Fetched rows follow the D-039 merge rules (refresh only existing fetched
+ * rows, never re-enable a disabled row, never touch manual rows); manual rows are inserted only
+ * (an existing row is never flipped or re-enabled). No provider row is written.
+ */
+export interface LlmCredentialSetupWrite {
+  providerId: string;
+  credential: LlmCredentialRecord;
+  models: readonly LlmSetupModelInput[];
+  at: Date;
+}
+
+export interface LlmCredentialSetupResult {
+  credential: LlmCredentialRecord;
+  models: LlmModelRecord[];
+}
+
+/** One model selected in a guided setup. `manual` rows have `lastSeenAt: null`; both are available. */
+export interface LlmSetupModelInput {
+  modelId: string;
+  displayName?: string | null;
+  source: LlmModelSource;
+  metadata?: Record<string, unknown>;
 }
 
 export interface FetchedModelInput {

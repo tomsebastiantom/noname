@@ -119,7 +119,7 @@ function bucketsByKey(buckets: LlmUsageBucket[]): Record<string, LlmUsageBucket>
 describe("platform LLM routes — authorization", () => {
   it("requires a platform operator (401 anonymous, 403 non-operator) on every route", async () => {
     const calls = platformTableCalls();
-    expect(calls).toHaveLength(26);
+    expect(calls).toHaveLength(27);
 
     authState.failureStatus = 401;
     authState.operator = null;
@@ -277,6 +277,14 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     for (const [path, body] of [
       ["/provider-setups:preview", { provider: SETUP_PROVIDER, apiKey: "sk-preview-key-123456" }],
       ["/provider-setups", setupBody()],
+      [
+        "/credential-setups",
+        {
+          providerId: PLATFORM_PROVIDER.id,
+          credential: setupBody().credential,
+          models: [{ modelId: "gpt-a" }],
+        },
+      ],
     ] as const) {
       const res = await call(h, "POST", path, body);
       expect(res.status, path).toBe(403);
@@ -500,6 +508,172 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     expect(res.status).toBe(500);
     expect(h.auditEvents).toEqual([]);
     expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.storage.state.models.size).toBe(4);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+});
+
+describe("platform LLM routes — existing-provider credential setup (L119)", () => {
+  const credentialSetupBody = (
+    overrides: {
+      providerId?: string;
+      credential?: Record<string, unknown>;
+      models?: unknown[];
+    } = {},
+  ) => ({
+    providerId: overrides.providerId ?? PLATFORM_PROVIDER.id,
+    credential: {
+      label: "Added key",
+      apiKey: "sk-credential-setup-123456",
+      trial: false,
+      expiresAt: null,
+      limits: { monthlyTokens: 1000 },
+      defaultModel: { modelId: "gpt-a" },
+      modelAllowlist: [{ modelId: "gpt-a" }, { modelId: "gpt-new" }, { modelId: "gpt-manual" }],
+      ...(overrides.credential ?? {}),
+    },
+    models: overrides.models ?? [
+      { modelId: "gpt-new", displayName: "GPT New" },
+      { modelId: "gpt-manual", displayName: "Manual model", source: "manual" },
+    ],
+  });
+
+  it("commits credential + selected fetched/manual models, returns 201 with credential/models, and audits exactly once", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const res = await call(h, "POST", "/credential-setups", credentialSetupBody());
+    expect(res.status).toBe(201);
+    const raw = await res.text();
+    const data = JSON.parse(raw).data;
+    expect(data).not.toHaveProperty("provider");
+    expect(data.credential).toMatchObject({
+      id: "id-1",
+      providerId: PLATFORM_PROVIDER.id,
+      scope: "platform",
+      orgId: null,
+      label: "Added key",
+      funding: "platform",
+      trial: false,
+      expiresAt: null,
+      limits: { monthlyTokens: 1000 },
+      // Existing catalogue row (not selected) is a valid default; refs expand to the provider id.
+      defaultModel: { providerId: PLATFORM_PROVIDER.id, modelId: "gpt-a" },
+      modelAllowlist: [
+        { providerId: PLATFORM_PROVIDER.id, modelId: "gpt-a" },
+        { providerId: PLATFORM_PROVIDER.id, modelId: "gpt-new" },
+        { providerId: PLATFORM_PROVIDER.id, modelId: "gpt-manual" },
+      ],
+      last4: "3456",
+    });
+    expect(data.models).toEqual([
+      expect.objectContaining({
+        providerId: PLATFORM_PROVIDER.id,
+        modelId: "gpt-manual",
+        displayName: "Manual model",
+        source: "manual",
+        available: true,
+        lastSeenAt: null,
+      }),
+      expect.objectContaining({
+        providerId: PLATFORM_PROVIDER.id,
+        modelId: "gpt-new",
+        displayName: "GPT New",
+        source: "fetched",
+        available: true,
+      }),
+    ]);
+    expect(raw).not.toContain("sk-credential-setup-123456");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
+    expect(h.auditEvents).toEqual([
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.credential_setup.created",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.credential_setup",
+        subjectId: "id-1",
+        metadata: {
+          providerId: PLATFORM_PROVIDER.id,
+          credentialId: "id-1",
+          modelIds: ["gpt-manual", "gpt-new"],
+          modelCount: 2,
+          credentialVerified: true,
+          verificationMethod: "models-endpoint",
+        },
+      }),
+    ]);
+    // No provider row created; credential + two selected rows added to the existing catalogue.
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.has("id-1")).toBe(true);
+    expect(h.storage.state.models.size).toBe(6);
+    expect(h.storage.state.models.get(`${PLATFORM_PROVIDER.id}\u0000gpt-manual`)).toMatchObject({
+      source: "manual",
+      available: true,
+      lastSeenAt: null,
+    });
+    expect(h.entries?.get("noname/platform/llm/id-1")).toEqual({
+      apiKey: "sk-credential-setup-123456",
+    });
+  });
+
+  it("rejects duplicate selected models as 400 and default/allowlist misses before verification, with no audit", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const duplicate = await call(
+      h,
+      "POST",
+      "/credential-setups",
+      credentialSetupBody({ models: [{ modelId: "gpt-new" }, { modelId: "gpt-new" }] }),
+    );
+    expect(duplicate.status).toBe(400);
+    expect((await readJson(duplicate)).code).toBe("VALIDATION_ERROR");
+    const missingDefault = await call(
+      h,
+      "POST",
+      "/credential-setups",
+      credentialSetupBody({ credential: { defaultModel: { modelId: "gpt-missing" } } }),
+    );
+    expect(missingDefault.status).toBe(404);
+    expect((await readJson(missingDefault)).code).toBe("LLM_MODEL_NOT_FOUND");
+    const outsideAllowlist = await call(
+      h,
+      "POST",
+      "/credential-setups",
+      credentialSetupBody({
+        credential: {
+          defaultModel: { modelId: "gpt-a" },
+          modelAllowlist: [{ modelId: "gpt-new" }],
+        },
+      }),
+    );
+    expect(outsideAllowlist.status).toBe(400);
+    expect((await readJson(outsideAllowlist)).code).toBe("LLM_MODEL_NOT_ALLOWED");
+    const orgProvider = await call(
+      h,
+      "POST",
+      "/credential-setups",
+      credentialSetupBody({ providerId: "prov-org" }),
+    );
+    expect(orgProvider.status).toBe(404);
+    expect((await readJson(orgProvider)).code).toBe("LLM_PROVIDER_NOT_FOUND");
+    expect(calls).toEqual([]);
+    expect(h.auditEvents).toEqual([]);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.storage.state.models.size).toBe(4);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("does not audit or leave a Vault secret when the credential setup transaction fails", async () => {
+    const { fetch } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    vi.spyOn(h.storage, "insertCredentialSetup").mockRejectedValueOnce(
+      new Error("injected credential setup transaction failure"),
+    );
+    const res = await call(h, "POST", "/credential-setups", credentialSetupBody());
+    expect(res.status).toBe(500);
+    expect(h.auditEvents).toEqual([]);
     expect(h.storage.state.credentials.size).toBe(0);
     expect(h.storage.state.models.size).toBe(4);
     expect(h.entries?.size ?? 0).toBe(0);

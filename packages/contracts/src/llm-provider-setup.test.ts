@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   LLM_MODEL_IMPORT_MAX,
+  llmPlatformCredentialSetupInputSchema,
+  llmPlatformCredentialSetupSchema,
   llmPlatformProviderSetupInputSchema,
   llmPlatformProviderSetupPreviewInputSchema,
   llmPlatformProviderSetupPreviewSchema,
@@ -40,6 +42,11 @@ describe("L116 platform provider setup contracts", () => {
       method: "POST",
       path: "/api/platform/llm/provider-setups",
       response: llmPlatformProviderSetupSchema,
+    });
+    expect(llmPlatformRouteTable.createCredentialSetup).toMatchObject({
+      method: "POST",
+      path: "/api/platform/llm/credential-setups",
+      response: llmPlatformCredentialSetupSchema,
     });
     // The existing resource actions stay: Add key to an existing provider and manual model add.
     expect(llmPlatformRouteTable.createCredential.path).toBe("/api/platform/llm/credentials");
@@ -113,9 +120,34 @@ describe("L116 platform provider setup contracts", () => {
     expect(parsed.credential.apiKey).toBe(apiKey);
     expect(parsed.credential.defaultModel).toEqual({ modelId: "gpt-a" });
     expect(parsed.models).toEqual([
-      { modelId: "gpt-a", displayName: "GPT A" },
-      { modelId: "gpt-b" },
+      { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
+      { modelId: "gpt-b", source: "fetched" },
     ]);
+  });
+
+  it("defaults setup model source to fetched and accepts manual rows, rejecting other sources", () => {
+    const parsed = llmPlatformProviderSetupInputSchema.parse({
+      ...setup,
+      models: [
+        { modelId: "gpt-manual", displayName: "Manual GPT", source: "manual" },
+        { modelId: "gpt-fetched", source: "fetched" },
+        { modelId: "gpt-default" },
+      ],
+    });
+    expect(parsed.models).toEqual([
+      { modelId: "gpt-manual", displayName: "Manual GPT", source: "manual" },
+      { modelId: "gpt-fetched", source: "fetched" },
+      { modelId: "gpt-default", source: "fetched" },
+    ]);
+    for (const source of ["catalog", "", null, "MANUAL"]) {
+      expect(
+        llmPlatformProviderSetupInputSchema.safeParse({
+          ...setup,
+          models: [{ modelId: "gpt-a", source }],
+        }).success,
+        String(source),
+      ).toBe(false);
+    }
   });
 
   it("rejects duplicate/empty/oversized selected models and cross-provider refs", () => {
@@ -172,5 +204,62 @@ describe("L116 platform provider setup contracts", () => {
       llmPlatformProviderSetupSchema.safeParse({ provider, credential: {}, models: [] }).success,
     ).toBe(false);
     expect(llmPlatformProviderSetupSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("accepts the existing-provider credential setup body with fetched/manual selected rows", () => {
+    const parsed = llmPlatformCredentialSetupInputSchema.parse({
+      providerId: " prov-platform ",
+      credential: setup.credential,
+      models: [
+        { modelId: "gpt-a", displayName: "GPT A" },
+        { modelId: "gpt-manual", displayName: "Manual GPT", source: "manual" },
+      ],
+    });
+    expect(parsed.providerId).toBe("prov-platform");
+    expect(parsed.credential.defaultModel).toEqual({ modelId: "gpt-a" });
+    expect(parsed.models).toEqual([
+      { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
+      { modelId: "gpt-manual", displayName: "Manual GPT", source: "manual" },
+    ]);
+    for (const invalid of [
+      { providerId: "prov-platform", credential: setup.credential, models: [] },
+      {
+        providerId: "prov-platform",
+        credential: setup.credential,
+        models: [{ modelId: "gpt-a" }, { modelId: "gpt-a" }],
+      },
+      {
+        providerId: "prov-platform",
+        credential: setup.credential,
+        models: [{ modelId: "gpt-a", source: "catalog" }],
+      },
+      { credential: setup.credential, models: [{ modelId: "gpt-a" }] },
+      {
+        providerId: "prov-platform",
+        credential: setup.credential,
+        models: [{ modelId: "gpt-a" }],
+        extra: true,
+      },
+      {
+        providerId: "prov-platform",
+        credential: {
+          ...setup.credential,
+          defaultModel: { providerId: "prov-other", modelId: "gpt-a" },
+        },
+        models: [{ modelId: "gpt-a" }],
+      },
+    ]) {
+      expect(
+        llmPlatformCredentialSetupInputSchema.safeParse(invalid).success,
+        JSON.stringify(invalid),
+      ).toBe(false);
+    }
+  });
+
+  it("rejects the credential setup response without the full credential/model DTOs", () => {
+    expect(llmPlatformCredentialSetupSchema.safeParse({ credential: {}, models: [] }).success).toBe(
+      false,
+    );
+    expect(llmPlatformCredentialSetupSchema.safeParse({}).success).toBe(false);
   });
 });
