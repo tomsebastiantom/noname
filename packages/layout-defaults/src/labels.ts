@@ -112,6 +112,16 @@ export const siteDomainLabels = {
   successMessage: "Site address saved.",
   renameMayHaveLanded:
     "The rename may have been saved, but the edge cache could not be refreshed. Check the address and try saving again.",
+  confirmTitle: "Confirm site address",
+  currentAddressLabel: "Current address",
+  newAddressLabel: "New address",
+  noCurrentAddressLabel: "No public address yet",
+  oldAddressStopsServingLabel:
+    "The old address stops serving this site. Links and bookmarks that use it will no longer open the site.",
+  claimAddressNoteLabel: "The site will start serving at this address once you save.",
+  confirmRenameLabel: "Change site address",
+  confirmClaimLabel: "Save site address",
+  confirmDismissLabel: "Cancel",
 };
 
 /** Copy for the locale registry and guided default-locale migration, shared by tenant and platform panels. */
