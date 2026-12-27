@@ -1138,7 +1138,7 @@ export const platformLlmAdminLabels = {
     "This provider already has that model ID. Enable the existing catalogue row or use a different model ID.",
   providerSetupSkipVerificationLabel: "Continue with manual models (key not verified)",
   providerSetupSkipVerificationWarning:
-    "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+    "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
   providerSetupDefaultsHelper:
     "Default model and allowlist are limited to the selected and manual models.",
   providerSetupAddKeyDefaultsHelper:

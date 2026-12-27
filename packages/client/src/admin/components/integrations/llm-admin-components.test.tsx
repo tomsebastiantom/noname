@@ -2601,7 +2601,7 @@ describe("platform LLM console", () => {
     expect(container.textContent).toContain("Continue with manual models (key not verified)");
     await click("Continue with manual models (key not verified)");
     expect(container.textContent).toContain(
-      "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+      "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
     );
     const manualId = container.querySelector(
       "#platform-provider-setup-manual-model-id",
@@ -2703,7 +2703,7 @@ describe("platform LLM console", () => {
     await click("Back");
     expect(container.querySelector("#platform-provider-setup-api-key")).not.toBeNull();
     expect(container.textContent).toContain(
-      "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+      "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
     );
     await click("Next");
     expect(container.querySelector("#platform-provider-setup-manual-model-id")).not.toBeNull();
@@ -2739,7 +2739,7 @@ describe("platform LLM console", () => {
     expect(container.textContent).toContain("Continue with manual models (key not verified)");
     await click("Continue with manual models (key not verified)");
     expect(container.textContent).toContain(
-      "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+      "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
     );
     const manualId = container.querySelector(
       "#platform-provider-setup-manual-model-id",

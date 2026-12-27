@@ -623,7 +623,7 @@
         "providerSetupManualModelDuplicateLabel": "Ce modèle est déjà sélectionné. Utilisez un identifiant de modèle unique.",
         "providerSetupManualModelExistsLabel": "Ce fournisseur possède déjà cet identifiant de modèle. Activez la ligne existante du catalogue ou utilisez un autre identifiant de modèle.",
         "providerSetupSkipVerificationLabel": "Continuer avec des modèles manuels (clé non vérifiée)",
-        "providerSetupSkipVerificationWarning": "La vérification a été ignorée. La clé est enregistrée sans vérification ; testez-la ou actualisez les modèles plus tard pour la vérifier.",
+        "providerSetupSkipVerificationWarning": "La vérification est ignorée. La clé sera enregistrée sans vérification ; testez-la ou actualisez les modèles plus tard pour la vérifier.",
         "providerSetupDefaultsHelper": "Le modèle par défaut et la liste autorisée sont limités aux modèles sélectionnés et manuels.",
         "providerSetupAddKeyDefaultsHelper": "Le modèle par défaut et la liste autorisée sont limités au catalogue disponible de ce fournisseur et aux modèles sélectionnés.",
         "providerSetupSelectAllLabel": "Tout sélectionner",
