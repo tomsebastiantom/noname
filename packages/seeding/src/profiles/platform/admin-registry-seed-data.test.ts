@@ -9,3 +9,11 @@ describe("admin route icon seeds", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("personal notification settings route guard", () => {
+  it("targets the existing account route and does not add /admin/notifications", () => {
+    const paths = ADMIN_ROUTE_SEEDS.map((seed) => seed.path);
+    expect(paths).toContain("/admin/settings/account");
+    expect(paths).not.toContain("/admin/notifications");
+  });
+});

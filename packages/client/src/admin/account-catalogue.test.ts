@@ -87,6 +87,7 @@ describe("account page registration", () => {
     );
     expect(accountPanel?.props).not.toHaveProperty("notificationPreferencesLinkLabel");
     expect(accountPanel?.props).not.toHaveProperty("notificationPreferencesSectionTitle");
+    expect(String(accountPanel?.props?.description)).toContain("notification preferences");
 
     const embedded = Object.values(spec.elements).find(
       (element) => element.type === "AccountNotificationPrefsForm",
@@ -100,13 +101,19 @@ describe("account page registration", () => {
       inboxHref?: string | null;
       title?: string;
       triggersSectionTitle?: string;
-      triggers?: { agentReviewRequested?: { label?: string; helper?: string } };
+      channelEmailLabel?: string;
+      triggerAgentReviewRequestedLabel?: string;
+      triggerAgentReviewRequestedHelper?: string;
     };
     expect(embeddedProps.inboxHref).toBeNull();
     expect(embeddedProps.title).toBe("Notification preferences");
     expect(embeddedProps.triggersSectionTitle).toBe("Agent notifications");
-    expect(embeddedProps.triggers?.agentReviewRequested?.label).toBe("Agent review notifications");
-    expect(embeddedProps.triggers?.agentReviewRequested?.helper).toContain("Email and in-app");
+    expect(embeddedProps.channelEmailLabel).toBe("Email");
+    expect(embeddedProps.triggerAgentReviewRequestedLabel).toBe("Agent review notifications");
+    expect(embeddedProps.triggerAgentReviewRequestedHelper).toContain("Email and in-app");
+    expect(embeddedProps).not.toHaveProperty("channels");
+    expect(embeddedProps).not.toHaveProperty("categories");
+    expect(embeddedProps).not.toHaveProperty("triggers");
   });
 
   it("keeps the storefront preferences form and its own inbox destination", () => {
@@ -123,12 +130,16 @@ describe("account page registration", () => {
     const props = form.props as {
       inboxHref?: string | null;
       triggersSectionTitle?: string;
-      triggers?: { agentReviewRequested?: { label?: string; helper?: string } };
+      triggerAgentReviewRequestedLabel?: string;
+      triggerAgentReviewRequestedHelper?: string;
     };
     expect(props.inboxHref).toBe("/account/notifications");
     expect(props.triggersSectionTitle).toBe("Agent notifications");
-    expect(props.triggers?.agentReviewRequested?.label).toBe("Agent review notifications");
-    expect(props.triggers?.agentReviewRequested?.helper).toContain("Email and in-app");
+    expect(props.triggerAgentReviewRequestedLabel).toBe("Agent review notifications");
+    expect(props.triggerAgentReviewRequestedHelper).toContain("Email and in-app");
+    expect(props).not.toHaveProperty("channels");
+    expect(props).not.toHaveProperty("categories");
+    expect(props).not.toHaveProperty("triggers");
   });
 
   it("mounts two-factor authentication inside the account page and keeps the old URL as an alias", () => {

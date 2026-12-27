@@ -254,7 +254,7 @@
     "admin_panel.admin_account": {
       "accountAdmin": {
         "title": "Mon compte",
-        "description": "Votre identité, votre rôle, vos espaces d'administration, votre langue d'affichage, votre mot de passe et l'authentification à deux facteurs.",
+        "description": "Votre identité, votre rôle, vos espaces d'administration, vos préférences de notification, votre langue d'affichage, votre mot de passe et l'authentification à deux facteurs.",
         "loadingLabel": "Chargement de votre compte…",
         "identitySectionTitle": "Vous",
         "emailLabel": "E-mail",
@@ -313,7 +313,21 @@
         "timezoneSectionTitle": "Fuseau horaire",
         "timezoneLabel": "Votre fuseau horaire",
         "timezoneHelper": "Utilisé pour éviter d'envoyer des messages non urgents au milieu de votre nuit.",
-        "transactionalNote": "Les confirmations de commande et les alertes de sécurité sont toujours envoyées."
+        "transactionalNote": "Les confirmations de commande et les alertes de sécurité sont toujours envoyées.",
+        "channelEmailLabel": "E-mail",
+        "channelEmailHelper": "E-mails non transactionnels pour ce site.",
+        "channelSmsLabel": "SMS",
+        "channelSmsHelper": "Messages texte lorsque le site active les SMS pour une notification.",
+        "channelPushLabel": "Notifications push",
+        "channelPushHelper": "Sur votre téléphone, lorsque l'application est installée.",
+        "channelInAppLabel": "Boîte de réception dans l'application",
+        "channelInAppHelper": "Notifications dans la boîte de réception de votre compte.",
+        "categoryMarketingLabel": "Marketing",
+        "categoryMarketingHelper": "Promotions et infolettres. Désactivé par défaut.",
+        "categoryOperationalLabel": "Mises à jour opérationnelles",
+        "categoryOperationalHelper": "Tâches d'agents, alertes de compte et messages opérationnels du site.",
+        "triggerAgentReviewRequestedLabel": "Notifications de révision d'agents",
+        "triggerAgentReviewRequestedHelper": "E-mails et messages intégrés lorsqu'une personne vous demande de réviser les ébauches d'un agent. Vos choix de canaux et de types de messages ci-dessus s'appliquent toujours ; désactivez cette option pour arrêter les demandes de révision."
       },
       "securityAdmin": {
         "title": "Authentification à deux facteurs",

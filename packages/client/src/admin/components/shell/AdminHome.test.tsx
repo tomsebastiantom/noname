@@ -42,19 +42,6 @@ const OVERVIEW = {
   metrics: [],
   activityState: "unavailable",
   activity: [],
-  notificationsState: "ok",
-  notifications: {
-    unread: 1,
-    items: [
-      {
-        id: "notification-1",
-        title: DUPLICATE_TITLE,
-        body: "A second rendering of the personal feed.",
-        read: false,
-        createdAt: "2026-12-26T16:00:00.000Z",
-      },
-    ],
-  },
   scheduledState: "unavailable",
   scheduled: [],
   backlogState: "unavailable",

@@ -165,7 +165,8 @@ describe("AdminShell responsive navigation", () => {
       (button) => button.textContent?.trim() === "Sign out",
     );
     expect(signOut).toBeDefined();
-    expect(menu?.querySelectorAll('a[href="/admin/settings/account"]').length).toBe(2);
+    expect(menu?.querySelectorAll('a[href="/admin/settings/account"]').length).toBe(1);
+    expect(menu?.textContent).not.toContain("Notification settings");
   });
 
   it("persists the collapsed desktop navigation rail across a remount", () => {

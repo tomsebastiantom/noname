@@ -75,19 +75,6 @@ function makeDeps(overrides: Partial<AdminOverviewDeps> = {}): AdminOverviewDeps
         ],
         nextCursor: null,
       }),
-      listInbox: async () => ({
-        items: [
-          {
-            id: "inbox-1",
-            title: "Order paid",
-            body: "An order was paid.",
-            createdAt: new Date("2026-12-14T11:00:00.000Z"),
-            readAt: null,
-          },
-        ],
-        nextCursor: null,
-      }),
-      countUnreadInbox: async () => 2,
     },
     webhooks: {
       countFailedOutboundDeliveries: async () => 4,
@@ -131,7 +118,7 @@ async function build(
 ) {
   return buildAdminOverview({
     orgId,
-    actor: { userId: "user-1", permissions },
+    actor: { permissions },
     deps,
   });
 }
@@ -208,19 +195,29 @@ describe("buildAdminOverview", () => {
     expect(overview.activity).toHaveLength(8);
     expect(overview.activity[0]?.subjectId).toBe("doc-0");
 
-    expect(overview.notificationsState).toBe("ok");
-    expect(overview.notifications).toEqual({
-      unread: 2,
-      items: [
-        {
-          id: "inbox-1",
-          title: "Order paid",
-          body: "An order was paid.",
-          createdAt: "2026-12-14T11:00:00.000Z",
-          read: false,
-        },
-      ],
+    expect(overview.partialError).toBe(false);
+  });
+
+  it("does not read the personal inbox", async () => {
+    const deps = makeDeps();
+    const listInbox = vi.fn(async () => {
+      throw new Error("inbox list must not be read by the admin overview");
     });
+    const countUnreadInbox = vi.fn(async () => {
+      throw new Error("inbox count must not be read by the admin overview");
+    });
+    const notifications = {
+      ...deps.notifications,
+      listInbox,
+      countUnreadInbox,
+    } as unknown as AdminOverviewDeps["notifications"];
+
+    const overview = await build(ALL_PERMISSIONS, makeDeps({ notifications }));
+
+    expect(listInbox).not.toHaveBeenCalled();
+    expect(countUnreadInbox).not.toHaveBeenCalled();
+    expect(overview).not.toHaveProperty("notifications");
+    expect(overview).not.toHaveProperty("notificationsState");
     expect(overview.partialError).toBe(false);
   });
 
@@ -350,8 +347,7 @@ describe("buildAdminOverview", () => {
     expect(overview.scheduledState).toBe("unavailable");
     expect(overview.backlogState).toBe("unavailable");
     expect(overview.activityState).toBe("unavailable");
-    // The caller's own inbox and the shared status are not domain-gated.
-    expect(overview.notificationsState).toBe("ok");
+    // The shared status is not domain-gated.
     expect(overview.status).not.toBeNull();
   });
 
@@ -505,7 +501,6 @@ describe("buildAdminOverview", () => {
     expect(overview.attentionState).toBe("error");
     expect(overview.attention).toEqual([]);
     expect(overview.partialError).toBe(true);
-    expect(overview.notificationsState).toBe("ok");
     expect(overview.status).not.toBeNull();
   });
 });

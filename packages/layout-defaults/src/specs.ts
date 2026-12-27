@@ -537,7 +537,7 @@ export const adminAccountSpec = adminPanelSpec(
         // "What you can open" is derived at render from the caller's server admin manifest.
         { areaItems: [], areas: {} },
         "My account",
-        "Your identity, role, admin areas, display language, password and two-factor authentication.",
+        "Your identity, role, admin areas, notification preferences, display language, password and two-factor authentication.",
         adminAccountLabels,
       ),
     },

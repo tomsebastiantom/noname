@@ -452,10 +452,13 @@ describe("shipped admin language packs", () => {
     expect(props?.passwordResetUnavailableLabel).toBe(
       "No email on file — ask a store admin to set one.",
     );
+    expect(props?.description).toContain("préférences de notification");
     // Personal notification preferences are translated inside My account now.
     const prefsProps = elements?.accountNotificationPrefs?.props;
     expect(prefsProps?.title).toBe("Préférences de notification");
     expect(prefsProps?.inboxLinkLabel).toBe("Voir la boîte de réception des notifications →");
+    expect(prefsProps?.channelEmailLabel).toBe("E-mail");
+    expect(prefsProps?.triggerAgentReviewRequestedLabel).toBe("Notifications de révision d'agents");
   });
 });
 

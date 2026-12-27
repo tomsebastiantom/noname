@@ -3179,41 +3179,21 @@ export const accountCommunicationPrefsLabels = {
   timezoneLabel: "Your time zone",
   timezoneHelper: "Used to avoid sending non-urgent messages in the middle of your night.",
   transactionalNote: "Order confirmations and security alerts are always delivered.",
-  channels: {
-    email: {
-      label: "Email",
-      helper: "Non-transactional email for this store.",
-    },
-    sms: {
-      label: "SMS",
-      helper: "Text messages when the store enables SMS on a notification.",
-    },
-    push: {
-      label: "Push notifications",
-      helper: "On your phone, when you have installed the app.",
-    },
-    in_app: {
-      label: "In-app inbox",
-      helper: "Notifications in your account inbox.",
-    },
-  },
-  categories: {
-    marketing: {
-      label: "Marketing",
-      helper: "Promotions and newsletters. Off by default.",
-    },
-    operational: {
-      label: "Operational updates",
-      helper: "Agent tasks, account alerts, and store operational messages.",
-    },
-  },
-  triggers: {
-    agentReviewRequested: {
-      label: "Agent review notifications",
-      helper:
-        "Email and in-app messages when someone asks you to review an agent's drafts. Your channel and message-type choices above still apply; turn this off here to stop review requests.",
-    },
-  },
+  channelEmailLabel: "Email",
+  channelEmailHelper: "Non-transactional email for this store.",
+  channelSmsLabel: "SMS",
+  channelSmsHelper: "Text messages when the store enables SMS on a notification.",
+  channelPushLabel: "Push notifications",
+  channelPushHelper: "On your phone, when you have installed the app.",
+  channelInAppLabel: "In-app inbox",
+  channelInAppHelper: "Notifications in your account inbox.",
+  categoryMarketingLabel: "Marketing",
+  categoryMarketingHelper: "Promotions and newsletters. Off by default.",
+  categoryOperationalLabel: "Operational updates",
+  categoryOperationalHelper: "Agent tasks, account alerts, and store operational messages.",
+  triggerAgentReviewRequestedLabel: "Agent review notifications",
+  triggerAgentReviewRequestedHelper:
+    "Email and in-app messages when someone asks you to review an agent's drafts. Your channel and message-type choices above still apply; turn this off here to stop review requests.",
 };
 
 /**

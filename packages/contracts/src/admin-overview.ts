@@ -61,14 +61,6 @@ export const adminOverviewActivityItemSchema = z.object({
   at: z.string(),
 });
 
-export const adminOverviewNotificationItemSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  body: z.string(),
-  createdAt: z.string(),
-  read: z.boolean(),
-});
-
 export const adminOverviewScheduledSendSchema = z.object({
   id: z.string(),
   deliverAt: z.string(),
@@ -101,11 +93,6 @@ export const adminOverviewSchema = z.object({
   metricsState: adminOverviewSectionStateSchema,
   activity: z.array(adminOverviewActivityItemSchema),
   activityState: adminOverviewSectionStateSchema,
-  notifications: z.object({
-    unread: z.number().int().nonnegative(),
-    items: z.array(adminOverviewNotificationItemSchema),
-  }),
-  notificationsState: adminOverviewSectionStateSchema,
   scheduled: z.array(adminOverviewScheduledSendSchema),
   scheduledState: adminOverviewSectionStateSchema,
   backlog: adminOverviewBacklogSchema.nullable(),
@@ -118,7 +105,6 @@ export type AdminOverviewSectionState = z.infer<typeof adminOverviewSectionState
 export type AdminOverviewAttentionItem = z.infer<typeof adminOverviewAttentionItemSchema>;
 export type AdminOverviewMetric = z.infer<typeof adminOverviewMetricSchema>;
 export type AdminOverviewActivityItem = z.infer<typeof adminOverviewActivityItemSchema>;
-export type AdminOverviewNotificationItem = z.infer<typeof adminOverviewNotificationItemSchema>;
 export type AdminOverviewScheduledSend = z.infer<typeof adminOverviewScheduledSendSchema>;
 export type AdminOverviewBacklog = z.infer<typeof adminOverviewBacklogSchema>;
 export type AdminOverviewSetupItem = z.infer<typeof adminOverviewSetupItemSchema>;
