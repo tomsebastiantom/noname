@@ -271,12 +271,15 @@ export function ModelPicker({
   providers,
   selected,
   onChange,
+  selectAllLabel,
 }: {
   labels: ModelOptionLabels;
   models: ReadonlyArray<ModelChoice>;
   providers: ReadonlyArray<{ id: string; name: string }>;
   selected: string[];
   onChange: (next: string[]) => void;
+  /** Optional "select all" checkbox over the currently filtered rows. */
+  selectAllLabel?: string;
 }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -316,6 +319,17 @@ export function ModelPicker({
       checked ? [...new Set([...selected, key])] : selected.filter((entry) => entry !== key),
     );
   };
+  const filteredKeys = filtered.map(({ key }) => key);
+  const allFilteredSelected =
+    filteredKeys.length > 0 && filteredKeys.every((key) => selected.includes(key));
+  const toggleAll = (checked: boolean) => {
+    const next = new Set(selected);
+    for (const key of filteredKeys) {
+      if (checked) next.add(key);
+      else next.delete(key);
+    }
+    onChange([...next]);
+  };
   return (
     <div data-model-picker="" className="space-y-2 rounded-md border p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -335,6 +349,17 @@ export function ModelPicker({
           })}
         </span>
       </div>
+      {selectAllLabel ? (
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={allFilteredSelected}
+            disabled={filteredKeys.length === 0}
+            onChange={(event) => toggleAll(event.target.checked)}
+          />
+          <span>{selectAllLabel}</span>
+        </label>
+      ) : null}
       {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">{labels.modelsEmptyLabel}</p>
       ) : null}
