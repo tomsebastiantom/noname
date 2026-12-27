@@ -901,6 +901,7 @@ describe("platform LLM actions", () => {
         { modelId: "m1", displayName: "Model One", source: "fetched" },
         { modelId: "m2", displayName: "Manual Two", source: "manual" },
       ],
+      verification: "required",
     });
     expect(state[PLATFORM.notice]).toEqual({ kind: "providerSetupCreated" });
     expect(mocks.fetchPlatformOrgPolicy).toHaveBeenCalledWith("org-1");
@@ -947,11 +948,82 @@ describe("platform LLM actions", () => {
         { modelId: "m1", displayName: "Model One", source: "fetched" },
         { modelId: "local-model", source: "manual" },
       ],
+      verification: "required",
     });
     expect(mocks.createPlatformLlmCredential).not.toHaveBeenCalled();
     expect(state[PLATFORM.notice]).toEqual({ kind: "credentialCreated" });
     expect(mocks.fetchPlatformOrgPolicy).toHaveBeenCalledWith("org-1");
     expect(mocks.fetchPlatformOrgEffectivePolicy).toHaveBeenCalledWith("org-1");
+  });
+
+  it("passes an explicit verification skip through both setup actions", async () => {
+    mocks.createPlatformLlmProviderSetup.mockResolvedValueOnce({
+      provider: { id: "prov-skip" },
+      credential: { id: "cred-skip" },
+      models: [],
+    });
+    mocks.createPlatformLlmCredentialSetup.mockResolvedValueOnce({
+      credential: { id: "cred-skip" },
+      models: [],
+    });
+    const { state, setState } = harness();
+    await platformLlmActions.createPlatformLlmProviderSetup(
+      {
+        provider: { name: "Skip provider", kind: "openai_compatible" },
+        credential: {
+          label: "Key",
+          apiKey: "sk-skip-123456",
+          trial: false,
+          defaultModel: { modelId: "m1" },
+          modelAllowlist: null,
+        },
+        models: [{ modelId: "m1", source: "manual" }],
+        verification: "skip",
+      },
+      setState,
+      state,
+    );
+    expect(mocks.createPlatformLlmProviderSetup).toHaveBeenCalledWith({
+      provider: { name: "Skip provider", kind: "openai_compatible" },
+      credential: {
+        label: "Key",
+        apiKey: "sk-skip-123456",
+        trial: false,
+        defaultModel: { modelId: "m1" },
+        modelAllowlist: null,
+      },
+      models: [{ modelId: "m1", source: "manual" }],
+      verification: "skip",
+    });
+    await platformLlmActions.createPlatformLlmCredentialSetup(
+      {
+        providerId: "prov-plat",
+        credential: {
+          label: "Key",
+          apiKey: "sk-skip-123456",
+          trial: false,
+          defaultModel: { modelId: "m1" },
+          modelAllowlist: null,
+        },
+        models: [{ modelId: "m1", source: "manual" }],
+        verification: "skip",
+      },
+      setState,
+      state,
+    );
+    expect(mocks.createPlatformLlmCredentialSetup).toHaveBeenCalledWith({
+      providerId: "prov-plat",
+      credential: {
+        label: "Key",
+        apiKey: "sk-skip-123456",
+        trial: false,
+        defaultModel: { modelId: "m1" },
+        modelAllowlist: null,
+      },
+      models: [{ modelId: "m1", source: "manual" }],
+      verification: "skip",
+    });
+    expect(state[PLATFORM.notice]).toEqual({ kind: "credentialCreated" });
   });
 
   it("propagates a credential setup failure without reporting a success notice", async () => {

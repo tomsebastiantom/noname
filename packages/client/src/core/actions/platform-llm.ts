@@ -397,6 +397,7 @@ export const platformLlmActions = guardedActions({
       },
       credential: setupCredentialFields(input.credential),
       models: setupModelInputs(input.models),
+      ...(input.verification === "skip" ? { verification: "skip" } : {}),
     });
     await createPlatformLlmProviderSetup(body);
     await refreshLoadedAndOrg(setState, state);
@@ -409,6 +410,7 @@ export const platformLlmActions = guardedActions({
       providerId: String(input.providerId ?? "").trim(),
       credential: setupCredentialFields(input.credential),
       models: setupModelInputs(input.models),
+      ...(input.verification === "skip" ? { verification: "skip" } : {}),
     });
     await createPlatformLlmCredentialSetup(body);
     await refreshLoadedAndOrg(setState, state);

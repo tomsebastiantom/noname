@@ -1872,7 +1872,7 @@ describe("platform LLM console", () => {
     );
     const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
     const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add model",
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
     ) as HTMLButtonElement | undefined;
     await act(async () => {
       addManual?.click();
@@ -1955,6 +1955,7 @@ describe("platform LLM console", () => {
         { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
         { modelId: "local-model", displayName: "Local Model", source: "manual" },
       ],
+      verification: "required",
     });
     expect(
       calls.some(
@@ -2399,6 +2400,7 @@ describe("platform LLM console", () => {
         modelAllowlist: null,
       },
       models: [{ modelId: "gpt-a", displayName: "GPT A", source: "manual" }],
+      verification: "required",
     });
     expect(
       calls.some(
@@ -2520,7 +2522,7 @@ describe("platform LLM console", () => {
     );
     const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
     const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add model",
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
     ) as HTMLButtonElement | undefined;
     await act(async () => {
       addManual?.click();
@@ -2555,8 +2557,431 @@ describe("platform LLM console", () => {
         modelAllowlist: null,
       },
       models: [{ modelId: "local-model", displayName: "Local Model", source: "manual" }],
+      verification: "required",
     });
     await waitFor(() => container.textContent?.includes("Platform provider added.") ?? false);
+  });
+
+  it("offers an explicit unverified manual path after a preview failure and saves with verification skip", async () => {
+    const calls = await renderPlatform(
+      { loaded: { providers: [], credentials: [], models: [] } },
+      (call) => {
+        if (
+          call.method === "POST" &&
+          call.url.endsWith("/api/platform/llm/provider-setups:preview")
+        ) {
+          return fail(401, "LLM_CREDENTIAL_REJECTED", "invalid key");
+        }
+        return undefined;
+      },
+    );
+    await click("Add platform provider");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
+      "Offline Provider",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
+      "https://api.offline.example/v1",
+    );
+    await click("Next");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
+      "Offline key",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
+      "sk-offline-123456",
+    );
+    expect(container.textContent).not.toContain("Continue with manual models (key not verified)");
+    await click("Test & fetch models");
+    await waitFor(
+      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: invalid key") ?? false,
+    );
+    expect(container.textContent).toContain("Continue with manual models (key not verified)");
+    await click("Continue with manual models (key not verified)");
+    expect(container.textContent).toContain(
+      "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+    );
+    const manualId = container.querySelector(
+      "#platform-provider-setup-manual-model-id",
+    ) as HTMLInputElement;
+    expect(manualId).not.toBeNull();
+    const wizard = manualId.closest("div.space-y-3.rounded-md.border") as HTMLElement;
+    expect(wizard.querySelector("[data-model-picker]")).toBeNull();
+    await click("Next");
+    expect(container.textContent).toContain("Select or add at least one model.");
+    await setInputValue(manualId, "offline-model");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
+      "Offline Model",
+    );
+    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
+    const addManual = [...manualSection.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      addManual?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    await click("Next");
+    const defaultSelect = container.querySelector(
+      "#platform-provider-setup-default-model",
+    ) as HTMLSelectElement;
+    const offlineOption = [...defaultSelect.options].find((option) =>
+      option.textContent?.includes("Offline Model"),
+    );
+    expect(offlineOption).toBeDefined();
+    await setSelectValue(defaultSelect, offlineOption?.value ?? "");
+    calls.length = 0;
+    await click("Save provider");
+    const setupCall = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
+    );
+    expect(setupCall?.body).toEqual({
+      provider: {
+        name: "Offline Provider",
+        kind: "openai_compatible",
+        baseUrl: "https://api.offline.example/v1",
+      },
+      credential: {
+        label: "Offline key",
+        apiKey: "sk-offline-123456",
+        trial: false,
+        defaultModel: { modelId: "offline-model" },
+        modelAllowlist: null,
+      },
+      models: [{ modelId: "offline-model", displayName: "Offline Model", source: "manual" }],
+      verification: "skip",
+    });
+    expect(
+      calls.some(
+        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
+      ),
+    ).toBe(false);
+    await waitFor(() => container.textContent?.includes("Platform provider added.") ?? false);
+  });
+
+  it("keeps the unverified manual path across Back and closes cleanly on Cancel", async () => {
+    const calls = await renderPlatform(
+      { loaded: { providers: [], credentials: [], models: [] } },
+      (call) => {
+        if (
+          call.method === "POST" &&
+          call.url.endsWith("/api/platform/llm/provider-setups:preview")
+        ) {
+          return fail(401, "LLM_CREDENTIAL_REJECTED", "invalid key");
+        }
+        return undefined;
+      },
+    );
+    await click("Add platform provider");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
+      "Offline Provider",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
+      "https://api.offline.example/v1",
+    );
+    await click("Next");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
+      "Offline key",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
+      "sk-offline-123456",
+    );
+    await click("Test & fetch models");
+    await waitFor(
+      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: invalid key") ?? false,
+    );
+    await click("Continue with manual models (key not verified)");
+    expect(container.querySelector("#platform-provider-setup-manual-model-id")).not.toBeNull();
+    await click("Back");
+    expect(container.querySelector("#platform-provider-setup-api-key")).not.toBeNull();
+    expect(container.textContent).toContain(
+      "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+    );
+    await click("Next");
+    expect(container.querySelector("#platform-provider-setup-manual-model-id")).not.toBeNull();
+    calls.length = 0;
+    await click("Cancel");
+    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  it("adds a key with manual models and verification skip after a preview failure", async () => {
+    const calls = await renderPlatform(undefined, (call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith("/api/platform/llm/provider-setups:preview")
+      ) {
+        return fail(401, "LLM_CREDENTIAL_REJECTED", "invalid key");
+      }
+      return undefined;
+    });
+    await click("Add key", 0);
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
+      "Unverified key",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
+      "sk-unverified-123456",
+    );
+    await click("Test & fetch models");
+    await waitFor(
+      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: invalid key") ?? false,
+    );
+    expect(container.textContent).toContain("Continue with manual models (key not verified)");
+    await click("Continue with manual models (key not verified)");
+    expect(container.textContent).toContain(
+      "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
+    );
+    const manualId = container.querySelector(
+      "#platform-provider-setup-manual-model-id",
+    ) as HTMLInputElement;
+    const wizard = manualId.closest("div.space-y-3.rounded-md.border") as HTMLElement;
+    expect(wizard.querySelector("[data-model-picker]")).toBeNull();
+    await setInputValue(manualId, "offline-key-model");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
+      "Offline Key Model",
+    );
+    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
+    const addManual = [...manualSection.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      addManual?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    await click("Next");
+    const defaultSelect = container.querySelector(
+      "#platform-provider-setup-default-model",
+    ) as HTMLSelectElement;
+    const offlineOption = [...defaultSelect.options].find((option) =>
+      option.textContent?.includes("Offline Key Model"),
+    );
+    expect(offlineOption).toBeDefined();
+    await setSelectValue(defaultSelect, offlineOption?.value ?? "");
+    calls.length = 0;
+    await click("Save key");
+    const setupCall = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credential-setups"),
+    );
+    expect(setupCall?.body).toEqual({
+      providerId: "prov-plat",
+      credential: {
+        label: "Unverified key",
+        apiKey: "sk-unverified-123456",
+        trial: false,
+        defaultModel: { modelId: "offline-key-model" },
+        modelAllowlist: null,
+      },
+      models: [
+        { modelId: "offline-key-model", displayName: "Offline Key Model", source: "manual" },
+      ],
+      verification: "skip",
+    });
+    expect(
+      calls.some(
+        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
+      ),
+    ).toBe(false);
+    await waitFor(() => container.textContent?.includes("Platform API key created.") ?? false);
+  });
+
+  it("rejects a manual model id that matches a selected fetched model", async () => {
+    await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } });
+    await click("Add platform provider");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
+      "Duplicate Provider",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
+      "https://api.duplicate.example/v1",
+    );
+    await click("Next");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
+      "Duplicate key",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
+      "sk-duplicate-123456",
+    );
+    await click("Test & fetch models");
+    await waitFor(
+      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
+    );
+    await click("Next");
+    const wizardPicker = container.querySelector("[data-model-picker]") as HTMLElement;
+    const gptNewRow = [...wizardPicker.querySelectorAll("label")].find((label) =>
+      label.textContent?.includes("GPT New"),
+    );
+    await act(async () => {
+      (gptNewRow?.querySelector("input") as HTMLInputElement | null)?.click();
+    });
+    await settle();
+    const manualId = container.querySelector(
+      "#platform-provider-setup-manual-model-id",
+    ) as HTMLInputElement;
+    await setInputValue(manualId, "gpt-new");
+    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
+    const addManual = [...manualSection.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      addManual?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).toContain(
+      "That model is already selected. Use a unique model ID.",
+    );
+    expect(manualSection.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("rejects a manual model id that exists in the provider catalogue, including a disabled row", async () => {
+    await renderPlatform({
+      loaded: { models: [{ ...PLATFORM_MODEL, available: false }] },
+    });
+    await click("Add key", 0);
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
+      "Existing key",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
+      "sk-existing-123456",
+    );
+    await click("Test & fetch models");
+    await waitFor(
+      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
+    );
+    await click("Next");
+    const manualId = container.querySelector(
+      "#platform-provider-setup-manual-model-id",
+    ) as HTMLInputElement;
+    await setInputValue(manualId, "gpt-a");
+    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
+    const addManual = [...manualSection.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      addManual?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).toContain(
+      "This provider already has that model ID. Enable the existing catalogue row or use a different model ID.",
+    );
+    expect(manualSection.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("prunes default and allowlist when a manual model is removed", async () => {
+    await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } });
+    await click("Add platform provider");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
+      "Prune Provider",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
+      "https://api.prune.example/v1",
+    );
+    await click("Next");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
+      "Prune key",
+    );
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
+      "sk-prune-123456",
+    );
+    await click("Test & fetch models");
+    await waitFor(
+      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
+    );
+    await click("Next");
+    const wizardPicker = container.querySelector("[data-model-picker]") as HTMLElement;
+    const gptARow = [...wizardPicker.querySelectorAll("label")].find((label) =>
+      label.textContent?.includes("GPT A"),
+    );
+    await act(async () => {
+      (gptARow?.querySelector("input") as HTMLInputElement | null)?.click();
+    });
+    await settle();
+    const manualId = container.querySelector(
+      "#platform-provider-setup-manual-model-id",
+    ) as HTMLInputElement;
+    await setInputValue(manualId, "local-model");
+    await setInputValue(
+      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
+      "Local Model",
+    );
+    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
+    const addManual = [...manualSection.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      addManual?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    await click("Next");
+    const defaultSelect = container.querySelector(
+      "#platform-provider-setup-default-model",
+    ) as HTMLSelectElement;
+    const localOption = [...defaultSelect.options].find((option) =>
+      option.textContent?.includes("Local Model"),
+    );
+    await setSelectValue(defaultSelect, localOption?.value ?? "");
+    const restrict = container.querySelector(
+      "#platform-provider-setup-restrict",
+    ) as HTMLInputElement;
+    await act(async () => {
+      restrict.click();
+    });
+    await settle();
+    const allowlistPicker = container.querySelector("[data-model-picker]") as HTMLElement;
+    const allowLocalRow = [...allowlistPicker.querySelectorAll("label")].find((label) =>
+      label.textContent?.includes("Local Model"),
+    );
+    await act(async () => {
+      (allowLocalRow?.querySelector("input") as HTMLInputElement | null)?.click();
+    });
+    await settle();
+    await click("Back");
+    const manualSectionAfter = (
+      container.querySelector("#platform-provider-setup-manual-model-id") as HTMLElement
+    ).closest("div.space-y-2") as HTMLElement;
+    const removeButton = [...manualSectionAfter.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Remove",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      removeButton?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    await click("Next");
+    const defaultSelectAfter = container.querySelector(
+      "#platform-provider-setup-default-model",
+    ) as HTMLSelectElement;
+    expect(defaultSelectAfter.value).toBe("");
+    const optionTextsAfter = [...defaultSelectAfter.options].map(
+      (option) => option.textContent ?? "",
+    );
+    expect(optionTextsAfter.some((text) => text.includes("Local Model"))).toBe(false);
+    const allowlistPickerAfter = container.querySelector("[data-model-picker]") as HTMLElement;
+    expect(allowlistPickerAfter.textContent).not.toContain("Local Model");
+    expect(allowlistPickerAfter.textContent).toContain("0 selected");
   });
 
   it("imports preview-fetched and manual models when adding a key to an existing provider", async () => {
@@ -2616,7 +3041,7 @@ describe("platform LLM console", () => {
     );
     const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
     const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add model",
+      (candidate) => candidate.textContent?.trim() === "Add manual model",
     ) as HTMLButtonElement | undefined;
     await act(async () => {
       addManual?.click();
@@ -2653,6 +3078,7 @@ describe("platform LLM console", () => {
         { modelId: "gpt-new", displayName: "New Fetched", source: "fetched" },
         { modelId: "local-key-model", displayName: "Local Key Model", source: "manual" },
       ],
+      verification: "required",
     });
     expect(
       calls.some(

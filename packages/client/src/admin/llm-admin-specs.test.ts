@@ -241,6 +241,8 @@ describe("LLM admin specs", () => {
       "providerSetupManualModelRemoveLabel",
       "providerSetupManualModelDuplicateLabel",
       "providerSetupManualModelExistsLabel",
+      "providerSetupSkipVerificationLabel",
+      "providerSetupSkipVerificationWarning",
       "providerSetupDefaultsHelper",
       "providerSetupAddKeyDefaultsHelper",
       "providerSetupSelectAllLabel",
@@ -445,6 +447,7 @@ describe("LLM admin specs", () => {
           { modelId: "gpt-a", displayName: "GPT A" },
           { modelId: "local-model", source: "manual" },
         ],
+        verification: "skip",
       }).success,
     ).toBe(true);
     expect(
@@ -474,6 +477,7 @@ describe("LLM admin specs", () => {
           { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
           { modelId: "local-model", source: "manual" },
         ],
+        verification: "skip",
       }).success,
     ).toBe(true);
     expect(

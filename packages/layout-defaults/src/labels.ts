@@ -1131,11 +1131,14 @@ export const platformLlmAdminLabels = {
   providerSetupManualModelTitle: "Manual models",
   providerSetupManualModelHelper:
     "Add a model ID manually when the provider has no listing or the model is missing from the fetch results. Manual models are saved with this setup.",
-  providerSetupManualModelAddLabel: "Add model",
+  providerSetupManualModelAddLabel: "Add manual model",
   providerSetupManualModelRemoveLabel: "Remove",
   providerSetupManualModelDuplicateLabel: "That model is already selected. Use a unique model ID.",
   providerSetupManualModelExistsLabel:
-    "This provider already has that model. Use the existing catalogue row.",
+    "This provider already has that model ID. Enable the existing catalogue row or use a different model ID.",
+  providerSetupSkipVerificationLabel: "Continue with manual models (key not verified)",
+  providerSetupSkipVerificationWarning:
+    "Verification was skipped. The key is saved unverified; test it or refresh models later to verify it.",
   providerSetupDefaultsHelper:
     "Default model and allowlist are limited to the selected and manual models.",
   providerSetupAddKeyDefaultsHelper:

@@ -832,6 +832,8 @@ export const adminComponentSchemas = {
       providerSetupManualModelRemoveLabel: requiredLabel,
       providerSetupManualModelDuplicateLabel: requiredLabel,
       providerSetupManualModelExistsLabel: requiredLabel,
+      providerSetupSkipVerificationLabel: requiredLabel,
+      providerSetupSkipVerificationWarning: requiredLabel,
       providerSetupDefaultsHelper: requiredLabel,
       providerSetupAddKeyDefaultsHelper: requiredLabel,
       providerSetupSelectAllLabel: requiredLabel,

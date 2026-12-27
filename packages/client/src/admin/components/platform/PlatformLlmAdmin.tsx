@@ -397,6 +397,8 @@ function ProviderSetupWizard({
   const [restrict, setRestrict] = useState(false);
   const [allowlistIds, setAllowlistIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [manualOnly, setManualOnly] = useState(false);
   const draftSig = draftProviderSignature(name, kind, baseUrl);
   const previewMatches = isNew
     ? preview?.providerId === null &&
@@ -436,7 +438,7 @@ function ProviderSetupWizard({
     ? providerModelChoices(existingProvider.id, providerCatalogue, freshPreviewModels)
     : [];
   const modelStepChoices = isNew ? fetchedChoices : addKeyChoices;
-  const baseChoiceIds = isNew ? [] : providerCatalogue.map((model) => model.modelId);
+  const baseChoiceIds = isNew || manualOnly ? [] : providerCatalogue.map((model) => model.modelId);
   const selectedPickerChoices = modelStepChoices.filter((choice) =>
     selectedModelIds.includes(choice.modelId),
   );
@@ -448,9 +450,11 @@ function ProviderSetupWizard({
     modelId: row.modelId,
     displayName: row.displayName,
   }));
-  const defaultChoices: ModelChoice[] = isNew
-    ? [...selectedPickerChoices, ...manualChoices]
-    : [...providerCatalogue, ...selectedFetchedChoices, ...manualChoices];
+  const defaultChoices: ModelChoice[] = manualOnly
+    ? manualChoices
+    : isNew
+      ? [...selectedPickerChoices, ...manualChoices]
+      : [...providerCatalogue, ...selectedFetchedChoices, ...manualChoices];
   const allowlistChoices = defaultChoices;
   const modelStepKeys = selectedModelIds.map((modelId) =>
     JSON.stringify([choicesProviderId, modelId]),
@@ -475,6 +479,8 @@ function ProviderSetupWizard({
   const invalidatePreview = () => {
     setPreviewKey(null);
     setPreviewProviderSig(null);
+    setPreviewFailed(false);
+    setManualOnly(false);
     clearModelSelections();
   };
   const updateSelectedModels = (keys: string[]) => {
@@ -546,24 +552,66 @@ function ProviderSetupWizard({
     const keyForPreview = apiKey.trim();
     setPreviewKey(null);
     setPreviewProviderSig(null);
+    setPreviewFailed(false);
+    setManualOnly(false);
     clearModelSelections();
-    void catalog.submit({
-      action: "previewPlatformLlmProviderSetup",
-      params: isNew
-        ? {
-            provider: {
-              name: name.trim(),
-              kind,
-              ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-            },
-            apiKey: keyForPreview,
-          }
-        : { providerId: existingProvider?.id ?? "", apiKey: keyForPreview },
-      onSuccess: () => {
-        setPreviewKey(keyForPreview);
-        if (isNew) setPreviewProviderSig(draftSig);
+    void catalog.run(
+      async () => {
+        try {
+          await catalog.executeAction(
+            "previewPlatformLlmProviderSetup",
+            isNew
+              ? {
+                  provider: {
+                    name: name.trim(),
+                    kind,
+                    ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
+                  },
+                  apiKey: keyForPreview,
+                }
+              : { providerId: existingProvider?.id ?? "", apiKey: keyForPreview },
+          );
+        } catch (error) {
+          setPreviewFailed(true);
+          throw error;
+        }
       },
-    });
+      {
+        onSuccess: () => {
+          setPreviewKey(keyForPreview);
+          if (isNew) setPreviewProviderSig(draftSig);
+        },
+      },
+    );
+  };
+
+  const continueWithManualModels = () => {
+    setFormError(null);
+    if (isNew) {
+      if (!name.trim()) {
+        setFormError(labels.providerSetupProviderNameRequiredLabel);
+        return;
+      }
+      if (kind === "openai_compatible" && !baseUrl.trim()) {
+        setFormError(labels.providerBaseUrlRequiredLabel);
+        return;
+      }
+    }
+    if (!label.trim()) {
+      setFormError(labels.providerSetupKeyLabelRequiredLabel);
+      return;
+    }
+    if (!isValidApiKey(apiKey)) {
+      setFormError(labels.credentialApiKeyInvalidLabel);
+      return;
+    }
+    setPreviewKey(null);
+    setPreviewProviderSig(null);
+    setPreviewFailed(false);
+    setManualOnly(true);
+    clearModelSelections();
+    catalog.clearError();
+    setStep("models");
   };
 
   const goNext = () => {
@@ -589,7 +637,7 @@ function ProviderSetupWizard({
         setFormError(labels.credentialApiKeyInvalidLabel);
         return;
       }
-      if (!previewMatches) {
+      if (!manualOnly && !previewMatches) {
         setFormError(labels.providerSetupPreviewRequiredLabel);
         return;
       }
@@ -597,11 +645,11 @@ function ProviderSetupWizard({
       return;
     }
     if (step === "models") {
-      if (isNew && selectedModelIds.length + manualModels.length === 0) {
+      if ((isNew || manualOnly) && selectedModelIds.length + manualModels.length === 0) {
         setFormError(labels.providerSetupModelsRequiredLabel);
         return;
       }
-      if (!previewMatches) {
+      if (!manualOnly && !previewMatches) {
         setFormError(labels.providerSetupPreviewRequiredLabel);
         return;
       }
@@ -631,6 +679,10 @@ function ProviderSetupWizard({
         return;
       }
     }
+    if (manualOnly && selectedModelIds.length + manualModels.length === 0) {
+      setFormError(labels.providerSetupModelsRequiredLabel);
+      return;
+    }
     if (!label.trim()) {
       setFormError(labels.providerSetupKeyLabelRequiredLabel);
       return;
@@ -639,7 +691,7 @@ function ProviderSetupWizard({
       setFormError(labels.credentialApiKeyInvalidLabel);
       return;
     }
-    if (!previewMatches) {
+    if (!manualOnly && !previewMatches) {
       setFormError(labels.providerSetupPreviewRequiredLabel);
       return;
     }
@@ -683,6 +735,7 @@ function ProviderSetupWizard({
           },
           credential: credentialFields,
           models: setupModels,
+          ...(manualOnly ? { verification: "skip" } : {}),
         },
         onSuccess: onDone,
       });
@@ -696,6 +749,7 @@ function ProviderSetupWizard({
           providerId,
           credential: credentialFields,
           models: setupModels,
+          ...(manualOnly ? { verification: "skip" } : {}),
         },
         onSuccess: onDone,
       });
@@ -749,6 +803,11 @@ function ProviderSetupWizard({
       {mergeCatalogError(catalog.error, formError) ? (
         <Alert variant="destructive">
           <AlertDescription>{mergeCatalogError(catalog.error, formError)}</AlertDescription>
+        </Alert>
+      ) : null}
+      {manualOnly ? (
+        <Alert>
+          <AlertDescription>{labels.providerSetupSkipVerificationWarning}</AlertDescription>
         </Alert>
       ) : null}
       {step === "provider" ? (
@@ -859,14 +918,29 @@ function ProviderSetupWizard({
               </p>
             </div>
           ) : null}
+          {previewFailed && !previewMatches && !manualOnly ? (
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={catalog.pending}
+                onClick={continueWithManualModels}
+              >
+                {labels.providerSetupSkipVerificationLabel}
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {step === "models" ? (
         <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            {isNew ? labels.providerSetupModelsHelper : labels.providerSetupAddKeyModelsHelper}
-          </p>
-          {modelStepChoices.length === 0 ? (
+          {manualOnly ? null : (
+            <p className="text-xs text-muted-foreground">
+              {isNew ? labels.providerSetupModelsHelper : labels.providerSetupAddKeyModelsHelper}
+            </p>
+          )}
+          {manualOnly ? null : modelStepChoices.length === 0 ? (
             <p className="text-sm text-muted-foreground">{labels.providerSetupModelsEmptyLabel}</p>
           ) : (
             <ModelPicker
@@ -945,7 +1019,9 @@ function ProviderSetupWizard({
       {step === "defaults" ? (
         <div className="space-y-4">
           <p className="text-xs text-muted-foreground">
-            {isNew ? labels.providerSetupDefaultsHelper : labels.providerSetupAddKeyDefaultsHelper}
+            {isNew || manualOnly
+              ? labels.providerSetupDefaultsHelper
+              : labels.providerSetupAddKeyDefaultsHelper}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
