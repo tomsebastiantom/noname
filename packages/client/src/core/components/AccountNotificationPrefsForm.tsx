@@ -21,11 +21,6 @@ import { mergeCatalogError, useCatalogSubmit } from "../use-catalog-submit";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
 
-type PrefFieldLabels = {
-  label: string;
-  helper: string;
-};
-
 /**
  * The zone list comes from the runtime, not a baked-in table: it is the same list the server
  * validates against, so the UI cannot offer a value the API rejects.
@@ -45,6 +40,7 @@ function timezoneOptions(current: string): string[] {
 }
 
 type AccountNotificationPrefsLabels = {
+  inboxHref: string | null;
   title: string;
   description: string | null;
   signInRequiredDescription: string;
@@ -61,31 +57,34 @@ type AccountNotificationPrefsLabels = {
   timezoneLabel: string;
   timezoneHelper: string;
   transactionalNote: string;
-  channels: {
-    email: PrefFieldLabels;
-    sms: PrefFieldLabels;
-    push: PrefFieldLabels;
-    in_app: PrefFieldLabels;
-  };
-  categories: {
-    marketing: PrefFieldLabels;
-    operational: PrefFieldLabels;
-  };
-  triggers: {
-    agentReviewRequested: PrefFieldLabels;
-  };
+  channelEmailLabel: string;
+  channelEmailHelper: string;
+  channelSmsLabel: string;
+  channelSmsHelper: string;
+  channelPushLabel: string;
+  channelPushHelper: string;
+  channelInAppLabel: string;
+  channelInAppHelper: string;
+  categoryMarketingLabel: string;
+  categoryMarketingHelper: string;
+  categoryOperationalLabel: string;
+  categoryOperationalHelper: string;
+  triggerAgentReviewRequestedLabel: string;
+  triggerAgentReviewRequestedHelper: string;
 };
 
 function PrefToggle({
   id,
   checked,
   onChange,
-  field,
+  label,
+  helper,
 }: Readonly<{
   id: string;
   checked: boolean;
   onChange: (value: boolean) => void;
-  field: PrefFieldLabels;
+  label: string;
+  helper: string;
 }>) {
   return (
     <div className="flex items-start gap-3 rounded-md border p-3">
@@ -97,8 +96,8 @@ function PrefToggle({
         onChange={(e) => onChange(e.target.checked)}
       />
       <div className="space-y-1">
-        <Label htmlFor={id}>{field.label}</Label>
-        <p className="text-sm text-muted-foreground">{field.helper}</p>
+        <Label htmlFor={id}>{label}</Label>
+        <p className="text-sm text-muted-foreground">{helper}</p>
       </div>
     </div>
   );
@@ -118,20 +117,6 @@ export function AccountNotificationPrefsForm({
   const labels = props;
   const loggedIn = isLoggedIn();
   const { submit, pending, error, success, clearSuccess } = useCatalogSubmit();
-
-  const channelFields = labels.channels ?? {
-    email: { label: "", helper: "" },
-    sms: { label: "", helper: "" },
-    push: { label: "", helper: "" },
-    in_app: { label: "", helper: "" },
-  };
-  const categoryFields = labels.categories ?? {
-    marketing: { label: "", helper: "" },
-    operational: { label: "", helper: "" },
-  };
-  const triggerFields = labels.triggers ?? {
-    agentReviewRequested: { label: "", helper: "" },
-  };
 
   useMountAction("loadNotificationPreferences");
 
@@ -224,25 +209,29 @@ export function AccountNotificationPrefsForm({
                 id="pref-channel-email"
                 checked={channels.email}
                 onChange={(email) => setChannels((prev) => ({ ...prev, email }))}
-                field={channelFields.email}
+                label={labels.channelEmailLabel}
+                helper={labels.channelEmailHelper}
               />
               <PrefToggle
                 id="pref-channel-sms"
                 checked={channels.sms}
                 onChange={(sms) => setChannels((prev) => ({ ...prev, sms }))}
-                field={channelFields.sms}
+                label={labels.channelSmsLabel}
+                helper={labels.channelSmsHelper}
               />
               <PrefToggle
                 id="pref-channel-push"
                 checked={channels.push}
                 onChange={(push) => setChannels((prev) => ({ ...prev, push }))}
-                field={channelFields.push}
+                label={labels.channelPushLabel}
+                helper={labels.channelPushHelper}
               />
               <PrefToggle
                 id="pref-channel-in-app"
                 checked={channels.in_app}
                 onChange={(in_app) => setChannels((prev) => ({ ...prev, in_app }))}
-                field={channelFields.in_app}
+                label={labels.channelInAppLabel}
+                helper={labels.channelInAppHelper}
               />
             </div>
 
@@ -273,13 +262,15 @@ export function AccountNotificationPrefsForm({
                 id="pref-category-marketing"
                 checked={categories.marketing}
                 onChange={(marketing) => setCategories((prev) => ({ ...prev, marketing }))}
-                field={categoryFields.marketing}
+                label={labels.categoryMarketingLabel}
+                helper={labels.categoryMarketingHelper}
               />
               <PrefToggle
                 id="pref-category-operational"
                 checked={categories.operational}
                 onChange={(operational) => setCategories((prev) => ({ ...prev, operational }))}
-                field={categoryFields.operational}
+                label={labels.categoryOperationalLabel}
+                helper={labels.categoryOperationalHelper}
               />
             </div>
 
@@ -294,7 +285,8 @@ export function AccountNotificationPrefsForm({
                     [AGENT_REVIEW_REQUESTED_TRIGGER]: { enabled },
                   }))
                 }
-                field={triggerFields.agentReviewRequested}
+                label={labels.triggerAgentReviewRequestedLabel}
+                helper={labels.triggerAgentReviewRequestedHelper}
               />
             </div>
 
@@ -302,12 +294,14 @@ export function AccountNotificationPrefsForm({
               <Button type="submit" disabled={pending}>
                 {pending ? labels.savingLabel : labels.saveLabel}
               </Button>
-              <a
-                href="/account/notifications"
-                className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-              >
-                {labels.inboxLinkLabel}
-              </a>
+              {labels.inboxHref ? (
+                <a
+                  href={labels.inboxHref}
+                  className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  {labels.inboxLinkLabel}
+                </a>
+              ) : null}
             </div>
           </form>
         ) : null}

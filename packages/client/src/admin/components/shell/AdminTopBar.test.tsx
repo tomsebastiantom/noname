@@ -38,6 +38,21 @@ const SECTIONS = [
   },
 ];
 
+const PLATFORM_SECTIONS = [
+  {
+    label: "Platform",
+    items: [
+      { id: "platform.home", label: "Admin platform console", href: "/admin", icon: "platform" },
+      {
+        id: "platform.account",
+        label: "My account",
+        href: "/admin/platform/account",
+        icon: "account",
+      },
+    ],
+  },
+];
+
 const NOTIFICATIONS: AdminShellNotifications = {
   unread: 2,
   items: [
@@ -77,6 +92,7 @@ const BASE = {
   labels: LABELS,
   productName: "Noname",
   sections: SECTIONS,
+  storefrontHref: "/",
   onOpenNavigation: vi.fn(),
   onToggleSidebar: vi.fn(),
   navigationOpen: false,
@@ -176,7 +192,7 @@ describe("AdminTopBar", () => {
     expect(NOTIFICATIONS.markRead).toHaveBeenCalledWith("notification-1");
   });
 
-  it("opens the profile menu with identity, My account, and sign out", () => {
+  it("opens the profile menu with identity, My account, Open site and sign out", () => {
     render();
     act(() => buttonByLabel("Account menu").click());
     const menu = [...container.querySelectorAll('[role="dialog"]')].find(
@@ -186,12 +202,75 @@ describe("AdminTopBar", () => {
     expect(menu?.textContent).toContain("Ada Lovelace");
     expect(menu?.textContent).toContain("ada@example.com");
     expect(menu?.querySelector('a[href="/admin/settings/account"]')).not.toBeNull();
+    expect(menu?.querySelector('a[href="/"]')?.textContent).toContain("Open site");
+    expect(menu?.querySelectorAll('a[href="/admin/settings/account"]').length).toBe(1);
+    expect(menu?.textContent).not.toContain("Notification settings");
 
     const signOut = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent?.trim() === "Sign out",
     );
     act(() => signOut?.click());
     expect(BASE.onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("points the inbox footer at the in-admin account page and keeps the profile free of duplicate links", () => {
+    render();
+    act(() => buttonByLabel("Notifications, 2 unread").click());
+    const panel = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Notifications",
+    );
+    const settings = [...(panel?.querySelectorAll("a") ?? [])].find(
+      (anchor) => anchor.textContent?.trim() === "Notification settings",
+    );
+    expect(settings?.getAttribute("href")).toBe("/admin/settings/account");
+    expect(container.querySelector('a[href="/account/notifications"]')).toBeNull();
+    expect(panel?.textContent).not.toContain("Open inbox");
+
+    act(() => buttonByLabel("Account menu").click());
+    const menu = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Account menu",
+    );
+    const links = [...(menu?.querySelectorAll('a[href="/admin/settings/account"]') ?? [])];
+    expect(links.map((link) => link.textContent?.trim())).toEqual(["My account"]);
+    expect(menu?.textContent).not.toContain("Notification settings");
+    expect(container.querySelector('a[href="/account/notifications"]')).toBeNull();
+  });
+
+  it("omits Notification settings and Open site on the platform account but keeps My account and sign-out", () => {
+    render({ sections: PLATFORM_SECTIONS });
+    act(() => buttonByLabel("Notifications, 2 unread").click());
+    const panel = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Notifications",
+    );
+    expect(panel?.querySelector('a[href="/admin/platform/account"]')).toBeNull();
+    expect(panel?.textContent).not.toContain("Notification settings");
+
+    act(() => buttonByLabel("Account menu").click());
+    const menu = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Account menu",
+    );
+    expect(menu?.querySelector('a[href="/admin/platform/account"]')?.textContent).toContain(
+      "My account",
+    );
+    expect(menu?.textContent).not.toContain("Open site");
+    expect(menu?.querySelector('a[href="/"]')).toBeNull();
+    expect(menu?.textContent).not.toContain("Notification settings");
+
+    const signOut = [...(menu?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Sign out",
+    );
+    act(() => signOut?.click());
+    expect(BASE.onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps sign-in in the profile menu for a signed-out visitor", () => {
+    render({ signedIn: false });
+    act(() => buttonByLabel("Account menu").click());
+    const menu = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Account menu",
+    );
+    expect(menu?.querySelector('a[href="/login"]')?.textContent).toContain("Sign in");
+    expect(menu?.textContent).not.toContain("Notification settings");
   });
 
   it("names load and write failures separately and retries the failed operation", () => {

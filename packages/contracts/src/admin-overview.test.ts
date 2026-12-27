@@ -21,19 +21,6 @@ const empty = {
     },
   ],
   activityState: "ok",
-  notifications: {
-    unread: 1,
-    items: [
-      {
-        id: "inbox-1",
-        title: "Order paid",
-        body: "An order was paid.",
-        createdAt: "2026-12-14T10:00:00.000Z",
-        read: false,
-      },
-    ],
-  },
-  notificationsState: "ok",
   scheduled: [{ id: "send-1", deliverAt: "2026-12-15T10:00:00.000Z", to: null, trigger: null }],
   scheduledState: "ok",
   backlog: { waiting: 1, due: 0, oldestWaitingAt: null, parkedOnChild: 0 },

@@ -71,7 +71,7 @@ const PROPS = {
   notificationsRetryLabel: "Retry",
   notificationsMarkAllReadLabel: "Mark all read",
   notificationsMarkReadLabel: "Mark as read",
-  notificationsOpenInboxLabel: "Open inbox",
+  notificationsSettingsLabel: "Notification settings",
   searchOpenNotificationsLabel: "Open notifications",
   searchToggleNavigationLabel: "Toggle navigation",
   profileMenuLabel: "Account menu",
@@ -81,7 +81,7 @@ const PROPS = {
   observabilitySectionLabel: "",
   accountSectionLabel: "",
   accountSecurity: "",
-  storefront: "← Site",
+  storefront: "Open site ↗",
   signOut: "Sign out",
   signIn: "Sign in",
 } as never;
@@ -128,6 +128,45 @@ describe("AdminShell responsive navigation", () => {
     expect(topBar?.querySelector('button[aria-label="Account menu"]')).not.toBeNull();
     expect(topBar?.textContent).not.toContain("Access");
     expect(container.querySelector("h2")?.textContent).toBe("Access");
+  });
+
+  it("keeps the sidebar navigation-only and moves storefront and sign-out into the profile menu", () => {
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      sections: [
+        { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
+        {
+          label: "Account",
+          items: [{ id: "account", label: "My account", href: "/admin/settings/account" }],
+        },
+      ],
+    } as never;
+    act(() => {
+      root.render(
+        <AdminShell props={props} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    const sidebar = container.querySelector("aside");
+    expect(sidebar?.querySelector('a[href="/"]')).toBeNull();
+    expect(sidebar?.querySelector('a[href="/login"]')).toBeNull();
+    expect(sidebar?.textContent).not.toContain("Sign out");
+
+    const menuButton = [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Account menu",
+    );
+    act(() => menuButton?.click());
+    const menu = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Account menu",
+    );
+    expect(menu?.querySelector('a[href="/"]')?.textContent).toContain("Open site");
+    const signOut = [...(menu?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Sign out",
+    );
+    expect(signOut).toBeDefined();
+    expect(menu?.querySelectorAll('a[href="/admin/settings/account"]').length).toBe(1);
+    expect(menu?.textContent).not.toContain("Notification settings");
   });
 
   it("persists the collapsed desktop navigation rail across a remount", () => {

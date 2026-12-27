@@ -9,7 +9,7 @@ type AdminTabProps = AdminComponentProps<"AdminTab">;
 const TabContext = createContext<{ active: string; prefix: string } | null>(null);
 
 /**
- * The Integrations page's tab strip. The four tabs are fixed (email, inbox, webhooks, OAuth) and
+ * The Integrations page's tab strip. The three tabs are fixed (email, webhooks, OAuth) and
  * their labels/descriptions are flat string props so the admin language-pack vocabulary can
  * translate them; the tab ids and descriptions are not a nested config object. The component is
  * the first titled element in the panel, so its title/description supply the page chrome.
@@ -27,7 +27,6 @@ export function IntegrationsTabs({ props, children }: ComponentCtx<IntegrationsT
       label: props.emailTabLabel,
       description: props.emailTabDescription,
     },
-    { id: "inbox", label: props.inboxTabLabel, description: props.inboxTabDescription },
     { id: "webhooks", label: props.webhooksTabLabel, description: props.webhooksTabDescription },
     { id: "oauth", label: props.oauthTabLabel, description: props.oauthTabDescription },
   ] as const;

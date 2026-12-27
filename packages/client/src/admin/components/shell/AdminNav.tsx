@@ -1,8 +1,6 @@
-import { useActions } from "@json-render/react";
 import { storeSlugFromHost } from "@noname/shared";
 import { type MouseEvent, useState } from "react";
 import { isLoggedIn } from "../../../auth/session";
-import { Button } from "../../../components/ui/button";
 import { Separator } from "../../../components/ui/separator";
 import type { AdminNavSection as ManifestNavSection } from "../../../platform/admin-manifest";
 import { prefetchAdminPanel } from "../../../platform/admin-panel-prefetch";
@@ -29,10 +27,6 @@ export type AdminNavProps = {
   /** Manifest-derived sidebar sections. There is no static nav prop/fallback. */
   sections: ManifestNavSection[];
   accountSectionLabel?: string;
-  storefrontLabel: string;
-  storefrontHref: string;
-  signOutLabel: string;
-  signInLabel: string;
   collapseNavigationLabel: string;
   expandNavigationLabel: string;
   workQueueCountAriaLabel: string;
@@ -241,7 +235,6 @@ function AdminNavSectionBlock({
 }
 
 export function AdminNav(props: AdminNavProps) {
-  const { execute } = useActions();
   const loggedIn = isLoggedIn();
   const storeSlug = storeSlugFromHost(globalThis.location.hostname);
   const collapsed = props.collapsed === true;
@@ -335,47 +328,7 @@ export function AdminNav(props: AdminNavProps) {
             />
           );
         })}
-        {collapsed ? <div className="my-1 w-full border-t" role="presentation" /> : null}
-        <AdminNavLink
-          href={props.storefrontHref}
-          label={props.storefrontLabel}
-          active={false}
-          icon="external"
-          collapsed={collapsed}
-          workQueueCountAriaLabel={props.workQueueCountAriaLabel}
-          onNavigate={props.onNavigate}
-        />
       </nav>
-      <Separator />
-      <div className={collapsed ? "p-2" : "p-3"}>
-        {loggedIn ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={collapsed ? "h-9 w-9 p-0" : "w-full"}
-            aria-label={props.signOutLabel}
-            title={collapsed ? props.signOutLabel : undefined}
-            onClick={() => void execute({ action: "logout" })}
-          >
-            <AdminIcon name="logout" />
-            {collapsed ? null : <span>{props.signOutLabel}</span>}
-          </Button>
-        ) : (
-          <a
-            href="/login"
-            className={
-              collapsed
-                ? "flex h-9 w-9 items-center justify-center rounded-md text-primary hover:bg-background/60"
-                : "block rounded-md px-3 py-2 text-sm font-medium text-primary hover:underline"
-            }
-            aria-label={collapsed ? props.signInLabel : undefined}
-            title={collapsed ? props.signInLabel : undefined}
-          >
-            {collapsed ? <AdminIcon name="account" /> : props.signInLabel}
-          </a>
-        )}
-      </div>
     </aside>
   );
 }

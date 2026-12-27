@@ -11,8 +11,6 @@ const TABS_PROPS = {
   tabsAriaLabel: "Integrations sections",
   emailTabLabel: "Email & delivery",
   emailTabDescription: "Transactional email",
-  inboxTabLabel: "In-app inbox",
-  inboxTabDescription: "Inbox preview",
   webhooksTabLabel: "Webhooks",
   webhooksTabDescription: "",
   oauthTabLabel: "External OAuth",
@@ -32,9 +30,6 @@ beforeEach(() => {
       <IntegrationsTabs props={TABS_PROPS} emit={() => undefined}>
         <AdminTab props={{ tab: "email" }} emit={() => undefined}>
           <p>Comms body</p>
-        </AdminTab>
-        <AdminTab props={{ tab: "inbox" }} emit={() => undefined}>
-          <p>Inbox body</p>
         </AdminTab>
         <AdminTab props={{ tab: "webhooks" }} emit={() => undefined}>
           <p>Webhooks body</p>
@@ -64,7 +59,6 @@ describe("IntegrationsTabs", () => {
   it("starts on the first tab, shows only that panel and keeps the other panels mounted", () => {
     expect(tabs().map((tab) => tab.textContent?.trim())).toEqual([
       "Email & delivery",
-      "In-app inbox",
       "Webhooks",
       "External OAuth",
     ]);
@@ -79,7 +73,7 @@ describe("IntegrationsTabs", () => {
     ).toBe(true);
     expect(container.textContent).toContain("Transactional email");
     // Hidden content stays in the DOM so a MountAction result and a local edit survive a switch.
-    expect(container.textContent).toContain("Inbox body");
+    expect(container.textContent).toContain("Webhooks body");
     expect(tabs()[0]?.getAttribute("aria-controls")).toBe(panels()[0]?.id);
     expect(container.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe(
       "Integrations sections",
@@ -87,10 +81,10 @@ describe("IntegrationsTabs", () => {
   });
 
   it("switches the selected tab, visible panel and description on click", () => {
-    act(() => tabs()[3]?.click());
-    expect(tabs()[3]?.getAttribute("aria-selected")).toBe("true");
+    act(() => tabs()[2]?.click());
+    expect(tabs()[2]?.getAttribute("aria-selected")).toBe("true");
     expect(tabs()[0]?.getAttribute("aria-selected")).toBe("false");
-    expect(panels()[3]?.hidden).toBe(false);
+    expect(panels()[2]?.hidden).toBe(false);
     expect(panels()[0]?.hidden).toBe(true);
     expect(container.textContent).not.toContain("Transactional email");
     expect(container.textContent).toContain("Third-party connections");
@@ -113,8 +107,8 @@ describe("IntegrationsTabs", () => {
         new KeyboardEvent("keydown", { key: "End", bubbles: true }),
       );
     });
-    expect(tabs()[3]?.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tabs()[3]);
+    expect(tabs()[2]?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tabs()[2]);
     act(() => {
       (document.activeElement as HTMLButtonElement).dispatchEvent(
         new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
@@ -128,7 +122,14 @@ describe("IntegrationsTabs", () => {
         new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
       );
     });
-    expect(tabs()[3]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs()[2]?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("renders no In-app inbox tab", () => {
+    expect(tabs().map((tab) => tab.textContent?.trim())).not.toContain("In-app inbox");
+    expect(
+      container.querySelector('[role="tabpanel"] #inbox, [role="tab"][id$="inbox"]'),
+    ).toBeNull();
   });
 
   it("renders nothing for an AdminTab outside an IntegrationsTabs context", () => {

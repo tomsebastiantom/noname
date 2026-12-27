@@ -11,7 +11,6 @@ import type {
   AdminOverviewBacklog,
   AdminOverviewDto,
   AdminOverviewMetric,
-  AdminOverviewNotificationItem,
   AdminOverviewScheduledSend,
   AdminOverviewSectionState,
   AdminOverviewSetupItem,
@@ -26,8 +25,8 @@ import { readAdminStatus } from "./admin-status";
  *
  * The page used to fan out from the browser to every panel's list endpoint and count a capped page (`+` when the page
  * filled). This builder asks each owning service for the number the overview actually renders: grouped SQL counts
- * for deliveries/webhooks/forms, the run store's dedicated failed-run count, the org-scoped workflow backlog, document counts for
- * the setup checklist, and the caller's own inbox. Every source checks the same authority its panel route checks; a
+ * for deliveries/webhooks/forms, the run store's dedicated failed-run count, the org-scoped workflow backlog, and document
+ * counts for the setup checklist. Every source checks the same authority its panel route checks; a
  * refused/absent source is `unavailable`, a failed one is `error`, and one failure never blanks the rest of the page.
  *
  * Type shapes here are structural on purpose: composition adapts services, it does not own their DTOs.
@@ -82,22 +81,6 @@ export type AdminOverviewDeps = {
       items: Array<{ id: string; deliverAt: string; payload: unknown }>;
       nextCursor: string | null;
     }>;
-    listInbox(
-      orgId: string,
-      userId: string,
-      query: { unreadOnly?: boolean },
-      page: { limit: number; position: readonly [string, string] | null },
-    ): Promise<{
-      items: Array<{
-        id: string;
-        title: string;
-        body: string;
-        createdAt: Date;
-        readAt: Date | null;
-      }>;
-      nextCursor: string | null;
-    }>;
-    countUnreadInbox(orgId: string, userId: string): Promise<number>;
   };
   webhooks: {
     countFailedOutboundDeliveries(orgId: string): Promise<number>;
@@ -124,7 +107,6 @@ export type AdminOverviewDeps = {
 };
 
 export type AdminOverviewActor = {
-  userId: string;
   permissions: readonly string[];
   verticalPermissions?: readonly string[];
 };
@@ -148,7 +130,6 @@ const RULES = {
 } satisfies Record<string, PermissionRule>;
 
 const ACTIVITY_LIMIT = 8;
-const INBOX_LIMIT = 5;
 
 type Outcome<T> = { state: "ok"; value: T } | { state: "unavailable" } | { state: "error" };
 
@@ -236,7 +217,6 @@ export async function buildAdminOverview(input: {
   const allOutcomes: Outcome<unknown>[] = [settingsOutcome];
 
   const [
-    inboxOutcome,
     statusOutcome,
     commsReadyOutcome,
     deliveryOutcome,
@@ -252,25 +232,6 @@ export async function buildAdminOverview(input: {
     auditOutcome,
     teamOutcome,
   ] = await Promise.all([
-    readSource(true, "inbox", async () => {
-      const [unread, inbox] = await Promise.all([
-        deps.notifications.countUnreadInbox(orgId, actor.userId),
-        deps.notifications.listInbox(
-          orgId,
-          actor.userId,
-          {},
-          { limit: INBOX_LIMIT, position: null },
-        ),
-      ]);
-      const mapped: AdminOverviewNotificationItem[] = inbox.items.map((item) => ({
-        id: item.id,
-        title: item.title,
-        body: item.body,
-        createdAt: item.createdAt.toISOString(),
-        read: item.readAt !== null,
-      }));
-      return { unread, items: mapped };
-    }),
     readSource(true, "status", () => readAdminStatus(deps.probe)),
     readSource(canIntegrations, "comms-ready", () => deps.commsReady(orgId)),
     readSource(canIntegrations, "deliveries", () =>
@@ -300,7 +261,6 @@ export async function buildAdminOverview(input: {
   ]);
 
   const sourceOutcomes: Array<Outcome<unknown>> = [
-    inboxOutcome,
     statusOutcome,
     commsReadyOutcome,
     deliveryOutcome,
@@ -493,11 +453,6 @@ export async function buildAdminOverview(input: {
         }
       : null;
 
-  const notifications =
-    inboxOutcome.state === "ok"
-      ? inboxOutcome.value
-      : { unread: 0, items: [] satisfies AdminOverviewNotificationItem[] };
-
   const activity =
     auditOutcome.state === "ok"
       ? auditOutcome.value.slice(0, ACTIVITY_LIMIT).map(toActivityItem)
@@ -518,8 +473,6 @@ export async function buildAdminOverview(input: {
     metricsState: metricsCombined.state,
     activity,
     activityState: auditOutcome.state,
-    notifications,
-    notificationsState: inboxOutcome.state,
     scheduled,
     scheduledState: scheduledOutcome.state,
     backlog,

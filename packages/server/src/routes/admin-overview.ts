@@ -5,7 +5,7 @@ import { type AdminOverviewDeps, buildAdminOverview } from "../composition/admin
 import { requireAuthenticatedActor } from "../kernel/auth/http/guards";
 import { parseWire } from "../kernel/http/parsed-response";
 import { error, ok } from "../kernel/http/respond";
-import { getOrgId, getUserId } from "../platform/org";
+import { getOrgId } from "../platform/org";
 
 /**
  * Mount `GET /api/admin/overview`.
@@ -23,11 +23,9 @@ export function mountAdminOverviewRoute(app: Hono, deps: AdminOverviewDeps): voi
     }
     const orgId = getOrgId(c);
     if (!orgId) return error(c, "org required", 400);
-    const userId = getUserId(c) || actor.userId;
     const payload = await buildAdminOverview({
       orgId,
       actor: {
-        userId,
         permissions: actor.permissions,
         verticalPermissions: actor.verticalPermissions,
       },
