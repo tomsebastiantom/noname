@@ -53,9 +53,7 @@ export function agentStepChildRunId(
 }
 
 export type AgentLinkRead =
-  | { state: "absent" }
-  | { state: "corrupt"; raw: unknown }
-  | { state: "ok"; link: AgentLink };
+  { state: "absent" } | { state: "corrupt"; raw: unknown } | { state: "ok"; link: AgentLink };
 
 function isTraceContext(value: unknown): value is TraceContext {
   if (typeof value !== "object" || value === null) return false;

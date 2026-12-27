@@ -72,8 +72,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
   const loading = (useStateValue(ADMIN_STATE.flags.loading) as boolean | undefined) ?? true;
   const nextCursor = useStateValue(ADMIN_STATE.flags.nextCursor) as string | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.flags.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   const loadError = useStateValue(ADMIN_STATE.flags.error) as string | null | undefined;
   const [toggling, setToggling] = useState<string | null>(null);

@@ -899,8 +899,7 @@ describe("manifest integration: labels change for admin UI only", () => {
     expect(en.routes[0]?.title).toBe("Dashboard");
     expect(en.shell?.title).toBe("Admin");
     const enElements = en.panels[0]?.spec?.elements as
-      | Record<string, { props?: Record<string, unknown> }>
-      | undefined;
+      Record<string, { props?: Record<string, unknown> }> | undefined;
     expect(enElements?.home?.props?.title).toBe("Dashboard");
   });
 

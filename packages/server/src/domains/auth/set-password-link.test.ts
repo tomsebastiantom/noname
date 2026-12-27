@@ -16,9 +16,8 @@ vi.mock("../../kernel/auth/zitadel/management", () => ({
   v2RequestAllowingNotFound: (...args: unknown[]) => v2RequestAllowingNotFound(...args),
 }));
 
-const { createSetPasswordLinkIssuer, setPasswordLinkLogEnabled } = await import(
-  "./set-password-link"
-);
+const { createSetPasswordLinkIssuer, setPasswordLinkLogEnabled } =
+  await import("./set-password-link");
 
 const ORIGIN_TEMPLATE = "https://{slug}.example.test";
 

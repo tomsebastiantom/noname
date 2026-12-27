@@ -68,11 +68,7 @@ export class InvalidPageLimitError extends DomainError {
 }
 
 export type InvalidCursorReason =
-  | "malformed"
-  | "unknown_version"
-  | "tampered"
-  | "wrong_kind"
-  | "wrong_query";
+  "malformed" | "unknown_version" | "tampered" | "wrong_kind" | "wrong_query";
 
 const CURSOR_MESSAGES: Record<InvalidCursorReason, string> = {
   malformed: "cursor is malformed",

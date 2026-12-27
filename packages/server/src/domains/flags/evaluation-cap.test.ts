@@ -61,8 +61,7 @@ describe("flag evaluation beyond the adapter page cap", () => {
     expect(evaluated).toHaveLength(1);
     expect(evaluated[0]?.value).toBe(true);
     const recorded = vi.mocked(storage.recordEvaluations).mock.calls[0]?.[0] as
-      | Array<{ flagId: string; value: unknown }>
-      | undefined;
+      Array<{ flagId: string; value: unknown }> | undefined;
     expect(recorded?.[0]?.flagId).toBe("id-204");
     expect(recorded?.[0]?.value).toBe(true);
     expect(listPage).toHaveBeenCalledTimes(2);

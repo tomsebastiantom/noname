@@ -17,8 +17,7 @@ type PanelLabels = Parameters<typeof LayoutCreatePanel>[0]["labels"];
 
 const LABELS = (() => {
   const spec = adminLayoutSpec as
-    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
-    | undefined;
+    { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(
     (element) => element.type === "LayoutEntryAdmin",
   );

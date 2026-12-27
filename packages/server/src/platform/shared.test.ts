@@ -39,9 +39,8 @@ describe("shared", () => {
   });
 
   it("DomainError types", async () => {
-    const { ConflictError, NotFoundError, UnauthorizedError, ValidationError } = await import(
-      "../kernel/errors/domain-error"
-    );
+    const { ConflictError, NotFoundError, UnauthorizedError, ValidationError } =
+      await import("../kernel/errors/domain-error");
 
     const nf = new NotFoundError("User", "abc");
     expect(nf.message).toBe("User not found: abc");

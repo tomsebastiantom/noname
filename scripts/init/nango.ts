@@ -49,8 +49,7 @@ function sh(cmd: string): string {
  * deployments (compose pods, a bastion, a plain `psql`).
  */
 const PSQL_EXEC =
-  process.env.NANGO_PSQL_EXEC?.trim() ||
-  "kubectl -n noname exec deploy/postgres -- psql -U noname";
+  process.env.NANGO_PSQL_EXEC?.trim() || "kubectl -n noname exec deploy/postgres -- psql -U noname";
 
 function psql(db: string, sql: string): string {
   const safe = sql.replace(/"/g, '\\"');
@@ -67,7 +66,7 @@ async function waitForHealth(): Promise<void> {
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  throw new Error("Nango not healthy at " + NANGO_HOST);
+  throw new Error(`Nango not healthy at ${NANGO_HOST}`);
 }
 
 async function nangoApi(
@@ -190,11 +189,13 @@ async function main(): Promise<void> {
   const secret = psql(
     "nango",
     `SELECT secret_key FROM nango._nango_environments WHERE name = 'dev' ORDER BY id ASC LIMIT 1;`,
-  ).trim().replace(/^=/, "");
+  )
+    .trim()
+    .replace(/^=/, "");
   if (!secret || secret.length < 8) {
     throw new Error("Could not read Nango dev secret key");
   }
-    setEnvVar(join(ROOT, ".env"), "NANGO_SECRET_KEY", secret.replace(/^=/, ""));
+  setEnvVar(join(ROOT, ".env"), "NANGO_SECRET_KEY", secret.replace(/^=/, ""));
 
   setEnvVar(join(ROOT, "packages/server/.env"), "NANGO_SECRET_KEY", secret.replace(/^=/, ""));
   setEnvVar(join(ROOT, "packages/server/.env"), "NANGO_HOST", NANGO_HOST);

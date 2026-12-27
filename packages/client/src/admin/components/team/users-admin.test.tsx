@@ -20,8 +20,7 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   dispatches: [] as Array<{ action: string; params?: Record<string, unknown> }>,
   execute: undefined as
-    | ((binding: { action: string; params?: Record<string, unknown> }) => Promise<void>)
-    | undefined,
+    ((binding: { action: string; params?: Record<string, unknown> }) => Promise<void>) | undefined,
   reads: [] as Array<{
     resolve: (status: AuthSessionStatus) => void;
     reject: (error: unknown) => void;
@@ -534,21 +533,21 @@ describe("UsersAdminForm unknown outcomes (BUG-ADMIN-1)", () => {
 });
 
 describe("UsersAdminForm lifecycle states", () => {
-  it.each([
-    "USER_STATE_INITIAL",
-    "USER_STATE_SUSPENDED",
-  ])("offers no lifecycle control for %s and says why", async (state) => {
-    await renderPanel([member("user-1", "admin"), member("e1", "editor", state)]);
-    await settle(ADMIN_SESSION);
-    await openDrawer("e1");
+  it.each(["USER_STATE_INITIAL", "USER_STATE_SUSPENDED"])(
+    "offers no lifecycle control for %s and says why",
+    async (state) => {
+      await renderPanel([member("user-1", "admin"), member("e1", "editor", state)]);
+      await settle(ADMIN_SESSION);
+      await openDrawer("e1");
 
-    const dialog = container.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain(state.replace("USER_STATE_", "").toLowerCase());
-    expect(buttonByText("Deactivate")).toBeNull();
-    expect(buttonByText("Reactivate")).toBeNull();
-    expect(dialog?.textContent).toContain("can't be deactivated, reactivated, or unlocked");
-    expect(dialog?.textContent).toContain("unlocked");
-  });
+      const dialog = container.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain(state.replace("USER_STATE_", "").toLowerCase());
+      expect(buttonByText("Deactivate")).toBeNull();
+      expect(buttonByText("Reactivate")).toBeNull();
+      expect(dialog?.textContent).toContain("can't be deactivated, reactivated, or unlocked");
+      expect(dialog?.textContent).toContain("unlocked");
+    },
+  );
 
   it("offers Unlock for a LOCKED member and dispatches the unlock action", async () => {
     await renderPanel([member("user-1", "admin"), member("e1", "editor", "USER_STATE_LOCKED")]);

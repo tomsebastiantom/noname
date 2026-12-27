@@ -76,7 +76,7 @@ describe("platform-admin registry index migration safety", () => {
     const packageJson = JSON.parse(
       fs.readFileSync(path.join(ROOT, "packages/server/package.json"), "utf8"),
     ) as { scripts: Record<string, string> };
-    expect(packageJson.scripts["db:migrate"]).toBe("tsx src/migrate.ts");
+    expect(packageJson.scripts["db:migrate"]).toBe("bun src/migrate.ts");
 
     const apiYaml = fs.readFileSync(path.join(ROOT, "deploy/base/app/api.yaml"), "utf8");
     expect(apiYaml).toContain('"src/migrate.ts"');

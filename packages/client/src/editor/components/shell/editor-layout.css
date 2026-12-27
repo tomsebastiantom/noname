@@ -253,7 +253,10 @@
     left: 2px;
     width: 1px;
     background: hsl(var(--border));
-    transition: background-color 0.12s ease, width 0.12s ease, left 0.12s ease;
+    transition:
+      background-color 0.12s ease,
+      width 0.12s ease,
+      left 0.12s ease;
   }
 
   .editor-layout-resizer:hover::after,

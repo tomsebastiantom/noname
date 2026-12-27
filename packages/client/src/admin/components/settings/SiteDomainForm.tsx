@@ -51,9 +51,7 @@ type SiteDomainLabels = {
 type SiteDomainFormProps = ComponentCtx<SiteDomainLabels>;
 
 type PanelState =
-  | { status: "loading" }
-  | { status: "ready"; slug: string }
-  | { status: "failed"; error: string };
+  { status: "loading" } | { status: "ready"; slug: string } | { status: "failed"; error: string };
 
 export function SiteDomainForm({ props }: SiteDomainFormProps) {
   const labels = props;

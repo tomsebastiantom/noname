@@ -74,8 +74,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   const loading = (useStateValue(ADMIN_STATE.analytics.loading) as boolean | undefined) ?? true;
   const nextCursor = useStateValue(ADMIN_STATE.analytics.nextCursor) as string | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.analytics.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   const rawLoadError = useStateValue(ADMIN_STATE.analytics.error) as string | null | undefined;
   const loadError =

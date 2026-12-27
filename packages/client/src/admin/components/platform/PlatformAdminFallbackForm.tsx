@@ -160,9 +160,7 @@ export function PlatformAdminFallbackForm({ props }: PlatformAdminFallbackFormPr
   useMountAction("loadPlatformAdminLanguage");
 
   const loaded = useStateValue(ADMIN_STATE.platformLanguage.loaded) as
-    | PlatformAdminLanguageLoaded
-    | null
-    | undefined;
+    PlatformAdminLanguageLoaded | null | undefined;
   const loading =
     (useStateValue(ADMIN_STATE.platformLanguage.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.platformLanguage.error) as string | null | undefined;

@@ -32,13 +32,7 @@ export type ReleaseChangeClass =
 
 /** A stable gate key. One key per row of the §3 map, so a decision is attributable to one family of checks. */
 export type ReleaseGateKey =
-  | "render"
-  | "differential"
-  | "catalog"
-  | "runtime"
-  | "contracts"
-  | "migration"
-  | "environment";
+  "render" | "differential" | "catalog" | "runtime" | "contracts" | "migration" | "environment";
 
 export type ReleaseGateSpec = {
   readonly key: ReleaseGateKey;

@@ -53,7 +53,7 @@ Use it when: the profile is Web rather than Desktop (no built-in panel), the run
 With the MCP server registered (`@playwright/mcp` is already a root devDependency):
 
 ```powershell
-pnpm exec playwright-mcp --browser chrome --headless --port 8931
+bunx playwright-mcp --browser chrome --headless --port 8931
 ```
 
 The client must call `initialize`, `notifications/initialized`, then `tools/call` for `browser_navigate`, `browser_wait_for`, `browser_snapshot`, `browser_fill_form`, `browser_click`, `browser_console_messages`. Keep the SSE session open for the whole flow so login state survives; keep the returned `.playwright-mcp/page-*.yml` and `console-*.log` as evidence.
@@ -85,20 +85,20 @@ If `/api/tenants/resolve/...` returns a non-2xx while `/health` is 200, the prob
 
 ## Step 2 — acceptance paths
 
-Start the stack with `pnpm dev:stack` (see `noname-dev`): it frees the ports by port, waits for real readiness, and
+Start the stack with `bun run dev:stack` (see `noname-dev`): it frees the ports by port, waits for real readiness, and
 prints one ready line. A TCP-open port is not readiness — the client binds `:5173` before its first bundle exists.
 
 **Verify cheaply, in this order — do not run the full suite to check one change:**
 
 | Level | Command | Cost |
 |---|---|---|
-| L0 lint the change | `npx biome check --changed` | ~3 s |
-| L1 types, one package | `pnpm --filter @noname/server typecheck` | 3–30 s |
-| L2 tests that touch it | `npx vitest run --changed --maxWorkers=4` | 10–60 s |
-| L3 area + data | `npx vitest run --shard=1/2` + the health/tenant curls above | 2–5 min |
+| L0 lint the change | `bun lint --no-script --changed` | ~3 s |
+| L1 types, one package | `bun --filter @noname/server typecheck` | 3–30 s |
+| L2 tests that touch it | `bun --no-env-file test --changed --parallel` | 10–60 s |
+| L3 area + data | `bun --no-env-file test --shard=1/2 --parallel` + the health/tenant curls above | 2–5 min |
 | L4 this skill's browser paths | Path A or B, one tab, serialised | 3–6 min |
 
-Only one process should run a full-tree command (`pnpm verify`, `pnpm -r typecheck`, a bare `vitest run`) at a
+Only one process should run a full-tree command (`bun run verify`, `bun run typecheck`, a bare `bun --no-env-file test`) at a
 time — on a 4-core machine four of them are strictly slower than running them one after another.
 
 Run the paths **in one tab, waiting for content between steps**.

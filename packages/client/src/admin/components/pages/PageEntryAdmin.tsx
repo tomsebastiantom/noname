@@ -359,13 +359,9 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
   const [locale, setLocale] = useState("");
   useMountAction("loadRoutingLocales");
   const routingLocales = useStateValue(ADMIN_STATE.routingLocales.loaded) as
-    | RoutingLocalesLoaded
-    | null
-    | undefined;
+    RoutingLocalesLoaded | null | undefined;
   const routingLocalesError = useStateValue(ADMIN_STATE.routingLocales.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const locales = useMemo(() => routingLocales?.locales ?? [], [routingLocales]);
   const defaultLocale = routingLocales?.defaultLocale ?? "";
 

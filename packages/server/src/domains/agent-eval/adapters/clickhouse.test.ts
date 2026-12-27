@@ -87,8 +87,7 @@ describe("ClickHouse agent-eval result storage", () => {
     expect(json).toHaveBeenCalledTimes(1);
     expect(query).toHaveBeenCalledTimes(1);
     const call = query.mock.calls[0]?.[0] as
-      | { query: string; format: string; query_params: Record<string, unknown> }
-      | undefined;
+      { query: string; format: string; query_params: Record<string, unknown> } | undefined;
     expect(call?.format).toBe("JSONEachRow");
     expect(call?.query).toContain("SELECT * FROM agent_eval_results");
     expect(call?.query).toContain("WHERE org_id = {orgId:String} AND run_id = {runId:UUID}");
@@ -116,8 +115,7 @@ describe("ClickHouse agent-eval result storage", () => {
     );
     expect(rows).toHaveLength(1);
     const call = query.mock.calls[0]?.[0] as
-      | { query: string; query_params: Record<string, unknown> }
-      | undefined;
+      { query: string; query_params: Record<string, unknown> } | undefined;
     expect(call?.query).toContain("org_id = {orgId:String} AND suite_id = {suiteId:String}");
     expect(call?.query).toContain(
       "AND suite_version = {suiteVersion:String} AND case_id = {caseId:String}",

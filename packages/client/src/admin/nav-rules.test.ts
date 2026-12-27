@@ -11,8 +11,7 @@ import { describe, expect, it } from "vitest";
 describe("admin route capability rules stay the source for seeded route permissions", () => {
   it("ships no static nav list in the admin shell", () => {
     const spec = layoutEntry("admin_shell")?.spec as
-      | { elements?: Record<string, { props?: Record<string, unknown> }> }
-      | undefined;
+      { elements?: Record<string, { props?: Record<string, unknown> }> } | undefined;
     const props = Object.values(spec?.elements ?? {})[0]?.props ?? {};
     expect(props.navItems).toEqual([]);
     expect(props.settingsItems).toEqual([]);

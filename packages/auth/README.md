@@ -18,29 +18,29 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 
 ## Never add
 
-| Do not put here | Use instead |
-|---|---|
-| Login UI, session storage, `clearSession` | `@noname/client` `auth/` |
-| ZITADEL management API, route handlers | `@noname/server` `domains/auth/` |
-| CMS types, ref/label helpers | `@noname/documents` |
-| Generic slug/string helpers | `@noname/shared` |
-| DB, Redis, env-specific config | Server domain or `packages/server/src/platform/` |
+| Do not put here                           | Use instead                                      |
+| ----------------------------------------- | ------------------------------------------------ |
+| Login UI, session storage, `clearSession` | `@noname/client` `auth/`                         |
+| ZITADEL management API, route handlers    | `@noname/server` `domains/auth/`                 |
+| CMS types, ref/label helpers              | `@noname/documents`                              |
+| Generic slug/string helpers               | `@noname/shared`                                 |
+| DB, Redis, env-specific config            | Server domain or `packages/server/src/platform/` |
 
 ---
 
 ## Current exports
 
-| Module | Contents |
-|---|---|
-| `permissions.ts` | `PERMISSIONS`, `PLATFORM_ROLES`, `ROLE_PERMISSIONS`, `hasPermission`, `expandPermissions*`, `canDraft`, `canDraftFromPermissions`, `primaryTeamRole` |
-| `edit-mode.ts` | `isEditModeUrl`, `EDIT_MODE_FORBIDDEN_ERROR` |
-| `jwt/decode.ts` | `decodeAccessTokenPayload`, `userIdFromAccessToken` |
-| `jwt/claims.ts` | `orgIdFromTokenPayload` |
-| `jwt/roles.ts` | `rolesFromTokenPayload`, `zitadelProjectRolesClaimKey` |
-| `http/request-token.ts` | `accessTokenFromRequest` |
-| `fetch-with-timeout.ts` | `fetchWithTimeout`, `DEFAULT_FETCH_TIMEOUT_MS` |
-| `oidc/userinfo.ts` | `fetchUserinfo`, `rolesFromUserinfo` |
-| `oidc/resolve-auth-context.ts` | `resolveAuthContextFromVerifiedPayload`, `permissionsFromJwt`, `teamRoleFromJwt`, … |
+| Module                         | Contents                                                                                                                                             |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permissions.ts`               | `PERMISSIONS`, `PLATFORM_ROLES`, `ROLE_PERMISSIONS`, `hasPermission`, `expandPermissions*`, `canDraft`, `canDraftFromPermissions`, `primaryTeamRole` |
+| `edit-mode.ts`                 | `isEditModeUrl`, `EDIT_MODE_FORBIDDEN_ERROR`                                                                                                         |
+| `jwt/decode.ts`                | `decodeAccessTokenPayload`, `userIdFromAccessToken`                                                                                                  |
+| `jwt/claims.ts`                | `orgIdFromTokenPayload`                                                                                                                              |
+| `jwt/roles.ts`                 | `rolesFromTokenPayload`, `zitadelProjectRolesClaimKey`                                                                                               |
+| `http/request-token.ts`        | `accessTokenFromRequest`                                                                                                                             |
+| `fetch-with-timeout.ts`        | `fetchWithTimeout`, `DEFAULT_FETCH_TIMEOUT_MS`                                                                                                       |
+| `oidc/userinfo.ts`             | `fetchUserinfo`, `rolesFromUserinfo`                                                                                                                 |
+| `oidc/resolve-auth-context.ts` | `resolveAuthContextFromVerifiedPayload`, `permissionsFromJwt`, `teamRoleFromJwt`, …                                                                  |
 
 Import everything from `@noname/auth` (single `"."` export).
 
@@ -48,11 +48,11 @@ Import everything from `@noname/auth` (single `"."` export).
 
 ## Consumers
 
-| Package | Typical use |
-|---|---|
-| `@noname/server` | `denyUnless(c, PERMISSIONS.*)`, JWT context on requests |
-| `@noname/workers` | Edge JWT gate, edit-mode check, permission expansion |
-| `@noname/client` | `PERMISSIONS` constants, `canDraftFromPermissions` — avoid permission string drift |
+| Package           | Typical use                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `@noname/server`  | `denyUnless(c, PERMISSIONS.*)`, JWT context on requests                            |
+| `@noname/workers` | Edge JWT gate, edit-mode check, permission expansion                               |
+| `@noname/client`  | `PERMISSIONS` constants, `canDraftFromPermissions` — avoid permission string drift |
 
 ---
 
@@ -69,8 +69,8 @@ Colocated `*.test.ts` (`permissions.test.ts`, `jwt/decode.test.ts`, …). Run vi
 
 ## Related packages
 
-| Package | Role |
-|---|---|
-| `@noname/auth` | Permissions + JWT/OIDC pure helpers |
-| `@noname/documents` | CMS wire types + ref/label helpers |
-| `@noname/shared` | Domain-agnostic pure helpers |
+| Package             | Role                                |
+| ------------------- | ----------------------------------- |
+| `@noname/auth`      | Permissions + JWT/OIDC pure helpers |
+| `@noname/documents` | CMS wire types + ref/label helpers  |
+| `@noname/shared`    | Domain-agnostic pure helpers        |

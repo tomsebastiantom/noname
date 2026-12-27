@@ -244,20 +244,15 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
   const bindings =
     (useStateValue(ADMIN_STATE.audiences.bindings) as ExperienceBinding[] | undefined) ?? [];
   const performance = useStateValue(ADMIN_STATE.audiences.performance) as
-    | AudiencePerformanceSummary
-    | null
-    | undefined;
+    AudiencePerformanceSummary | null | undefined;
   const loading = (useStateValue(ADMIN_STATE.audiences.loading) as boolean | undefined) ?? true;
   const nextCursor = useStateValue(ADMIN_STATE.audiences.nextCursor) as string | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.audiences.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   const loadError = useStateValue(ADMIN_STATE.audiences.error) as string | null | undefined;
   const validation = useStateValue(ADMIN_STATE.audiences.validation) as
-    | { valid: boolean; audienceKey?: string; version?: number }
-    | null
-    | undefined;
+    { valid: boolean; audienceKey?: string; version?: number } | null | undefined;
 
   const [selectedKey, setSelectedKey] = useState("");
   const [newKey, setNewKey] = useState("");
@@ -781,24 +776,18 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
   const { labels, definition, pending } = props;
   const { execute } = useActions();
   const versionsAudienceKey = useStateValue(ADMIN_STATE.audiences.versionsAudienceKey) as
-    | string
-    | undefined;
+    string | undefined;
   const pageVersions =
     (useStateValue(ADMIN_STATE.audiences.versions) as AudienceDefinitionVersion[] | undefined) ??
     [];
   const versionsLoading =
     (useStateValue(ADMIN_STATE.audiences.versionsLoading) as boolean | undefined) ?? false;
   const versionsError = useStateValue(ADMIN_STATE.audiences.versionsError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const versionsNextCursor = useStateValue(ADMIN_STATE.audiences.versionsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const versionsPageCursors = useStateValue(ADMIN_STATE.audiences.versionsPageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const versionsReady = versionsAudienceKey === definition.key;
   const versions = versionsReady ? pageVersions : [];
   const drafts = [...versions].sort((a, b) => b.version - a.version);

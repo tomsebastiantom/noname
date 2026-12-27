@@ -85,7 +85,7 @@ const noKill = flag("--no-kill");
 
 // Usage lives with the parser so the Windows launcher (dev.cmd) never has to describe flags itself.
 if (flag("--help") || flag("-h")) {
-  console.log(`usage: pnpm dev:stack [options]
+  console.log(`usage: bun run dev:stack [options]
 
   no option          stop whatever holds the ports, then start api → edge → client, each waited for
   --only <list>      comma-separated subset of api,edge,client (default: all three)
@@ -250,7 +250,7 @@ const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 function start(name) {
   const { args, env } = COMMANDS[name];
-  const child = spawn("pnpm", args, {
+  const child = spawn("bun", args, {
     cwd: process.cwd(),
     shell: IS_WIN,
     env: { ...process.env, ...env },
@@ -335,7 +335,7 @@ for (const name of only) {
  * forwarded/available), say so loudly and keep going, because the product still works without analytics.
  */
 const migrateClickHouse = () => {
-  const result = spawnSync(IS_WIN ? "pnpm.cmd" : "pnpm", ["clickhouse:migrate"], {
+  const result = spawnSync(IS_WIN ? "bun" : "bun", ["clickhouse:migrate"], {
     cwd: ROOT,
     stdio: "inherit",
     shell: IS_WIN,
@@ -343,7 +343,7 @@ const migrateClickHouse = () => {
   if (result.status !== 0) {
     console.warn(
       "dev: ClickHouse schema not applied — analytics and session replay will be empty. " +
-        "Start ClickHouse (noname-dev step 0) and run: pnpm clickhouse:migrate",
+        "Start ClickHouse (noname-dev step 0) and run: bun run clickhouse:migrate",
     );
   }
 };

@@ -25,10 +25,7 @@ export interface SetPasswordLinkIssuer {
  * owner mail from the platform org, Team invite and Forgot password mail from the tenant org.
  */
 export type SetPasswordMailFlow =
-  | "first_admin_invite"
-  | "signup_owner"
-  | "team_invite"
-  | "password_reset";
+  "first_admin_invite" | "signup_owner" | "team_invite" | "password_reset";
 
 /**
  * The branded Noname mail seam. `send` enqueues through `notifications.enqueueEmail`; `queued` is transport

@@ -62,34 +62,23 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
 
   const authority =
     (useStateValue(ADMIN_STATE.agentCreate.authority) as
-      | AgentAuthoritySummaryDto
-      | null
-      | undefined) ?? null;
+      AgentAuthoritySummaryDto | null | undefined) ?? null;
   const agent =
     (useStateValue(ADMIN_STATE.agentCreate.agent) as RegisteredAgent | null | undefined) ?? null;
   const blockCode = useStateValue(ADMIN_STATE.agentCreate.blockCode) as string | null | undefined;
   const serverReason = useStateValue(ADMIN_STATE.agentCreate.serverReason) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const loading = (useStateValue(ADMIN_STATE.agentCreate.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agentCreate.error) as string | null | undefined;
   const startedRunId = useStateValue(ADMIN_STATE.agentCreate.startedRunId) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const startedRequestReview = useStateValue(ADMIN_STATE.agentCreate.startedRequestReview) as
-    | boolean
-    | undefined;
+    boolean | undefined;
   const eligibility =
     (useStateValue(ADMIN_STATE.agentCreate.eligibility) as
-      | LlmComposerEligibilityDto
-      | null
-      | undefined) ?? null;
+      LlmComposerEligibilityDto | null | undefined) ?? null;
   const eligibilityError = useStateValue(ADMIN_STATE.agentCreate.eligibilityError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const [prompt, setPrompt] = useState(initialPrompt);
   const [mode, setMode] = useState<"drafts" | "review">("drafts");

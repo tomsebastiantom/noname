@@ -38,8 +38,7 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
     (useStateValue(ADMIN_STATE.team.inviteWarnings) as string[] | undefined) ?? [];
   const nextCursor = useStateValue(ADMIN_STATE.team.nextCursor) as string | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
   // Only a single, final page is the complete roster. The client's last-admin pre-check is
   // an affordance, so on a partial roster it stands aside and lets the authoritative server check.

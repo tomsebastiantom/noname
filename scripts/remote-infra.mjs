@@ -74,20 +74,20 @@ const services = [
 ];
 
 function run(cmd, args, opts = {}) {
-  // pnpm is a .cmd shim on Windows; kubectl is an .exe. Invoke cmd.exe explicitly instead of shell:true.
-  const viaShell = IS_WIN && cmd === "pnpm";
+  // bun run is a .cmd shim on Windows; kubectl is an .exe. Invoke cmd.exe explicitly instead of shell:true.
+  const viaShell = IS_WIN && cmd === "bun";
   const result = spawnSync(
     viaShell ? (process.env.ComSpec ?? "cmd.exe") : cmd,
-    viaShell ? ["/d", "/s", "/c", ...["pnpm", ...args]] : args,
+    viaShell ? ["/d", "/s", "/c", ...["bun", ...args]] : args,
     { cwd: ROOT, encoding: "utf8", ...opts },
   );
   if (result.status !== 0) {
     throw new Error(
       `${cmd} ${args.join(" ")} failed: ${(
         result.error?.message ||
-          result.stderr ||
-          result.stdout ||
-          `exit ${result.status ?? "unknown"}`
+        result.stderr ||
+        result.stdout ||
+        `exit ${result.status ?? "unknown"}`
       ).trim()}`,
     );
   }
@@ -97,7 +97,7 @@ function run(cmd, args, opts = {}) {
 function kubectl(args, opts = {}) {
   if (!existsSync(KUBECONFIG)) {
     throw new Error(
-      `remote kubeconfig not found at ${KUBECONFIG} — copy it from the k3s host (see docs/2026-12-17/REMOTE-K3S-INFRA.md)`,
+      `remote kubeconfig not found at ${KUBECONFIG} â€” copy it from the k3s host (see docs/2026-12-17/REMOTE-K3S-INFRA.md)`,
     );
   }
   return run("kubectl", ["--kubeconfig", KUBECONFIG, ...args], opts);
@@ -170,7 +170,7 @@ function syncEdgeVars() {
   }
   if (missing.length > 0) {
     console.warn(
-      `worker .dev.vars missing ${missing.join(", ")} — run pnpm init:zitadel, then rerun sync-edge`,
+      `worker .dev.vars missing ${missing.join(", ")} â€” run bun run init:zitadel, then rerun sync-edge`,
     );
     return;
   }
@@ -190,7 +190,7 @@ function laptopAddressFor(host) {
   const fallback = addresses.find((entry) => entry?.address.startsWith("192.168."));
   if (!match && !fallback) {
     throw new Error(
-      "cannot determine this laptop's LAN IPv4 reachable from Nango — set REMOTE_INFRA_LAPTOP_IP",
+      "cannot determine this laptop's LAN IPv4 reachable from Nango â€” set REMOTE_INFRA_LAPTOP_IP",
     );
   }
   return (match ?? fallback).address;
@@ -199,14 +199,14 @@ function laptopAddressFor(host) {
 function nangoInit() {
   const host = configuredHost();
   if (!host || host === "localhost" || host === "127.0.0.1") {
-    throw new Error("remote infra host is not configured — run pnpm infra env <host> first");
+    throw new Error("remote infra host is not configured â€” run bun run infra env <host> first");
   }
   const callbackHost = laptopAddressFor(host);
   const apiPort = process.env.PORT?.trim() || "3100";
   const callbackBase = `http://${callbackHost}:${apiPort}`;
   const psqlExec = `kubectl --kubeconfig "${KUBECONFIG}" -n ${NS} exec deploy/postgres -- psql -U noname`;
   console.log(`Nango provider webhook will be ${callbackBase}/api/integrations/nango/incoming`);
-  run("pnpm", ["init:nango"], {
+  run("bun", ["init:nango"], {
     env: {
       ...process.env,
       NANGO_PSQL_EXEC: psqlExec,
@@ -214,7 +214,7 @@ function nangoInit() {
     },
   });
   console.log(
-    "Nango initialized. Restart pnpm dev:stack so the API loads the new NANGO_* env values.",
+    "Nango initialized. Restart bun run dev:stack so the API loads the new NANGO_* env values.",
   );
 }
 
@@ -341,25 +341,25 @@ async function localStackPortsOpen() {
 function startDevStack() {
   const viaShell = IS_WIN;
   const result = spawnSync(
-    viaShell ? (process.env.ComSpec ?? "cmd.exe") : "pnpm",
-    viaShell ? ["/d", "/s", "/c", "pnpm", "dev:stack"] : ["dev:stack"],
+    viaShell ? (process.env.ComSpec ?? "cmd.exe") : "bun",
+    viaShell ? ["/d", "/s", "/c", "bun", "dev:stack"] : ["dev:stack"],
     { cwd: ROOT, stdio: "inherit" },
   );
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`pnpm dev:stack exited with ${result.status ?? "no status"}`);
+    throw new Error(`bun run dev:stack exited with ${result.status ?? "no status"}`);
   }
 }
 
 async function waitForInfrastructure({ timeoutSeconds, startStack }) {
   if (!existsSync(KUBECONFIG)) {
     throw new Error(
-      `remote kubeconfig not found at ${KUBECONFIG} — see docs/2026-12-17/REMOTE-K3S-INFRA.md`,
+      `remote kubeconfig not found at ${KUBECONFIG} â€” see docs/2026-12-17/REMOTE-K3S-INFRA.md`,
     );
   }
   const startedAt = Date.now();
   console.log(
-    `Waiting for connection to come back — polling until the Debian k3s host, node, all 12 services and all noname pods are ready (timeout ${timeoutSeconds}s). Do not start Rancher Desktop; it is fallback only.`,
+    `Waiting for connection to come back â€” polling until the Debian k3s host, node, all 12 services and all noname pods are ready (timeout ${timeoutSeconds}s). Do not start Rancher Desktop; it is fallback only.`,
   );
   let lastLine = "";
   let lastPrintedAt = 0;
@@ -382,15 +382,15 @@ async function waitForInfrastructure({ timeoutSeconds, startStack }) {
           console.log("Local stack is already running; leaving it alone.");
         } else if (await localStackPortsOpen()) {
           console.log(
-            "Local app ports are occupied but the local stack is not fully healthy; not starting another stack. Run `pnpm dev:stack` to repair it.",
+            "Local app ports are occupied but the local stack is not fully healthy; not starting another stack. Run `bun run dev:stack` to repair it.",
           );
         } else {
-          console.log("Starting the local stack with the existing pnpm dev:stack...");
+          console.log("Starting the local stack with the existing bun run dev:stack...");
           startDevStack();
         }
       } else {
         console.log(
-          "Local app processes are not managed here. Use `pnpm dev:stack` if they are not running.",
+          "Local app processes are not managed here. Use `bun run dev:stack` if they are not running.",
         );
       }
       return;
@@ -418,7 +418,7 @@ async function waitForInfrastructure({ timeoutSeconds, startStack }) {
     }
     if (Date.now() - startedAt >= timeoutSeconds * 1000) {
       console.error(
-        `Timed out after ${timeoutSeconds}s — remote infrastructure is not fully ready.`,
+        `Timed out after ${timeoutSeconds}s â€” remote infrastructure is not fully ready.`,
       );
       await status();
       process.exitCode = 1;
@@ -459,7 +459,7 @@ async function status({ brief = false } = {}) {
   if (failed.length > 0) {
     if (!brief) {
       console.log(
-        "\ninfra is not fully reachable. If the Debian k3s host is the target, wake it and rerun `pnpm infra status`; do not start local Rancher by default.",
+        "\ninfra is not fully reachable. If the Debian k3s host is the target, wake it and rerun `bun run infra status`; do not start local Rancher by default.",
       );
     }
     process.exitCode = 1;
@@ -472,7 +472,7 @@ function rewriteEnv(host) {
   }
   if (host === "localhost" || host === "127.0.0.1") {
     throw new Error(
-      "use `pnpm rancher env` for local Rancher; this command targets the remote k3s host",
+      "use `bun run rancher env` for local Rancher; this command targets the remote k3s host",
     );
   }
   const urls = [
@@ -498,7 +498,7 @@ function rewriteEnv(host) {
   // cluster and therefore fails the login route's email validation) differs.
   upsertEnv("ZITADEL_DEMO_ADMIN_EMAIL", "admin@zitadel.localhost");
   syncEdgeVars();
-  console.log(`.env now targets ${host}. Restart the local stack with pnpm dev:stack.`);
+  console.log(`.env now targets ${host}. Restart the local stack with bun run dev:stack.`);
 }
 
 function scaleAppsToZero() {
@@ -510,12 +510,12 @@ async function up() {
   const host = configuredHost();
   if (!host || host === "localhost" || host === "127.0.0.1") {
     throw new Error(
-      "remote infra host is not configured — run `pnpm infra env <host>` before `pnpm infra up`",
+      "remote infra host is not configured â€” run `bun run infra env <host>` before `bun run infra up`",
     );
   }
   if (parseHost(process.env.DATABASE_URL) !== host) {
     throw new Error(
-      `DATABASE_URL targets ${parseHost(process.env.DATABASE_URL) ?? "(none)"} but REMOTE_INFRA_HOST is ${host}; run \`pnpm infra env ${host}\` first`,
+      `DATABASE_URL targets ${parseHost(process.env.DATABASE_URL) ?? "(none)"} but REMOTE_INFRA_HOST is ${host}; run \`bun run infra env ${host}\` first`,
     );
   }
 
@@ -551,14 +551,14 @@ async function up() {
   kubectl(["-n", NS, "rollout", "status", "deploy/clickhouse", "--timeout=180s"]);
   migrate();
   // Zitadel must be ready before identity bootstrap; Nango's first records migration on this host took minutes, so it
-  // is left to continue and reported by `pnpm infra status` rather than blocking the whole convergence.
+  // is left to continue and reported by `bun run infra status` rather than blocking the whole convergence.
   kubectl(["-n", NS, "rollout", "status", "deploy/zitadel", "--timeout=300s"]);
   await status();
 }
 
 function migrate() {
-  run("pnpm", ["--filter", "@noname/server", "db:migrate"]);
-  run("pnpm", ["clickhouse:migrate"]);
+  run("bun", ["--filter", "@noname/server", "db:migrate"]);
+  run("bun", ["clickhouse:migrate"]);
 }
 
 const { command, flags, positional } = parseArgs();
@@ -580,7 +580,7 @@ try {
     });
   } else if (command === "env") {
     const host = positional[0] || process.env.REMOTE_INFRA_HOST?.trim();
-    if (!host) throw new Error("usage: pnpm infra env <host>");
+    if (!host) throw new Error("usage: bun run infra env <host>");
     rewriteEnv(host);
   } else if (command === "up") await up();
   else if (command === "migrate") migrate();
@@ -588,7 +588,7 @@ try {
   else if (command === "nango-init") nangoInit();
   else {
     console.error(
-      "usage: pnpm infra status [--brief] | wait [--timeout=seconds] [--no-stack] | env <host> | up | migrate | sync-edge | nango-init",
+      "usage: bun run infra status [--brief] | wait [--timeout=seconds] [--no-stack] | env <host> | up | migrate | sync-edge | nango-init",
     );
     process.exit(2);
   }

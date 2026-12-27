@@ -124,8 +124,7 @@ export interface ModelCredentialResolverInput {
  * throws the typed error as-is; it never turns a resolution failure into an env or mock fallback.
  */
 export type ModelCredentialResolution =
-  | { ok: true; credentials: readonly ResolvedModelCredential[] }
-  | { ok: false; error: LlmError };
+  { ok: true; credentials: readonly ResolvedModelCredential[] } | { ok: false; error: LlmError };
 
 export interface ModelCredentialResolver {
   resolve(request: ModelCredentialResolverInput): Promise<ModelCredentialResolution>;

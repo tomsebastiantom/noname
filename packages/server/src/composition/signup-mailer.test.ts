@@ -9,10 +9,10 @@ import { createSignupMailer, signupOwnerSetPasswordPorts, tenantAdminLoginUrl } 
  * (`composition/auth-mail.ts`); this mailer keeps the verification flow and its dev-only link log. The owner
  * port binding pins the `/admin` redirect and the `signup_owner` sender flow at the composition seam.
  */
-const ENV_KEYS = ["PLATFORM_ORG_ID", "SIGNUP_VERIFICATION_LINK_LOG", "NODE_ENV"] as const;
+type EnvKey = "PLATFORM_ORG_ID" | "SIGNUP_VERIFICATION_LINK_LOG" | "NODE_ENV";
 const saved = new Map<string, string | undefined>();
 
-function setEnv(values: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>>) {
+function setEnv(values: Partial<Record<EnvKey, string | undefined>>) {
   for (const [key, value] of Object.entries(values)) {
     if (!saved.has(key)) saved.set(key, process.env[key]);
     if (value === undefined) delete process.env[key];

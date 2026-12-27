@@ -451,11 +451,7 @@ export function recordManagementTokenWarm(outcome: "ok" | "error", seconds: numb
 // ------------------------------------------------- AR-D1 agent child wake/approval
 
 export type AgentChildWakeOutcome =
-  | "advanced"
-  | "duplicate"
-  | "unmatched"
-  | "unavailable"
-  | "skipped";
+  "advanced" | "duplicate" | "unmatched" | "unavailable" | "skipped";
 
 const agentChildWakeOutcomes = new client.Counter({
   name: "noname_agent_child_wake_outcomes_total",

@@ -1121,9 +1121,7 @@ function CredentialCard({
   const [apiKey, setApiKey] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const testResult = useStateValue(STATE.testResult) as
-    | PlatformLlmTestResultView
-    | null
-    | undefined;
+    PlatformLlmTestResultView | null | undefined;
   const isDefault = policy.defaultCredentialId === credential.id;
   const revoked = credential.status === "revoked";
   // A key belongs to one provider: its default model and allowlist are provider-scoped.

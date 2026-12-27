@@ -435,7 +435,7 @@ describe("POST /definitions/:name/publish", () => {
 describe("no compile command survives", () => {
   const repoRoot = (() => {
     let directory = dirname(fileURLToPath(import.meta.url));
-    while (!existsSync(join(directory, "pnpm-workspace.yaml"))) {
+    while (!existsSync(join(directory, "bun.lock"))) {
       const parent = dirname(directory);
       if (parent === directory) throw new Error("repository root not found");
       directory = parent;

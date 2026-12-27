@@ -120,8 +120,7 @@ export function normalizeRoutePathInput(raw: string): string | null {
 }
 
 export type RouteLocaleResult =
-  | { ok: true; locale: string }
-  | { ok: false; reason: "required" | "invalid" };
+  { ok: true; locale: string } | { ok: false; reason: "required" | "invalid" };
 
 /** Canonical BCP 47 locale (same as the edge/API), or a named client-side validation failure. */
 export function canonicalizeRouteLocaleInput(raw: string): RouteLocaleResult {

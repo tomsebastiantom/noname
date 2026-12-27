@@ -92,8 +92,8 @@ Every round, in this order:
 
 1. **Dual code review** — Standards + Spec in parallel, pinned to the commit; plus `ddd-code-reviewer` for
    server/domain/aggregate/layering changes. Fix every finding at root cause and rerun the affected gates.
-2. **Per-merge regression on main** — after every merge: `pnpm -r typecheck`, `pnpm check:contracts`, the merged
-   area's tests, `pnpm check`, then the live browser walk. The former `scripts/verify-ui.mjs` gate was removed by
+2. **Per-merge regression on main** — after every merge: `bun run typecheck`, `bun run check:contracts`, the merged
+   area's tests, `bun run lint`, then the live browser walk. The former `scripts/verify-ui.mjs` gate was removed by
    the owner on 2026-12-14 pending a proper e2e-test suite; record that gap instead of claiming a UI gate ran.
    Restart the stack from the merged SHA when the merge touched boot, auth, storage, permissions, contracts or
    the edge; otherwise the watching dev stack is enough and the generation is recorded.
@@ -102,7 +102,7 @@ Every round, in this order:
    the RFC's acceptance action, and records what is seen (screenshot + snapshot text + URL). This is the evidence
    of record for "what we built works as the RFC says". It happens **after the merge**, never during lane work,
    and it is never replaced by Playwright or by a green unit test.
-4. **Batch gates at the wave boundary** — full `pnpm verify`, a production build (`pnpm -r build`) and the
+4. **Batch gates at the wave boundary** — full `bun run verify`, a production build (`bun run build`) and the
    [live matrix](2026-12-04/LIVE-VERIFICATION-MATRIX.md) over every touched surface plus its neighbours. A
    skipped check is not a pass; a live walk never replaces a test and a test never replaces a live walk.
 5. **Evidence recorded** — commands, exit codes, counts, URLs, what was seen; in the progress file and the commit

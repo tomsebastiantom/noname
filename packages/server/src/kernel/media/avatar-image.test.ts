@@ -64,26 +64,25 @@ describe("sniffImageType", () => {
 });
 
 describe("prepareAvatarImage: accepted formats are re-encoded", () => {
-  it.each([
-    "jpeg",
-    "png",
-    "webp",
-  ] as const)("rewrites a %s to a bounded square WebP", async (format) => {
-    const source = await image(format, 1200, 800);
-    const prepared = await prepareAvatarImage({ bytes: source, declaredMime: `image/${format}` });
+  it.each(["jpeg", "png", "webp"] as const)(
+    "rewrites a %s to a bounded square WebP",
+    async (format) => {
+      const source = await image(format, 1200, 800);
+      const prepared = await prepareAvatarImage({ bytes: source, declaredMime: `image/${format}` });
 
-    expect(prepared.contentType).toBe("image/webp");
-    expect(prepared.width).toBe(AVATAR_OUTPUT_DIMENSION);
-    expect(prepared.height).toBe(AVATAR_OUTPUT_DIMENSION);
-    // The stored object is a WebP, whatever the upload was.
-    expect(sniffImageType(prepared.bytes)).toBe("image/webp");
-    const metadata = await sharp(prepared.bytes).metadata();
-    expect(metadata.format).toBe("webp");
-    expect(metadata.width).toBe(AVATAR_OUTPUT_DIMENSION);
-    expect(metadata.height).toBe(AVATAR_OUTPUT_DIMENSION);
-    // The output is a different file from the input: this is a re-encode, not a passthrough.
-    expect(prepared.bytes.equals(source)).toBe(false);
-  });
+      expect(prepared.contentType).toBe("image/webp");
+      expect(prepared.width).toBe(AVATAR_OUTPUT_DIMENSION);
+      expect(prepared.height).toBe(AVATAR_OUTPUT_DIMENSION);
+      // The stored object is a WebP, whatever the upload was.
+      expect(sniffImageType(prepared.bytes)).toBe("image/webp");
+      const metadata = await sharp(prepared.bytes).metadata();
+      expect(metadata.format).toBe("webp");
+      expect(metadata.width).toBe(AVATAR_OUTPUT_DIMENSION);
+      expect(metadata.height).toBe(AVATAR_OUTPUT_DIMENSION);
+      // The output is a different file from the input: this is a re-encode, not a passthrough.
+      expect(prepared.bytes.equals(source)).toBe(false);
+    },
+  );
 
   it("strips EXIF metadata from the stored bytes", async () => {
     const source = await image("jpeg", 300, 300, { exif: true });

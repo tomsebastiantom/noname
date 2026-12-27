@@ -228,6 +228,7 @@ export interface AudienceExperienceMeasurementService {
 
 /** Composite experience surface retained for the Audience application service. */
 export interface AudienceExperienceService
-  extends AudienceExperienceBindingService,
+  extends
+    AudienceExperienceBindingService,
     AudienceExperienceDeliveryService,
     AudienceExperienceMeasurementService {}

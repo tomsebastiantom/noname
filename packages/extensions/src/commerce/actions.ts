@@ -146,8 +146,7 @@ export const commerceActions = {
           ? previous
           : (() => {
               const listings = previous.commerceListings as
-                | Record<string, Record<string, unknown>>
-                | undefined;
+                Record<string, Record<string, unknown>> | undefined;
               const prior = listings?.[request.listingKey] ?? {};
               const priorPrevious = Array.isArray(prior.previousCursors)
                 ? (prior.previousCursors as Array<string | null>)

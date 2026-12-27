@@ -837,16 +837,15 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
     throw unreadable("skips must list exactly the gates whose status is skipped");
 
   const derived = deriveReleaseDecision(
-    gates.map(
-      (gate): GateOutcome =>
-        gate.failingCheckIds.length > 0
-          ? {
-              gateKey: gate.gateKey,
-              status: gate.status,
-              reason: gate.reason,
-              failingCheckIds: gate.failingCheckIds,
-            }
-          : { gateKey: gate.gateKey, status: gate.status, reason: gate.reason },
+    gates.map((gate): GateOutcome =>
+      gate.failingCheckIds.length > 0
+        ? {
+            gateKey: gate.gateKey,
+            status: gate.status,
+            reason: gate.reason,
+            failingCheckIds: gate.failingCheckIds,
+          }
+        : { gateKey: gate.gateKey, status: gate.status, reason: gate.reason },
     ),
   );
   const storedBlockedBy = stringsOf(data, "blockedBy").map((value) => {

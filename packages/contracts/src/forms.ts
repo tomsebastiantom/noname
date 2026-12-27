@@ -114,9 +114,7 @@ export interface FormConditionClauseDto {
 }
 
 export type FormConditionDto =
-  | FormConditionClauseDto
-  | { all: FormConditionDto[] }
-  | { any: FormConditionDto[] };
+  FormConditionClauseDto | { all: FormConditionDto[] } | { any: FormConditionDto[] };
 
 export const formConditionSchema: z.ZodType<FormConditionDto> = z.lazy(() => {
   const scalar = z.union([z.string(), z.number(), z.boolean()]);

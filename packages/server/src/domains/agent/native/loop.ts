@@ -160,12 +160,7 @@ export interface LoopApprovalDecision {
 }
 
 export type HookStage =
-  | "before-run"
-  | "before-model"
-  | "after-model"
-  | "before-tool"
-  | "after-tool"
-  | "after-iteration";
+  "before-run" | "before-model" | "after-model" | "before-tool" | "after-tool" | "after-iteration";
 
 export interface HookVerdict {
   action: "allow" | "block" | "replace" | "retry" | "approve";

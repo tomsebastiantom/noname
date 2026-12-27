@@ -190,8 +190,9 @@ export function startClickHouseEnsure(): Promise<boolean> {
         const schema = state.schema;
         if (schema) {
           console.log(
-            `[analytics] ClickHouse schema head=${schema.head} applied=${schema.applied}/${schema.total}` +
-              (schema.pending.length === 0 ? "" : ` pending=${schema.pending.join(", ")}`),
+            `[analytics] ClickHouse schema head=${schema.head} applied=${schema.applied}/${schema.total}${
+              schema.pending.length === 0 ? "" : ` pending=${schema.pending.join(", ")}`
+            }`,
           );
           if (schema.pending.length > 0) {
             console.warn(

@@ -222,8 +222,7 @@ async function loadKeySet(
 }
 
 export type AssertionCheck =
-  | { ok: true; claims: EdgeAssertionClaims }
-  | { ok: false; reason: string };
+  { ok: true; claims: EdgeAssertionClaims } | { ok: false; reason: string };
 
 export async function verifyAssertionHeader(
   token: string,

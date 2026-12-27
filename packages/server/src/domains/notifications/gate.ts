@@ -10,11 +10,7 @@ import type { CommsChannel, CommsContact, CommsContactStorage, ConsentPurpose } 
 import { contactAddress, normalizeAddress } from "./contacts";
 
 export type GateReason =
-  | "no_contact"
-  | "no_address"
-  | "suppressed"
-  | "no_consent"
-  | "test_mode_blocked";
+  "no_contact" | "no_address" | "suppressed" | "no_consent" | "test_mode_blocked";
 
 export type Deliverability =
   | { ok: true; to: string; contactId: string | null; sandbox: boolean }

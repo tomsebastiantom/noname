@@ -171,9 +171,7 @@ export function providerModelChoices(
 }
 
 export type CredentialRemaining =
-  | { kind: "unlimited" }
-  | { kind: "unknown" }
-  | { kind: "remaining"; tokens: number };
+  { kind: "unlimited" } | { kind: "unknown" } | { kind: "remaining"; tokens: number };
 
 /**
  * Remaining monthly tokens for a BYOK credential: the smaller of the credential's own cap and the

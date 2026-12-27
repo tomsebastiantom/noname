@@ -456,9 +456,8 @@ describe("the migration mock script (the W-F4-migration fixture)", () => {
           const proposal = proposals[target];
           const verdict = await input.validate(proposal);
           if (!verdict.ok) {
-            const { AgentGenerationInvalidError } = await import(
-              "../../../../ai-generation/errors"
-            );
+            const { AgentGenerationInvalidError } =
+              await import("../../../../ai-generation/errors");
             throw new AgentGenerationInvalidError(target, verdict.problems ?? [], 2);
           }
           return {

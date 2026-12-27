@@ -6,14 +6,11 @@
 # header of `deploy/client/nginx.conf` for the outage that a hard-coded `edge:8787` upstream caused here.
 #
 # Two stages: build with the full toolchain, ship only static files on nginx.
-FROM node:24-bookworm-slim AS build
+FROM oven/bun:1.5.0 AS build
 
-ENV PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH \
-    NODE_ENV=production
+ENV NODE_ENV=production
 
-RUN corepack enable && \
-    apt-get update && \
+RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates git && \
     rm -rf /var/lib/apt/lists/*
 
@@ -24,20 +21,12 @@ WORKDIR /app
 # admin ended up with a link to the developer's machine). Build with: --build-arg JAEGER_UI_URL=https://jaeger.<env>
 ARG JAEGER_UI_URL=""
 
-# Manifests first, so the install layer survives source edits.
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
-COPY packages/client/package.json packages/client/
-COPY packages/browser-sdk/package.json packages/browser-sdk/
-COPY packages/shared/package.json packages/shared/
-COPY packages/auth/package.json packages/auth/
-COPY packages/collab/package.json packages/collab/
-RUN pnpm install --frozen-lockfile || pnpm install
-
 COPY . .
+RUN bun install --frozen-lockfile
 
 # browser-sdk must be built first: the client imports its built output.
-RUN pnpm --filter @noname/browser-sdk build && \
-    JAEGER_UI_URL="$JAEGER_UI_URL" pnpm --filter @noname/client build
+RUN bun --filter @noname/browser-sdk build && \
+    JAEGER_UI_URL="$JAEGER_UI_URL" bun --filter @noname/client build
 
 FROM nginx:1.27-alpine
 

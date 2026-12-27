@@ -152,7 +152,7 @@ const USER_CONFLICT_RETRY_MS = 150;
 const ROLE_GRANT_RETRIES = 5;
 const ROLE_GRANT_RETRY_MS = 500;
 const ORG_OWNER_ROLE = "ORG_OWNER";
-const REPAIR_FIRST_ADMINS_COMMAND = "pnpm platform:repair-first-admins --apply";
+const REPAIR_FIRST_ADMINS_COMMAND = "bun run platform:repair-first-admins --apply";
 
 /**
  * Typed refusal for a first-admin invite that found an existing user in a state other than ACTIVE (D9).

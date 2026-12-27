@@ -199,26 +199,17 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const loading = (useStateValue(ADMIN_STATE.replay.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.replay.error) as string | null | undefined;
   const storage = useStateValue(ADMIN_STATE.replay.storage) as
-    | ReplayStorageStatus
-    | null
-    | undefined;
+    ReplayStorageStatus | null | undefined;
   const selectedSessionId = useStateValue(ADMIN_STATE.replay.selectedSessionId) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const nextCursor = useStateValue(ADMIN_STATE.replay.nextCursor) as string | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.replay.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const pageNumber = Math.max(1, pageCursors?.length ?? 1);
   const playback = useStateValue(ADMIN_STATE.replay.playback) as
-    | ReplayPlaybackState
-    | null
-    | undefined;
+    ReplayPlaybackState | null | undefined;
   const retention = useStateValue(ADMIN_STATE.replay.retention) as
-    | ReplayRetentionUsage
-    | null
-    | undefined;
+    ReplayRetentionUsage | null | undefined;
   const retentionLoading =
     (useStateValue(ADMIN_STATE.replay.retentionLoading) as boolean | undefined) ?? false;
   const retentionSaving =
@@ -226,13 +217,9 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const retentionSaved =
     (useStateValue(ADMIN_STATE.replay.retentionSaved) as boolean | undefined) ?? false;
   const retentionError = useStateValue(ADMIN_STATE.replay.retentionError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const retentionApplied = useStateValue(ADMIN_STATE.replay.retentionApplied) as
-    | ReplayRetentionApply
-    | null
-    | undefined;
+    ReplayRetentionApply | null | undefined;
 
   const [tab, setTab] = useState<"sessions" | "retention">("sessions");
   const [searchQuery, setSearchQuery] = useState("");

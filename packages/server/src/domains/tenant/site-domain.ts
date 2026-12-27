@@ -217,8 +217,7 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
     for (const row of rows) {
       if (row.action !== SITE_DOMAIN_INCOMPLETE_ACTION) continue;
       const metadata = row.metadata as
-        | { slug?: unknown; previousSlug?: unknown; edgeInvalidation?: unknown }
-        | undefined;
+        { slug?: unknown; previousSlug?: unknown; edgeInvalidation?: unknown } | undefined;
       if (metadata?.slug !== slug) continue;
       if (metadata.edgeInvalidation !== "failed") return null;
       return typeof metadata.previousSlug === "string" && metadata.previousSlug.length > 0

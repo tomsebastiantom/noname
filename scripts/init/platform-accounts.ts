@@ -17,10 +17,7 @@ import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  createServiceAccountToken,
-  type ServiceAccountKey,
-} from "@noname/auth/service-account";
+import { createServiceAccountToken, type ServiceAccountKey } from "@noname/auth/service-account";
 import { createDatabase } from "../../packages/server/src/drizzle";
 import { tenantDirectory } from "../../packages/server/src/domains/tenant-registry/schema";
 import { documents } from "../../packages/server/src/domains/documents/schema";
@@ -73,9 +70,13 @@ const ACCOUNTS = [
 ] as const;
 
 function adminPat(): string {
-  const pat = process.env.ZITADEL_ADMIN_PAT?.trim() || (existsSync(PAT_PATH) ? readFileSync(PAT_PATH, "utf8").trim() : "");
+  const pat =
+    process.env.ZITADEL_ADMIN_PAT?.trim() ||
+    (existsSync(PAT_PATH) ? readFileSync(PAT_PATH, "utf8").trim() : "");
   if (!pat) {
-    throw new Error("ZITADEL_ADMIN_PAT is required (or run pnpm init:zitadel to create the local PAT)");
+    throw new Error(
+      "ZITADEL_ADMIN_PAT is required (or run pnpm init:zitadel to create the local PAT)",
+    );
   }
   return pat;
 }
@@ -206,11 +207,7 @@ async function ensureRoles(pat: string, orgId: string, projectId: string): Promi
  * The console serves on `platform.localhost` (the reserved `platform` slug); the dev client file is
  * written from the live issuer/client id so the browser and the API agree after a ZITADEL rebuild.
  */
-async function ensurePlatformOidcApp(
-  pat: string,
-  orgId: string,
-  projectId: string,
-): Promise<void> {
+async function ensurePlatformOidcApp(pat: string, orgId: string, projectId: string): Promise<void> {
   const appName = "noname-platform-console";
   const redirectUris = [
     "http://platform.localhost:5173/auth/callback",
@@ -308,7 +305,11 @@ async function ensurePlatformOidcApp(
  * `platform_operator` project role resolved server-side. Without this account the admin console's platform pages (tenant purge,
  * schedules) answer 403 for every human — which is why no operator-facing surface could be walked.
  */
-const HUMAN_OPERATOR_DEFAULTS = { userName: "operator@noname.localhost", givenName: "Platform", familyName: "Operator" };
+const HUMAN_OPERATOR_DEFAULTS = {
+  userName: "operator@noname.localhost",
+  givenName: "Platform",
+  familyName: "Operator",
+};
 
 async function findHumanUser(pat: string, orgId: string, userName: string): Promise<string | null> {
   const search = await api<{ result?: Array<{ id: string; userName: string; human?: unknown }> }>(
@@ -346,9 +347,11 @@ async function ensureHumanOperator(pat: string, orgId: string, projectId: string
           username: userName,
           organization: { orgId },
           profile: {
-            givenName: process.env.PLATFORM_OPERATOR_GIVEN_NAME?.trim() || HUMAN_OPERATOR_DEFAULTS.givenName,
+            givenName:
+              process.env.PLATFORM_OPERATOR_GIVEN_NAME?.trim() || HUMAN_OPERATOR_DEFAULTS.givenName,
             familyName:
-              process.env.PLATFORM_OPERATOR_FAMILY_NAME?.trim() || HUMAN_OPERATOR_DEFAULTS.familyName,
+              process.env.PLATFORM_OPERATOR_FAMILY_NAME?.trim() ||
+              HUMAN_OPERATOR_DEFAULTS.familyName,
           },
           email: { email: userName, isVerified: true },
           password: { password, changeRequired: false },
@@ -357,7 +360,9 @@ async function ensureHumanOperator(pat: string, orgId: string, projectId: string
       )
     ).userId;
 
-  console.log(`Human platform operator ${userName}: ${userId} (${existing ? "reused" : "created"})`);
+  console.log(
+    `Human platform operator ${userName}: ${userId} (${existing ? "reused" : "created"})`,
+  );
   await ensureGrant(pat, orgId, userId, projectId, "platform_operator");
 }
 
@@ -383,7 +388,11 @@ async function ensurePlatformSettingsDocument(orgId: string): Promise<void> {
     .select({ id: documents.id, data: documents.data })
     .from(documents)
     .where(
-      and(eq(documents.orgId, orgId), eq(documents.type, "tenant_settings"), eq(documents.key, "default")),
+      and(
+        eq(documents.orgId, orgId),
+        eq(documents.type, "tenant_settings"),
+        eq(documents.key, "default"),
+      ),
     )
     .limit(1);
   if (existing.length > 0) {
@@ -430,9 +439,19 @@ async function ensurePlatformDirectoryRow(orgId: string): Promise<void> {
   console.log(`Platform directory row: ${slug} → ${orgId}`);
 }
 
-async function findAggregateUser(pat: string, orgId: string, userName: string): Promise<string | null> {
+async function findAggregateUser(
+  pat: string,
+  orgId: string,
+  userName: string,
+): Promise<string | null> {
   const search = await api<{
-    result?: Array<{ id: string; userName: string; aggregate?: unknown; machine?: unknown; human?: unknown }>;
+    result?: Array<{
+      id: string;
+      userName: string;
+      aggregate?: unknown;
+      machine?: unknown;
+      human?: unknown;
+    }>;
   }>(
     pat,
     "POST",
@@ -568,7 +587,10 @@ async function emitCredentialEvents(input: {
 
     for (const account of ACCOUNTS) {
       const userId = await ensureServiceAccount(adminPat(), input.orgId, account);
-      for (const action of ["platform.credential.created", "platform.credential.granted"] as const) {
+      for (const action of [
+        "platform.credential.created",
+        "platform.credential.granted",
+      ] as const) {
         // The API requires the edge attestation headers on every request (it refuses traffic that did not come
         // through the worker). Same shape the eval worker sends: HMAC over `org:user:role`.
         const secret = process.env.WORKER_SERVER_SECRET?.trim() ?? "";

@@ -79,7 +79,11 @@ export const formSubmissions = pgTable(
      * (a column read). Canonical form is enforced in one place (`normalizeSubmissionTag`), so `vip` and `VIP` cannot
      * become two labels; the array is kept sorted so a row's labels compare equal regardless of insertion order.
      */
-    tags: text("tags").array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
+    tags: text("tags")
+      .array()
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /**
      * The submissions search's generated column (migration `0055`; RFC-FORM-003 §6).
      *

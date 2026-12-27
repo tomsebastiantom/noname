@@ -147,20 +147,15 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
   useMountAction("loadCommsDeliveries", {});
 
   const page = useStateValue(ADMIN_STATE.integrations.commsDeliveries.loaded) as
-    | { items: CommsDeliveryRow[]; nextCursor: string | null }
-    | null
-    | undefined;
+    { items: CommsDeliveryRow[]; nextCursor: string | null } | null | undefined;
   const rows = page?.items ?? [];
   const loading =
     (useStateValue(ADMIN_STATE.integrations.commsDeliveries.loading) as boolean | undefined) ??
     true;
   const loadError = useStateValue(ADMIN_STATE.integrations.commsDeliveries.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const cursors = (useStateValue(ADMIN_STATE.integrations.commsDeliveries.cursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
   const [statusFilter, setStatusFilter] = useState<string>("");
 
   function reload() {

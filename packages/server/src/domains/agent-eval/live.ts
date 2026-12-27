@@ -38,8 +38,7 @@ export interface AgentEvalLiveRuntime {
 }
 
 export type AgentEvalLiveRuntimeResult =
-  | { ok: true; runtime: AgentEvalLiveRuntime }
-  | { ok: false; reason: string };
+  { ok: true; runtime: AgentEvalLiveRuntime } | { ok: false; reason: string };
 
 /** Injected by the composition root entry; the domain CLI never imports DB/Vault/composition code. */
 export type AgentEvalLiveRuntimeFactory = (input: {

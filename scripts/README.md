@@ -9,9 +9,9 @@ deploy manifest, or in a current doc is a one-off and belongs in git history, no
 
 ## Dev loop
 
-| Script | Command | What it does |
-|---|---|---|
-| `dev.mjs` | `pnpm dev:stack` | Free the app ports, start API (`PORT` from `.env`) → edge (`API_ORIGIN` follows) → client (`:5173`), wait for real readiness |
+| Script        | Command                                                     | What it does                                                                                                                                                                                                                                      |
+| ------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev.mjs`     | `pnpm dev:stack`                                            | Free the app ports, start API (`PORT` from `.env`) → edge (`API_ORIGIN` follows) → client (`:5173`), wait for real readiness                                                                                                                      |
 | `rancher.mjs` | `pnpm rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward |
 
 The local overlay deletes all NetworkPolicies: Rancher Desktop's k3s v1.37.2 enforces them, and its rules have no
@@ -19,28 +19,28 @@ peer for the Windows host, so host→NodePort traffic is reset while they exist.
 
 ## Gates and ratchets
 
-| Script | Command |
-|---|---|
-| `check-contracts.mts` | `pnpm check:contracts` |
-| `check-deploy.mjs` (and `.test.mjs`) | `pnpm check:deploy`, `pnpm test:deploy` |
-| `check-import-surface.mjs` | `pnpm check:surface` |
-| `check-docs-site.mjs` | `pnpm docs:check` |
-| `route-contracts.mts` | report the ratchet counts (`--write` to record a deliberate change) |
+| Script                               | Command                                                             |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| `check-contracts.mts`                | `pnpm check:contracts`                                              |
+| `check-deploy.mjs` (and `.test.mjs`) | `pnpm check:deploy`, `pnpm test:deploy`                             |
+| `check-import-surface.mjs`           | `pnpm check:surface`                                                |
+| `check-docs-site.mjs`                | `pnpm docs:check`                                                   |
+| `route-contracts.mts`                | report the ratchet counts (`--write` to record a deliberate change) |
 
 ## Setup, seeding and operations
 
-| Script | Entry point / trigger |
-|---|---|
-| `init/zitadel-oidc.ts`, `init/platform-accounts.ts` | `pnpm init:zitadel`, `pnpm init:platform-accounts` |
-| `init/nango.ts`, `init/nango-connect.ts` | `pnpm init:nango`, `pnpm init:nango:connect` |
-| `init/patch-secret.mjs` | Run inside `deploy/base/jobs/identity.yaml`; not a host command |
-| `compose/*` | Docker Compose hooks (the contributor path) |
-| `deploy/client-r2.ts` | `pnpm deploy:client-r2` |
-| `layouts.ts` | `pnpm layouts:reset`, `pnpm layouts:reconcile` |
-| `classify-migrations.ts` | `pnpm migrations:classify` |
-| `generate-workflow-sdk.mts` | `pnpm generate:workflow-sdk` |
-| `ensure-sdk.mjs` | `packages/client` dev/build |
-| `check-retention-triggers.mts` | Run by `deploy/base/jobs/retention-check.yaml` CronJob |
+| Script                                              | Entry point / trigger                                           |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `init/zitadel-oidc.ts`, `init/platform-accounts.ts` | `pnpm init:zitadel`, `pnpm init:platform-accounts`              |
+| `init/nango.ts`, `init/nango-connect.ts`            | `pnpm init:nango`, `pnpm init:nango:connect`                    |
+| `init/patch-secret.mjs`                             | Run inside `deploy/base/jobs/identity.yaml`; not a host command |
+| `compose/*`                                         | Docker Compose hooks (the contributor path)                     |
+| `deploy/client-r2.ts`                               | `pnpm deploy:client-r2`                                         |
+| `layouts.ts`                                        | `pnpm layouts:reset`, `pnpm layouts:reconcile`                  |
+| `classify-migrations.ts`                            | `pnpm migrations:classify`                                      |
+| `generate-workflow-sdk.mts`                         | `pnpm generate:workflow-sdk`                                    |
+| `ensure-sdk.mjs`                                    | `packages/client` dev/build                                     |
+| `check-retention-triggers.mts`                      | Run by `deploy/base/jobs/retention-check.yaml` CronJob          |
 
 Every script in this folder has a live caller: `package.json`, `docker-compose.yml`,
 `deploy/base/jobs/identity.yaml`, `packages/client/package.json`'s dev script, a gate, or a test. A live caller is
@@ -65,15 +65,15 @@ Record the date, the outcome and the next action here. A script is not kept mere
 
 ### Review — 2026-12-22
 
-| Script | Kind | Wired or triggered by | Outcome |
-|---|---|---|---|
-| `check-contracts.mts` | gate | `verify` | Keep. Thin CLI over the shared helper; wire-interface baseline is 0. |
-| `check-deploy.mjs`, `check-deploy.test.mjs` | gate + negative tests | `verify` | Keep the invariant set. Replace the bespoke YAML/Kubernetes model with rendered manifests plus schema/policy tooling; keep the negative cases as policy tests. |
-| `check-import-surface.mjs` | gate + ratchet | CI (`pnpm check:surface`, client cycle step) | Keep the rules. The 11/19/2/3 budgets are debt with exit conditions, not permanent allowances; reassess when paid down or a boundary tool covers the same rules. |
-| `check-docs-site.mjs` | report | `pnpm docs:check` (not CI) | Keep as a report. Missing paths and dead links are objective; do not hard-gate `last_verified` age. |
-| `generate-workflow-sdk.mts` | code generation | `pnpm generate:workflow-sdk`; drift test in the suite | Keep. The drift test is the only enforcement; the command only writes. |
-| `ensure-sdk.mjs` | dev cache | client `dev`/`build`/`typecheck` | Keep for now. Retire when the build graph orders the SDK build itself; mtime is a heuristic. |
-| `layouts.ts` | ops CLI | `pnpm layouts:reconcile`, `pnpm layouts:reset` | Keep reconcile. Reset is destructive and explicitly pre-launch; retire or guard it after launch. |
+| Script                                      | Kind                  | Wired or triggered by                                 | Outcome                                                                                                                                                          |
+| ------------------------------------------- | --------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check-contracts.mts`                       | gate                  | `verify`                                              | Keep. Thin CLI over the shared helper; wire-interface baseline is 0.                                                                                             |
+| `check-deploy.mjs`, `check-deploy.test.mjs` | gate + negative tests | `verify`                                              | Keep the invariant set. Replace the bespoke YAML/Kubernetes model with rendered manifests plus schema/policy tooling; keep the negative cases as policy tests.   |
+| `check-import-surface.mjs`                  | gate + ratchet        | CI (`pnpm check:surface`, client cycle step)          | Keep the rules. The 11/19/2/3 budgets are debt with exit conditions, not permanent allowances; reassess when paid down or a boundary tool covers the same rules. |
+| `check-docs-site.mjs`                       | report                | `pnpm docs:check` (not CI)                            | Keep as a report. Missing paths and dead links are objective; do not hard-gate `last_verified` age.                                                              |
+| `generate-workflow-sdk.mts`                 | code generation       | `pnpm generate:workflow-sdk`; drift test in the suite | Keep. The drift test is the only enforcement; the command only writes.                                                                                           |
+| `ensure-sdk.mjs`                            | dev cache             | client `dev`/`build`/`typecheck`                      | Keep for now. Retire when the build graph orders the SDK build itself; mtime is a heuristic.                                                                     |
+| `layouts.ts`                                | ops CLI               | `pnpm layouts:reconcile`, `pnpm layouts:reset`        | Keep reconcile. Reset is destructive and explicitly pre-launch; retire or guard it after launch.                                                                 |
 
 ## Local commands
 

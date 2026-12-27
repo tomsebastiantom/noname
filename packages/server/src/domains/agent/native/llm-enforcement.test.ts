@@ -190,28 +190,31 @@ describe("agent run path: fail closed before any provider call", () => {
     ["revoked", { status: "revoked" as const }, "LLM_CREDENTIAL_REVOKED"],
     ["disabled", { status: "disabled" as const }, "LLM_CREDENTIAL_DISABLED"],
     ["expired", { expiresAt: new Date(NOW.getTime() - 1_000) }, "LLM_CREDENTIAL_EXPIRED"],
-  ])("fails closed on a %s BYOK credential before any provider call", async (_label, state, code) => {
-    const transport = scriptedTransport(() => reply("should not run"));
-    const { executor } = await harness({
-      seed: {
-        orgPolicy: orgPolicy({ defaultModel: GPT_A }),
-        credentials: [
-          credential({ id: "cred-p1", providerId: "prov-openai", limits: {} }),
-          byokCredential({ id: "cred-byok", providerId: "prov-openai", ...state }),
-        ],
-      },
-      transport,
-    });
-    const error = await rejection(
-      executor.execute("org-1", "orchestrate", "build it", {
-        ...RUN_INPUT,
-        model: GPT_A,
-        credentialId: "cred-byok",
-      }),
-    );
-    expect(error).toMatchObject({ code, httpStatus: 409 });
-    expect(transport.requests).toHaveLength(0);
-  });
+  ])(
+    "fails closed on a %s BYOK credential before any provider call",
+    async (_label, state, code) => {
+      const transport = scriptedTransport(() => reply("should not run"));
+      const { executor } = await harness({
+        seed: {
+          orgPolicy: orgPolicy({ defaultModel: GPT_A }),
+          credentials: [
+            credential({ id: "cred-p1", providerId: "prov-openai", limits: {} }),
+            byokCredential({ id: "cred-byok", providerId: "prov-openai", ...state }),
+          ],
+        },
+        transport,
+      });
+      const error = await rejection(
+        executor.execute("org-1", "orchestrate", "build it", {
+          ...RUN_INPUT,
+          model: GPT_A,
+          credentialId: "cred-byok",
+        }),
+      );
+      expect(error).toMatchObject({ code, httpStatus: 409 });
+      expect(transport.requests).toHaveLength(0);
+    },
+  );
 
   it("surfaces a Vault outage as the typed LLM_VAULT_UNAVAILABLE error, never a mock/env call", async () => {
     const transport = scriptedTransport(() => reply("should not run"));

@@ -14,16 +14,16 @@ whenToUse: >-
 
 Infrastructure lives on the **Debian k3s host** (`192.168.2.16`, SSH user `tom`, `sudo` passwordless).
 Only the API, edge worker and client run on this laptop. The root `.env` points at the remote host. The unchanged
-`pnpm dev:stack` launcher reads worker Zitadel settings from the gitignored `packages/workers/.dev.vars`;
-`pnpm infra sync-edge` keeps those values in step with `.env`.
+`bun run dev:stack` launcher reads worker Zitadel settings from the gitignored `packages/workers/.dev.vars`;
+`bun run infra sync-edge` keeps those values in step with `.env`.
 
-- Check first: `pnpm infra status` (or `pnpm infra status --brief`).
+- Check first: `bun run infra status` (or `bun run infra status --brief`).
 - If it is down: wake the Debian host and retry. **Do not start Rancher Desktop or run
-  `pnpm rancher up` by default.** Local Rancher is the fallback and only the user can choose it.
+  `bun run rancher up` by default.** Local Rancher is the fallback and only the user can choose it.
 - Runbook, ports, host layout, re-bootstrap and fallback rules:
   [docs/2026-12-17/REMOTE-K3S-INFRA.md](../../../docs/2026-12-17/REMOTE-K3S-INFRA.md).
-- After a fresh `pnpm init:zitadel`, run `pnpm exec tsx scripts/init/remote-admin.ts` before
-  `pnpm seed:demo:full`; it creates the stable `admin@zitadel.localhost` account when the issuer-domain
+- After a fresh `bun run init:zitadel`, run `bun scripts/init/remote-admin.ts` before
+  `bun run seed:demo:full`; it creates the stable `admin@zitadel.localhost` account when the issuer-domain
   first-instance admin is an IP-shaped email the API rejects. All seeded accounts keep their documented logins.
 
 ## Seeded test accounts (permission matrix)
@@ -72,7 +72,7 @@ Infra here is **Rancher Desktop (moby)**, not a podman machine: ports are forwar
 - Check infra first (health ports above). If it answers, **skip the infra reset and init** and go straight to
   "Third step" — start the app processes.
 - If infra is genuinely down, ask the user to start Rancher Desktop. Do not claim a restart you did not do.
-- `pnpm --filter @noname/server db:push` still applies schema changes and needs only Postgres.
+- `bun --filter @noname/server db:push` still applies schema changes and needs only Postgres.
 - **Never rewrite files with PowerShell `Set-Content -Encoding utf8` here.** Windows PowerShell writes a UTF-8 **BOM**
   and reads UTF-8 as ANSI, so one round-trip both adds a BOM and turns `—` into `â€”`. rspack then refuses to parse
   `packages/client/package.json` ("JSON parse error: expected value at line 1 column 1") and the storefront renders
@@ -91,9 +91,9 @@ Wait until all healthy (`podman compose ps`). ZITADEL takes ~30s.
 ## Second step: init auth + DB
 
 ```bash
-pnpm init:zitadel              # creates .env ZITADEL_* values + zitadel_keys
-pnpm --filter @noname/server db:migrate   # Postgres schema (db:push only for schema iteration)
-pnpm clickhouse:migrate        # ClickHouse schema: analytics + session replay need it
+bun run init:zitadel              # creates .env ZITADEL_* values + zitadel_keys
+bun --filter @noname/server db:migrate   # Postgres schema (db:push only for schema iteration)
+bun run clickhouse:migrate        # ClickHouse schema: analytics + session replay need it
 ```
 
 `clickhouse:migrate` is the **deploy/local-init** step, never boot code: ClickHouse has no transactional
@@ -108,11 +108,11 @@ One command — it frees the ports **by port** (so a stale listener cannot fake 
 API first, then edge and client, and prints exactly one ready line:
 
 ```powershell
-pnpm dev:stack                  # API first, then edge + client  (measured fastest)
-pnpm dev:stack --parallel       # all three at once (loses to contention on 4 cores: 64 s vs 44 s)
-pnpm dev:stack --only api       # one service
-pnpm dev:stack --only client   # compile check only: with no edge running the first /api call kills the dev server
-pnpm dev:stack --no-kill        # refuse to touch an existing listener instead of replacing it
+bun run dev:stack                  # API first, then edge + client  (measured fastest)
+bun run dev:stack --parallel       # all three at once (loses to contention on 4 cores: 64 s vs 44 s)
+bun run dev:stack --only api       # one service
+bun run dev:stack --only client   # compile check only: with no edge running the first /api call kills the dev server
+bun run dev:stack --no-kill        # refuse to touch an existing listener instead of replacing it
 ```
 
 Measured on this machine (4 cores / 16 GB, 2026-11-27): **API ~24–30 s**, **client ~16 s**, **edge ~29 s**;
@@ -128,14 +128,14 @@ you start anything by hand.
 
 | Change | Restart |
 |---|---|
-| `packages/server/src/**` | none — `tsx watch` reloads |
+| `packages/server/src/**` | none — `bun --watch` reloads |
 | `.env*` | **API only** (environment is read at boot) |
 | `packages/client/src/**` | none — rspack HMR |
 | `packages/client/rspack.config.mjs`, proxy/ports | **client** |
 | `packages/workers/src/**` | none — `wrangler dev` reloads |
 | `packages/workers/.dev.vars`, `wrangler.toml` | **edge** |
 | DSH plugin install/update | **restart DSH Desktop** (client bundles load at page boot) |
-| DB schema | `pnpm --filter @noname/server db:migrate`, then the watch reload is enough |
+| DB schema | `bun --filter @noname/server db:migrate`, then the watch reload is enough |
 
 **Two boot-time lines that look like failures and are not.** `[edge-assertion] JWKS unreachable at boot` is a
 fire-and-forget warm-up (`void warmEdgeAssertionKeys()`), and only means the edge worker was not up yet.
@@ -174,7 +174,7 @@ curl.exe -s --resolve yogastore.localhost:5173:127.0.0.1 `
 ## Fourth step: seed demo
 
 ```bash
-pnpm seed:demo
+bun run seed:demo
 ```
 
 This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localhost` / `NonameAdmin1!`).
@@ -185,7 +185,7 @@ Prefer the registered MCP tools when they exist (`mcp__browser__navigate|snapsho
 listed, drive Playwright directly — this recipe is known to work on this machine:
 
 ```js
-// node script; resolve playwright-core from the MCP package, and point at the cached Chromium
+// Bun script; resolve playwright-core from the MCP package, and point at the cached Chromium
 const mcpEntry = require.resolve("@playwright/mcp");
 const core = require.resolve("playwright-core", { paths: [require("path").dirname(mcpEntry)] });
 const { chromium } = require(core);

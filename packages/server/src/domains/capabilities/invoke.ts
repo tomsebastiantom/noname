@@ -54,8 +54,7 @@ export type CapabilityDenial = {
 };
 
 export type CapabilityInvocationResult =
-  | { ok: true; result: unknown; idempotencyKey?: string }
-  | { ok: false; denial: CapabilityDenial };
+  { ok: true; result: unknown; idempotencyKey?: string } | { ok: false; denial: CapabilityDenial };
 
 /** Is this actor a member of this resolved organization? Injected so tests need no IdP. */
 export type OrgMembership = (orgId: string, actorId: string) => Promise<boolean>;

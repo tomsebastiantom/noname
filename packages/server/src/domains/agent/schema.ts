@@ -418,7 +418,9 @@ export const agentKillSwitches = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("agent_kill_switches_tenant").on(t.orgId).where(sql`${t.scope} = 'tenant'`),
+    uniqueIndex("agent_kill_switches_tenant")
+      .on(t.orgId)
+      .where(sql`${t.scope} = 'tenant'`),
     uniqueIndex("agent_kill_switches_agent")
       .on(t.orgId, t.agentId)
       .where(sql`${t.scope} = 'agent'`),

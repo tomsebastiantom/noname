@@ -81,8 +81,7 @@ export function useRichTextCollab(input: {
         });
         if (cancelled) return;
         const ticketPayload = getRef.current(richTextCollabTicketStatePath(requestId)) as
-          | { ticket: string; expiresIn: number; roomName: string }
-          | undefined;
+          { ticket: string; expiresIn: number; roomName: string } | undefined;
         if (!ticketPayload) throw new Error("Rich text collab ticket unavailable");
 
         const wsProvider = new WebsocketProvider(

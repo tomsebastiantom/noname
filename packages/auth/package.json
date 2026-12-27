@@ -9,9 +9,7 @@
     "./service-account": "./src/service-account.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
-    "lint": "biome lint",
-    "format": "biome format --write"
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.node.json"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",

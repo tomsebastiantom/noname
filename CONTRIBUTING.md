@@ -12,20 +12,21 @@ Thanks for taking the time. This document covers what you need to know before op
 
 ## Set up
 
-Follow the [Quick Start](README.md#quick-start) in the README: Node 20+, pnpm, a container runtime, then
-`pnpm install`, `podman compose up -d` (or `docker compose up -d`), and the init scripts.
+Follow the [Quick Start](README.md#quick-start) in the README: Bun 1.5+, a container runtime, then
+`bun install`, `podman compose up -d` (or `docker compose up -d`), and the init scripts.
 
 ## Checks your PR must pass
 
 Run these from the repo root before you push:
 
 ```bash
-pnpm check       # Biome — lint + format check
-pnpm typecheck   # TypeScript — all packages
-pnpm test        # Vitest — unit and integration tests
+bun run lint        # Bun lint — lint scripts and packages
+bun run format      # Bun fmt — format scripts and packages
+bun run typecheck   # Bun check — all packages
+bun run test        # Bun test — unit and integration tests
 ```
 
-`pnpm fix` applies Biome's automatic fixes. Keep the diff focused: a formatting-only change mixed into
+`bun run fix` applies Bun's automatic lint and format fixes. Keep the diff focused: a formatting-only change mixed into
 a feature change is hard to review and will be sent back.
 
 ## Commits and PRs

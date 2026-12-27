@@ -65,9 +65,7 @@ function SiteLocalesFields({
   const idPrefix = useId();
   const { execute } = useActions();
   const preview = useStateValue(ADMIN_STATE.siteLocales.preview) as
-    | SiteLocaleMigrationPreviewDto
-    | null
-    | undefined;
+    SiteLocaleMigrationPreviewDto | null | undefined;
   const migrationStale =
     (useStateValue(ADMIN_STATE.siteLocales.migrationStale) as boolean | undefined) ?? false;
 
@@ -659,9 +657,7 @@ export function SiteLocalesForm({ props }: SiteLocalesFormProps) {
   useMountAction("loadSiteLocales", loadParams);
 
   const loaded = useStateValue(ADMIN_STATE.siteLocales.loaded) as
-    | SiteLocalesLoaded
-    | null
-    | undefined;
+    SiteLocalesLoaded | null | undefined;
   const loading = (useStateValue(ADMIN_STATE.siteLocales.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.siteLocales.error) as string | null | undefined;
   const saveCatalog = useCatalogSubmit();

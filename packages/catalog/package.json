@@ -20,8 +20,7 @@
     "./renderer-components": "./src/renderer-components.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint"
+    "typecheck": "bun check --no-script"
   },
   "dependencies": {
     "@json-render/shadcn": "^0.20.0",

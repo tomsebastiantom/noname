@@ -10,11 +10,7 @@ import type {
 export type ReleaseState = "building" | "ready" | "retired";
 
 export type ReleaseArtifactKind =
-  | "client_bundle"
-  | "server_image"
-  | "worker_image"
-  | "migration_set"
-  | "config";
+  "client_bundle" | "server_image" | "worker_image" | "migration_set" | "config";
 
 export type ReleaseArtifactInput = {
   kind: ReleaseArtifactKind;

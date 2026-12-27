@@ -40,8 +40,7 @@ export function createFormTicketTransport(deps: FormUploadTicketTransportDeps): 
         params: { ...ask, requestId },
       });
       const grant = deps.getState(formUploadTicketStatePath(requestId)) as
-        | UploadTicketGrantLike
-        | undefined;
+        UploadTicketGrantLike | undefined;
       if (!grant) throw new Error(deps.missingGrantMessage);
       return grant;
     },

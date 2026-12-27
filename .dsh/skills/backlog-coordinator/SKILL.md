@@ -27,7 +27,7 @@ Fill these in and write them at the top of the coordinator's state file. Everyth
 | `STATE` | the coordinator's durable state + lease | `<state-dir>/runs/<run-id>/state.json` + `<state-dir>/current-run` (run-scoped; never committed) |
 | `LEDGER_DIR` | one progress file per lane | `docs/progress/<lane>.md` |
 | `PLAN` | lane plan / grouping doc | `docs/<date>/LANE-PLAN.md` |
-| `GATE_CMD` | the project's full acceptance gate | `pnpm verify` |
+| `GATE_CMD` | the project's full acceptance gate | `bun run verify` |
 | `UI_CMD` | the project's accepted end-to-end UI/browser gate (a script if it exists, otherwise the documented live walk) | project-specific; never cite a removed gate |
 | `WALK_DIR` | where walk evidence is written | `docs/<date>/WALK-<row>.md` |
 

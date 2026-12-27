@@ -444,8 +444,8 @@ Prefer reusing `admin_dashboard` / `admin_content` / `login` / `home`.
 ## Validation before done
 
 ```bash
-pnpm typecheck
-pnpm test          # if actions/schemas changed
+bun run typecheck
+bun run test          # if actions/schemas changed
 # re-run layout/content seed if spec changed
 ```
 

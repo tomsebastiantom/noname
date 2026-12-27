@@ -535,9 +535,8 @@ function mutate(
 ): WorkflowDocument {
   return {
     ...document,
-    steps: document.steps.map(
-      (step): WorkflowStep =>
-        step.id === stepId && step.kind === "transform" ? { ...step, params } : step,
+    steps: document.steps.map((step): WorkflowStep =>
+      step.id === stepId && step.kind === "transform" ? { ...step, params } : step,
     ),
   };
 }

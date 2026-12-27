@@ -209,11 +209,7 @@ export {
   validateRedirectMap,
 } from "./redirects";
 export type { ContentEntryRef, DocumentRef, MediaRef } from "./refs";
-export {
-  documentIdFromFieldValue,
-  documentIdFromRef,
-  parseDocumentRef,
-} from "./refs";
+export { documentIdFromFieldValue, documentIdFromRef, parseDocumentRef } from "./refs";
 export type {
   RichTextBlockNodeType,
   RichTextDocument,

@@ -534,12 +534,7 @@
 .editor-agent-working-shimmer {
   height: 2px;
   border-radius: 9999px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    hsl(270 55% 65% / 0.45),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, hsl(270 55% 65% / 0.45), transparent);
   background-size: 200% 100%;
   animation: editor-agent-shimmer 1.6s ease-in-out infinite;
 }
@@ -930,7 +925,9 @@
   padding: 0.4rem 0.4rem 0.4rem 0.65rem;
   background: hsl(var(--card));
   box-shadow: 0 1px 3px hsl(var(--foreground) / 0.04);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .editor-agent-composer-box:focus-within {
@@ -965,7 +962,9 @@
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
   cursor: pointer;
-  transition: opacity 0.15s ease, transform 0.1s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.1s ease;
 }
 
 .editor-agent-send-icon:hover:not(:disabled) {

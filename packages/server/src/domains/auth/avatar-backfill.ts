@@ -25,8 +25,7 @@ export interface AvatarBackfillArgs {
 }
 
 export type AvatarBackfillParse =
-  | { ok: true; args: AvatarBackfillArgs }
-  | { ok: false; error: string };
+  { ok: true; args: AvatarBackfillArgs } | { ok: false; error: string };
 
 const DEFAULT_LIMIT = 1000;
 
@@ -148,8 +147,7 @@ export function parseAvatarBackfillArgs(argv: readonly string[]): AvatarBackfill
 }
 
 export type MirroredPointerDecision =
-  | { kind: "copy"; key: string }
-  | { kind: "skip"; reason: "mismatch" | "malformed" };
+  { kind: "copy"; key: string } | { kind: "skip"; reason: "mismatch" | "malformed" };
 
 /**
  * Decide whether a mirrored ZITADEL pointer may be copied into the projection.

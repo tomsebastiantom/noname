@@ -11,11 +11,7 @@ import type { DocumentStatus } from "./common";
  */
 
 export type LocalePublicationState =
-  | "never_published"
-  | "published"
-  | "draft_changes"
-  | "disabled"
-  | "invalid";
+  "never_published" | "published" | "draft_changes" | "disabled" | "invalid";
 
 /** What an editor needs to know about one locale of one entry. */
 export interface ContentLocalePublication {

@@ -12,7 +12,9 @@
   outline: 2px solid transparent;
   outline-offset: 2px;
   border-radius: 4px;
-  transition: outline-color 0.12s ease, background-color 0.12s ease;
+  transition:
+    outline-color 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .editor-canvas [data-jr-key][data-editor-remote-peer] {
@@ -44,7 +46,6 @@
   outline-color: hsl(var(--amber-500) / 0.85);
 }
 
-
 /* While dragging from palette — show all valid drop containers */
 .editor-canvas[data-canvas-drag-over="true"] [data-jr-key][data-editor-drop-zone="true"] {
   outline-color: hsl(var(--primary) / 0.35);
@@ -68,7 +69,9 @@
 .editor-drop-indicator {
   background: hsl(var(--primary));
   border-radius: 2px;
-  box-shadow: 0 0 0 2px hsl(var(--background)), 0 0 10px hsl(var(--primary) / 0.55);
+  box-shadow:
+    0 0 0 2px hsl(var(--background)),
+    0 0 10px hsl(var(--primary) / 0.55);
 }
 
 .editor-drop-indicator:not(.editor-drop-indicator--empty)::after {

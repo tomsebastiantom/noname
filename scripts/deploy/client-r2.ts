@@ -1,11 +1,11 @@
 #!/usr/bin/env tsx
 /**
- * I2 — Build @noname/client and upload dist/ to R2 under _assets/
+ * I2 â€” Build @noname/client and upload dist/ to R2 under _assets/
  *
  * Usage:
- *   pnpm deploy:client-r2
- *   R2_BUCKET=noname-assets pnpm deploy:client-r2
- *   DEPLOY_R2_LOCAL=1 pnpm deploy:client-r2   # wrangler dev bucket
+ *   bun run deploy:client-r2
+ *   R2_BUCKET=noname-assets bun run deploy:client-r2
+ *   DEPLOY_R2_LOCAL=1 bun run deploy:client-r2   # wrangler dev bucket
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, readdirSync, statSync } from "node:fs";
@@ -60,8 +60,8 @@ function run(cmd: string, args: string[], cwd: string): void {
   }
 }
 
-console.log("Building @noname/client (production)…");
-run("pnpm", ["--filter", "@noname/client", "build"], repoRoot);
+console.log("Building @noname/client (production)â€¦");
+run("bun", ["--filter", "@noname/client", "build"], repoRoot);
 
 if (!statSync(distDir).isDirectory()) {
   console.error(`Missing dist at ${distDir}`);
@@ -69,16 +69,16 @@ if (!statSync(distDir).isDirectory()) {
 }
 
 // The embed script is not part of the bundle graph (tenants paste a tag, not an import), so copy it into the
-// upload set before the walk: the edge serves it at /embed.js from `_assets/embed.js` (RFC-FORM-003 §5.1).
+// upload set before the walk: the edge serves it at /embed.js from `_assets/embed.js` (RFC-FORM-003 Â§5.1).
 copyFileSync(join(repoRoot, "packages/client/public/embed.js"), join(distDir, "embed.js"));
 
 const files = walkFiles(distDir);
 if (files.length === 0) {
-  console.error("dist/ is empty — build failed?");
+  console.error("dist/ is empty â€” build failed?");
   process.exit(1);
 }
 
-console.log(`Uploading ${files.length} file(s) to R2 bucket "${bucket}" prefix _assets/…`);
+console.log(`Uploading ${files.length} file(s) to R2 bucket "${bucket}" prefix _assets/â€¦`);
 
 for (const file of files) {
   const rel = relative(distDir, file);
@@ -95,7 +95,7 @@ for (const file of files) {
   ];
   if (useLocal) args.push("--local");
 
-  console.log(`  → ${key}`);
+  console.log(`  â†’ ${key}`);
   run(wranglerBin, args, workersDir);
 }
 

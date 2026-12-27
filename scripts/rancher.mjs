@@ -55,7 +55,7 @@ const SERVICES = [
   { local: 30466, env: "KETO_READ_URL", url: "http://127.0.0.1:30466" },
   { local: 30467, env: "KETO_WRITE_URL", url: "http://127.0.0.1:30467" },
   // `env: null` on purpose: R2_* are server-scoped (packages/server/.env). Writing R2_ENDPOINT into the root .env would let a
-  // stale root value shadow the server one — dotenv loads the root first and never overrides — which is how replay once broke.
+  // stale root value shadow the server one â€” dotenv loads the root first and never overrides â€” which is how replay once broke.
   {
     local: S3_LOCAL_PORT,
     env: null,
@@ -66,12 +66,12 @@ const SERVICES = [
 ];
 
 function run(cmd, args, opts = {}) {
-  // pnpm is a .cmd shim on Windows; CreateProcess cannot start it without a shell. kubectl/rdctl are .exe's.
+  // bun run is a .cmd shim on Windows; CreateProcess cannot start it without a shell. kubectl/rdctl are .exe's.
   // Invoke cmd.exe explicitly instead of `shell: true` (which deprecates args without escaping).
-  const viaShell = IS_WIN && cmd === "pnpm";
+  const viaShell = IS_WIN && cmd === "bun";
   const result = spawnSync(
     viaShell ? (process.env.ComSpec ?? "cmd.exe") : cmd,
-    viaShell ? ["/d", "/s", "/c", ...["pnpm", ...args]] : args,
+    viaShell ? ["/d", "/s", "/c", ...["bun", ...args]] : args,
     {
       cwd: ROOT,
       encoding: "utf8",
@@ -82,9 +82,9 @@ function run(cmd, args, opts = {}) {
     throw new Error(
       `${cmd} ${args.join(" ")} failed: ${(
         result.error?.message ||
-          result.stderr ||
-          result.stdout ||
-          `exit ${result.status ?? "unknown"}`
+        result.stderr ||
+        result.stdout ||
+        `exit ${result.status ?? "unknown"}`
       ).trim()}`,
     );
   }
@@ -274,11 +274,11 @@ function up() {
   // `spec.replicas` belongs to the HPA now (deploy/base/autoscaling.yaml): a bare `kubectl scale` is undone by the
   // next reconcile, which on this VM means an api replica, a client replica and a browser pod with a 2 GiB tmpfs
   // Chromium coming back on a laptop that runs the app on the host. Deleting the HPA objects is the documented way
-  // to park a workload (deploy/README.md §3); `node scripts/rancher.mjs autoscale` re-applies them.
+  // to park a workload (deploy/README.md Â§3); `node scripts/rancher.mjs autoscale` re-applies them.
   scaleAppsToZero();
   // The host runs both schema steps (`db:migrate` here, `clickhouse:migrate` in dev:stack). The overlay's
   // in-cluster migration Jobs would race them and, for clickhouse-migrate, retry an image pull that does
-  // not exist locally — see it stuck in ImagePullBackOff. Drop both.
+  // not exist locally â€” see it stuck in ImagePullBackOff. Drop both.
   run("kubectl", [
     "-n",
     NS,
@@ -293,10 +293,10 @@ function up() {
   const databasePort = database?.local ?? 30432;
   if (!listening(databasePort)) {
     throw new Error(
-      `postgres is not reachable on 127.0.0.1:${databasePort} — apply the local overlay so the NodePort exists`,
+      `postgres is not reachable on 127.0.0.1:${databasePort} â€” apply the local overlay so the NodePort exists`,
     );
   }
-  run("pnpm", ["--filter", "@noname/server", "db:migrate"], {
+  run("bun", ["--filter", "@noname/server", "db:migrate"], {
     env: {
       ...process.env,
       DATABASE_URL: `postgres://noname:noname_dev@127.0.0.1:${databasePort}/app`,

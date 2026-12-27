@@ -18,15 +18,13 @@ import { AccountAdminForm } from "./AccountAdminForm";
 const hoisted = vi.hoisted(() => ({
   dispatches: [] as Array<{ action: string; params?: Record<string, unknown> }>,
   execute: undefined as
-    | ((binding: { action: string; params?: Record<string, unknown> }) => Promise<void>)
-    | undefined,
+    ((binding: { action: string; params?: Record<string, unknown> }) => Promise<void>) | undefined,
   reads: [] as Array<{
     resolve: (status: AuthSessionStatus) => void;
     reject: (error: unknown) => void;
   }>,
   uploadOwnAvatar: undefined as
-    | ((file: File) => Promise<{ avatarUrl: string; version: string }>)
-    | undefined,
+    ((file: File) => Promise<{ avatarUrl: string; version: string }>) | undefined,
   removeOwnAvatar: undefined as (() => Promise<void>) | undefined,
   uploaded: [] as File[],
   removals: 0,

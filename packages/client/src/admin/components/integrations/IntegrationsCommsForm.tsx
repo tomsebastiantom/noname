@@ -170,15 +170,11 @@ export function IntegrationsCommsFormBody({ props }: ComponentCtx<IntegrationsCo
   useMountAction("loadIntegrationsComms");
 
   const loaded = useStateValue(ADMIN_STATE.integrations.comms.loaded) as
-    | IntegrationsCommsLoaded
-    | null
-    | undefined;
+    IntegrationsCommsLoaded | null | undefined;
   const loading =
     (useStateValue(ADMIN_STATE.integrations.comms.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.integrations.comms.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   return (
     <Card>

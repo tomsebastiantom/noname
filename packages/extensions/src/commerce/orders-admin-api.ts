@@ -8,11 +8,7 @@ import {
 import { extensionFetch } from "../shared/fetch";
 
 export type CommerceOrderStatus =
-  | "paid"
-  | "cancelled"
-  | "fulfilled"
-  | "refunded"
-  | "refund_pending";
+  "paid" | "cancelled" | "fulfilled" | "refunded" | "refund_pending";
 
 export type CommerceOrderSearchInput = {
   search?: string;

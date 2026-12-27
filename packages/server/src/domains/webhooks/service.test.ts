@@ -56,61 +56,65 @@ describe("deliverOutbound", () => {
     expect(outboundAdd).toHaveBeenCalledTimes(1);
   });
 
-  it("does not enqueue a second POST when the delivery was already recorded", {
-    timeout: 30_000,
-  }, async () => {
-    // This is the duplicate case: every process builds the app and subscribes, so each one handles
-    // the same event. The unique index lets only one insert through; the others must not enqueue.
-    const { createWebhooksService } = await import("./service");
+  it(
+    "does not enqueue a second POST when the delivery was already recorded",
+    {
+      timeout: 30_000,
+    },
+    async () => {
+      // This is the duplicate case: every process builds the app and subscribes, so each one handles
+      // the same event. The unique index lets only one insert through; the others must not enqueue.
+      const { createWebhooksService } = await import("./service");
 
-    const insertOutboundDelivery = vi.fn(async () => null);
-    const outboundAdd = vi.fn(async () => ({ id: "job-1" }));
+      const insertOutboundDelivery = vi.fn(async () => null);
+      const outboundAdd = vi.fn(async () => ({ id: "job-1" }));
 
-    const service = createWebhooksService({
-      storage: {
-        insertReceipt: vi.fn(),
-        updateReceipt: vi.fn(),
-        findReceipt: vi.fn(),
-        listSubscriptions: vi.fn(),
-        findSubscription: vi.fn(),
-        insertSubscription: vi.fn(),
-        updateSubscription: vi.fn(),
-        deleteSubscription: vi.fn(),
-        listEnabledSubscriptions: vi.fn(async () => [
-          {
-            id: "sub-1",
-            orgId: "org-1",
-            url: "https://example.com/hook",
-            eventTypes: ["runtime.transition"],
-            enabled: true,
-            description: null,
-            consecutiveFailures: 0,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        ]),
-        insertOutboundDelivery,
-        updateOutboundDelivery: vi.fn(),
-        findOutboundDelivery: vi.fn(),
-        findOutboundDeliveryForOrg: vi.fn(),
-        listOutboundDeliveries: vi.fn(),
-      },
-      outboundQueue: { add: outboundAdd } as never,
-      secrets: {
-        putOrgSecret: vi.fn(),
-        hasOrgSecret: vi.fn(async () => true),
-      },
-    });
+      const service = createWebhooksService({
+        storage: {
+          insertReceipt: vi.fn(),
+          updateReceipt: vi.fn(),
+          findReceipt: vi.fn(),
+          listSubscriptions: vi.fn(),
+          findSubscription: vi.fn(),
+          insertSubscription: vi.fn(),
+          updateSubscription: vi.fn(),
+          deleteSubscription: vi.fn(),
+          listEnabledSubscriptions: vi.fn(async () => [
+            {
+              id: "sub-1",
+              orgId: "org-1",
+              url: "https://example.com/hook",
+              eventTypes: ["runtime.transition"],
+              enabled: true,
+              description: null,
+              consecutiveFailures: 0,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            },
+          ]),
+          insertOutboundDelivery,
+          updateOutboundDelivery: vi.fn(),
+          findOutboundDelivery: vi.fn(),
+          findOutboundDeliveryForOrg: vi.fn(),
+          listOutboundDeliveries: vi.fn(),
+        },
+        outboundQueue: { add: outboundAdd } as never,
+        secrets: {
+          putOrgSecret: vi.fn(),
+          hasOrgSecret: vi.fn(async () => true),
+        },
+      });
 
-    const result = await service.deliverOutbound(
-      "org-1",
-      "runtime.transition",
-      {},
-      "org-1:inst-1:7",
-    );
-    expect(result.deliveryIds).toHaveLength(0);
-    expect(outboundAdd).not.toHaveBeenCalled();
-  });
+      const result = await service.deliverOutbound(
+        "org-1",
+        "runtime.transition",
+        {},
+        "org-1:inst-1:7",
+      );
+      expect(result.deliveryIds).toHaveLength(0);
+      expect(outboundAdd).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("registerWebhookOutboundRouter", () => {

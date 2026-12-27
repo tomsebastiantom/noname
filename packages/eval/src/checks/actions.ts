@@ -107,9 +107,9 @@ const actions: Check["run"] = async (ctx) => {
             status: "fail",
             level: "error",
             subject: layout.key ?? "(unnamed layout)",
-            detail:
-              `unknown action(s): ${unknown.slice(0, 3).join(", ")}` +
-              (unknown.length > 3 ? ` (+${unknown.length - 3} more)` : ""),
+            detail: `unknown action(s): ${unknown.slice(0, 3).join(", ")}${
+              unknown.length > 3 ? ` (+${unknown.length - 3} more)` : ""
+            }`,
           },
     );
   }

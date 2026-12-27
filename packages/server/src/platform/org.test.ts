@@ -92,7 +92,8 @@ describe("org middleware + identity assertion", () => {
     const response = await probe({ "x-org-id": "org-1", "x-noname-assertion": token });
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ error: /different organization/ });
+    const body = (await response.json()) as { error: string };
+    expect(body.error).toMatch(/different organization/);
   });
 
   it("refuses the old v1 assertion, whose roles were not org-filtered", async () => {
@@ -103,10 +104,9 @@ describe("org middleware + identity assertion", () => {
     const response = await probe({ "x-org-id": "org-1", "x-noname-assertion": token });
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({
-      error: /Invalid identity assertion/,
-      reason: "bad_version",
-    });
+    const body = (await response.json()) as { error: string; reason: string };
+    expect(body).toMatchObject({ reason: "bad_version" });
+    expect(body.error).toMatch(/Invalid identity assertion/);
   });
 
   it("refuses an assertion it cannot verify rather than falling back to the HMAC identity", async () => {

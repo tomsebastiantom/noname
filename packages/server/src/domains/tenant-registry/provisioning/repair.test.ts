@@ -29,14 +29,12 @@ function fakeDeps(overrides: Partial<RepairDeps> = {}) {
     ensureGrant: vi.fn(async () => {
       calls.push("ensureGrant");
     }),
-    getProvisioning: vi.fn(
-      async (): Promise<RepairProvisioningRecord | null> => ({
-        steps: {
-          invite: { status: "done", detail: { userId: "active-1", email: "active@example.com" } },
-        },
-        lastError: null,
-      }),
-    ),
+    getProvisioning: vi.fn(async (): Promise<RepairProvisioningRecord | null> => ({
+      steps: {
+        invite: { status: "done", detail: { userId: "active-1", email: "active@example.com" } },
+      },
+      lastError: null,
+    })),
     deleteInitialUser: vi.fn(async () => {
       calls.push("delete");
     }),

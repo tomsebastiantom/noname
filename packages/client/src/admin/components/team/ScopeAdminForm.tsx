@@ -47,38 +47,25 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const agentBindings =
     (useStateValue(ADMIN_STATE.scope.agentBindings) as CollectionAgentBinding[] | undefined) ?? [];
   const collectionsNextCursor = useStateValue(ADMIN_STATE.scope.collectionsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const collectionsPageCursors = useStateValue(ADMIN_STATE.scope.collectionsPageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const teamsNextCursor = useStateValue(ADMIN_STATE.scope.teamsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const teamsPageCursors = useStateValue(ADMIN_STATE.scope.teamsPageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const bindingsNextCursor = useStateValue(ADMIN_STATE.scope.bindingsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const bindingsPageCursors = useStateValue(ADMIN_STATE.scope.bindingsPageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const agentBindingsNextCursor = useStateValue(ADMIN_STATE.scope.agentBindingsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const agentBindingsPageCursors = useStateValue(ADMIN_STATE.scope.agentBindingsPageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
   const usersNextCursor = useStateValue(ADMIN_STATE.team.nextCursor) as string | null | undefined;
   const usersPageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const appliedUserSearch = (useStateValue(ADMIN_STATE.team.query) as string | undefined) ?? "";
   const usersPageSignature = JSON.stringify(usersPageCursors ?? [null]);
   const loading = (useStateValue(ADMIN_STATE.scope.loading) as boolean | undefined) ?? true;

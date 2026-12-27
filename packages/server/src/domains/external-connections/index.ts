@@ -12,10 +12,7 @@ export {
   type ExternalConnectionRouteDeps,
   registerExternalConnectionRoutes,
 } from "./http/routes";
-export {
-  externalConnectionGrants,
-  externalConnections,
-} from "./schema";
+export { externalConnectionGrants, externalConnections } from "./schema";
 export {
   createExternalConnectionService,
   type ExternalConnectionService,

@@ -21,12 +21,7 @@ export {
   requirePermission,
   requirePlatformOperator,
 } from "./http/middleware";
-export type {
-  AuthorizationService,
-  IdentityService,
-  LoginCredentials,
-  LoginResult,
-} from "./ports";
+export type { AuthorizationService, IdentityService, LoginCredentials, LoginResult } from "./ports";
 export { createAuthProviderPublishHandler } from "./providers/publish";
 export type {
   SetPasswordLinkIssuer,

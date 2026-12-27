@@ -648,18 +648,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         .where(and(...conditions))
         .orderBy(desc(documents.created_at), asc(documents.id))
         .limit(limit);
-      return rows.map(
-        (row): PublishedContentRecord => ({
-          id: row.id,
-          cursorCreatedAt: row.cursorCreatedAt,
-          data: composePublishedBlobs(filters.fields, {
-            shared: (row.shared ?? null) as Record<string, unknown> | null,
-            locale: (row.locale ?? null) as Record<string, unknown> | null,
-            parent: (row.base ?? null) as Record<string, unknown> | null,
-            fallback: (row.fallback ?? null) as Record<string, unknown> | null,
-          }),
+      return rows.map((row): PublishedContentRecord => ({
+        id: row.id,
+        cursorCreatedAt: row.cursorCreatedAt,
+        data: composePublishedBlobs(filters.fields, {
+          shared: (row.shared ?? null) as Record<string, unknown> | null,
+          locale: (row.locale ?? null) as Record<string, unknown> | null,
+          parent: (row.base ?? null) as Record<string, unknown> | null,
+          fallback: (row.fallback ?? null) as Record<string, unknown> | null,
         }),
-      );
+      }));
     },
     async listContentPublications(orgId, documentIds) {
       if (documentIds.length === 0) return [];
@@ -1121,13 +1119,11 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         .where(and(...conditions))
         .orderBy(sql`${documents.key} COLLATE "C"`, documents.id)
         .limit(page.limit + 1);
-      return rows.map(
-        (row): DocumentPageRow => ({
-          id: row.id,
-          key: row.key,
-          title: typeof row.title === "string" ? row.title : null,
-        }),
-      );
+      return rows.map((row): DocumentPageRow => ({
+        id: row.id,
+        key: row.key,
+        title: typeof row.title === "string" ? row.title : null,
+      }));
     },
     async findSnapshotDocuments(orgId, snapshotId, refs) {
       if (refs.length === 0) return [];

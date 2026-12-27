@@ -259,9 +259,7 @@ function LoginBrandingFormBody({ props }: LoginBrandingFormProps) {
   useMountAction("loadLoginBranding", loadParams);
 
   const loaded = useStateValue(ADMIN_STATE.loginBranding.loaded) as
-    | LoginBrandingLoaded
-    | null
-    | undefined;
+    LoginBrandingLoaded | null | undefined;
   const loading = (useStateValue(ADMIN_STATE.loginBranding.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.loginBranding.error) as string | null | undefined;
 

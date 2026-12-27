@@ -1175,10 +1175,10 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
       email: "owner@example.test",
       userId: "user-initial",
       state: "USER_STATE_INITIAL",
-      repairCommand: "pnpm platform:repair-first-admins --apply",
+      repairCommand: "bun run platform:repair-first-admins --apply",
     });
     expect(error.message).toContain("USER_STATE_INITIAL");
-    expect(error.message).toContain("pnpm platform:repair-first-admins --apply");
+    expect(error.message).toContain("bun run platform:repair-first-admins --apply");
     // Never delete/recreate in the request path: the only call is the org-scoped classification search.
     expect(api.requests).toHaveLength(1);
     expect(api.requests[0]?.url).toBe(USERS_SEARCH);

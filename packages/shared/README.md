@@ -19,16 +19,16 @@ Longer rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/S
 
 ### Never add (junkyard triggers)
 
-| Do not put here | Use instead |
-|---|---|
+| Do not put here                                        | Use instead                                                                                                             |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | Domain types, DTOs, event names, provider vocabularies | `@noname/contracts` (wire shapes and closed vocabularies), or `domains/{name}/ports.ts` for a port only the server uses |
-| Auth, JWT, permissions, edit mode | `@noname/auth` |
-| CMS labels, locale, ref parsing | `@noname/documents` |
-| React components, hooks, actions | `@noname/client` |
-| HTTP / `fetch` wrappers | Consumer package or `@noname/auth` |
-| Config, env, feature flags | Server domain or `packages/server/src/platform/` |
-| “Might be useful someday” | Inline locally; wait for a third consumer |
-| Re-exports of server domain code | Import the domain or call HTTP |
+| Auth, JWT, permissions, edit mode                      | `@noname/auth`                                                                                                          |
+| CMS labels, locale, ref parsing                        | `@noname/documents`                                                                                                     |
+| React components, hooks, actions                       | `@noname/client`                                                                                                        |
+| HTTP / `fetch` wrappers                                | Consumer package or `@noname/auth`                                                                                      |
+| Config, env, feature flags                             | Server domain or `packages/server/src/platform/`                                                                        |
+| “Might be useful someday”                              | Inline locally; wait for a third consumer                                                                               |
+| Re-exports of server domain code                       | Import the domain or call HTTP                                                                                          |
 
 **If in doubt → do not add.** Fix duplication locally or defer.
 
@@ -44,10 +44,10 @@ Longer rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/S
 
 ## Current exports
 
-| Export | File | Used by |
-|---|---|---|
-| `coerceScalarString` | `src/coerce-scalar-string.ts` | `@noname/client`, `@noname/server`, `@noname/workers` |
-| `normalizeStoreSlug`, `assertValidStoreSlug`, `storeSlugFromHost` | `src/store-slug.ts` | `@noname/client`, `@noname/server`, `@noname/workers` |
+| Export                                                            | File                          | Used by                                               |
+| ----------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------- |
+| `coerceScalarString`                                              | `src/coerce-scalar-string.ts` | `@noname/client`, `@noname/server`, `@noname/workers` |
+| `normalizeStoreSlug`, `assertValidStoreSlug`, `storeSlugFromHost` | `src/store-slug.ts`           | `@noname/client`, `@noname/server`, `@noname/workers` |
 
 ---
 
@@ -61,8 +61,8 @@ Longer rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/S
 
 ## Related packages
 
-| Package | Role |
-|---|---|
-| `@noname/shared` | Domain-agnostic pure helpers (slug, string coercion) |
-| `@noname/documents` | CMS wire types + ref/label pure helpers |
-| `@noname/auth` | Auth permissions + JWT pure helpers |
+| Package             | Role                                                 |
+| ------------------- | ---------------------------------------------------- |
+| `@noname/shared`    | Domain-agnostic pure helpers (slug, string coercion) |
+| `@noname/documents` | CMS wire types + ref/label pure helpers              |
+| `@noname/auth`      | Auth permissions + JWT pure helpers                  |

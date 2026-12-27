@@ -31,17 +31,14 @@ export type SignupActionError = {
 };
 
 export type SignupOutcome<T> =
-  | { kind: "ok"; value: T; at: number }
-  | { kind: "error"; error: SignupActionError; at: number };
+  { kind: "ok"; value: T; at: number } | { kind: "error"; error: SignupActionError; at: number };
 
 export type SignupSlugOutcome =
   | { slug: string; kind: "ok"; value: SignupSlugResultDto; at: number }
   | { slug: string; kind: "error"; at: number };
 
 export type SignupActionErrorCode =
-  | "SIGNUP_REQUEST_FAILED"
-  | "SIGNUP_INVALID_LOCALE"
-  | "SIGNUP_INVALID_TOKEN";
+  "SIGNUP_REQUEST_FAILED" | "SIGNUP_INVALID_LOCALE" | "SIGNUP_INVALID_TOKEN";
 
 function outcomeError(cause: unknown, fallbackCode: string): SignupActionError {
   if (cause instanceof SignupApiError) {

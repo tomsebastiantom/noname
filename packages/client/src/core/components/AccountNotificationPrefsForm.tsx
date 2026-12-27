@@ -136,15 +136,11 @@ export function AccountNotificationPrefsForm({
   useMountAction("loadNotificationPreferences");
 
   const loaded = useStateValue(ACCOUNT_NOTIFICATION_PREFS_STATE.loaded) as
-    | AccountNotificationPrefsState
-    | null
-    | undefined;
+    AccountNotificationPrefsState | null | undefined;
   const loading =
     (useStateValue(ACCOUNT_NOTIFICATION_PREFS_STATE.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ACCOUNT_NOTIFICATION_PREFS_STATE.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const [channels, setChannels] = useState<NotificationPreferences["channels"]>({
     email: true,

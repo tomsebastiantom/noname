@@ -28,20 +28,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.12.0
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Agent eval (fixture mode, deterministic)
-        run: pnpm agent:eval --report=agent-eval-report.json
+        run: bun run agent:eval --report=agent-eval-report.json
 
       - name: Agent eval report artifact
         if: always()
@@ -51,8 +50,8 @@ jobs:
           path: agent-eval-report.json
           if-no-files-found: ignore
 
-      - name: Verify (biome check, workspace typecheck, tests)
-        run: pnpm verify
+      - name: Verify (contracts, lint, format, tests, typecheck)
+        run: bun run verify
 
       - name: Boundary - Hono runtime imports only under domains/*/http/
         run: |
@@ -64,10 +63,10 @@ jobs:
           fi
 
       - name: Boundary - auth HTTP internals are private
-        run: pnpm check:surface
+        run: bun run check:surface
 
       - name: Boundary - no value cycles in the client
-        run: node scripts/check-import-surface.mjs --cycles --fail-on-cycles --root=packages/client/src
+        run: bun scripts/check-import-surface.mjs --cycles --fail-on-cycles --root=packages/client/src
 
       - name: Hygiene - no doubled-slash relative imports
         run: |
@@ -77,7 +76,7 @@ jobs:
           fi
 
   verify-db:
-    # Accepted DB gate (D-021): `pnpm verify` is deliberately infrastructure-free and unit tests skip DB-gated
+    # Accepted DB gate (D-021): `bun run verify` is deliberately infrastructure-free and unit tests skip DB-gated
     # files without DATABASE_URL. This required job supplies Postgres, applies the real migration entrypoint
     # (journaled Drizzle + concurrent indexes), and runs every DB-backed integration test so the cross-replica
     # lock proof cannot pass as 0 tests.
@@ -104,20 +103,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.12.0
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Apply database migrations
-        run: pnpm --filter @noname/server db:migrate
+        run: bun --filter @noname/server db:migrate
 
       - name: Verify DB gate (no silent skips)
-        run: pnpm verify:db
+        run: bun run verify:db

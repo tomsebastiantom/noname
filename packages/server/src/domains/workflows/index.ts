@@ -243,12 +243,7 @@ export type {
   WorkflowRunView,
   WorkflowService,
 } from "./service";
-export {
-  awaitsEvent,
-  createWorkflowService,
-  ENGINE_ACTOR,
-  WORKFLOW_SWEEP_LIMIT,
-} from "./service";
+export { awaitsEvent, createWorkflowService, ENGINE_ACTOR, WORKFLOW_SWEEP_LIMIT } from "./service";
 export {
   createStateMachineDocumentResolver,
   type ResolvedStateMachineDocument,

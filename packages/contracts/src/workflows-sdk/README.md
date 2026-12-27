@@ -6,21 +6,21 @@ disagree.
 
 ## Where it lives, and how it is regenerated
 
-| | |
-|---|---|
-| Package | `@noname/contracts`, subpath `./workflows-sdk` (source-first, like the rest of the contracts package) |
-| Generated module | `packages/contracts/src/workflows-sdk/generated.ts` |
-| Client (hand-written transport only) | `packages/contracts/src/workflows-sdk/index.ts` |
-| Generator (pure function) | `packages/contracts/src/workflows-sdk/generate.ts` |
-| Regeneration command | `pnpm generate:workflow-sdk` |
-| Drift test | `packages/server/src/domains/workflows/sdk-drift.test.ts` |
-| Usage sample | `packages/contracts/src/workflows-sdk/example.ts` (executed by `index.test.ts`) |
+|                                      |                                                                                                       |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Package                              | `@noname/contracts`, subpath `./workflows-sdk` (source-first, like the rest of the contracts package) |
+| Generated module                     | `packages/contracts/src/workflows-sdk/generated.ts`                                                   |
+| Client (hand-written transport only) | `packages/contracts/src/workflows-sdk/index.ts`                                                       |
+| Generator (pure function)            | `packages/contracts/src/workflows-sdk/generate.ts`                                                    |
+| Regeneration command                 | `pnpm generate:workflow-sdk`                                                                          |
+| Drift test                           | `packages/server/src/domains/workflows/sdk-drift.test.ts`                                             |
+| Usage sample                         | `packages/contracts/src/workflows-sdk/example.ts` (executed by `index.test.ts`)                       |
 
 The generator reads:
 
 1. **`workflowRouteTable`** (`@noname/contracts/workflows`) — method, path, path parameters, request body/query
    descriptors, response descriptor, and which credential each route accepts. The server parses its responses with
-   the *same* entries, so the client and the server cannot describe different APIs.
+   the _same_ entries, so the client and the server cannot describe different APIs.
 2. **`workflowCapabilities()`** (`packages/server/src/domains/workflows/capabilities.ts`) — the step vocabulary,
    drivers, modifiers, limits and `notYet` vocabulary. It is passed in by the regeneration script, because the
    contracts package cannot import the server; the manifest itself is generated from the validator's zod schemas,
@@ -35,11 +35,11 @@ never leaves the tree dirty.
 ```ts
 import {
   createWorkflowClient,
-  SDK_STEP_TYPES,     // ["send", "resolve", …] from the manifest
-  SDK_STEP_TRAITS,    // { wait: { blocking: true, allowsNext: true }, … }
-  SDK_LIMITS,         // the definition limits the server enforces
-  SDK_OPERATIONS,     // every operation: method, path, params, auth
-  WorkflowApiError,   // status + code, e.g. WORKFLOW_TOKEN_REVOKED
+  SDK_STEP_TYPES, // ["send", "resolve", …] from the manifest
+  SDK_STEP_TRAITS, // { wait: { blocking: true, allowsNext: true }, … }
+  SDK_LIMITS, // the definition limits the server enforces
+  SDK_OPERATIONS, // every operation: method, path, params, auth
+  WorkflowApiError, // status + code, e.g. WORKFLOW_TOKEN_REVOKED
 } from "@noname/contracts/workflows-sdk";
 ```
 
@@ -67,7 +67,9 @@ const started = await client.startRun({
 const page = await client.runEvents({ params: { id: started.run.id }, query: { afterSeq: 0 } });
 
 // Deliver the event the run is parked on. 202 accepted: the worker resolves the waiting run.
-await client.deliverEvent({ body: { event: "payment.succeeded", correlationKey: "sam@example.com" } });
+await client.deliverEvent({
+  body: { event: "payment.succeeded", correlationKey: "sam@example.com" },
+});
 
 const after = await client.run({ params: { id: started.run.id } });
 ```

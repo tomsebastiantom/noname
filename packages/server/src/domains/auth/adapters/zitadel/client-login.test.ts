@@ -11,10 +11,10 @@ import { completeLoginWithTotp, loginWithCredentials } from "./client";
 const ISSUER = "http://zitadel.test";
 const TENANT_ORG = "405409404603596917";
 
-const ENV_KEYS = ["ZITADEL_ISSUER", "ZITADEL_LOGIN_CLIENT_PAT", "ZITADEL_PROJECT_ID"] as const;
+type EnvKey = "ZITADEL_ISSUER" | "ZITADEL_LOGIN_CLIENT_PAT" | "ZITADEL_PROJECT_ID";
 const saved = new Map<string, string | undefined>();
 
-function setEnv(key: (typeof ENV_KEYS)[number], value: string | undefined) {
+function setEnv(key: EnvKey, value: string | undefined) {
   if (!saved.has(key)) saved.set(key, process.env[key]);
   if (value === undefined) delete process.env[key];
   else process.env[key] = value;

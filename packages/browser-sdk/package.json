@@ -15,9 +15,7 @@
   },
   "scripts": {
     "build": "vite build && tsc --emitDeclarationOnly",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint",
-    "format": "biome format --write"
+    "typecheck": "bun check --no-script"
   },
   "devDependencies": {
     "typescript": "^7.0.0",

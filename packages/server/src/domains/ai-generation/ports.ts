@@ -90,8 +90,7 @@ export interface FormGenerationInput {
  * differently).
  */
 export type FormGenerationProposal =
-  | { kind: "definition"; definition: FormDefinitionDto }
-  | { kind: "patch"; patch: FormPatchDto };
+  { kind: "definition"; definition: FormDefinitionDto } | { kind: "patch"; patch: FormPatchDto };
 
 /** Counted by the server from the validated proposal — the draft banner's numbers (RFC-FORM-004 §3). */
 export interface FormGenerationSummary {

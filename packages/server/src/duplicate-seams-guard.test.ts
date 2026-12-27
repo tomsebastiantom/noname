@@ -71,7 +71,7 @@ const TOKEN_SUBPATH_CONSUMERS = [
   "scripts/",
 ];
 
-if (!fs.existsSync(path.join(ROOT, "pnpm-workspace.yaml"))) {
+if (!fs.existsSync(path.join(ROOT, "bun.lock"))) {
   throw new Error(
     `duplicate-seams guard: scan root ${ROOT} is not the repo root (run from the workspace, not a package)`,
   );
@@ -135,7 +135,7 @@ const PROTOCOL_SPECIFIER = /^.*automerge-spec(?:\.ts)?$/;
 
 describe("the guard scans the repo, not one package's cwd", () => {
   it("resolves the workspace root and finds the seam files", () => {
-    expect(fs.existsSync(path.join(ROOT, "pnpm-workspace.yaml"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, "bun.lock"))).toBe(true);
     for (const root of ROOTS) expect(fs.existsSync(path.join(ROOT, root))).toBe(true);
     // `scripts/init` is the directory the first version of this guard missed.
     expect(FILES.some((file) => file.startsWith("scripts/init/"))).toBe(true);

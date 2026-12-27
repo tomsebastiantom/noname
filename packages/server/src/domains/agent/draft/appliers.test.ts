@@ -164,8 +164,9 @@ describe("aggregate applier", () => {
     const load = vi.fn(async () => {
       throw new NotFoundError("AggregateTypeDefinition", "receipt-flow");
     });
-    const applier = createAgentDraftAppliers({ runtime: { define, load } as never })
-      .aggregate_type!;
+    const applier = createAgentDraftAppliers({
+      runtime: { define, load } as never,
+    }).aggregate_type!;
     const subject = draft({ kind: "aggregate_type", payload: definition });
 
     // The generator used to call define directly; a new aggregate has no base, so a proposal does not.

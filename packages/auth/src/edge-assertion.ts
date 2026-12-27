@@ -83,8 +83,7 @@ export type EdgeAssertionFailure =
   | "wrong_key_id";
 
 export type EdgeAssertionVerification =
-  | { ok: true; claims: EdgeAssertionClaims }
-  | { ok: false; reason: EdgeAssertionFailure };
+  { ok: true; claims: EdgeAssertionClaims } | { ok: false; reason: EdgeAssertionFailure };
 
 /** PKCS#8 DER, base64 — the format Vault and Wrangler secrets carry. */
 export async function importEdgePrivateKey(pkcs8Base64: string): Promise<CryptoKey> {

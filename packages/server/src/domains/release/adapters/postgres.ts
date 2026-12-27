@@ -210,12 +210,10 @@ export function createPostgresReleaseStore(db: Database): ReleaseStore {
         list.push(artifact);
         byRelease.set(artifact.releaseId, list);
       }
-      return rows.map(
-        (row): ReleasePageRow => ({
-          ...mapRelease(row, byRelease.get(row.id) ?? []),
-          cursorCreatedAt: row.cursorCreatedAt,
-        }),
-      );
+      return rows.map((row): ReleasePageRow => ({
+        ...mapRelease(row, byRelease.get(row.id) ?? []),
+        cursorCreatedAt: row.cursorCreatedAt,
+      }));
     },
 
     async updateState(orgId, id, state: ReleaseState) {

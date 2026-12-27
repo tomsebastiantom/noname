@@ -70,9 +70,7 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
   const approvals =
     (useStateValue(ADMIN_STATE.agentRun.approvals) as AgentApprovalRequestDto[] | undefined) ?? [];
   const approvalsError = useStateValue(ADMIN_STATE.agentRun.approvalsError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const review =
     (useStateValue(ADMIN_STATE.agentRun.review) as AgentRunReviewDto | null | undefined) ?? null;
   const reviewError = useStateValue(ADMIN_STATE.agentRun.reviewError) as string | null | undefined;
@@ -306,19 +304,19 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
       : null;
   const pageCanPublish = Boolean(
     pageAddress &&
-      review?.canPublishPage &&
-      pageStructureReady &&
-      !pageDraftsPending &&
-      pageRouteState !== "checking" &&
-      pageRouteState !== "live" &&
-      pageRouteState !== "taken",
+    review?.canPublishPage &&
+    pageStructureReady &&
+    !pageDraftsPending &&
+    pageRouteState !== "checking" &&
+    pageRouteState !== "live" &&
+    pageRouteState !== "taken",
   );
   const pageCanPreview = Boolean(
     pageAddress &&
-      review?.canPreviewPage &&
-      pageStructureReady &&
-      !pageDraftsPending &&
-      pageLayoutRef,
+    review?.canPreviewPage &&
+    pageStructureReady &&
+    !pageDraftsPending &&
+    pageLayoutRef,
   );
 
   return (
