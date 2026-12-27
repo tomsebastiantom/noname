@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { accountCommunicationPrefsSpec } from "@noname/layout-defaults/specs";
+import { accountCommunicationPrefsSpec, adminAccountSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,15 +25,21 @@ vi.mock("../../auth/session", async (importOriginal) => {
   return { ...actual, isLoggedIn: () => true };
 });
 
-function specProps(): Record<string, unknown> {
-  const spec = accountCommunicationPrefsSpec as {
-    elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
-  };
-  const panel = Object.values(spec.elements).find(
+function specPropsFrom(spec: unknown): Record<string, unknown> {
+  const elements = (
+    spec as {
+      elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+    }
+  ).elements;
+  const panel = Object.values(elements).find(
     (element) => element.type === "AccountNotificationPrefsForm",
   );
   if (!panel?.props) throw new Error("the preferences layout has no form props");
   return panel.props;
+}
+
+function specProps(): Record<string, unknown> {
+  return specPropsFrom(accountCommunicationPrefsSpec);
 }
 
 const CHANNELS = { email: true, sms: false, push: true, in_app: true };
@@ -42,14 +48,17 @@ const CATEGORIES = { marketing: false, operational: true };
 let container: HTMLDivElement;
 let root: Root;
 
-async function renderWith(loaded: Record<string, unknown>): Promise<void> {
+async function renderWith(
+  loaded: Record<string, unknown>,
+  props: Record<string, unknown> = specProps(),
+): Promise<void> {
   hoisted.state = {
     [ACCOUNT_NOTIFICATION_PREFS_STATE.loaded]: loaded,
     [ACCOUNT_NOTIFICATION_PREFS_STATE.loading]: false,
     [ACCOUNT_NOTIFICATION_PREFS_STATE.error]: null,
   };
   await act(async () => {
-    root.render(<AccountNotificationPrefsForm props={specProps() as never} emit={() => {}} />);
+    root.render(<AccountNotificationPrefsForm props={props as never} emit={() => {}} />);
   });
 }
 
@@ -175,5 +184,21 @@ describe("AccountNotificationPrefsForm agent review trigger", () => {
     expect(helper).toContain("Agent review notifications");
     expect(helper).toContain("Email and in-app");
     expect(helper).toContain("turn this off");
+  });
+
+  it("omits the inbox link when the surface configures no inbox destination and keeps the storefront link", async () => {
+    await renderWith({ channels: CHANNELS, categories: CATEGORIES, timezone: "UTC" });
+    expect(container.querySelector('a[href="/account/notifications"]')?.textContent).toContain(
+      "View notification inbox",
+    );
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await renderWith(
+      { channels: CHANNELS, categories: CATEGORIES, timezone: "UTC" },
+      specPropsFrom(adminAccountSpec),
+    );
+    expect(container.querySelector('a[href="/account/notifications"]')).toBeNull();
+    expect(container.textContent).not.toContain("View notification inbox");
   });
 });

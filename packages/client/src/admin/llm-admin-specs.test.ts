@@ -297,6 +297,7 @@ describe("LLM admin specs", () => {
     // out and Agents is its own AI-section route (seeded outside this spec).
     const integrations = specElements(adminIntegrationsSpec).map((element) => element.type);
     expect(integrations).toContain("IntegrationsTabs");
+    expect(integrations).not.toContain("CommsInboxAdmin");
     expect(integrations).not.toContain("LlmSettingsAdmin");
     expect(integrations).not.toContain("IntegrationsLlmForm");
     const tabs = specElements(adminIntegrationsSpec).find(
@@ -308,15 +309,16 @@ describe("LLM admin specs", () => {
     expect(tabs?.props?.title).toBe("Integrations");
     expect(tabs?.props).toMatchObject({
       emailTabLabel: "Email & delivery",
-      inboxTabLabel: "In-app inbox",
       webhooksTabLabel: "Webhooks",
       oauthTabLabel: "External OAuth",
     });
+    expect(tabs?.props).not.toHaveProperty("inboxTabLabel");
+    expect(tabs?.props).not.toHaveProperty("inboxTabDescription");
     expect(
       specElements(adminIntegrationsSpec)
         .filter((element) => element.type === "AdminTab")
         .map((element) => element.props?.tab),
-    ).toEqual(["email", "inbox", "webhooks", "oauth"]);
+    ).toEqual(["email", "webhooks", "oauth"]);
     const aiElement = specElements(adminAiSpec).find(
       (element) => element.type === "LlmSettingsAdmin",
     );

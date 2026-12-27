@@ -179,6 +179,7 @@ describe("account display-language specs", () => {
       "panel",
       "loadSecuritySession",
       "accountAdmin",
+      "accountNotificationPrefs",
       "displayLanguage",
       "securityAdmin",
     ]);

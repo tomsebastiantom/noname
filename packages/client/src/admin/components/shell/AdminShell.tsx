@@ -36,9 +36,6 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     sidebarTitle,
     productName,
     accountSectionLabel,
-    storefront,
-    signOut,
-    signIn,
     navigationLabel,
     closeNavigationLabel,
     skipToContentLabel,
@@ -131,10 +128,6 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           navigationLabel={navigationLabel}
           sections={sectionList}
           accountSectionLabel={accountSectionLabel}
-          storefrontLabel={storefront}
-          storefrontHref={storefrontHref}
-          signOutLabel={signOut}
-          signInLabel={signIn}
           collapseNavigationLabel={props.collapseNavigationLabel}
           expandNavigationLabel={props.expandNavigationLabel}
           workQueueCountAriaLabel={props.workQueueCountAriaLabel}
@@ -168,10 +161,6 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
               navigationLabel={navigationLabel}
               sections={sectionList}
               accountSectionLabel={accountSectionLabel}
-              storefrontLabel={storefront}
-              storefrontHref={storefrontHref}
-              signOutLabel={signOut}
-              signInLabel={signIn}
               collapseNavigationLabel={props.collapseNavigationLabel}
               expandNavigationLabel={props.expandNavigationLabel}
               workQueueCountAriaLabel={props.workQueueCountAriaLabel}
@@ -194,6 +183,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           labels={props}
           productName={productName}
           sections={sectionList}
+          storefrontHref={storefrontHref}
           onOpenNavigation={() => setNavigationOpen(true)}
           onToggleSidebar={toggleSidebar}
           navigationOpen={navigationOpen}

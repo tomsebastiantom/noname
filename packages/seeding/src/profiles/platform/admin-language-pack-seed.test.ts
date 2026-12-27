@@ -421,7 +421,7 @@ describe("shipped admin language packs", () => {
     if (!seed?.spec) throw new Error("admin_account seed spec is missing");
     const accountOverrides = pilot.panels?.["admin_panel.admin_account"]?.accountAdmin ?? {};
     expect(accountOverrides.identitySectionTitle).toBe("Vous");
-    expect(accountOverrides.notificationPreferencesLinkLabel).toBeUndefined();
+    expect(accountOverrides.requestAccessLabel).toBeUndefined();
 
     const resolved = resolveAdminLanguage({
       preference: "fr-CA",
@@ -448,10 +448,14 @@ describe("shipped admin language packs", () => {
     // Translated key → pilot copy.
     expect(props?.identitySectionTitle).toBe("Vous");
     // Missing key → base source copy.
-    expect(props?.notificationPreferencesLinkLabel).toBe("Open notification preferences");
+    expect(props?.requestAccessLabel).toBe("Need another area? Ask a store admin to grant it.");
     expect(props?.passwordResetUnavailableLabel).toBe(
       "No email on file — ask a store admin to set one.",
     );
+    // Personal notification preferences are translated inside My account now.
+    const prefsProps = elements?.accountNotificationPrefs?.props;
+    expect(prefsProps?.title).toBe("Préférences de notification");
+    expect(prefsProps?.inboxLinkLabel).toBe("Voir la boîte de réception des notifications →");
   });
 });
 

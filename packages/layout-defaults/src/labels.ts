@@ -40,7 +40,7 @@ export const adminShellLabels = {
   notificationsRetryLabel: "Retry",
   notificationsMarkAllReadLabel: "Mark all read",
   notificationsMarkReadLabel: "Mark as read",
-  notificationsOpenInboxLabel: "Open inbox",
+  notificationsSettingsLabel: "Notification settings",
   searchOpenNotificationsLabel: "Open notifications",
   searchToggleNavigationLabel: "Toggle navigation",
   profileMenuLabel: "Account menu",
@@ -50,7 +50,7 @@ export const adminShellLabels = {
   observabilitySectionLabel: "",
   accountSectionLabel: "",
   accountSecurity: "",
-  storefront: "← Site",
+  storefront: "Open site ↗",
   signOut: "Sign out",
   signIn: "Sign in",
 } as const;
@@ -196,10 +196,6 @@ export const adminAccountLabels = {
   abilitiesSectionTitle: "What you can open",
   abilitiesEmptyLabel: "No admin areas yet — ask a store admin for access.",
   abilitiesHint: "Every area listed here is one the server lets this session open.",
-  notificationPreferencesSectionTitle: "Notification preferences",
-  notificationPreferencesDescription:
-    "Choose which emails and in-app messages this store sends you, including agent review requests.",
-  notificationPreferencesLinkLabel: "Open notification preferences",
   mfaSectionTitle: "Two-factor authentication",
   mfaEnabledLabel: "Enabled",
   mfaOffLabel: "Off",
@@ -663,17 +659,14 @@ export const integrationsWebhooksLabels = {
   },
 };
 
-/** Copy for the Integrations panel chrome and its four tab groups. */
+/** Copy for the Integrations panel chrome and its three tab groups. */
 export const integrationsTabsLabels = {
   title: "Integrations",
   description:
-    "Email and delivery, the signed-in user's inbox preview, outbound webhooks and external OAuth. AI providers, keys, models and limits live under AI.",
+    "Email and delivery, outbound webhooks and external OAuth. AI providers, keys, models and limits live under AI.",
   tabsAriaLabel: "Integrations sections",
   emailTabLabel: "Email & delivery",
   emailTabDescription: "Transactional email provider, delivery log, and retries.",
-  inboxTabLabel: "In-app inbox",
-  inboxTabDescription:
-    "Preview of your signed-in user's inbox feed (same as Account → Notifications).",
   webhooksTabLabel: "Webhooks",
   webhooksTabDescription: "Outbound HTTPS subscriptions and delivery log.",
   oauthTabLabel: "External OAuth",
@@ -2094,13 +2087,6 @@ export const adminOverviewLabels = {
   activityTitle: "Recent activity",
   activityDescription: "Latest changes recorded in the audit log.",
   activityEmptyLabel: "No recent activity.",
-  notificationsTitle: "Your notifications",
-  notificationsDescription: "Messages addressed to your account.",
-  notificationsEmptyLabel: "No notifications yet.",
-  notificationsUnreadTemplate: "{count} unread",
-  notificationsAllReadLabel: "No unread messages",
-  notificationsOpenLabel: "Open notifications",
-  notificationsUnreadItemLabel: "Unread",
   scheduledTitle: "Scheduled & upcoming",
   scheduledDescription:
     "Notifications queued to go out later and workflow runs waiting to continue.",
@@ -3228,6 +3214,18 @@ export const accountCommunicationPrefsLabels = {
         "Email and in-app messages when someone asks you to review an agent's drafts. Your channel and message-type choices above still apply; turn this off here to stop review requests.",
     },
   },
+};
+
+/**
+ * Copy for the personal notification preferences card embedded in admin My account.
+ * The fields are the same storefront preferences form; only the card heading/description
+ * use the admin account wording.
+ */
+export const adminAccountNotificationPrefsLabels = {
+  ...accountCommunicationPrefsLabels,
+  title: "Notification preferences",
+  description:
+    "Choose which emails and in-app messages this store sends you, including agent review requests.",
 };
 
 /**

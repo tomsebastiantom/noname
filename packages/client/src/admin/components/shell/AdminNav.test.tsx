@@ -31,10 +31,6 @@ const BASE: AdminNavProps = {
     },
   ],
   accountSectionLabel: "Account",
-  storefrontLabel: "Storefront",
-  storefrontHref: "/",
-  signOutLabel: "Sign out",
-  signInLabel: "Sign in",
   collapseNavigationLabel: "Collapse navigation",
   expandNavigationLabel: "Expand navigation",
   workQueueCountAriaLabel: "{label}, {count} needing attention",
@@ -80,6 +76,17 @@ describe("AdminNav manifest sections", () => {
     render({ sections: [{ label: "Navigation", items: [] }] });
     expect(container.querySelector('a[href="/admin/settings/security"]')).toBeNull();
     expect(container.textContent).not.toContain("Team members");
+  });
+
+  it("is navigation-only: no storefront link, sign-out action or sign-in affordance", () => {
+    render();
+    const sidebar = container.querySelector("aside");
+    expect(sidebar?.querySelector('a[href="/"]')).toBeNull();
+    expect(sidebar?.querySelector('a[href="/login"]')).toBeNull();
+    expect(sidebar?.textContent).not.toContain("Sign out");
+    expect(sidebar?.querySelector('a[aria-label="Sign out"]')).toBeNull();
+    // Only the section toggle remains as a button; the account actions left the sidebar.
+    expect(sidebar?.querySelectorAll("button")).toHaveLength(1);
   });
 
   it("expands and collapses a labelled manifest section", () => {

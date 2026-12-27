@@ -278,17 +278,20 @@ describe("AccountAdminForm abilities", () => {
   });
 });
 
-describe("AccountAdminForm notification preferences link", () => {
-  it("links the caller to their own notification preferences page", async () => {
+describe("AccountAdminForm notification preferences placement", () => {
+  it("does not link out to the storefront notification preferences or inbox", async () => {
     await renderPage();
     await settle(ADMIN);
 
-    const link = container.querySelector<HTMLAnchorElement>(
+    const storefrontPrefs = container.querySelector<HTMLAnchorElement>(
       'a[href="/account/communication-preferences"]',
     );
-    expect(link).not.toBeNull();
-    expect(link?.textContent).toContain("notification preferences");
-    expect(container.textContent).toContain("Notification preferences");
+    const storefrontInbox = container.querySelector<HTMLAnchorElement>(
+      'a[href="/account/notifications"]',
+    );
+    expect(storefrontPrefs).toBeNull();
+    expect(storefrontInbox).toBeNull();
+    expect(container.textContent).not.toContain("Open notification preferences");
   });
 });
 

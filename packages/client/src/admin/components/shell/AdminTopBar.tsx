@@ -23,6 +23,7 @@ type AdminTopBarProps = {
   labels: AdminShellLabels;
   productName: string;
   sections: AdminNavSection[];
+  storefrontHref: string;
   onOpenNavigation: () => void;
   onToggleSidebar: () => void;
   navigationOpen: boolean;
@@ -75,6 +76,7 @@ export function AdminTopBar({
   labels,
   productName,
   sections,
+  storefrontHref,
   onOpenNavigation,
   onToggleSidebar,
   navigationOpen,
@@ -103,6 +105,11 @@ export function AdminTopBar({
       : labels.notificationsLabel;
 
   const account = accountEntry(sections);
+  // Personal notification preferences live in the tenant admin My account page. The platform
+  // account page has no notification preferences, so a platform manifest gets no settings link
+  // rather than one that points at a page without them.
+  const notificationSettings =
+    signedIn && account?.href === "/admin/settings/account" ? account : null;
   const displayName =
     profile.displayName?.trim() || profile.email?.trim() || labels.profileNameFallbackLabel;
   const avatarSeed = profile.email ?? profile.displayName ?? labels.profileNameFallbackLabel;
@@ -455,17 +462,19 @@ export function AdminTopBar({
                 ) : null}
               </div>
               <div className="border-t px-3 py-2">
-                <a
-                  href="/account/notifications"
-                  className="text-xs font-medium text-primary hover:underline"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setNotificationsOpen(false);
-                    navigateApp("/account/notifications");
-                  }}
-                >
-                  {labels.notificationsOpenInboxLabel}
-                </a>
+                {notificationSettings ? (
+                  <a
+                    href={notificationSettings.href}
+                    className="text-xs font-medium text-primary hover:underline"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setNotificationsOpen(false);
+                      navigateApp(notificationSettings.href);
+                    }}
+                  >
+                    {labels.notificationsSettingsLabel}
+                  </a>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -521,6 +530,28 @@ export function AdminTopBar({
                     {account.label}
                   </a>
                 ) : null}
+                {notificationSettings ? (
+                  <a
+                    href={notificationSettings.href}
+                    className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/50"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setProfileOpen(false);
+                      navigateApp(notificationSettings.href);
+                    }}
+                  >
+                    <AdminIcon name="bell" />
+                    {labels.notificationsSettingsLabel}
+                  </a>
+                ) : null}
+                <a
+                  href={storefrontHref}
+                  className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/50"
+                  onClick={() => setProfileOpen(false)}
+                >
+                  <AdminIcon name="external" />
+                  {labels.storefront}
+                </a>
                 {signedIn ? (
                   <button
                     type="button"

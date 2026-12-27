@@ -319,6 +319,8 @@ export const coreComponentSchemas = {
   },
   AccountNotificationPrefsForm: {
     props: z.object({
+      /** Where to link for the full inbox; null on admin My account, which has no inbox route. */
+      inboxHref: z.string().nullable(),
       title: z.string(),
       description: z.string().nullable(),
       signInRequiredDescription: z.string(),

@@ -6,6 +6,7 @@ import {
   accountNotificationsLabels,
   accountSecurityLabels,
   adminAccountLabels,
+  adminAccountNotificationPrefsLabels,
   adminOverviewLabels,
   adminShellLabels,
   agentCreateLabels,
@@ -24,7 +25,6 @@ import {
   formsAdminLabels,
   integrationsCommsContactsLabels,
   integrationsCommsDeliveriesLabels,
-  integrationsCommsInboxLabels,
   integrationsCommsLabels,
   integrationsOAuthLabels,
   integrationsTabsLabels,
@@ -257,7 +257,7 @@ export const adminIntegrationsSpec = adminPanelSpec(["integrationsTabs"], {
       integrationsTabsLabels.description,
       integrationsTabsLabels,
     ),
-    children: ["emailTab", "inboxTab", "webhooksTab", "oauthTab"],
+    children: ["emailTab", "webhooksTab", "oauthTab"],
   },
   emailTab: {
     type: "AdminTab",
@@ -271,11 +271,6 @@ export const adminIntegrationsSpec = adminPanelSpec(["integrationsTabs"], {
       "commsContacts",
       "loadCommsObserveReport",
     ],
-  },
-  inboxTab: {
-    type: "AdminTab",
-    props: specProps({ tab: "inbox" }, {}),
-    children: ["loadCommsInbox", "commsInbox"],
   },
   webhooksTab: {
     type: "AdminTab",
@@ -329,19 +324,6 @@ export const adminIntegrationsSpec = adminPanelSpec(["integrationsTabs"], {
   loadCommsObserveReport: {
     type: "MountAction",
     props: specProps({ action: "loadCommsObserveReport" }, {}),
-  },
-  loadCommsInbox: {
-    type: "MountAction",
-    props: specProps({ action: "loadCommsInbox" }, {}),
-  },
-  commsInbox: {
-    type: "CommsInboxAdmin",
-    props: panelProps(
-      {},
-      "In-app inbox",
-      "Your signed-in user's in-app notifications (same feed as Account → Notifications). Org delivery config is above; use the storefront account page for end-customer inbox.",
-      integrationsCommsInboxLabels,
-    ),
   },
   loadWebhookSubscriptions: {
     type: "MountAction",
@@ -537,7 +519,13 @@ export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
  * same layout. The standalone `/account/security` page remains for storefront account users.
  */
 export const adminAccountSpec = adminPanelSpec(
-  ["loadSecuritySession", "accountAdmin", "displayLanguage", "securityAdmin"],
+  [
+    "loadSecuritySession",
+    "accountAdmin",
+    "accountNotificationPrefs",
+    "displayLanguage",
+    "securityAdmin",
+  ],
   {
     loadSecuritySession: {
       type: "MountAction",
@@ -552,6 +540,12 @@ export const adminAccountSpec = adminPanelSpec(
         "Your identity, role, admin areas, display language, password and two-factor authentication.",
         adminAccountLabels,
       ),
+    },
+    // Personal notification preferences are part of the account page, not storefront chrome.
+    // The same form the storefront account page renders is assembled here with no inbox link.
+    accountNotificationPrefs: {
+      type: "AccountNotificationPrefsForm",
+      props: specProps({ inboxHref: null }, adminAccountNotificationPrefsLabels),
     },
     displayLanguage: {
       type: "DisplayLanguageForm",
@@ -707,7 +701,7 @@ export const accountCommunicationPrefsSpec = {
     },
     prefs: {
       type: "AccountNotificationPrefsForm",
-      props: specProps({}, accountCommunicationPrefsLabels),
+      props: specProps({ inboxHref: "/account/notifications" }, accountCommunicationPrefsLabels),
     },
   },
 };

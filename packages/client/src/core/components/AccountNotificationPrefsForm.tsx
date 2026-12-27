@@ -45,6 +45,7 @@ function timezoneOptions(current: string): string[] {
 }
 
 type AccountNotificationPrefsLabels = {
+  inboxHref: string | null;
   title: string;
   description: string | null;
   signInRequiredDescription: string;
@@ -302,12 +303,14 @@ export function AccountNotificationPrefsForm({
               <Button type="submit" disabled={pending}>
                 {pending ? labels.savingLabel : labels.saveLabel}
               </Button>
-              <a
-                href="/account/notifications"
-                className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-              >
-                {labels.inboxLinkLabel}
-              </a>
+              {labels.inboxHref ? (
+                <a
+                  href={labels.inboxHref}
+                  className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  {labels.inboxLinkLabel}
+                </a>
+              ) : null}
             </div>
           </form>
         ) : null}

@@ -43,7 +43,7 @@ const SHELL_PROPS = {
   notificationsRetryLabel: "Retry",
   notificationsMarkAllReadLabel: "Mark all read",
   notificationsMarkReadLabel: "Mark as read",
-  notificationsOpenInboxLabel: "Open inbox",
+  notificationsSettingsLabel: "Notification settings",
   searchOpenNotificationsLabel: "Open notifications",
   searchToggleNavigationLabel: "Toggle navigation",
   profileMenuLabel: "Account menu",

@@ -285,55 +285,6 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
         </section>
       ) : null}
 
-      {data.notificationsState === "ok" ? (
-        <section>
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-medium">{props.notificationsTitle}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{props.notificationsDescription}</p>
-            </div>
-            <a
-              {...adminHomeLinkProps("/account/notifications")}
-              className="text-sm text-muted-foreground underline hover:text-foreground"
-            >
-              {props.notificationsOpenLabel}
-            </a>
-          </div>
-          <div className="mb-2 text-xs text-muted-foreground">
-            {data.notifications.unread > 0
-              ? props.notificationsUnreadTemplate.replace(
-                  "{count}",
-                  String(data.notifications.unread),
-                )
-              : props.notificationsAllReadLabel}
-          </div>
-          {data.notifications.items.length === 0 ? (
-            <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-              {props.notificationsEmptyLabel}
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {data.notifications.items.map((item) => (
-                <li key={item.id} className="rounded-lg border bg-card p-4 shadow-sm">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <p className="font-medium">{item.title}</p>
-                    {item.read ? null : (
-                      <span className="rounded-full border px-2 py-0.5 text-xs">
-                        {props.notificationsUnreadItemLabel}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">{item.body}</p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {formatInstant(item.createdAt)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
-
       {data.scheduledState === "ok" || data.backlogState === "ok" ? (
         <section>
           <div className="mb-3">
