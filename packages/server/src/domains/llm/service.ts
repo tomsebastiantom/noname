@@ -93,7 +93,7 @@ import type {
   ProviderCredentialVerification,
   ProviderModelListing,
 } from "./ports";
-import { normalizeProviderBaseUrl } from "./provider-url";
+import { assertProviderBaseUrlAllowed, normalizeProviderBaseUrl } from "./provider-url";
 import {
   resolveProviderVerificationProfile,
   validateProviderCapabilities,
@@ -825,7 +825,11 @@ export function createLlmService(deps: LlmServiceDeps) {
     const { allowlist, defaultModel } = expandSetupCredentialRefs(providerId, credentialInput);
     validateCredentialModelPolicy(setupCatalog, providerId, allowlist, defaultModel);
 
-    const verification = await assertCredentialVerifiable(providerRecord, apiKey);
+    const verification = await verifySetupCredential({
+      provider: providerRecord,
+      apiKey,
+      verification: body.verification,
+    });
 
     const credentialId = randomId();
     const credentialRecord = setupCredentialRecord({
@@ -856,8 +860,9 @@ export function createLlmService(deps: LlmServiceDeps) {
           at,
         }),
     });
-    // The setup committed: publish the verification outcome now (the route audits after commit).
-    input.onVerification?.(verification);
+    // The setup committed: publish a required-mode outcome now (the route audits after commit).
+    // A skipped verification has no outcome and never calls the callback.
+    if (verification) input.onVerification?.(verification);
     return {
       provider: toProviderDto(stored.provider),
       credential: toCredentialDto(stored.credential, {
@@ -909,7 +914,11 @@ export function createLlmService(deps: LlmServiceDeps) {
     const { allowlist, defaultModel } = expandSetupCredentialRefs(provider.id, credentialInput);
     validateCredentialModelPolicy(effectiveCatalog, provider.id, allowlist, defaultModel);
 
-    const verification = await assertCredentialVerifiable(provider, apiKey);
+    const verification = await verifySetupCredential({
+      provider,
+      apiKey,
+      verification: body.verification,
+    });
 
     const credentialId = randomId();
     const credentialRecord = setupCredentialRecord({
@@ -940,7 +949,8 @@ export function createLlmService(deps: LlmServiceDeps) {
           at,
         }),
     });
-    input.onVerification?.(verification);
+    // A skipped verification has no outcome and never calls the callback (audited as unverified).
+    if (verification) input.onVerification?.(verification);
     return {
       credential: toCredentialDto(stored.credential, {
         name: provider.name,
@@ -1319,6 +1329,29 @@ export function createLlmService(deps: LlmServiceDeps) {
     apiKey: string,
   ): Promise<ProviderCredentialVerification> {
     return endpoint.verifyCredential(endpointInputFor(provider, apiKey));
+  }
+
+  /**
+   * L120: the guided setups' verification gate. `required` behaves exactly as before (endpoint
+   * verification before Vault/storage); `skip` makes no endpoint call but still validates the
+   * provider base URL/SSRF posture and verification profile, and returns null so the outcome
+   * callback is never invoked (the route audits `credentialVerified:false` / "none").
+   */
+  async function verifySetupCredential(input: {
+    provider: LlmProviderRecord;
+    apiKey: string;
+    verification: LlmPlatformProviderSetupInput["verification"];
+  }): Promise<ProviderCredentialVerification | null> {
+    if (input.verification === "skip") {
+      assertProviderBaseUrlAllowed(
+        input.provider.kind,
+        input.provider.baseUrl,
+        input.provider.scope,
+      );
+      resolveProviderVerificationProfile(input.provider);
+      return null;
+    }
+    return assertCredentialVerifiable(input.provider, input.apiKey);
   }
 
   async function testCredential(input: {

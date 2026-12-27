@@ -21,6 +21,7 @@ import {
   llmPolicyScopeQuerySchema,
   llmProviderCreateInputSchema,
   llmProviderUpdateInputSchema,
+  type LlmSetupVerificationMode,
 } from "@noname/contracts";
 import { type Context, Hono } from "hono";
 import { ValidationError } from "../../../kernel/errors/domain-error";
@@ -103,6 +104,18 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
       actorId: operator.userId,
       ...event,
     });
+  }
+
+  /**
+   * L120: an explicit `verification:"skip"` never calls onVerification, so the route audits it
+   * truthfully as unverified. A required setup keeps the endpoint outcome (and omits it when no
+   * callback fired, as before).
+   */
+  function setupAuditVerification(
+    mode: LlmSetupVerificationMode,
+    observed: ProviderCredentialVerification | undefined,
+  ): ProviderCredentialVerification | undefined {
+    return mode === "skip" ? { credentialVerified: false, verificationMethod: "none" } : observed;
   }
 
   // -------------------------------------------------------------------------
@@ -235,6 +248,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         verification = result;
       },
     });
+    const auditVerification = setupAuditVerification(body.verification, verification);
     // Exactly one event, after the storage transaction committed. Never emitted before commit.
     await auditOperator(c, operator, {
       action: "platform.llm.provider_setup.created",
@@ -245,10 +259,10 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         credentialId: setup.credential.id,
         modelIds: setup.models.map((model) => model.modelId),
         modelCount: setup.models.length,
-        ...(verification
+        ...(auditVerification
           ? {
-              credentialVerified: verification.credentialVerified,
-              verificationMethod: verification.verificationMethod,
+              credentialVerified: auditVerification.credentialVerified,
+              verificationMethod: auditVerification.verificationMethod,
             }
           : {}),
       },
@@ -278,6 +292,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         verification = result;
       },
     });
+    const auditVerification = setupAuditVerification(body.verification, verification);
     // Exactly one event, after the credential + model transaction committed. Never before commit.
     await auditOperator(c, operator, {
       action: "platform.llm.credential_setup.created",
@@ -288,10 +303,10 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         credentialId: setup.credential.id,
         modelIds: setup.models.map((model) => model.modelId),
         modelCount: setup.models.length,
-        ...(verification
+        ...(auditVerification
           ? {
-              credentialVerified: verification.credentialVerified,
-              verificationMethod: verification.verificationMethod,
+              credentialVerified: auditVerification.credentialVerified,
+              verificationMethod: auditVerification.verificationMethod,
             }
           : {}),
       },

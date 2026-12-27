@@ -2814,6 +2814,7 @@ describe("guided platform provider setup (L116)", () => {
         provider: newProvider,
         credential: setupCredential(),
         models: selectedModels,
+        verification: "required",
       },
       actorId: "operator-1",
       onVerification: (result) => {
@@ -2893,7 +2894,12 @@ describe("guided platform provider setup (L116)", () => {
     expect(
       await codeOf(
         service.createPlatformProviderSetup({
-          body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+          body: {
+            provider: newProvider,
+            credential: setupCredential(),
+            models: selectedModels,
+            verification: "required",
+          },
           actorId: "operator-1",
         }),
       ),
@@ -2916,7 +2922,12 @@ describe("guided platform provider setup (L116)", () => {
     expect(
       await codeOf(
         service.createPlatformProviderSetup({
-          body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+          body: {
+            provider: newProvider,
+            credential: setupCredential(),
+            models: selectedModels,
+            verification: "required",
+          },
           actorId: "operator-1",
           onVerification: verification,
         }),
@@ -2944,6 +2955,7 @@ describe("guided platform provider setup (L116)", () => {
             provider: newProvider,
             credential: setupCredential(body.credential),
             models: body.models ?? selectedModels,
+            verification: "required",
           } as never,
           actorId: "operator-1",
         }),
@@ -2984,7 +2996,12 @@ describe("guided platform provider setup (L116)", () => {
     expect(
       await codeOf(
         service.createPlatformProviderSetup({
-          body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+          body: {
+            provider: newProvider,
+            credential: setupCredential(),
+            models: selectedModels,
+            verification: "required",
+          },
           actorId: "operator-1",
         }),
       ),
@@ -3004,7 +3021,12 @@ describe("guided platform provider setup (L116)", () => {
     const verification = vi.fn();
     await expect(
       service.createPlatformProviderSetup({
-        body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+        body: {
+          provider: newProvider,
+          credential: setupCredential(),
+          models: selectedModels,
+          verification: "required",
+        },
         actorId: "operator-1",
         onVerification: verification,
       }),
@@ -3031,7 +3053,12 @@ describe("guided platform provider setup (L116)", () => {
     });
     await expect(
       service.createPlatformProviderSetup({
-        body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+        body: {
+          provider: newProvider,
+          credential: setupCredential(),
+          models: selectedModels,
+          verification: "required",
+        },
         actorId: "operator-1",
       }),
     ).rejects.toThrow();
@@ -3057,6 +3084,7 @@ describe("guided platform provider setup (L116)", () => {
           { modelId: "gpt-manual", displayName: "Manual GPT", source: "manual" },
           { modelId: "gpt-fetched", source: "fetched" },
         ],
+        verification: "required",
       },
       actorId: "operator-1",
     });
@@ -3100,6 +3128,7 @@ describe("guided platform provider setup (L116)", () => {
             provider: newProvider,
             credential: setupCredential(),
             models: [{ modelId: "gpt-a", source: "catalog" as never }],
+            verification: "required",
           },
           actorId: "operator-1",
         }),
@@ -3110,6 +3139,159 @@ describe("guided platform provider setup (L116)", () => {
     expect(storage.state.credentials.size).toBe(0);
     expect(storage.state.models.size).toBe(0);
     expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+  });
+
+  it("L120: skip mode still validates base URL/profile, model policy and selection before any write", async () => {
+    const fetch = vi.fn(async () => {
+      throw new Error("the provider endpoint must not be called when verification is skipped");
+    }) as unknown as typeof fetch;
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    const run = (overrides: {
+      provider?: Record<string, unknown>;
+      credential?: Record<string, unknown>;
+      models?: unknown[];
+    }) =>
+      codeOf(
+        service.createPlatformProviderSetup({
+          body: {
+            provider: { ...newProvider, ...(overrides.provider ?? {}) },
+            credential: setupCredential(overrides.credential),
+            models: overrides.models ?? selectedModels,
+            verification: "skip",
+          } as never,
+          actorId: "operator-1",
+        }),
+      );
+    // Base URL validation (openai_compatible requires one) and the verification-profile shape are
+    // still enforced even without an endpoint call.
+    expect(await run({ provider: { baseUrl: null } })).toBe("LLM_CREDENTIAL_INVALID");
+    expect(await run({ provider: { baseUrl: "https://user:pass@api.openai.com/v1" } })).toBe(
+      "LLM_CREDENTIAL_INVALID",
+    );
+    expect(
+      await run({
+        provider: {
+          capabilities: {
+            verification: { method: "authenticated-endpoint", path: "//evil.example" },
+          },
+        },
+      }),
+    ).toBe("LLM_CREDENTIAL_INVALID");
+    expect(await run({ credential: { defaultModel: { modelId: "gpt-missing" } } })).toBe(
+      "LLM_MODEL_NOT_FOUND",
+    );
+    expect(
+      await run({
+        credential: {
+          defaultModel: { modelId: "gpt-a" },
+          modelAllowlist: [{ modelId: "gpt-b" }],
+        },
+      }),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    expect(await run({ models: [{ modelId: "gpt-a" }, { modelId: "gpt-a" }] })).toBe(
+      "LLM_INVALID_SELECTION",
+    );
+    expect(await run({ models: [{ modelId: "gpt-a", source: "catalog" }] })).toBe(
+      "LLM_INVALID_SELECTION",
+    );
+    expect(await run({ credential: { apiKey: "short" } })).toBe("LLM_CREDENTIAL_INVALID");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+    expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+    expect(await vault.get("noname/platform/llm/id-2")).toBeNull();
+    // Positive control: the same skip request without the policy errors succeeds without any
+    // endpoint call (the parent's required path would call the failing endpoint and fail here).
+    const setup = await service.createPlatformProviderSetup({
+      body: {
+        provider: newProvider,
+        credential: setupCredential(),
+        models: selectedModels,
+        verification: "skip",
+      },
+      actorId: "operator-1",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(setup.provider.scope).toBe("platform");
+    expect(await vault.get(`noname/platform/llm/${setup.credential.id}`)).toEqual({
+      apiKey: "sk-provider-setup-123456",
+    });
+  });
+
+  it("L120: skip mode stores the key in Vault and commits the setup atomically without calling the endpoint or onVerification", async () => {
+    const fetch = vi.fn(async () => {
+      throw new Error("the provider endpoint must not be called when verification is skipped");
+    }) as unknown as typeof fetch;
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    const verification = vi.fn();
+    const skippedKey = "sk-would-be-rejected-if-tested-1234";
+    const setup = await service.createPlatformProviderSetup({
+      body: {
+        provider: newProvider,
+        credential: setupCredential({ apiKey: skippedKey }),
+        models: selectedModels,
+        verification: "skip",
+      },
+      actorId: "operator-1",
+      onVerification: verification,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(verification).not.toHaveBeenCalled();
+    expect(setup.provider).toMatchObject({
+      id: "id-1",
+      scope: "platform",
+      orgId: null,
+      name: "Platform Draft",
+      baseUrl: "https://api.openai.com/v1",
+      status: "active",
+    });
+    expect(setup.credential).toMatchObject({
+      id: "id-2",
+      providerId: "id-1",
+      label: "Draft key",
+      defaultModel: { providerId: "id-1", modelId: "gpt-a" },
+      modelAllowlist: [{ providerId: "id-1", modelId: "gpt-a" }],
+    });
+    expect(JSON.stringify(setup)).not.toContain(skippedKey);
+    expect(setup.models.map((entry) => entry.modelId)).toEqual(["gpt-a", "gpt-b"]);
+    expect(await vault.get("noname/platform/llm/id-2")).toEqual({ apiKey: skippedKey });
+    expect(storage.state.providers.size).toBe(1);
+    expect(storage.state.credentials.size).toBe(1);
+    expect(storage.state.models.size).toBe(2);
+  });
+
+  it("L120: skip mode still rolls back the Vault secret when the atomic transaction fails", async () => {
+    const { fetch, calls } = recordingFetch();
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    const put = vi.spyOn(vault, "put");
+    const retire = vi.spyOn(vault, "retire");
+    vi.spyOn(storage, "insertProviderSetup").mockRejectedValueOnce(
+      new Error("injected setup transaction failure"),
+    );
+    const verification = vi.fn();
+    await expect(
+      service.createPlatformProviderSetup({
+        body: {
+          provider: newProvider,
+          credential: setupCredential(),
+          models: selectedModels,
+          verification: "skip",
+        },
+        actorId: "operator-1",
+        onVerification: verification,
+      }),
+    ).rejects.toThrow("injected setup transaction failure");
+    expect(calls).toEqual([]);
+    expect(verification).not.toHaveBeenCalled();
+    expect(put).toHaveBeenCalledWith("noname/platform/llm/id-2", {
+      apiKey: "sk-provider-setup-123456",
+    });
+    expect(retire).toHaveBeenCalledWith("noname/platform/llm/id-2");
+    expect(await vault.get("noname/platform/llm/id-2")).toBeNull();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
   });
 
   describe("existing platform provider credential setup (L119)", () => {
@@ -3159,6 +3341,7 @@ describe("guided platform provider setup (L116)", () => {
             { modelId: "gpt-new", displayName: "GPT New", source: "fetched" },
             { modelId: "gpt-manual-new", displayName: "Manual New", source: "manual" },
           ],
+          verification: "required",
         },
         actorId: "operator-1",
         onVerification: verification,
@@ -3236,6 +3419,7 @@ describe("guided platform provider setup (L116)", () => {
                 providerId,
                 credential: credentialSetup(),
                 models: [{ modelId: "gpt-new", source: "fetched" }],
+                verification: "required",
               },
               actorId: "operator-1",
             }),
@@ -3261,6 +3445,7 @@ describe("guided platform provider setup (L116)", () => {
               providerId: "prov-platform",
               credential: credentialSetup(credential),
               models: models.length > 0 ? models : [{ modelId: "gpt-new", source: "fetched" }],
+              verification: "required",
             } as never,
             actorId: "operator-1",
           }),
@@ -3300,7 +3485,7 @@ describe("guided platform provider setup (L116)", () => {
       const run = (body: Record<string, unknown>) =>
         codeOf(
           service.createPlatformCredentialSetup({
-            body: { providerId: "prov-platform", ...body } as never,
+            body: { providerId: "prov-platform", verification: "required", ...body } as never,
             actorId: "operator-1",
           }),
         );
@@ -3360,6 +3545,7 @@ describe("guided platform provider setup (L116)", () => {
             { modelId: "gpt-new-fetched", displayName: "New fetched", source: "fetched" },
             { modelId: "gpt-new-manual", displayName: "New manual", source: "manual" },
           ],
+          verification: "required",
         },
         actorId: "operator-1",
       });
@@ -3429,6 +3615,7 @@ describe("guided platform provider setup (L116)", () => {
               providerId: "prov-platform",
               credential: credentialSetup(),
               models: [{ modelId: "gpt-new", source: "fetched" }],
+              verification: "required",
             },
             actorId: "operator-1",
             onVerification: verification,
@@ -3455,6 +3642,7 @@ describe("guided platform provider setup (L116)", () => {
               providerId: "prov-platform",
               credential: credentialSetup(),
               models: [{ modelId: "gpt-new", source: "fetched" }],
+              verification: "required",
             },
             actorId: "operator-1",
           }),
@@ -3478,6 +3666,7 @@ describe("guided platform provider setup (L116)", () => {
             providerId: "prov-platform",
             credential: credentialSetup(),
             models: [{ modelId: "gpt-new", source: "fetched" }],
+            verification: "required",
           },
           actorId: "operator-1",
           onVerification: verification,
@@ -3511,6 +3700,7 @@ describe("guided platform provider setup (L116)", () => {
               { modelId: "gpt-new", source: "fetched" },
               { modelId: "gpt-new-2", source: "fetched" },
             ],
+            verification: "required",
           },
           actorId: "operator-1",
         }),
@@ -3520,6 +3710,151 @@ describe("guided platform provider setup (L116)", () => {
       expect(await vault.get("noname/platform/llm/id-1")).toEqual({
         apiKey: "sk-provider-setup-123456",
       });
+    });
+
+    it("L120: skip mode validates the existing provider base URL, catalogue policy and selection before any write", async () => {
+      const fetch = vi.fn(async () => {
+        throw new Error("the provider endpoint must not be called when verification is skipped");
+      }) as unknown as typeof fetch;
+      const badProvider = provider({
+        id: "prov-bad",
+        name: "Bad Platform",
+        baseUrl: "https://user:pass@api.openai.com/v1",
+      });
+      const { service, storage, vault } = makeService(
+        {
+          providers: [existingProvider, badProvider, ORG_GATEWAY],
+          models: [...existingModels, model("prov-bad", "gpt-a")],
+        },
+        { fetch },
+      );
+      const run = (body: {
+        providerId?: string;
+        credential?: Record<string, unknown>;
+        models?: unknown[];
+      }) =>
+        codeOf(
+          service.createPlatformCredentialSetup({
+            body: {
+              providerId: body.providerId ?? "prov-platform",
+              credential: credentialSetup(body.credential),
+              models: body.models ?? [{ modelId: "gpt-new", source: "fetched" }],
+              verification: "skip",
+            } as never,
+            actorId: "operator-1",
+          }),
+        );
+      // A stored provider with an invalid base URL is rejected on skip even without an endpoint call.
+      expect(await run({ providerId: "prov-bad" })).toBe("LLM_CREDENTIAL_INVALID");
+      expect(await run({ credential: { defaultModel: { modelId: "gpt-missing" } } })).toBe(
+        "LLM_MODEL_NOT_FOUND",
+      );
+      expect(
+        await run({
+          credential: {
+            defaultModel: { modelId: "gpt-a" },
+            modelAllowlist: [{ modelId: "gpt-new" }],
+          },
+        }),
+      ).toBe("LLM_MODEL_NOT_ALLOWED");
+      expect(await run({ models: [] })).toBe("LLM_INVALID_SELECTION");
+      expect(await run({ models: [{ modelId: "gpt-new" }, { modelId: "gpt-new" }] })).toBe(
+        "LLM_INVALID_SELECTION",
+      );
+      expect(await run({ models: [{ modelId: "gpt-new", source: "catalog" }] })).toBe(
+        "LLM_INVALID_SELECTION",
+      );
+      expect(await run({ credential: { apiKey: "short" } })).toBe("LLM_CREDENTIAL_INVALID");
+      expect(fetch).not.toHaveBeenCalled();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length + 1);
+      expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+      // Positive control: a valid skip request succeeds without any endpoint call (the parent's
+      // required path would call the failing endpoint and fail here).
+      const setup = await service.createPlatformCredentialSetup({
+        body: {
+          providerId: "prov-platform",
+          credential: credentialSetup(),
+          models: [{ modelId: "gpt-new", source: "fetched" }],
+          verification: "skip",
+        },
+        actorId: "operator-1",
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(setup.credential.id).toBe("id-1");
+      expect(await vault.get("noname/platform/llm/id-1")).toEqual({
+        apiKey: "sk-provider-setup-123456",
+      });
+    });
+
+    it("L120: skip mode stores the key in Vault and commits credential/models atomically without calling the endpoint or onVerification", async () => {
+      const fetch = vi.fn(async () => {
+        throw new Error("the provider endpoint must not be called when verification is skipped");
+      }) as unknown as typeof fetch;
+      const { service, storage, vault } = makeService(existingSeed, { fetch });
+      const verification = vi.fn();
+      const skippedKey = "sk-would-be-rejected-if-tested-1234";
+      const setup = await service.createPlatformCredentialSetup({
+        body: {
+          providerId: "prov-platform",
+          credential: credentialSetup({ apiKey: skippedKey }),
+          models: [
+            { modelId: "gpt-new", displayName: "GPT New", source: "fetched" },
+            { modelId: "gpt-manual-skip", displayName: "Manual Skip", source: "manual" },
+          ],
+          verification: "skip",
+        },
+        actorId: "operator-1",
+        onVerification: verification,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(verification).not.toHaveBeenCalled();
+      expect(setup.credential).toMatchObject({
+        id: "id-1",
+        providerId: "prov-platform",
+        scope: "platform",
+        orgId: null,
+        label: "Draft key",
+        defaultModel: { providerId: "prov-platform", modelId: "gpt-a" },
+      });
+      expect(JSON.stringify(setup)).not.toContain(skippedKey);
+      expect(setup.models.map((entry) => entry.modelId)).toEqual(["gpt-manual-skip", "gpt-new"]);
+      expect(await vault.get("noname/platform/llm/id-1")).toEqual({ apiKey: skippedKey });
+      expect(storage.state.providers.size).toBe(2);
+      expect(storage.state.credentials.size).toBe(1);
+      expect(storage.state.models.size).toBe(existingModels.length + 2);
+    });
+
+    it("L120: skip mode still rolls back the Vault secret and writes no rows when the transaction fails", async () => {
+      const { fetch, calls } = recordingFetch(["gpt-new"]);
+      const { service, storage, vault } = makeService(existingSeed, { fetch });
+      const put = vi.spyOn(vault, "put");
+      const retire = vi.spyOn(vault, "retire");
+      vi.spyOn(storage, "insertCredentialSetup").mockRejectedValueOnce(
+        new Error("injected credential setup transaction failure"),
+      );
+      const verification = vi.fn();
+      await expect(
+        service.createPlatformCredentialSetup({
+          body: {
+            providerId: "prov-platform",
+            credential: credentialSetup(),
+            models: [{ modelId: "gpt-new", source: "fetched" }],
+            verification: "skip",
+          },
+          actorId: "operator-1",
+          onVerification: verification,
+        }),
+      ).rejects.toThrow("injected credential setup transaction failure");
+      expect(calls).toEqual([]);
+      expect(verification).not.toHaveBeenCalled();
+      expect(put).toHaveBeenCalledWith("noname/platform/llm/id-1", {
+        apiKey: "sk-provider-setup-123456",
+      });
+      expect(retire).toHaveBeenCalledWith("noname/platform/llm/id-1");
+      expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
     });
   });
 });
