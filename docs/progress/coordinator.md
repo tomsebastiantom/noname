@@ -4,8 +4,8 @@
 > rollout: finish the immediate shell follow-ups, then continue the admin UX research set in
 > priority order. Backlog `docs/2026-12-25/ADMIN-UX-ISSUE-REGISTER.md` (137 IDs), plan
 > `docs/2026-12-26/ADMIN-UX-ROLLOUT-PLAN.md`, state `.dsh/runs/2026-12-26-admin-ux-rollout/state.json`.
-> Base `ad3d2d6a` (Bun 1.5; L118 shell verified). First wave lanes: L120 shell consolidation
-> (UX-GEN-05/UX-HOME-03/UX-INT-01/UX-ACCOUNT-01) and L121 safety consequence dialogs
+> Base `ad3d2d6a` (Bun 1.5; L118 shell verified). First wave lanes: L130 shell consolidation
+> (UX-GEN-05/UX-HOME-03/UX-INT-01/UX-ACCOUNT-01) and L131 safety consequence dialogs
 > (UX-ORDER-01/UX-DOMAIN-01), then P1 authoring/agents/trust waves. Gate `bun run verify`;
 > live DSH-sidebar walk on merged head.
 >

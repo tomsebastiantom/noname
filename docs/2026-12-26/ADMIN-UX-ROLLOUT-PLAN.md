@@ -17,8 +17,8 @@ catalog components) and run Standards + Spec/DDD + Spec-driven-ui review before 
 
 | Group | Rows | Shared surface/files | Wave |
 |---|---|---|---|
-| **G0 Shell consolidation** | UX-GEN-05, UX-HOME-03, UX-INT-01, UX-ACCOUNT-01 | Admin shell/top bar, dashboard, Integrations, My account; shell labels/specs/seeds | **P0 (L120)** |
-| **G1 Safety dialogs** | UX-ORDER-01, UX-DOMAIN-01 | Orders admin, Site domain form; consequence labels/specs | **P0 (L121)** |
+| **G0 Shell consolidation** | UX-GEN-05, UX-HOME-03, UX-INT-01, UX-ACCOUNT-01 | Admin shell/top bar, dashboard, Integrations, My account; shell labels/specs/seeds | **P0 (L130)** |
+| **G1 Safety dialogs** | UX-ORDER-01, UX-DOMAIN-01 | Orders admin, Site domain form; consequence labels/specs | **P0 (L131)** |
 | **G2 Authoring: layouts + forms** | UX-FORM-01, UX-LAYOUT-01, UX-LAYOUT-02 | Forms admin/editor, Layouts panel/editor entry, content picker | P1 |
 | **G3 Feature flags** | UX-FLAG-01, UX-FLAG-03 | Feature flags admin components/specs | P1 |
 | **G4 Agents / AI review entry** | UX-GEN-18, UX-AGENT-01, UX-AGENT-02 | Admin top bar/needs-review entry, Agents landing/review queue | P1 |
@@ -36,7 +36,7 @@ is serialized; the coordinator merges sequentially.
 
 ## Immediate wave (P0)
 
-### L120 — shell consolidation
+### L130 — shell consolidation
 Rows: **UX-GEN-05** (move storefront/sign-out out of the sidebar into the profile menu; keep the
 sidebar navigation-only), **UX-HOME-03** (remove the duplicate personal notification block from the
 dashboard now that the shell top bar owns it), **UX-INT-01** (remove the In-app inbox tab from
@@ -47,7 +47,7 @@ Acceptance shape: no duplicate personal-inbox surfaces remain in admin; one feed
 the shell top bar (and the profile/account preferences); labels are flat props; no new route or
 permission; the existing notification/inbox APIs remain the source of truth.
 
-### L121 — safety consequence dialogs
+### L131 — safety consequence dialogs
 Rows: **UX-ORDER-01** (replace `window.confirm()` cancel/fulfill/refund with one consequence dialog
 that names the action, amount/items/currency, irreversibility and resulting state; reason where the
 API requires it) and **UX-DOMAIN-01** (site-domain rename preview current → new URL, explain that
@@ -59,18 +59,18 @@ contracts unchanged; keyboard/focus and error states walked.
 
 ## P1 waves after P0
 
-- **L122 / G2**: Forms draft preview + Layouts visual-editor-first/detail and content picker.
-- **L123 / G3**: Feature flags default/targeting controls and detail/evaluation/history.
-- **L124 / G4**: Agents needs-review entry in the shell/top bar and the actionable two-pane review
+- **L132 / G2**: Forms draft preview + Layouts visual-editor-first/detail and content picker.
+- **L133 / G3**: Feature flags default/targeting controls and detail/evaluation/history.
+- **L134 / G4**: Agents needs-review entry in the shell/top bar and the actionable two-pane review
   queue/landing.
-- **L125 / G5**: effective access summary completeness, replay privacy posture, email provider test
+- **L135 / G5**: effective access summary completeness, replay privacy posture, email provider test
   send/verified state.
 - **UX-ACCESS-02 is verify-only:** L101/L108 already closed the direct-document and truthful-hint
   gap. Do not open a code lane for it; add the Team-drawer access-summary walk and open a follow-up
   only if the walk finds a gap.
-- Recommended order after P0: **L122 alone** (broad forms/layouts scope) → **L123 + L125**
-  concurrently (disjoint flags vs. trust/replay/email) → **L124 alone** (serialized shell/agents
-  labels). If priority puts G4 first, run L124 before the concurrent pair. All lanes touch the
+- Recommended order after P0: **L132 alone** (broad forms/layouts scope) → **L133 + L135**
+  concurrently (disjoint flags vs. trust/replay/email) → **L134 alone** (serialized shell/agents
+  labels). If priority puts G4 first, run L134 before the concurrent pair. All lanes touch the
   shared label/schema/spec files, so merges remain sequential.
 - After these, all 17 P1 rows are addressed; the remaining 120 P2/P3 rows are grouped by surface
   (G6–G10) and run in priority order, with each row's full finding in the area document.
