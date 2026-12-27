@@ -50,6 +50,7 @@ import {
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { FormAiAuthoring } from "./FormAiAuthoring";
+import { FormDraftPreview } from "./FormDraftPreview";
 
 /**
  * Form builder panel — one surface, five views.
@@ -71,7 +72,7 @@ import { FormAiAuthoring } from "./FormAiAuthoring";
  */
 export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin">;
 
-type View = "list" | "edit" | "logic" | "submissions" | "share" | "ai";
+type View = "list" | "edit" | "logic" | "preview" | "submissions" | "share" | "ai";
 
 /**
  * Which views require a loaded form.
@@ -570,6 +571,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onSave={save}
           onPublish={saveAndPublish}
           onLogic={() => setView("logic")}
+          onPreview={() => setView("preview")}
           onRegenerate={() => {
             setAiRegenerate(true);
             // A definition proposal has no base to patch, and this mode edits the draft: keeping it
@@ -618,6 +620,17 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
             </Button>
           </div>
         </div>
+      ) : null}
+
+      {view === "preview" && draft && activeForm ? (
+        <FormDraftPreview
+          definition={draftDefinition(draft)}
+          revision={activeForm.revision}
+          statusLabel={statusText(props, activeForm.status)}
+          formId={activeForm.id}
+          labels={props}
+          onBackToFields={() => setView("edit")}
+        />
       ) : null}
 
       {view === "submissions" && activeForm ? (
@@ -993,6 +1006,7 @@ function EditorView({
   onSave,
   onPublish,
   onLogic,
+  onPreview,
   onRegenerate,
   canSave,
   problems,
@@ -1017,6 +1031,8 @@ function EditorView({
   onSave: () => void;
   onPublish: () => void;
   onLogic: () => void;
+  /** Open the client-only draft preview; no submission is saved from there. */
+  onPreview: () => void;
   /** Regenerate this draft from a description (RFC-FORM-004 §3: scoped, never destructive). */
   onRegenerate: () => void;
   /** False while the draft is one the server's validator would refuse. */
@@ -1353,6 +1369,9 @@ function EditorView({
         </Button>
         <Button variant="outline" onClick={onLogic}>
           {props.logicAction}
+        </Button>
+        <Button variant="outline" onClick={onPreview}>
+          {props.previewAction}
         </Button>
         <Button variant="outline" onClick={onRegenerate}>
           {props.regenerateAction}

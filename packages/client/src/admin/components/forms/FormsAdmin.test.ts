@@ -16,7 +16,7 @@ describe("missingViewTarget", () => {
   });
 
   it("requires a form for every view that renders one", () => {
-    for (const view of ["edit", "logic", "submissions", "share"] as const) {
+    for (const view of ["edit", "logic", "preview", "submissions", "share"] as const) {
       expect(missingViewTarget(view, false)).toBe(true);
       expect(missingViewTarget(view, true)).toBe(false);
     }

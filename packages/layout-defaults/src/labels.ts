@@ -1612,10 +1612,45 @@ export const layoutAdminLabels = {
   publishedMessage: "Layout published. Site and login will use the new spec on next load.",
   forbiddenLabel: "Layout admin requires draft write access.",
   allLayoutsLinkLabel: "← All layouts",
-  contentRefLabel: "contentRef (optional)",
-  contentRefPlaceholder: "product:uuid or page:uuid — CMS merge on storefront",
-  contentRefHint: "Storefront templates only. Login/admin specs usually leave this empty.",
-  specJsonLabel: "json-render spec (JSON)",
+  contentRefLabel: "Content entry (optional)",
+  contentRefHint:
+    "Choose the content entry that public pages merge into this layout. Admin and login screens do not use content entries.",
+  contentLocaleScopeTemplate: "Content choices are scoped to entries published in {locale}.",
+  contentLocaleEmptyTemplate:
+    "No content entries are published in {locale} yet. You can save the layout without a content entry.",
+  contentLocaleUnavailableLabel:
+    "Content choices need this site's languages. Reload before choosing a content entry.",
+  contentEmptyLabel: "No content entries are available yet.",
+  noContentOptionLabel: "None",
+  clearContentLabel: "Clear content",
+  optionsLoadingLabel: "Loading options…",
+  contentOptionsErrorLabel:
+    "Content options could not be loaded. You can keep or clear the current content entry.",
+  contentSearchLabel: "Search content",
+  contentSearchPlaceholder: "Search entries…",
+  searchContentActionLabel: "Search content",
+  contentNoMatchesLabel: "No entries match this search.",
+  contentUnavailableLabel: "Content entry unavailable",
+  contentPreviousLabel: "Previous",
+  contentNextLabel: "Next",
+  specJsonLabel: "Raw layout JSON",
+  specJsonReadOnlyHint:
+    "Read-only by default. Use the visual editor for layout changes; turn on raw JSON editing only when you need the spec directly.",
+  editJsonLabel: "Edit raw JSON",
+  advancedTitle: "Advanced",
+  advancedHint: "The layout as json-render data. Most changes should be made in the visual editor.",
+  openVisualEditorLabel: "Open visual editor",
+  openVisualEditorHint:
+    "Opens this layout's first route in the visual editor so you can edit the draft without publishing.",
+  openVisualEditorTargetTemplate: "Opens {path} ({locale}) in the visual editor.",
+  openVisualEditorFailedMessage: "The visual editor could not be opened.",
+  openVisualEditorUnavailableMessage:
+    "The visual editor needs this site's default language, which could not be loaded.",
+  usedByRoutesHeading: "Used by routes",
+  usedByRoutesEmpty: "Not used by a route yet.",
+  usedByRoutesLinkLabel: "Open Routes",
+  usedByRoutesShowMoreLabel: "Show more routes",
+  usedByRoutesLoadingLabel: "Loading routes…",
   templateMetaTemplateLabel: "Template:",
   templateMetaSegmentLabel: "Segment:",
   templateMetaStatusLabel: "Status:",
@@ -1704,11 +1739,13 @@ export const pageEntryAdminLabels = {
   layoutFilterHint: "Filter by the published layout that renders each route.",
   layoutRequiredError: "Choose a layout.",
   contentRefLabel: "Content entry (optional)",
-  contentRefPlaceholder: "No content entry",
   contentRefHint: "Leave empty to render the layout without a content entry.",
   contentLocaleScopeTemplate: "Content choices are scoped to entries published in {locale}.",
   contentLocaleEmptyTemplate:
     "No content entries are published in {locale} yet. You can save the route without a content entry.",
+  contentLocaleUnavailableLabel:
+    "Content choices need this site's languages. Reload before choosing a content entry.",
+  contentEmptyLabel: "No content entries are available yet.",
   noContentOptionLabel: "No content entry",
   clearContentLabel: "Clear content",
   optionsLoadingLabel: "Loading options…",
@@ -1718,6 +1755,7 @@ export const pageEntryAdminLabels = {
   contentSearchPlaceholder: "Search entries…",
   searchContentActionLabel: "Search content",
   contentNoMatchesLabel: "No entries match this search.",
+  contentUnavailableLabel: "Content entry unavailable",
   contentPreviousLabel: "Previous",
   contentNextLabel: "Next",
   currentLayoutLabel: "Current layout:",
@@ -3558,12 +3596,30 @@ export const logicEditorLabels = {
   },
 };
 
+/** Copy for the public form's payment field. */
+export const formPaymentLabels = {
+  formPaymentStateAwaitingLabel: "Payment pending",
+  formPaymentStatePaidLabel: "Paid",
+  formPaymentStateFailedLabel: "Payment did not complete",
+  formPaymentStateRefundedLabel: "Refunded",
+  formPaymentContinueLabel: "Continue to payment",
+};
+
+/** Copy for the shared form field controls (honeypot/url/select). */
+export const formFieldControlLabels = {
+  formHoneypotLabel: "Leave this field empty",
+  formUrlPlaceholder: "https://",
+  formSelectPlaceholder: "—",
+};
+
 export const formsAdminLabels = {
   ...formAiLabels,
   ...logicEditorLabels,
   ...formRetentionLabels,
   ...formSharePanelLabels,
   ...submissionBulkBarLabels,
+  formUrlPlaceholder: formFieldControlLabels.formUrlPlaceholder,
+  formSelectPlaceholder: formFieldControlLabels.formSelectPlaceholder,
   empty: "No forms yet. Create one to start collecting answers.",
   newFormLabel: "New form",
   newFormTitleLabel: "Form title",
@@ -3705,6 +3761,22 @@ export const formsAdminLabels = {
     "Proposal applied to the draft — review it before publishing. Nothing is live yet.",
   aiDraftClosedMessage:
     "This proposal edits a draft that is no longer open — open the form and regenerate it from the editor.",
+  // UX-FORM-01: draft preview and test submission.
+  previewAction: "Preview draft",
+  draftPreviewTitle: "Draft preview",
+  draftPreviewRevisionTemplate: "Revision {revision} · {status}",
+  draftPreviewTestNotice: "Test — nothing saved",
+  draftPreviewHint:
+    "This is the current draft, including unsaved changes. A test submission checks logic, steps and validation in this browser; it creates no response.",
+  previewTestSubmitLabel: "Test submit",
+  previewPreviousStepLabel: "Back",
+  previewNextStepLabel: "Continue",
+  previewStepProgressTemplate: "Step {step} of {steps}",
+  previewSuccessMessage: "Test complete — nothing was saved.",
+  previewErrorMessage: "Some answers are missing or invalid. Nothing was saved.",
+  previewEmptyFieldsMessage: "This draft has no fields yet.",
+  previewFileUnavailableLabel:
+    "File uploads are disabled in draft preview, so file fields are not validated here.",
 };
 
 /** Public form page (`/f/<slug>`) — the canonical shareable URL for a published form. */
@@ -3731,22 +3803,6 @@ export const formFieldFileLabels = {
   formFileTicketRefusedFailureFallback: "The upload could not be authorised.",
   formFilePutFailedStatusTemplate: "The upload did not complete (HTTP {status}) — try again.",
   formFilePutFailedMessage: "The upload did not complete — try again.",
-};
-
-/** Copy for the public form's payment field. */
-export const formPaymentLabels = {
-  formPaymentStateAwaitingLabel: "Payment pending",
-  formPaymentStatePaidLabel: "Paid",
-  formPaymentStateFailedLabel: "Payment did not complete",
-  formPaymentStateRefundedLabel: "Refunded",
-  formPaymentContinueLabel: "Continue to payment",
-};
-
-/** Copy for the shared form field controls. */
-export const formFieldControlLabels = {
-  formHoneypotLabel: "Leave this field empty",
-  formUrlPlaceholder: "https://",
-  formSelectPlaceholder: "—",
 };
 
 export const formPageLabels = {

@@ -30,22 +30,8 @@ import {
   successNavigation,
 } from "./forms/distribution-model";
 import { FormPasswordGate } from "./forms/FormPasswordGate";
-import {
-  CheckboxControl,
-  ChoiceGroupControl,
-  ConsentControl,
-  type ConsentValue,
-  DateControl,
-  HoneypotControl,
-  LongTextControl,
-  PhoneControl,
-  RatingControl,
-  SelectControl,
-  TextControl,
-  UrlControl,
-} from "./forms/field-controls";
-import { FieldFile, fileFieldProps } from "./forms/field-file";
-import { FieldPayment, paymentFieldProps } from "./forms/field-payment";
+import { HoneypotControl } from "./forms/field-controls";
+import { FormFieldView } from "./forms/field-view";
 import { buildPages, fieldAnswers, pageIndexOf, pruneHiddenAnswers } from "./forms/render-model";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
@@ -652,161 +638,22 @@ function BoundField({
 }) {
   const value = useStateValue<unknown>(`${FORM_STATE.answers}/${field.key}`);
   const { set } = useStateStore();
-  const onChange = (next: unknown) => set(`${FORM_STATE.answers}/${field.key}`, next);
-  const chrome = {
-    id: field.key,
-    label: labelOf(field),
-    helper: field.helper,
-    required,
-    error,
-  };
-  const constraints = field.constraints ?? {};
-  const options = field.options ?? [];
-
-  switch (field.type) {
-    case "longText":
-      return (
-        <LongTextControl
-          chrome={chrome}
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-          placeholder={field.placeholder}
-          rows={constraints.rows}
-          maxLength={constraints.maxLength}
-        />
-      );
-    case "email":
-      return (
-        <TextControl
-          chrome={chrome}
-          type="email"
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-          placeholder={field.placeholder}
-        />
-      );
-    case "number":
-      return (
-        <TextControl
-          chrome={chrome}
-          type="number"
-          value={typeof value === "number" || typeof value === "string" ? value : ""}
-          onChange={(next) => onChange(next === "" ? undefined : Number(next))}
-          placeholder={field.placeholder}
-          min={constraints.min}
-          max={constraints.max}
-        />
-      );
-    case "phone":
-      return (
-        <PhoneControl
-          chrome={chrome}
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-          placeholder={field.placeholder}
-        />
-      );
-    case "url":
-      return (
-        <UrlControl
-          chrome={chrome}
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-          placeholder={field.placeholder ?? labels.formUrlPlaceholder}
-        />
-      );
-    case "date":
-      return (
-        <DateControl
-          chrome={chrome}
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-        />
-      );
-    case "select":
-      return (
-        <SelectControl
-          chrome={chrome}
-          options={options.map((option) => option.label)}
-          optionValues={options.map((option) => option.value)}
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-          placeholder={field.placeholder ?? labels.formSelectPlaceholder}
-        />
-      );
-    case "multiselect":
-      return (
-        <ChoiceGroupControl
-          chrome={chrome}
-          options={options.map((option) => option.label)}
-          optionValues={options.map((option) => option.value)}
-          multiple
-          value={Array.isArray(value) ? (value as string[]) : []}
-          onChange={(next) => onChange(next)}
-        />
-      );
-    case "checkbox":
-      return <CheckboxControl chrome={chrome} checked={value === true} onChange={onChange} />;
-    case "rating":
-      return (
-        <RatingControl
-          chrome={chrome}
-          value={typeof value === "number" ? value : undefined}
-          onChange={onChange}
-          max={constraints.maxRating ?? 5}
-        />
-      );
-    case "consent":
-      return (
-        <ConsentControl
-          chrome={chrome}
-          value={isConsentValue(value) ? value : null}
-          onChange={onChange}
-          version={field.consent?.version ?? ""}
-          policyHref={field.consent?.policyHref}
-        />
-      );
-    case "file":
-      // The upload widget is a block of its own (it needs the ticket flow); bound here so the answer path stays
-      // `/form/<key>` and the stored value is the `{assets:[{assetKey}]}` claim the server finalizes.
-      return (
-        <FieldFile
-          props={{
-            ...fileFieldProps(field, formId, formVersion),
-            labels,
-            clientKey,
-            value: isFileAnswer(value) ? value : null,
-          }}
-          bindings={{ value: `${FORM_STATE.answers}/${field.key}` }}
-          emit={() => {}}
-        />
-      );
-    case "payment":
-      // No input: the amount is the pinned price and the checkout is created by the server (§3.3).
-      return <FieldPayment props={{ ...paymentFieldProps(field), labels }} emit={() => {}} />;
-    default:
-      return (
-        <TextControl
-          chrome={chrome}
-          value={typeof value === "string" ? value : ""}
-          onChange={onChange}
-          placeholder={field.placeholder}
-        />
-      );
-  }
-}
-
-/** The stored/claimed file answer shape, without importing a second copy of the contract. */
-function isFileAnswer(value: unknown): value is { assets: Array<{ assetKey: string }> } {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    Array.isArray((value as { assets?: unknown }).assets)
+    <FormFieldView
+      field={field}
+      value={value}
+      onChange={(next) => set(`${FORM_STATE.answers}/${field.key}`, next)}
+      error={error}
+      required={required}
+      formId={formId}
+      formVersion={formVersion}
+      clientKey={clientKey}
+      labels={labels}
+      paymentLabels={labels}
+      fileLabels={labels}
+      bindingPath={`${FORM_STATE.answers}/${field.key}`}
+    />
   );
-}
-
-function isConsentValue(value: unknown): value is ConsentValue {
-  return typeof value === "object" && value !== null && "granted" in value;
 }
 
 /** Generic bound slot (used for the honeypot, which is not a form field). */

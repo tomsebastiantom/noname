@@ -5,17 +5,32 @@ import {
   loadLoginBrandingSettings,
   saveLoginBrandingSettings,
 } from "../../data/login-branding";
+import { listEnabledContentLocales } from "../../documents/content-entries";
 import {
+  DEFAULT_LAYOUT_SEGMENT,
   getLayoutForTemplate,
   type LayoutRow,
+  normalizeLayoutSegment,
   parseSpecJson,
   publishLayout,
   saveLayout,
   specToJson,
 } from "../../documents/layout-entries";
+import { listRoutesPage } from "../../data/routing-entries";
+import { formatApiError } from "../../lib/api";
 import { formatCollectionId } from "../../lib/collection-id";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
+
+/** Re-entry guard for page-by-page used-by route loads (same template + cursor). */
+const usedByRoutesInFlight = new Set<string>();
+
+export type LayoutAdminUsedByRoute = {
+  id: string;
+  path: string;
+  locale: string;
+  status: string;
+};
 
 export type LayoutAdminLoaded = {
   mode: "detail";
@@ -32,6 +47,12 @@ export type LayoutAdminLoaded = {
   canManageAccess: boolean;
   canBrowseFolders: boolean;
   sessionUnavailable: boolean;
+  /** Routes whose layoutRef is this template (only the default segment is rendered by routes). */
+  usedByRoutes: LayoutAdminUsedByRoute[];
+  usedByRoutesNextCursor: string | null;
+  usedByRoutesError: string | null;
+  /** The tenant's default locale, used to build the visual editor URL for a route. */
+  defaultLocale: string;
 };
 
 export type LoginBrandingLoaded = {
@@ -113,6 +134,29 @@ export const layoutActions = {
         return;
       }
       const row = await getLayoutForTemplate(templateName, segment);
+      let usedByRoutes: LayoutAdminUsedByRoute[] = [];
+      let usedByRoutesNextCursor: string | null = null;
+      let usedByRoutesError: string | null = null;
+      if (normalizeLayoutSegment(segment) === DEFAULT_LAYOUT_SEGMENT) {
+        try {
+          const page = await listRoutesPage({ layoutRef: templateName, limit: 25 });
+          usedByRoutes = page.items.map((route) => ({
+            id: route.id,
+            path: route.data.path,
+            locale: route.data.locale,
+            status: route.status,
+          }));
+          usedByRoutesNextCursor = page.nextCursor;
+        } catch (error) {
+          usedByRoutesError = formatApiError(error);
+        }
+      }
+      let defaultLocale = "";
+      try {
+        defaultLocale = (await listEnabledContentLocales()).defaultLocale;
+      } catch {
+        defaultLocale = "";
+      }
       const loaded: LayoutAdminLoaded = {
         mode: "detail",
         loadedAt: Date.now(),
@@ -124,6 +168,10 @@ export const layoutActions = {
         specJson: row ? specToJson(row.data.spec) : "",
         contentRef: row?.data.contentRef ?? "",
         folderInput: formatCollectionId(row?.collectionId),
+        usedByRoutes,
+        usedByRoutesNextCursor,
+        usedByRoutesError,
+        defaultLocale,
         ...permissions,
       };
       setState(ADMIN_STATE.layout.loaded, loaded);
@@ -142,6 +190,53 @@ export const layoutActions = {
       ...current,
       ...(await readLayoutAdminPermissions(true)),
     } satisfies LayoutAdminLoaded);
+  }) satisfies CatalogActionHandler,
+
+  loadLayoutUsedByRoutes: (async (params, setState, state) => {
+    const { templateName, cursor } = (params ?? {}) as {
+      templateName?: string;
+      cursor?: string | null;
+    };
+    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    if (
+      !templateName ||
+      current?.mode !== "detail" ||
+      current.templateName !== templateName ||
+      current.usedByRoutesNextCursor !== (cursor ?? null)
+    ) {
+      return;
+    }
+    const lock = `${templateName}:${cursor ?? ""}`;
+    if (usedByRoutesInFlight.has(lock)) return;
+    usedByRoutesInFlight.add(lock);
+    try {
+      const page = await listRoutesPage({
+        layoutRef: templateName,
+        limit: 25,
+        ...(cursor ? { cursor } : {}),
+      });
+      setState(ADMIN_STATE.layout.loaded, {
+        ...current,
+        usedByRoutes: [
+          ...(current.usedByRoutes ?? []),
+          ...page.items.map((route) => ({
+            id: route.id,
+            path: route.data.path,
+            locale: route.data.locale,
+            status: route.status,
+          })),
+        ],
+        usedByRoutesNextCursor: page.nextCursor,
+        usedByRoutesError: null,
+      } satisfies LayoutAdminLoaded);
+    } catch (error) {
+      setState(ADMIN_STATE.layout.loaded, {
+        ...current,
+        usedByRoutesError: formatApiError(error),
+      } satisfies LayoutAdminLoaded);
+    } finally {
+      usedByRoutesInFlight.delete(lock);
+    }
   }) satisfies CatalogActionHandler,
 
   saveLayoutEntry: (async (params, setState, state) => {

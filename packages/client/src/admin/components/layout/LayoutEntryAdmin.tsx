@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import { localizedRouteUrl } from "@noname/documents";
 import { useCallback, useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -7,13 +8,14 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import { useCursorPager } from "../../../components/use-cursor-pager";
-import type { LayoutAdminLoaded } from "../../../core/actions/layout";
+import type { LayoutAdminLoaded, LayoutAdminUsedByRoute } from "../../../core/actions/layout";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
+import { routePreviewHref } from "../../../data/routing-entries";
 import { parseCollectionId } from "../../document-folder";
 import {
   createBlankLayoutSpec,
@@ -33,6 +35,7 @@ import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
+import { ContentEntryPicker } from "../shared/ContentEntryPicker";
 import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 
 type LayoutEntryConfig = {
@@ -53,9 +56,37 @@ type LayoutEntryLabels = {
   publishedMessage: string;
   allLayoutsLinkLabel: string;
   contentRefLabel: string;
-  contentRefPlaceholder: string;
   contentRefHint: string;
+  contentLocaleScopeTemplate: string;
+  contentLocaleEmptyTemplate: string;
+  contentLocaleUnavailableLabel: string;
+  contentEmptyLabel: string;
+  noContentOptionLabel: string;
+  clearContentLabel: string;
+  optionsLoadingLabel: string;
+  contentOptionsErrorLabel: string;
+  contentSearchLabel: string;
+  contentSearchPlaceholder: string;
+  searchContentActionLabel: string;
+  contentNoMatchesLabel: string;
+  contentUnavailableLabel: string;
+  contentPreviousLabel: string;
+  contentNextLabel: string;
   specJsonLabel: string;
+  specJsonReadOnlyHint: string;
+  editJsonLabel: string;
+  advancedTitle: string;
+  advancedHint: string;
+  openVisualEditorLabel: string;
+  openVisualEditorHint: string;
+  openVisualEditorTargetTemplate: string;
+  openVisualEditorFailedMessage: string;
+  openVisualEditorUnavailableMessage: string;
+  usedByRoutesHeading: string;
+  usedByRoutesEmpty: string;
+  usedByRoutesLinkLabel: string;
+  usedByRoutesShowMoreLabel: string;
+  usedByRoutesLoadingLabel: string;
   templateMetaTemplateLabel: string;
   templateMetaSegmentLabel: string;
   templateMetaStatusLabel: string;
@@ -489,8 +520,13 @@ function LayoutEntryDetailFields({
   loadError: string | null | undefined;
 }) {
   const { run, executeAction, error, success } = useCatalogSubmit();
+  const { execute } = useActions();
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [openingVisualEditor, setOpeningVisualEditor] = useState(false);
+  const [routesLoading, setRoutesLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [jsonEditable, setJsonEditable] = useState(false);
   const [layoutId] = useState(loaded.layoutId);
   const [specJson, setSpecJson] = useState(loaded.specJson);
   const [contentRef, setContentRef] = useState(loaded.contentRef);
@@ -503,6 +539,50 @@ function LayoutEntryDetailFields({
     : loaded.canBrowseFolders
       ? "allowed"
       : "denied";
+  const usedByRoutes = loaded.usedByRoutes ?? [];
+  const defaultLocale = loaded.defaultLocale ?? "";
+  const primaryRoute = usedByRoutes[0] ?? null;
+  const canOpenVisualEditor = primaryRoute !== null && defaultLocale !== "";
+  const visualEditorNeedsLocale = primaryRoute !== null && defaultLocale === "";
+
+  async function openVisualEditor(route: LayoutAdminUsedByRoute) {
+    if (!defaultLocale) return;
+    setPreviewError(null);
+    setOpeningVisualEditor(true);
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    try {
+      await execute({
+        action: "mintRoutePreviewSession",
+        params: { locale: route.locale || null },
+      });
+      const publicPath = localizedRouteUrl(route.path, route.locale, defaultLocale);
+      const href = routePreviewHref(publicPath);
+      if (tab) tab.location.href = href;
+      else window.location.assign(href);
+    } catch (cause) {
+      tab?.close();
+      setPreviewError(formatApiError(cause, labels.openVisualEditorFailedMessage));
+    } finally {
+      setOpeningVisualEditor(false);
+    }
+  }
+
+  async function showMoreRoutes() {
+    if (!loaded.usedByRoutesNextCursor) return;
+    setRoutesLoading(true);
+    try {
+      await execute({
+        action: "loadLayoutUsedByRoutes",
+        params: {
+          templateName,
+          cursor: loaded.usedByRoutesNextCursor,
+        },
+      });
+    } finally {
+      setRoutesLoading(false);
+    }
+  }
 
   async function onPublish() {
     if (!layoutId) return;
@@ -562,6 +642,85 @@ function LayoutEntryDetailFields({
       </p>
       <p className="max-w-3xl text-sm text-muted-foreground">{labels.layoutsHelp}</p>
 
+      {previewError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{previewError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <section className="space-y-3 rounded-md border border-border p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold">{labels.usedByRoutesHeading}</h2>
+            {primaryRoute && canOpenVisualEditor ? (
+              <p className="text-xs text-muted-foreground">
+                {labels.openVisualEditorTargetTemplate
+                  .replace("{path}", primaryRoute.path)
+                  .replace("{locale}", primaryRoute.locale)}
+              </p>
+            ) : null}
+            {visualEditorNeedsLocale ? (
+              <p className="text-xs text-destructive" role="status">
+                {labels.openVisualEditorUnavailableMessage}
+              </p>
+            ) : null}
+          </div>
+          {primaryRoute && canOpenVisualEditor ? (
+            <Button
+              type="button"
+              title={labels.openVisualEditorHint}
+              disabled={openingVisualEditor}
+              aria-busy={openingVisualEditor ? true : undefined}
+              onClick={() => void openVisualEditor(primaryRoute)}
+            >
+              {labels.openVisualEditorLabel}
+            </Button>
+          ) : null}
+        </div>
+        {loaded.usedByRoutesError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{loaded.usedByRoutesError}</AlertDescription>
+          </Alert>
+        ) : null}
+        {!loaded.usedByRoutesError && usedByRoutes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{labels.usedByRoutesEmpty}</p>
+        ) : null}
+        {usedByRoutes.length > 0 ? (
+          <>
+            <ul className="space-y-1 text-sm">
+              {usedByRoutes.map((route) => (
+                <li key={route.id}>
+                  <a
+                    href={`/admin/routes/${encodeURIComponent(route.id)}`}
+                    className="text-primary underline-offset-4 hover:underline"
+                  >
+                    <span className="font-mono">{route.path}</span>{" "}
+                    <span className="text-muted-foreground">{route.locale}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {loaded.usedByRoutesNextCursor ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={routesLoading}
+                onClick={() => void showMoreRoutes()}
+              >
+                {routesLoading ? labels.usedByRoutesLoadingLabel : labels.usedByRoutesShowMoreLabel}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+        <a
+          href="/admin/routes"
+          className="inline-block text-sm text-primary underline-offset-4 hover:underline"
+        >
+          {labels.usedByRoutesLinkLabel}
+        </a>
+      </section>
+
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -569,16 +728,14 @@ function LayoutEntryDetailFields({
         }}
         className="flex w-full flex-col gap-4"
       >
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="contentRef">{labels.contentRefLabel}</Label>
-          <Input
-            id="contentRef"
-            value={contentRef}
-            onChange={(event) => setContentRef(event.target.value)}
-            placeholder={labels.contentRefPlaceholder}
-          />
-          <p className="text-xs text-muted-foreground">{labels.contentRefHint}</p>
-        </div>
+        <ContentEntryPicker
+          id="contentRef"
+          pickerKey="layout-detail"
+          value={contentRef}
+          onChange={setContentRef}
+          locale={defaultLocale}
+          labels={labels}
+        />
 
         <DocumentAccessFields
           folderFieldId="layout-entry-folder"
@@ -590,17 +747,32 @@ function LayoutEntryDetailFields({
           folderAccess={folderAccess}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="specJson">{labels.specJsonLabel}</Label>
-          <textarea
-            id="specJson"
-            value={specJson}
-            onChange={(event) => setSpecJson(event.target.value)}
-            rows={24}
-            spellCheck={false}
-            className="min-h-[320px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed"
-          />
-        </div>
+        <details className="rounded-md border border-border p-3">
+          <summary className="cursor-pointer text-sm font-medium">{labels.advancedTitle}</summary>
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="text-xs text-muted-foreground">{labels.advancedHint}</p>
+            <p className="text-xs text-muted-foreground">{labels.specJsonReadOnlyHint}</p>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={jsonEditable}
+                onChange={(event) => setJsonEditable(event.target.checked)}
+              />
+              {labels.editJsonLabel}
+            </label>
+            <Label htmlFor="specJson">{labels.specJsonLabel}</Label>
+            <textarea
+              id="specJson"
+              value={specJson}
+              readOnly={!jsonEditable}
+              onChange={(event) => setSpecJson(event.target.value)}
+              rows={24}
+              spellCheck={false}
+              aria-readonly={!jsonEditable}
+              className="min-h-[320px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed"
+            />
+          </div>
+        </details>
 
         {displayError && (
           <Alert variant="destructive">
@@ -615,7 +787,11 @@ function LayoutEntryDetailFields({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={saving || publishing}>
+          <Button
+            type="submit"
+            variant={canOpenVisualEditor ? "outline" : "default"}
+            disabled={saving || publishing}
+          >
             {saving ? labels.savingLabel : saveLabel}
           </Button>
           {loaded.canPublish && (

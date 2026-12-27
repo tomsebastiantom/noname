@@ -19,7 +19,8 @@ export type FieldPaymentProps = {
   state?: "awaiting_payment" | "paid" | "failed" | "refunded" | null;
   /** Set by the submit result; the provider's page. */
   redirectUrl?: string | null;
-  labels: FormPaymentLabels;
+  /** Rendered only when the server reports a settlement state or redirect; previews may omit it. */
+  labels?: FormPaymentLabels;
 };
 
 export type FormPaymentLabels = {
@@ -34,13 +35,13 @@ export function FieldPayment({ props }: ComponentCtx<FieldPaymentProps>) {
   const state = props.state ?? null;
   const stateLabel =
     state === "awaiting_payment"
-      ? props.labels.formPaymentStateAwaitingLabel
+      ? props.labels?.formPaymentStateAwaitingLabel
       : state === "paid"
-        ? props.labels.formPaymentStatePaidLabel
+        ? props.labels?.formPaymentStatePaidLabel
         : state === "failed"
-          ? props.labels.formPaymentStateFailedLabel
+          ? props.labels?.formPaymentStateFailedLabel
           : state === "refunded"
-            ? props.labels.formPaymentStateRefundedLabel
+            ? props.labels?.formPaymentStateRefundedLabel
             : state;
   return (
     <div className="space-y-1" id={props.name}>
@@ -52,7 +53,7 @@ export function FieldPayment({ props }: ComponentCtx<FieldPaymentProps>) {
         ) : null}
       </p>
       {stateLabel ? <p className="text-xs text-muted-foreground">{stateLabel}</p> : null}
-      {props.redirectUrl ? (
+      {props.redirectUrl && props.labels ? (
         // A real anchor, not an automatic redirect on render: the visitor must be able to see where they are going,
         // and a browser that blocks the navigation still has a link to click.
         <a className="text-sm underline" href={props.redirectUrl} rel="noreferrer noopener">

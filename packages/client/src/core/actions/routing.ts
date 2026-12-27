@@ -1,4 +1,5 @@
 import { loadRoutingPage, type RouteView, saveRoutingPage } from "../../data/routing-entries";
+import { savePreviewSession } from "../../data/preview-session";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -39,5 +40,15 @@ export const routingActions = {
     };
     const row = await saveRoutingPage({ id, path, locale, layoutRef, contentRef });
     setState(ADMIN_STATE.routing.currentPage, withPageLoadedAt(row));
+  }) satisfies CatalogActionHandler,
+
+  mintRoutePreviewSession: (async (params) => {
+    const { locale } = (params ?? {}) as { locale?: string | null };
+    await savePreviewSession({
+      environment: "live",
+      snapshotId: null,
+      audienceKey: null,
+      locale: locale ?? null,
+    });
   }) satisfies CatalogActionHandler,
 };
