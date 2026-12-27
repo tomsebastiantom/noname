@@ -16,7 +16,8 @@ route, permission or DB schema change, and no other UX-GEN row was touched.
 | L118 | UX-GEN-01, UX-GEN-02 | `ebcf0332` / `l118-merged` | `9bf5c26f`, `e3227b5a`, `5defc00f` |
 
 Base before merge was `ff9bdc92`; main had advanced to `cc66c87a` (L116). The lane was rebased onto
-that main before a clean `--no-ff` merge.
+that main before a clean `--no-ff` merge. A concurrent L119 merge landed afterward as `5006a4ba`;
+the L118 closure docs commit `aad81311` is the pushed `main` head at close.
 
 ## Reviews
 
