@@ -444,30 +444,33 @@ describe("internal run invocation seam (AR-B1)", () => {
     ["agent kind", row({ actorAgentKind: "external" })],
     ["agent id", row({ actorAgentId: "other-agent" })],
     ["actor user", row({ actorUserId: "other-user" })],
-  ])("refuses a prepared context whose %s does not match the stored run", async (_label, stored) => {
-    const { registry, seen, audit } = harness();
-    const result = await invokeCapabilityForRun(
-      registry,
-      {
-        orgId: ORG,
-        actor: actor(),
-        run: runPosition(),
-        name: "notes.create",
-        input: { title: "Hello" },
-        requestId: `req-mismatch-${_label}`,
-        idempotencyKey: `mismatch-key-${_label}`,
-      },
-      {
-        runAuthority: async () => ({ allowed: true, run: stored }),
-        currentPermissions: async () => [PERMISSION],
-        idempotency: fakeIdempotency(),
-        audit,
-      },
-    );
+  ])(
+    "refuses a prepared context whose %s does not match the stored run",
+    async (_label, stored) => {
+      const { registry, seen, audit } = harness();
+      const result = await invokeCapabilityForRun(
+        registry,
+        {
+          orgId: ORG,
+          actor: actor(),
+          run: runPosition(),
+          name: "notes.create",
+          input: { title: "Hello" },
+          requestId: `req-mismatch-${_label}`,
+          idempotencyKey: `mismatch-key-${_label}`,
+        },
+        {
+          runAuthority: async () => ({ allowed: true, run: stored }),
+          currentPermissions: async () => [PERMISSION],
+          idempotency: fakeIdempotency(),
+          audit,
+        },
+      );
 
-    expect(result).toMatchObject({ ok: false, denial: { status: 403 } });
-    expect(seen).toHaveLength(0);
-  });
+      expect(result).toMatchObject({ ok: false, denial: { status: 403 } });
+      expect(seen).toHaveLength(0);
+    },
+  );
 
   it("derives a command key with the run context for an internal agent", async () => {
     const { registry, seen, audit } = harness();

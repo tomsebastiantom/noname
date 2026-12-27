@@ -334,12 +334,10 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
         .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id))
         // One extra row makes the continuation factual; the service slices to `limit`.
         .limit(page.limit + 1);
-      return rows.map(
-        ({ cursorCreatedAt, ...row }): SubmissionListRow => ({
-          ...toDTO(row),
-          cursorCreatedAt,
-        }),
-      );
+      return rows.map(({ cursorCreatedAt, ...row }): SubmissionListRow => ({
+        ...toDTO(row),
+        cursorCreatedAt,
+      }));
     },
 
     async exportRows(orgId, formId, limit, filters = {}) {

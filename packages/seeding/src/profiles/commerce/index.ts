@@ -830,8 +830,7 @@ async function runCommerceSeed(context: SeedContext) {
     url: string,
   ) => {
     const element = layout?.elements?.[componentKey] as
-      | { type?: string; props?: Record<string, unknown> }
-      | undefined;
+      { type?: string; props?: Record<string, unknown> } | undefined;
     if (element?.type !== componentName) {
       throw new Error(
         `${label} ${componentName} not resolved at ${url} — element type: ${String(element?.type ?? "missing")}`,

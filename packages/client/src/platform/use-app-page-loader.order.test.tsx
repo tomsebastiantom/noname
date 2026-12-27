@@ -215,9 +215,7 @@ async function respondBootstrap(index: number, publishableKey: string): Promise<
 
 function specLabel(): string | undefined {
   const spec = latest?.spec as
-    | { elements?: Record<string, { props?: Record<string, unknown> }> }
-    | null
-    | undefined;
+    { elements?: Record<string, { props?: Record<string, unknown> }> } | null | undefined;
   return spec?.elements?.root?.props?.label as string | undefined;
 }
 

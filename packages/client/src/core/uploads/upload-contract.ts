@@ -48,8 +48,7 @@ export type FormUploadFailure =
 
 /** Failures the content/media adapter reports (the action refused, or it completed without writing an asset). */
 export type ContentUploadFailure =
-  | { code: "upload_refused"; cause: string | null }
-  | { code: "upload_failed" };
+  { code: "upload_refused"; cause: string | null } | { code: "upload_failed" };
 
 export type UploadFailure = FormUploadFailure | ContentUploadFailure;
 

@@ -1,0 +1,37 @@
+[test]
+globals = "vitest"
+preload = ["./scripts/bun-test-preload.ts"]
+pathIgnorePatterns = [
+  "**/dist/**",
+]
+coverageThreshold = { lines = 0.39, functions = 0.35 }
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = [
+  "packages/server/src/drizzle.ts",
+]
+
+[fmt]
+printWidth = 100
+tabWidth = 2
+useTabs = false
+semi = true
+singleQuote = false
+trailingComma = "all"
+ignorePatterns = [
+  "packages/server/drizzle/**",
+  "dist/**",
+]
+
+[lint]
+ignorePatterns = [
+  "packages/server/drizzle/**",
+  "dist/**",
+]
+
+[lint.rules]
+"@typescript-eslint/no-unused-vars" = "error"
+"@typescript-eslint/no-explicit-any" = "off"
+"no-console" = "off"
+"prefer-const" = ["error", { ignoreReadBeforeAssign = true }]
+"prefer-template" = "error"
+"@typescript-eslint/no-non-null-assertion" = "off"

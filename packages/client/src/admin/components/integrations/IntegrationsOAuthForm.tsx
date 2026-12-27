@@ -158,15 +158,11 @@ export function IntegrationsOAuthFormBody({ props }: ComponentCtx<IntegrationsOA
   useMountAction("loadIntegrationsOAuth");
 
   const loaded = useStateValue(ADMIN_STATE.integrations.oauth.loaded) as
-    | IntegrationsOAuthLoaded
-    | null
-    | undefined;
+    IntegrationsOAuthLoaded | null | undefined;
   const loading =
     (useStateValue(ADMIN_STATE.integrations.oauth.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.integrations.oauth.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   return (
     <Card>

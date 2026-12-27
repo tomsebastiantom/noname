@@ -39,10 +39,7 @@ export function shortTaskId(taskId: string): string {
  * comes from the label bundle (`agentFailurePhase*`), and this function only answers *which* stage.
  */
 export type AgentFailurePhase =
-  | "layoutCollab"
-  | "llmPlanner"
-  | "orchestratorDisabled"
-  | "orchestrator";
+  "layoutCollab" | "llmPlanner" | "orchestratorDisabled" | "orchestrator";
 
 export function inferFailurePhaseFromError(
   error: string | null | undefined,

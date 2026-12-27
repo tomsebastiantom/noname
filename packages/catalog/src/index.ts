@@ -153,8 +153,7 @@ export type { CommerceComponentProps, HeroProps } from "./commerce-props";
  */
 export function catalogActionProps(type: string): readonly string[] {
   const entry = (catalogComponentSchemas as Record<string, unknown>)[type] as
-    | { actionProps?: readonly string[] }
-    | undefined;
+    { actionProps?: readonly string[] } | undefined;
   return entry?.actionProps ?? [];
 }
 

@@ -96,8 +96,7 @@ describe("shipped admin language packs", () => {
       const seed = ADMIN_PANEL_SEEDS.find((panel) => panel.seedKey === panelKey);
       if (!seed) return undefined;
       const elements = seed.spec?.elements as
-        | Record<string, { props?: Record<string, unknown> }>
-        | undefined;
+        Record<string, { props?: Record<string, unknown> }> | undefined;
       const direct = elements?.[elementId]?.props?.[propName];
       if (direct !== undefined) return direct;
       // A few panel labels are supplied by `panelProps` from the seed title/description rather
@@ -444,8 +443,7 @@ describe("shipped admin language packs", () => {
       resolved,
     });
     const elements = merged.panels[0]?.spec?.elements as
-      | Record<string, { props?: Record<string, unknown> }>
-      | undefined;
+      Record<string, { props?: Record<string, unknown> }> | undefined;
     const props = elements?.accountAdmin?.props;
     // Translated key → pilot copy.
     expect(props?.identitySectionTitle).toBe("Vous");
@@ -589,8 +587,7 @@ describe("pack validation against the seeded vocabulary", () => {
     const seedProp = (panelKey: string, elementId: string, propName: string): unknown => {
       const panel = ADMIN_PANEL_SEEDS.find((candidate) => candidate.key === panelKey);
       const elements = panel?.spec?.elements as
-        | Record<string, { props?: Record<string, unknown> }>
-        | undefined;
+        Record<string, { props?: Record<string, unknown> }> | undefined;
       return elements?.[elementId]?.props?.[propName];
     };
     const behaviourProps: Array<{
@@ -925,8 +922,7 @@ describe("manifest localization for the shared Languages disclosure (findings 8/
     const languagesPanel = tenantFr.panels.find((panel) => panel.id === languagesRoute?.panelRef);
     expect(languagesPanel, "route panelRef resolves in the manifest").toBeDefined();
     const tenantElements = languagesPanel?.spec?.elements as
-      | Record<string, { props?: Record<string, unknown> }>
-      | undefined;
+      Record<string, { props?: Record<string, unknown> }> | undefined;
     const tenantProps = tenantElements?.siteLocales?.props ?? {};
     // Every label SiteLocalesForm consumes (the full base bundle) is present and French.
     expect(Object.keys(tenantProps).sort()).toEqual(Object.keys(siteLocalesLabels).sort());

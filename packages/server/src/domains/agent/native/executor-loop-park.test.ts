@@ -115,8 +115,7 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
 
     const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[2] as
-      | ApprovalParkInput
-      | undefined;
+      ApprovalParkInput | undefined;
     expect(park?.items).toEqual([
       {
         tool: "patchLayoutDraft",
@@ -176,8 +175,7 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
     await store.flush();
 
     const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[2] as
-      | ApprovalParkInput
-      | undefined;
+      ApprovalParkInput | undefined;
     const runSpan = observations.find((row) => row.kind === "run" && row.name === "agent");
     if (!runSpan || !park?.traceContext) throw new Error("expected run span and trace carrier");
     // No __workflowTrace: the decision span is parented under the same execution's run span.

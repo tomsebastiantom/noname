@@ -213,9 +213,9 @@ const structure: Check = {
             status: "fail",
             level: "error",
             subject: "/",
-            detail:
-              `${problems.slice(0, 3).join("; ")}` +
-              (problems.length > 3 ? ` (+${problems.length - 3} more)` : ""),
+            detail: `${problems.slice(0, 3).join("; ")}${
+              problems.length > 3 ? ` (+${problems.length - 3} more)` : ""
+            }`,
           },
         ]
       : [

@@ -187,8 +187,7 @@ describe("commerce order evidence projection", () => {
     });
 
     const appended = store.appendRecord.mock.calls[0]?.[0] as
-      | { correlationId?: string; causationId?: string }
-      | undefined;
+      { correlationId?: string; causationId?: string } | undefined;
     expect(appended?.correlationId).toBe("aggregate-1");
     expect(appended?.causationId).toBe("aggregate-1:4");
     expect(appended?.causationId).not.toBe(appended?.correlationId);

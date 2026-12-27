@@ -31,8 +31,7 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
 
 const LABELS = (() => {
   const spec = adminAgentPolicySpec as
-    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
-    | undefined;
+    { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(
     (element) => element.type === "AgentPolicyForm",
   );

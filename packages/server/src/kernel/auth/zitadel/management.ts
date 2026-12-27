@@ -273,8 +273,7 @@ export async function warmManagementToken(
 
 /** What warming the token cost and whether it worked — an outcome, not an exception. */
 export type ManagementTokenWarmResult =
-  | { ok: true; latencyMs: number }
-  | { ok: false; latencyMs: number; error: unknown };
+  { ok: true; latencyMs: number } | { ok: false; latencyMs: number; error: unknown };
 
 /** Test hook — reset cached management token between tests. */
 export function resetManagementTokenCache(): void {

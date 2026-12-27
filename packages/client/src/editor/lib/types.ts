@@ -1,14 +1,7 @@
 import type { Spec } from "@json-render/core";
 
 export type EditFieldType =
-  | "text"
-  | "longText"
-  | "number"
-  | "enum"
-  | "boolean"
-  | "media"
-  | "reference"
-  | "action";
+  "text" | "longText" | "number" | "enum" | "boolean" | "media" | "reference" | "action";
 
 export type EditFieldDef = {
   path: string;

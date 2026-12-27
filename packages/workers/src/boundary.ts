@@ -20,9 +20,7 @@ interface Reader<T> {
  * envelope logic was written twice. One reader, one failure vocabulary.
  */
 export type ReadResult<T> =
-  | { kind: "ok"; data: T }
-  | { kind: "missing" }
-  | { kind: "invalid"; detail: string };
+  { kind: "ok"; data: T } | { kind: "missing" } | { kind: "invalid"; detail: string };
 
 /** Read a success envelope and parse its `data` against the route's contract. */
 export function readEnvelopeData<T>(schema: Reader<T>, body: unknown): ReadResult<T> {

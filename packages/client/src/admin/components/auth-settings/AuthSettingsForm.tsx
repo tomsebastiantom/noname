@@ -301,9 +301,7 @@ function AuthSettingsFormBody({ props }: AuthSettingsFormProps) {
   useMountAction("loadAuthSettings");
 
   const loaded = useStateValue(ADMIN_STATE.authSettings.loaded) as
-    | AuthSettingsLoaded
-    | null
-    | undefined;
+    AuthSettingsLoaded | null | undefined;
   const loading = (useStateValue(ADMIN_STATE.authSettings.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.authSettings.error) as string | null | undefined;
 

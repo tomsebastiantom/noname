@@ -3,12 +3,7 @@ import type { ReleaseAttestationService, ReleaseAttestationStore } from "./ports
 import { createReleaseAttestationService } from "./service";
 import type { AttestationSigner } from "./signing";
 
-export {
-  type BundleEnvelope,
-  envelopeFor,
-  RECORD_BUNDLE,
-  renderRecordBundle,
-} from "./bundle";
+export { type BundleEnvelope, envelopeFor, RECORD_BUNDLE, renderRecordBundle } from "./bundle";
 export { canonicalizeJson, digestOf, RELEASE_MANIFEST_DOMAIN, sha256Hex } from "./canonical";
 export type {
   AttestationKind,

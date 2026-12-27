@@ -88,26 +88,23 @@ describe("page query parsing through the contract schema", () => {
     });
   });
 
-  it.each([
-    "0",
-    "-1",
-    "1.5",
-    "abc",
-    "",
-  ])("returns 400 INVALID_PAGE_LIMIT for limit=%j", async (limit) => {
-    const app = pageApp({
-      defaultLimit: 20,
-      maxLimit: 50,
-      codec: codec(),
-      ...BINDING,
-    });
-    const response = await app.request(`/page?limit=${encodeURIComponent(limit)}`);
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string; code: string; details: unknown };
-    expect(body.code).toBe("INVALID_PAGE_LIMIT");
-    expect(body.error).toContain("Validation failed for limit");
-    expect(body.details).toMatchObject({ field: "limit" });
-  });
+  it.each(["0", "-1", "1.5", "abc", ""])(
+    "returns 400 INVALID_PAGE_LIMIT for limit=%j",
+    async (limit) => {
+      const app = pageApp({
+        defaultLimit: 20,
+        maxLimit: 50,
+        codec: codec(),
+        ...BINDING,
+      });
+      const response = await app.request(`/page?limit=${encodeURIComponent(limit)}`);
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as { error: string; code: string; details: unknown };
+      expect(body.code).toBe("INVALID_PAGE_LIMIT");
+      expect(body.error).toContain("Validation failed for limit");
+      expect(body.details).toMatchObject({ field: "limit" });
+    },
+  );
 
   it("parses and caps to the shared hard maximum by default", async () => {
     const app = pageApp({ codec: codec(), ...BINDING });

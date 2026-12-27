@@ -11,14 +11,12 @@ const hoisted = vi.hoisted(() => ({
   awaitCollabDocHandle: vi.fn(),
   adapters: [] as Array<{
     onConnectionChange:
-      | ((connected: boolean, close?: { code: number; reason: string }) => void)
-      | null;
+      ((connected: boolean, close?: { code: number; reason: string }) => void) | null;
     onPresenceMessage: ((raw: string) => void) | null;
   }>,
   adapter: null as {
     onConnectionChange:
-      | ((connected: boolean, close?: { code: number; reason: string }) => void)
-      | null;
+      ((connected: boolean, close?: { code: number; reason: string }) => void) | null;
     onPresenceMessage: ((raw: string) => void) | null;
   } | null,
 }));

@@ -119,9 +119,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     useStateValue(ADMIN_STATE.traces.error) as string | null | undefined,
   );
   const selectedTraceId = useStateValue(ADMIN_STATE.traces.selectedTraceId) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   // Deployment-configured, `null` when JAEGER_UI_URL was not set: the link is then not rendered at all.
   const traceUrl = jaegerTraceUrl(selectedTraceId);
   const detailSpans =

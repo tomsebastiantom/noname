@@ -46,7 +46,7 @@ concurrency rules, because the two have been confused before.
    (no `AUDIT-STATUS.json` writes - the pack is closed), commit `type(scope): summary (workstream id)`, push `main`.
 
 A row is never marked fixed on a test that passes on the parent. PARTIAL stays PARTIAL when the remainder
-needs the owner (decisions, `pnpm install`, credential rotation, DDL).
+needs the owner (decisions, `bun install`, credential rotation, DDL).
 
 ## 2. What review keeps finding (check these before asking)
 
@@ -73,12 +73,12 @@ Measurements on this machine (Windows, Node 24, warm):
 
 | gate | command | cost | writes? | needs live stack? |
 |---|---|---|---|---|
-| lint | `npx biome check` | ~8 s | no (`--write` does) | no |
-| typecheck | `pnpm -r typecheck` | ~34 s | no | no |
-| contract gates | `pnpm check:contracts` | ~2 s | no | no |
-| unit/integration | `vitest run packages/...` | ~179 s (≈150 s import, ≈18 s tests) | no | no |
-| live e2e | `node scripts/verify-ui.mjs` | ~18 s | no | **yes** (3100/8787/5173) |
-| build | `pnpm -r build` | ~29 s | writes `dist/`, `.next`, etc. | no |
+| lint | `bun run lint` | ~8 s | no (`--write` does) | no |
+| typecheck | `bun run typecheck` | ~34 s | no | no |
+| contract gates | `bun run check:contracts` | ~2 s | no | no |
+| unit/integration | `bun --no-env-file test packages/...` | ~179 s (≈150 s import, ≈18 s tests) | no | no |
+| live e2e | DSH sidebar browser walk (see `noname-test`) | minutes | no | **yes** (3300/8787/5173) |
+| build | `bun run build` | ~29 s | writes `dist/`, `.next`, etc. | no |
 | review axes | subagent ×2 | minutes | **must not write** | no |
 
 Rules that follow from the numbers:
@@ -86,11 +86,11 @@ Rules that follow from the numbers:
 1. **Parallelise read-only gates freely.** lint, typecheck, contract gates, the test run and the live check can
    all be in flight at once; they contend for CPU but not for the tree. Wall time becomes ≈ max, not sum
    (~60 s for the four fast ones while the test run holds the CPU).
-2. **Never run two writers.** `biome --write`, `route-contracts --write`, `boundary-casts --write`,
+2. **Never run two writers.** `bun run fix`, `route-contracts --write`, `boundary-casts --write`,
    `path-literals --write` and `git add/commit` rewrite the same files. Serialise them, and run the
    read-only gates **after** the last write, never before: a green run against pre-write files is not
    evidence (this repo's snapshots are rewritten by almost every contracts round).
-3. **A second full `vitest run` does not help.** 84 % of its cost is module import; a duplicate run doubles
+3. **A second full `bun --no-env-file test` does not help.** 84 % of its cost is module import; a duplicate run doubles
    CPU for the same information. Sharding by package directory is only worth it when the machine has spare
    cores and the run is the bottleneck — start new work instead.
 4. **Build and live e2e can overlap** only if the running edge serves the *source* build, not `dist/`. When in
@@ -102,7 +102,7 @@ Rules that follow from the numbers:
    with its own copy of a test; the next full run reported three failures that did not exist in the real
    tree. Before trusting a red run after parallel work: `git status --porcelain`, and check the failing paths
    belong to this repo.
-7. **A "gate runner" subagent is worth it for output volume, not speed.** Delegate the full `vitest run` (or
+7. **A "gate runner" subagent is worth it for output volume, not speed.** Delegate the full `bun --no-env-file test` (or
    build) when the output would flood the main context, and require it to return: exit code, the failing test
    names verbatim, and the counts line. Never let it summarise without the verbatim failure text.
 
@@ -146,4 +146,6 @@ Hard rules that came out of failures, not theory:
 - **Reviewers read a commit, not the worktree.** `git show <sha>` or the index; a review landing mid-edit describes a tree that never existed.
 - **A red run after parallel work is suspect until proven local.** Check `git status --porcelain` for scratch directories first — one reviewer's `.tmp-spec-check/` produced three phantom failures.
 - **Do not parallelise duplicate work.** Two full test runs cost 2× CPU for one answer; 84 % of the run is import.
-- **Live browser e2e is a required completion step**, every round: `node scripts/verify-ui.mjs` → 6/6, restart the edge on a 504. A round that skips it is unverified, not fast.
+- **Live browser e2e is a required completion step**, every round: drive DSH's sidebar browser on the merged
+  head (see `noname-test`); `scripts/verify-ui.mjs` was removed on 2026-12-14. A round that skips it is
+  unverified, not fast.

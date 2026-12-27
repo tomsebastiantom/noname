@@ -91,33 +91,29 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     });
   });
 
-  it.each([
-    "0",
-    "-1",
-    "1.5",
-    "abc",
-    "",
-  ])("rejects invalid limit %j as INVALID_PAGE_LIMIT", async (limit) => {
-    const { app, authorization } = buildApp();
-    const res = await app.request(`/org-1/scope/collections?limit=${encodeURIComponent(limit)}`);
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { code: string; details?: { field?: string } };
-    expect(body.code).toBe("INVALID_PAGE_LIMIT");
-    expect(body.details?.field).toBe("limit");
-    expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
-  });
+  it.each(["0", "-1", "1.5", "abc", ""])(
+    "rejects invalid limit %j as INVALID_PAGE_LIMIT",
+    async (limit) => {
+      const { app, authorization } = buildApp();
+      const res = await app.request(`/org-1/scope/collections?limit=${encodeURIComponent(limit)}`);
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { code: string; details?: { field?: string } };
+      expect(body.code).toBe("INVALID_PAGE_LIMIT");
+      expect(body.details?.field).toBe("limit");
+      expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each([
-    "offset=1",
-    "page=2",
-    "limit=10&offset=0",
-  ])("refuses legacy/unknown page query %s instead of ignoring it", async (query) => {
-    const { app, authorization } = buildApp();
-    const res = await app.request(`/org-1/scope/collections?${query}`);
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
-    expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
-  });
+  it.each(["offset=1", "page=2", "limit=10&offset=0"])(
+    "refuses legacy/unknown page query %s instead of ignoring it",
+    async (query) => {
+      const { app, authorization } = buildApp();
+      const res = await app.request(`/org-1/scope/collections?${query}`);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
+      expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(PAGE_METHODS)("decodes a cursor with the kind and fingerprint of %s", async (method) => {
     const cases: Array<{
@@ -471,22 +467,27 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
       sort: "kind-rank:asc,slug:asc,id:asc",
       position: ["0", "alpha"],
     },
-  ])("refuses a pre-change $name cursor as wrong_query instead of replaying it", async (testCase) => {
-    const { app, authorization } = buildApp();
-    const oldFingerprint = pageCursorFingerprint({
-      filters: testCase.filters,
-      sort: testCase.sort,
-    });
-    const cursor = TEST_CODEC.encode({
-      kind: testCase.kind,
-      fingerprint: oldFingerprint,
-      position: testCase.position,
-    });
-    const res = await app.request(`${testCase.path}?limit=7&cursor=${encodeURIComponent(cursor)}`);
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { code: string; details?: { reason?: string } };
-    expect(body.code).toBe("INVALID_CURSOR");
-    expect(body.details?.reason).toBe("wrong_query");
-    expect(authorization[testCase.method]).not.toHaveBeenCalled();
-  });
+  ])(
+    "refuses a pre-change $name cursor as wrong_query instead of replaying it",
+    async (testCase) => {
+      const { app, authorization } = buildApp();
+      const oldFingerprint = pageCursorFingerprint({
+        filters: testCase.filters,
+        sort: testCase.sort,
+      });
+      const cursor = TEST_CODEC.encode({
+        kind: testCase.kind,
+        fingerprint: oldFingerprint,
+        position: testCase.position,
+      });
+      const res = await app.request(
+        `${testCase.path}?limit=7&cursor=${encodeURIComponent(cursor)}`,
+      );
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { code: string; details?: { reason?: string } };
+      expect(body.code).toBe("INVALID_CURSOR");
+      expect(body.details?.reason).toBe("wrong_query");
+      expect(authorization[testCase.method]).not.toHaveBeenCalled();
+    },
+  );
 });

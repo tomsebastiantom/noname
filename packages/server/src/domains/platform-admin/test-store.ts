@@ -326,12 +326,10 @@ export function createMemoryPlatformAdminStore() {
             (version.publishedAt.getTime() === threshold && version.id < page.position![1]),
         );
       }
-      return candidates.slice(0, page.limit + 1).map(
-        (version): DocumentVersionListRow => ({
-          ...structuredClone(version),
-          cursorPublishedAt: versionCursorTimestamp(version.publishedAt),
-        }),
-      );
+      return candidates.slice(0, page.limit + 1).map((version): DocumentVersionListRow => ({
+        ...structuredClone(version),
+        cursorPublishedAt: versionCursorTimestamp(version.publishedAt),
+      }));
     },
 
     async findDocumentById(orgId, id) {

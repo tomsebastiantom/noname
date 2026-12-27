@@ -1,23 +1,23 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { config } from "dotenv";
 
 /**
  * Explicit database-integration gate (D-021 residual 3).
  *
- * The repository's normal `pnpm test` runs without a database, so `*.integration.test.ts` files guard themselves with
+ * The repository's normal `bun run test` runs without a database, so `*.integration.test.ts` files guard themselves with
  * `describe.skipIf(!DATABASE_URL)`. That is useful locally and dangerous as the only invocation: the cross-replica
  * lock proof can pass as **0 tests**. This script refuses to run without `DATABASE_URL`, so the final gate cannot
  * silently turn the DB proof into a skip.
  *
  * Usage:
- *   DATABASE_URL=… pnpm test:db <optional integration test paths>
- *   ENV_FILE=… pnpm test:db <optional integration test paths>
+ *   DATABASE_URL=… bun run test:db <optional integration test paths>
+ *   ENV_FILE=… bun run test:db <optional integration test paths>
  *
  * With no paths it runs every `*.integration.test.ts` under `packages/server/src` (Redis-backed files still gate
- * themselves on `REDIS_URL`). `pnpm verify:db` is the accepted CI job form; lanes pass their scoped files explicitly.
+ * themselves on `REDIS_URL`). `bun run verify:db` is the accepted CI job form; lanes pass their scoped files explicitly.
  */
 
 const envFile = process.env.ENV_FILE;
@@ -59,14 +59,22 @@ for (const file of files) {
   }
 }
 
-const command = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const runnerPaths = files.map((file) => {
+  const rel = relative(process.cwd(), file).split(sep).join("/");
+  return rel.startsWith(".") ? rel : `./${rel}`;
+});
+const bun = process.versions.bun
+  ? process.execPath
+  : process.platform === "win32"
+    ? "bun.exe"
+    : "bun";
 const result = spawnSync(
-  command,
-  ["exec", "vitest", "run", "--config", "vitest.config.ts", ...files],
-  { stdio: "inherit", env: process.env, shell: process.platform === "win32" },
+  bun,
+  ["--no-env-file", "test", "--timeout=15000", "--parallel", ...runnerPaths],
+  { stdio: "inherit", env: process.env },
 );
 if (result.error) {
-  console.error("[test:db] could not launch vitest:", result.error.message);
+  console.error("[test:db] could not launch bun test:", result.error.message);
   process.exit(1);
 }
 process.exit(result.status ?? 1);

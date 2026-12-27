@@ -384,8 +384,7 @@ export function readAgentApplicationState(body: unknown): string | undefined {
 }
 
 export type AgentClientPlan =
-  | { action: "create" }
-  | { action: "reuse"; secret: "keep" | "generate" };
+  { action: "create" } | { action: "reuse"; secret: "keep" | "generate" };
 
 export interface PlanAgentClientInput {
   existing: ExistingAgentApplication | null;

@@ -50,11 +50,7 @@ export {
   verifyEdgeAssertion,
 } from "./edge-assertion";
 export { EDIT_MODE_FORBIDDEN_ERROR, isEditModeUrl } from "./edit-mode";
-export {
-  accessTokenFromRequest,
-  type TokenPolicy,
-  type TokenSource,
-} from "./http/request-token";
+export { accessTokenFromRequest, type TokenPolicy, type TokenSource } from "./http/request-token";
 export { orgIdFromTokenPayload } from "./jwt/claims";
 export { decodeAccessTokenPayload, userIdFromAccessToken } from "./jwt/decode";
 export {
@@ -120,10 +116,7 @@ export {
   canAssignRole,
   isAccessManagerAssignableRole,
 } from "./role-assignment";
-export {
-  canJoinTeamEditorSlot,
-  canJoinTeamPublisherSlot,
-} from "./team-slot-validation";
+export { canJoinTeamEditorSlot, canJoinTeamPublisherSlot } from "./team-slot-validation";
 export {
   FIRST_ADMIN_ROLE_KEYS,
   PLATFORM_ONLY_PROJECT_ROLE_KEYS,
@@ -147,8 +140,4 @@ export {
   verticalPermissionsForRoleKeys,
   verticalRoleOwner,
 } from "./vertical-permissions";
-export {
-  type WriteAudit,
-  withWriteAudit,
-  writeAuditFromActor,
-} from "./write-audit";
+export { type WriteAudit, withWriteAudit, writeAuditFromActor } from "./write-audit";

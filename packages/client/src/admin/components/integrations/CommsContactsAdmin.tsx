@@ -78,27 +78,18 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
   useMountAction("loadCommsContacts", {});
 
   const page = useStateValue(ADMIN_STATE.integrations.commsContacts.loaded) as
-    | { items: CommsContactRow[]; nextCursor: string | null }
-    | null
-    | undefined;
+    { items: CommsContactRow[]; nextCursor: string | null } | null | undefined;
   const rows = page?.items ?? [];
   const loading =
     (useStateValue(ADMIN_STATE.integrations.commsContacts.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.integrations.commsContacts.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const decision = useStateValue(ADMIN_STATE.integrations.commsContacts.decision) as
-    | DecisionRow
-    | null
-    | undefined;
+    DecisionRow | null | undefined;
   const observe = useStateValue(ADMIN_STATE.integrations.commsContacts.observe) as
-    | CommsObserveReport
-    | null
-    | undefined;
+    CommsObserveReport | null | undefined;
   const cursors = (useStateValue(ADMIN_STATE.integrations.commsContacts.cursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
 
   function reloadContacts() {
     void executeAction("reloadCommsContacts", {});

@@ -164,25 +164,17 @@ export function PlatformTenantOnboarding({
   const idPrefix = useId();
 
   const createResult = useStateValue(ADMIN_STATE.platformOnboarding.result) as
-    | PlatformOnboardingResult
-    | null
-    | undefined;
+    PlatformOnboardingResult | null | undefined;
   const refreshed = useStateValue(ADMIN_STATE.platformOnboarding.refreshed) as
-    | ProvisioningRecordDto
-    | null
-    | undefined;
+    ProvisioningRecordDto | null | undefined;
   const refreshing =
     (useStateValue(ADMIN_STATE.platformOnboarding.refreshing) as boolean | undefined) ?? false;
   const refreshErrorState = useStateValue(ADMIN_STATE.platformOnboarding.refreshError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const loading =
     (useStateValue(ADMIN_STATE.platformOnboarding.loading) as boolean | undefined) ?? false;
   const errorState = useStateValue(ADMIN_STATE.platformOnboarding.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const [slug, setSlug] = useState("");
   const [defaultLocale, setDefaultLocale] = useState("");

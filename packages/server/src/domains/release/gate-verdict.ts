@@ -29,11 +29,7 @@ export type GateOutcome = {
 export type ReleaseGateDecision = "pass" | "block" | "unverified";
 
 export type ReleaseGateVerdictReason =
-  | "verified"
-  | "failing_gates"
-  | "skipped_gates"
-  | "unverified_gates"
-  | "no_required_gates";
+  "verified" | "failing_gates" | "skipped_gates" | "unverified_gates" | "no_required_gates";
 
 export type ReleaseGateCounts = {
   /** Gates that ran and passed. The only count that can produce a `pass`. */

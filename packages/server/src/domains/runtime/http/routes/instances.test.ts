@@ -203,19 +203,19 @@ describe("public cart ownership boundary", () => {
     );
   });
 
-  it.each([
-    "PAYMENT_SUCCEEDED",
-    "PAYMENT_FAILED",
-  ])("rejects browser/provider-only %s events on public cart routes", async (event) => {
-    await seedCart(test.instances, { guest: true });
-    const response = await test.app.request(`/cart/${cartId}/${event}`, {
-      method: "POST",
-      headers: requestHeaders(),
-      body: JSON.stringify({ paymentRef: "spoofed" }),
-    });
-    expect(response.status).toBe(403);
-    expect(test.transition).not.toHaveBeenCalled();
-  });
+  it.each(["PAYMENT_SUCCEEDED", "PAYMENT_FAILED"])(
+    "rejects browser/provider-only %s events on public cart routes",
+    async (event) => {
+      await seedCart(test.instances, { guest: true });
+      const response = await test.app.request(`/cart/${cartId}/${event}`, {
+        method: "POST",
+        headers: requestHeaders(),
+        body: JSON.stringify({ paymentRef: "spoofed" }),
+      });
+      expect(response.status).toBe(403);
+      expect(test.transition).not.toHaveBeenCalled();
+    },
+  );
 
   it("prevents generic stateMachine APIs from bypassing cart ownership and provider restrictions", async () => {
     await seedCart(test.instances, { ownerUserId: "account-1", guest: false });

@@ -25,14 +25,14 @@ binding: full autonomy, root-cause fixes, decisions recorded, review and live ve
 
 - Dev infrastructure (Postgres, Redis, ClickHouse, Zitadel, Keto, Vault, S3, Nango, Jaeger) lives on the
   Debian k3s host. The API, edge worker and client still run on this laptop. The checked-in scripts are
-  `pnpm infra ...`.
-- **Do not start Rancher Desktop or run `pnpm rancher up` by default.** Local Rancher is the fallback;
+  `bun run infra ...`.
+- **Do not start Rancher Desktop or run `bun run rancher up` by default.** Local Rancher is the fallback;
   an agent may use it only when the owner explicitly chooses the fallback. If remote infra is
   unreachable, wake the Debian host first.
 - Runbook, host layout, ports, re-bootstrap and fallback rules:
   [docs/2026-12-17/REMOTE-K3S-INFRA.md](docs/2026-12-17/REMOTE-K3S-INFRA.md).
-- After a host reboot, `pnpm infra wait` waits for the remote node/services/pods and starts the existing
-  `pnpm dev:stack` only if the local stack is not already running.
+- After a host reboot, `bun run infra wait` waits for the remote node/services/pods and starts the existing
+  `bun run dev:stack` only if the local stack is not already running.
 - On the Debian host never disable VMD (Windows stops booting) and never touch `nvme0n1` (Windows) or
   `sda1` (owner's DATA volume).
 

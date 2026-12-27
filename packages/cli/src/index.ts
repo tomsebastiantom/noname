@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { constants, copyFileSync } from "node:fs";
 import { Command } from "commander";
 import { execa } from "execa";
 
@@ -15,18 +16,9 @@ program
   .command("init")
   .description("Prepare a checkout: install dependencies and create .env from the example")
   .action(async () => {
-    await execa("pnpm", ["install"], { stdio: "inherit" });
+    await execa("bun", ["install"], { stdio: "inherit" });
     try {
-      await execa(
-        "node",
-        [
-          "-e",
-          "require('node:fs').copyFileSync('.env.example', '.env', require('node:fs').constants.COPYFILE_EXCL)",
-        ],
-        {
-          stdio: "inherit",
-        },
-      );
+      copyFileSync(".env.example", ".env", constants.COPYFILE_EXCL);
       console.log("Created .env from .env.example");
     } catch {
       console.log(".env already exists; leaving it untouched");
@@ -58,11 +50,11 @@ async function composeEngine(): Promise<"podman" | "docker"> {
 
 program
   .command("dev")
-  .description("Start the development stack (delegates to the workspace own `pnpm dev`)")
+  .description("Start the development stack (delegates to the workspace own `bun run dev`)")
   .action(async () => {
-    // Infrastructure is a separate, documented step (`pnpm rancher`): starting compose here made one command
+    // Infrastructure is a separate, documented step (`bun run rancher`): starting compose here made one command
     // mean two different things depending on what was already running (CLI2-03).
-    await execa("pnpm", ["dev"], { stdio: "inherit" });
+    await execa("bun", ["run", "dev"], { stdio: "inherit" });
   });
 
 program

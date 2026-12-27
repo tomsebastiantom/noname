@@ -210,17 +210,10 @@ export interface ProposalFieldDetail {
 }
 
 export type ProposalChangedPart =
-  | "label"
-  | "helper"
-  | "placeholder"
-  | "required"
-  | "optional"
-  | "constraints"
-  | "consent";
+  "label" | "helper" | "placeholder" | "required" | "optional" | "constraints" | "consent";
 
 export type ProposalMetaChange =
-  | { field: "title"; from: string; to: string }
-  | { field: "description"; to: string | null };
+  { field: "title"; from: string; to: string } | { field: "description"; to: string | null };
 
 export type ProposalLogicCounts = {
   steps?: number;

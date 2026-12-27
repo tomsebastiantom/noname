@@ -435,8 +435,7 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
   }
 
   function startFlush(batch: TraceObservation[]): Promise<void> {
-    let run!: Promise<void>;
-    run = Promise.resolve()
+    const run = Promise.resolve()
       .then(() => sink.append(batch))
       .catch((cause: unknown) => {
         const restored = batch.concat(state.buffer);

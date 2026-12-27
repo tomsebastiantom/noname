@@ -1182,9 +1182,7 @@ export function createCommerceCapabilities(deps: {
             await Promise.all(
               evidenceRecords.map(
                 async (record) =>
-                  (
-                    await deps.evidence?.listLinks?.(context.orgId, record.id)
-                  )?.map((link) => ({
+                  (await deps.evidence?.listLinks?.(context.orgId, record.id))?.map((link) => ({
                     recordId: record.id,
                     ...link,
                   })) ?? [],

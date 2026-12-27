@@ -555,8 +555,7 @@ describe("admin registry seed", () => {
     expect(reseeded.panels.published).toBe(1);
     const restored = await service.getPanel(ORG, id);
     const restoredTenants = restored?.data.spec?.elements.platformTenants as
-      | { props?: Record<string, unknown> }
-      | undefined;
+      { props?: Record<string, unknown> } | undefined;
     expect(restoredTenants?.props?.languagesLabel).toBe("Languages");
     expect(restoredTenants?.props?.onboardingHref).toBe(PLATFORM_ONBOARDING_PATH);
     expect(restoredTenants?.props?.onboardingLinkLabel).toBe("Onboard a tenant");
@@ -753,8 +752,7 @@ describe("admin registry seed", () => {
     const restoredPolicyProps =
       (
         restoredPolicy?.data.spec?.elements.agentPolicyForm as
-          | { props?: Record<string, unknown> }
-          | undefined
+          { props?: Record<string, unknown> } | undefined
       )?.props ?? {};
     expect(restoredPolicyProps.killSwitchUpdatedColumnHeader).toBe("Updated");
     expect(restoredPolicyProps.policySectionTitle).toBe("Operator policy");
@@ -764,8 +762,7 @@ describe("admin registry seed", () => {
     const restoredLayoutProps =
       (
         restoredLayout?.data.spec?.elements.layoutAdmin as
-          | { props?: Record<string, unknown> }
-          | undefined
+          { props?: Record<string, unknown> } | undefined
       )?.props ?? {};
     expect(restoredLayoutProps.savedMessage).toBe("Layout saved.");
     expect(restoredLayoutProps.saveChangesLabel).toBe("Save changes");
@@ -779,8 +776,7 @@ describe("admin registry seed", () => {
     const restoredContentProps =
       (
         restoredContent?.data.spec?.elements.contentAdmin as
-          | { props?: Record<string, unknown> }
-          | undefined
+          { props?: Record<string, unknown> } | undefined
       )?.props ?? {};
     expect(restoredContentProps.folderReadOnlyHint).toBe(
       "Your role can keep this folder but cannot browse the folder list.",
@@ -943,8 +939,7 @@ describe("admin registry seed", () => {
     expect(restored.panels.updated).toBe(1);
     const liveProps = (
       (await service.getPanel(ORG, policyId))?.data.spec?.elements.agentPolicyForm as
-        | { props?: Record<string, unknown> }
-        | undefined
+        { props?: Record<string, unknown> } | undefined
     )?.props;
     expect(liveProps?.killSwitchUpdatedColumnHeader).toBe("Updated");
     expect(liveProps?.policySectionTitle).toBe("Operator draft");

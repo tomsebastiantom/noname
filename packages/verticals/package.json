@@ -14,8 +14,7 @@
     "./commerce/aggregate-contract": "./src/commerce/aggregate-contract.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint"
+    "typecheck": "bun check --no-script"
   },
   "dependencies": {
     "@noname/auth": "workspace:*",

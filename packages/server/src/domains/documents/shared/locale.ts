@@ -2,11 +2,7 @@ import { resolveSiteLocaleConfig, type SiteLocaleConfig } from "@noname/document
 import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 
-export {
-  baseLocaleOf,
-  labelFromContentData,
-  pickLocalizedValue,
-} from "@noname/documents";
+export { baseLocaleOf, labelFromContentData, pickLocalizedValue } from "@noname/documents";
 
 export async function resolveTenantLocales(
   storage: Pick<TenantSettingsStore, "getTenantSettings">,

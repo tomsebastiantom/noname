@@ -24,8 +24,7 @@ type SpecBlock = { type: string; props: Record<string, unknown> };
 
 function specBlocks(spec: unknown): SpecBlock[] {
   const cast = spec as
-    | { elements?: Record<string, { type?: unknown; props?: unknown }> }
-    | undefined;
+    { elements?: Record<string, { type?: unknown; props?: unknown }> } | undefined;
   return Object.values(cast?.elements ?? {}).map((element) => ({
     type: typeof element.type === "string" ? element.type : "",
     props: (element.props ?? {}) as Record<string, unknown>,

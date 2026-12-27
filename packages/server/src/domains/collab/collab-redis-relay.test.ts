@@ -54,9 +54,8 @@ describe("collab-redis-relay", () => {
   });
 
   it("delivers a published message to a handler registered for the same kind", async () => {
-    const { initCollabRedisRelay, onCollabRelayMessage, isCollabRelayActive } = await import(
-      "./collab-redis-relay"
-    );
+    const { initCollabRedisRelay, onCollabRelayMessage, isCollabRelayActive } =
+      await import("./collab-redis-relay");
 
     initCollabRedisRelay();
     await vi.waitFor(() => expect(isCollabRelayActive()).toBe(true));
@@ -132,9 +131,8 @@ describe("collab-redis-relay", () => {
         }
       },
     }));
-    const { initCollabRedisRelay, isCollabRelayActive, publishCollabRelay } = await import(
-      "./collab-redis-relay"
-    );
+    const { initCollabRedisRelay, isCollabRelayActive, publishCollabRelay } =
+      await import("./collab-redis-relay");
 
     initCollabRedisRelay();
     expect(isCollabRelayActive()).toBe(false);

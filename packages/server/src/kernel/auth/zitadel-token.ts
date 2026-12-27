@@ -118,8 +118,7 @@ export async function exchangeDelegatedToken(
     scopes?: string;
     audience?: string;
     requestedTokenType?:
-      | "urn:ietf:params:oauth:token-type:access_token"
-      | "urn:ietf:params:oauth:token-type:jwt";
+      "urn:ietf:params:oauth:token-type:access_token" | "urn:ietf:params:oauth:token-type:jwt";
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<OAuthTokenGrant> {

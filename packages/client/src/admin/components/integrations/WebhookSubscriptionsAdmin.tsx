@@ -202,39 +202,27 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
   const loading =
     (useStateValue(ADMIN_STATE.integrations.webhooks.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.integrations.webhooks.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const subscriptions =
     (useStateValue(ADMIN_STATE.integrations.webhooks.loaded) as
-      | WebhookSubscriptionRow[]
-      | null
-      | undefined) ?? [];
+      WebhookSubscriptionRow[] | null | undefined) ?? [];
   const subscriptionsNextCursor = useStateValue(ADMIN_STATE.integrations.webhooks.nextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const subscriptionsCursors = (useStateValue(ADMIN_STATE.integrations.webhooks.cursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
   const deliveriesLoading =
     (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.loading) as boolean | undefined) ??
     true;
   const deliveriesError = useStateValue(ADMIN_STATE.integrations.webhookDeliveries.error) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const deliveries =
     (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.loaded) as
-      | WebhookOutboundDeliveryRow[]
-      | null
-      | undefined) ?? [];
+      WebhookOutboundDeliveryRow[] | null | undefined) ?? [];
   const deliveriesNextCursor = useStateValue(
     ADMIN_STATE.integrations.webhookDeliveries.nextCursor,
   ) as string | null | undefined;
   const deliveriesCursors = (useStateValue(ADMIN_STATE.integrations.webhookDeliveries.cursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
 
   const [url, setUrl] = useState("");
   const [eventTypes, setEventTypes] = useState(labels.eventTypesDefault);

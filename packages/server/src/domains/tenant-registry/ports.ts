@@ -96,15 +96,10 @@ export type OrgLocaleSettingsPort = SiteLocaleSettingsService;
 
 /** Why a tenant's public site may not be served. */
 export type PublicSiteReadinessReason =
-  | "missing"
-  | "inactive"
-  | "excluded"
-  | "not_ready"
-  | "no_default";
+  "missing" | "inactive" | "excluded" | "not_ready" | "no_default";
 
 export type PublicSiteReadinessDecision =
-  | { ready: true }
-  | { ready: false; reason: PublicSiteReadinessReason };
+  { ready: true } | { ready: false; reason: PublicSiteReadinessReason };
 
 /**
  * The public-site readiness authority: may this org serve its public storefront?

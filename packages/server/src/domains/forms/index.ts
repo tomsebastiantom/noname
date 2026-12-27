@@ -62,10 +62,7 @@ export {
   searchTerms,
 } from "./search";
 export { createFormsService } from "./service";
-export {
-  FORM_SETTLEMENT_EVENT,
-  registerFormSettlementSubscriber,
-} from "./settlement";
+export { FORM_SETTLEMENT_EVENT, registerFormSettlementSubscriber } from "./settlement";
 export {
   createFormSubmissionsService,
   DEFAULT_ARCHIVED_MESSAGE,

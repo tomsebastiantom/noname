@@ -77,6 +77,9 @@ function stubBrowser() {
     querySelectorAll: () => [],
   });
   vi.stubGlobal("navigator", { sendBeacon: vi.fn(() => true) });
+  // Bun defines a browser-style global Worker; Vitest's Node environment did not. These tests
+  // pin the fake-timer contract and assume the synchronous gzip fallback.
+  vi.stubGlobal("Worker", undefined);
   vi.stubGlobal("sessionStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => {

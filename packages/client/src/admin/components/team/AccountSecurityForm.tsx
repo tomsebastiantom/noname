@@ -237,9 +237,7 @@ function AccountSecurityEnrollment({
 }: Readonly<{ isAdmin: boolean; labels: AccountSecurityLabels }>) {
   const { submit, run, error, success } = useCatalogSubmit();
   const session = useStateValue(ACCOUNT_SECURITY_STATE.session) as
-    | AccountSecuritySessionState
-    | null
-    | undefined;
+    AccountSecuritySessionState | null | undefined;
   const sessionLoading =
     (useStateValue(ACCOUNT_SECURITY_STATE.loading) as boolean | undefined) ?? true;
   const [step, setStep] = useState<Step>("idle");

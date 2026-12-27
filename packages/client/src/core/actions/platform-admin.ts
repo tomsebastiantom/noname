@@ -81,8 +81,7 @@ export type PlatformAdminPanelReferenceState = {
 } | null;
 
 export type PlatformAdminSelection =
-  | { kind: "route"; item: AdminRouteDto }
-  | { kind: "panel"; item: AdminPanelDto };
+  { kind: "route"; item: AdminRouteDto } | { kind: "panel"; item: AdminPanelDto };
 
 export type PlatformAdminNotice = {
   kind: "created" | "saved" | "published" | "archived";

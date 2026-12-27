@@ -55,19 +55,13 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     (useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined) ?? [];
   const tasks = (useStateValue(ADMIN_STATE.agents.tasks) as AgentTask[] | undefined) ?? [];
   const tasksNextCursor = useStateValue(ADMIN_STATE.agents.tasksNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const tasksCursors = (useStateValue(ADMIN_STATE.agents.tasksCursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
   const registryNextCursor = useStateValue(ADMIN_STATE.agents.registryNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const registryCursors = (useStateValue(ADMIN_STATE.agents.registryCursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
   // Server-scoped one-row probe: a non-admin with no owned agent gets the ownership notice.
   const hasOwnedAgents =
     (useStateValue(ADMIN_STATE.agents.hasOwnedAgents) as boolean | undefined) ?? false;
@@ -78,15 +72,11 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? false;
   const tasksError = useStateValue(ADMIN_STATE.agents.tasksError) as string | null | undefined;
   const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const loadError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
   const mintedToken = useStateValue(ADMIN_STATE.agents.mintedToken) as string | null | undefined;
   const mintedExpires = useStateValue(ADMIN_STATE.agents.mintedTokenExpiresAt) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const folders =
     (useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined) ?? [];
   const [slug, setSlug] = useState("");

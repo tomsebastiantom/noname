@@ -250,10 +250,8 @@ describe("embed.js — the RFC's one-line embed", () => {
     slot.setAttribute("id", "form-slot");
     page.document.body.appendChild(slot);
     // The script only knows the selectors it uses; give this page a target-aware querySelector.
-    page.document.querySelector = (
-      (original) => (selector: string) =>
-        selector === "#form-slot" ? slot : original(selector)
-    )(page.document.querySelector) as never;
+    page.document.querySelector = ((original) => (selector: string) =>
+      selector === "#form-slot" ? slot : original(selector))(page.document.querySelector) as never;
     page.run({ "data-target": "#form-slot", "data-height": "900px" });
     const frame = page.created.find((node) => node.tagName === "iframe");
     expect(slot.children[0]).toBe(frame);

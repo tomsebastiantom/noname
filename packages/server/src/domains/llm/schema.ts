@@ -41,7 +41,9 @@ export const llmProviders = pgTable(
   },
   (t) => [
     index("llm_providers_scope_org_idx").on(t.scope, t.orgId),
-    uniqueIndex("llm_providers_platform_name_unique").on(t.name).where(sql`${t.orgId} is null`),
+    uniqueIndex("llm_providers_platform_name_unique")
+      .on(t.name)
+      .where(sql`${t.orgId} is null`),
     uniqueIndex("llm_providers_org_name_unique")
       .on(t.orgId, t.name)
       .where(sql`${t.orgId} is not null`),

@@ -9,8 +9,7 @@ import { ContentPublishDialog } from "./content-publish-dialog";
 
 const LABELS = (() => {
   const spec = adminContentSpec as
-    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
-    | undefined;
+    { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(
     (element) => element.type === "ContentEntryAdmin",
   );

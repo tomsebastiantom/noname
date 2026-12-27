@@ -216,9 +216,7 @@ export const FOREACH_CURSOR_FACT = "__foreachCursor";
  * absent → start at 0; corrupt → fail the step; ok → verify the list identity and resume.
  */
 type CursorRead =
-  | { state: "absent" }
-  | { state: "corrupt"; raw: unknown }
-  | { state: "ok"; cursor: ForeachCursor };
+  { state: "absent" } | { state: "corrupt"; raw: unknown } | { state: "ok"; cursor: ForeachCursor };
 
 function readCursor(facts: Record<string, unknown>, stepId: string): CursorRead {
   const all = facts[FOREACH_CURSOR_FACT];
@@ -304,9 +302,7 @@ export interface SubWorkflowLink {
  * the step, because treating it as absent would start a second child for a step that already has one.
  */
 type LinkRead =
-  | { state: "absent" }
-  | { state: "corrupt"; raw: unknown }
-  | { state: "ok"; link: SubWorkflowLink };
+  { state: "absent" } | { state: "corrupt"; raw: unknown } | { state: "ok"; link: SubWorkflowLink };
 
 export function readSubWorkflowLink(facts: Record<string, unknown>, stepId: string): LinkRead {
   const all = facts[SUBFLOW_LINK_FACT];
@@ -2018,11 +2014,7 @@ function nextAfter(step: WorkflowStep, context: StepContext): string | null {
  * ---------------------------------------------------------------------------------------------- */
 
 type ConditionValue =
-  | string
-  | number
-  | boolean
-  | (string | number | boolean)[]
-  | Record<string, unknown>;
+  string | number | boolean | (string | number | boolean)[] | Record<string, unknown>;
 
 /** Every entry must hold; a missing path makes its entry false unless the operator is `exists`. */
 export function matchesCondition(

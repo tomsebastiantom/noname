@@ -263,35 +263,27 @@ async function findApp(
   return { appId: app.id, clientId: app.oidcConfig.clientId };
 }
 
-async function ensureOidcAppConfig(
-  token: string,
-  projectId: string,
-  appId: string,
-): Promise<void> {
-  await zitadelPost(
-    token,
-    "/zitadel.application.v2.ApplicationService/UpdateApplication",
-    {
-      applicationId: appId,
-      projectId,
-      oidcConfiguration: {
-        redirectUris: [REDIRECT_URI],
-        postLogoutRedirectUris: [POST_LOGOUT_URI],
-        accessTokenType: ACCESS_TOKEN_TYPE,
-        /**
-         * Roles must be asserted into the **access** token, not only the ID token.
-         *
-         * The server verifies the access token at the edge and projects the admin UI from its roles claim
-         * (`urn:zitadel:iam:org:project:roles`). ZITADEL's `projectRoleAssertion` (set on the project below) only
-         * covers the ID token; the access token needs this application-level switch, which defaults to false. Without
-         * it every token arrives with the project in `aud` and no roles, and the projection (correctly, fail-closed)
-         * drops every admin panel.
-         */
-        accessTokenRoleAssertion: true,
-        idTokenRoleAssertion: true,
-      },
+async function ensureOidcAppConfig(token: string, projectId: string, appId: string): Promise<void> {
+  await zitadelPost(token, "/zitadel.application.v2.ApplicationService/UpdateApplication", {
+    applicationId: appId,
+    projectId,
+    oidcConfiguration: {
+      redirectUris: [REDIRECT_URI],
+      postLogoutRedirectUris: [POST_LOGOUT_URI],
+      accessTokenType: ACCESS_TOKEN_TYPE,
+      /**
+       * Roles must be asserted into the **access** token, not only the ID token.
+       *
+       * The server verifies the access token at the edge and projects the admin UI from its roles claim
+       * (`urn:zitadel:iam:org:project:roles`). ZITADEL's `projectRoleAssertion` (set on the project below) only
+       * covers the ID token; the access token needs this application-level switch, which defaults to false. Without
+       * it every token arrives with the project in `aud` and no roles, and the projection (correctly, fail-closed)
+       * drops every admin panel.
+       */
+      accessTokenRoleAssertion: true,
+      idTokenRoleAssertion: true,
     },
-  );
+  });
   console.log(`OIDC redirect URI → ${REDIRECT_URI}`);
   console.log(`OIDC access token type → ${ACCESS_TOKEN_TYPE}`);
   console.log("OIDC roles asserted into access + ID tokens");
@@ -371,7 +363,10 @@ function upsertEnvVar(filePath: string, key: string, value: string): void {
 
   const content = readFileSync(filePath, "utf8");
   const pattern = new RegExp(`^${key}=.*$`, "m");
-  writeFileSync(filePath, pattern.test(content) ? content.replace(pattern, line) : `${content.trimEnd()}\n${line}\n`);
+  writeFileSync(
+    filePath,
+    pattern.test(content) ? content.replace(pattern, line) : `${content.trimEnd()}\n${line}\n`,
+  );
 }
 
 /** Keep packages/workers/wrangler.toml [vars] in sync after compose down -v + init:zitadel. */

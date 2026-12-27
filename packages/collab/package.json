@@ -9,9 +9,7 @@
     "./spec-equal": "./src/spec-equal.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint",
-    "format": "biome format --write"
+    "typecheck": "bun check --no-script"
   },
   "dependencies": {
     "@automerge/automerge": "^3.4.0"

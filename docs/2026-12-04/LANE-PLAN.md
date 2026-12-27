@@ -200,11 +200,11 @@ confirms the stack generation and the lock table are clean.
 **Per-merge gates (must run after every merge because a merge is a write):**
 
 ```powershell
-pnpm -r typecheck
-pnpm check:contracts
-npx vitest run <the merged lane's test paths>
-pnpm check
-node scripts/verify-ui.mjs        # automated regression gate: must print 6/6
+bun run typecheck
+bun run check:contracts
+bun --no-env-file test <the merged lane's test paths>
+bun run lint
+# plus the DSH sidebar browser walk (scripts/verify-ui.mjs removed 2026-12-14)
 ```
 
 Restart the stack from the merged SHA before the regression gate when the merge touched boot, auth, storage,
@@ -213,15 +213,14 @@ permissions, contracts or the edge; otherwise record the generation and run agai
 **Then the live check — after the merge, on the merged build, never during lane work.** The coordinator drives the
 **DSH sidebar browser** (not the headless script) and verifies the RFC's acceptance for the surface just merged:
 open it, sign in if needed, perform the action the RFC describes, confirm what the user sees, and record a
-screenshot + snapshot text + URL. `verify-ui` is the regression gate; this walk is the evidence of record for
-"what we built works as the RFC says". A green 6/6 does not replace it, and the walk never replaces the tests.
+screenshot + snapshot text + URL. The removed `verify-ui` 6/6 script is not a gate; this walk is the evidence of
+record for "what we built works as the RFC says", and the walk never replaces the tests.
 
 **Per-wave gates (once, after the last merge, before the next wave starts):**
 
 ```powershell
-pnpm verify                       # contracts + biome + typecheck + full vitest
-pnpm -r build                     # production build, client + edge
-node scripts/verify-ui.mjs        # regression 6/6 again on the wave-tip SHA
+bun run verify                       # contracts + Bun lint + typecheck + full Bun test
+bun run build                     # production build, client + edge
 # plus the live matrix rows (DSH browser) for every touched surface and its neighbours
 ```
 
@@ -240,7 +239,7 @@ record it as open and move only independent work inside the wave.
 | `packages/client/src/platform/{registry,admin-registry,app-navigation,use-app-page-loader}.ts` | one route/surface registry | the wave's single client lane, then integrator | register the surface in the lane; integrator reconciles |
 | `packages/catalog/src/{admin-components,index,action-contracts}.ts` | one catalogue; every surface reads it | the wave's catalogue lane only | prop + component in a **new** file where possible; integrator adds the registry line |
 | `packages/server/drizzle/_journal.json` + `meta/*_snapshot.json` | sequential numbering; generated | the wave's migration lane + integrator | reserve a range in §2; integrator resolves the journal at merge |
-| `package.json`, `pnpm-lock.yaml` | installs affect every lane | integrator only | a dependency request is a separate integrator round |
+| `package.json`, `bun.lock` | installs affect every lane | integrator only | a dependency request is a separate integrator round |
 | `.env`, `deploy/**/secrets*` | shared environment | ops lane only | never from a feature lane |
 | `scripts/**` | wired gates/operator tools | integrator only | a lane may *use* a script, never add one |
 | `docs/2026-12-04/*` | this plan | integrator | — |
@@ -254,7 +253,7 @@ barrel, migration journal). Everything else in the repo is directory-scoped and 
 
 - **Two axes, in parallel, both read-only**, pinned to the lane commit: `git show <sha>` — never the worktree.
 - **Standards axis:** repo rules — no raw `throw new Error` in server src, no silent catches, contract parsing at
-  every wire boundary, path-literal and cast ratchets may only shrink, UTF-8 without BOM, Biome renames.
+  every wire boundary, path-literal and cast ratchets may only shrink, UTF-8 without BOM, Bun fmt renames.
 - **Spec axis:** the RFC's own acceptance criteria, line by line. "It compiles" is not a criterion.
 - **`ddd-code-reviewer`** additionally for any server/domain/aggregate/layering/repository change (L1, L2, L4, L5,
   L8, L9, L10, L11). P0 blocks the merge; P1 is fixed in the lane; P2 is recorded.
@@ -278,7 +277,7 @@ changed boot, auth, storage, permissions, contracts or the edge walks the whole 
 | Step | Check |
 |---|---|
 | 1 | `http://127.0.0.1:3100/health` 200, `/ready` all true |
-| 2 | `node scripts/verify-ui.mjs` → **6/6** (storefront, login, admin, content list, editor, orders) |
+| 2 | DSH sidebar browser walk (storefront, login, admin, content list, editor, orders) |
 | 3 | the lane-specific walks named in the lane handoffs — recorded with URL and what was seen |
 | 4 | any failure that is a 504 is the edge worker, not the change: restart, rerun once |
 
@@ -299,8 +298,8 @@ rule against dressing a shape pin up as behavioural proof.
 |---|---|
 | red tests naming files a lane did not touch | `git status --porcelain`; check for a reviewer's scratch dir or a stale snapshot before believing the red |
 | `check:contracts` count moved | a writer ran before the read; regenerate after the last edit, rerun |
-| typecheck green but the app breaks | `vitest` transpiles without typechecking — `pnpm -r typecheck` is the gate, and `scripts/` is outside it |
-| a patch "applied" but nothing changed | Biome reformatted the anchor; assert the outcome, don't trust the edit |
+| typecheck green but the app breaks | `bun test` transpiles without typechecking — `bun run typecheck` is the gate, and `scripts/` is outside it |
+| a patch "applied" but nothing changed | Bun fmt reformatted the anchor; assert the outcome, don't trust the edit |
 | `wrangler`/`workerd` crash, `SQLITE_BUSY` | two `wrangler dev` instances share `.wrangler/state`; kill all, start one |
 | edge build "Access is denied" | `--outdir` outside the workspace; keep it inside the repo |
 | a lane reports green but `main` is red | the lane is scoped-green; the integrator's half-rename is red. Trust the report, fix `main` first |

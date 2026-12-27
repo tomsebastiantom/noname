@@ -55,12 +55,8 @@ export type {
 
 /** Aggregate adapter contract retained for the Audience composition root and tests. */
 export interface AudienceStorage
-  extends AudienceRuleStorage,
-    AudienceMembershipStorage,
-    AudienceExperienceStorage {}
+  extends AudienceRuleStorage, AudienceMembershipStorage, AudienceExperienceStorage {}
 
 /** Public facade composed from the focused rule, membership, and attribution capabilities. */
 export interface AudienceService
-  extends AudienceRuleService,
-    AudienceMembershipService,
-    AudienceExperienceService {}
+  extends AudienceRuleService, AudienceMembershipService, AudienceExperienceService {}

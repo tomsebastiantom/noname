@@ -8,13 +8,10 @@
     "noname": "./dist/index.js"
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint",
-    "format": "biome format --write",
-    "test": "vitest run --passWithNoTests",
-    "prepublish": "npm run build"
+    "dev": "bun --watch src/index.ts",
+    "build": "bun build src/index.ts --outdir dist --target bun && tsc --emitDeclarationOnly",
+    "typecheck": "bun check --no-script",
+    "prepublishOnly": "bun run build"
   },
   "dependencies": {
     "commander": "^15.0.0",
@@ -25,7 +22,6 @@
   },
   "devDependencies": {
     "typescript": "^7.0.0",
-    "tsx": "^4.0.0",
     "@types/node": "^26.0.0"
   }
 }

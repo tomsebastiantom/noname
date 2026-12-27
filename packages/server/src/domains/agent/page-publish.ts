@@ -38,8 +38,7 @@ export interface AgentPagePreview {
 }
 
 export type PageDraftSelection<T extends PageDraftLike> =
-  | { ok: true; layout: T; content: T | null }
-  | { ok: false; reason: string };
+  { ok: true; layout: T; content: T | null } | { ok: false; reason: string };
 
 function pageDraftOperation(draft: PageDraftLike): string {
   const value = draft.operation ?? draft.payload?.operation;

@@ -14,6 +14,6 @@ export type SettingsReader = (orgId: string) => Promise<{
 
 export const storageSettingsReader =
   // One method is all this needs; demanding the 34-method composite here is how the composite used to spread (SRV-CX-02).
-    (storage: Pick<TenantSettingsStore, "getTenantSettings">): SettingsReader =>
+  (storage: Pick<TenantSettingsStore, "getTenantSettings">): SettingsReader =>
     (orgId) =>
       storage.getTenantSettings(orgId);

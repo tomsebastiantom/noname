@@ -11,10 +11,10 @@ Deterministic, immutable fixtures shared by seeding and tests.
 
 ## Dependency policy
 
-| Consumer | Where it belongs | Why |
-|---|---|---|
-| `packages/server` | `devDependencies` | tests use the fixtures; production code must not import them |
-| `packages/seeding` | `dependencies` | the seeder is an operational tool that writes these fixtures into a tenant |
+| Consumer           | Where it belongs  | Why                                                                        |
+| ------------------ | ----------------- | -------------------------------------------------------------------------- |
+| `packages/server`  | `devDependencies` | tests use the fixtures; production code must not import them               |
+| `packages/seeding` | `dependencies`    | the seeder is an operational tool that writes these fixtures into a tenant |
 
 A **runtime** dependency from any other package is a design error: it puts example content on a deploy path. If a
 service ever needs the bytes, copy them into that service's own seed data rather than importing this package.

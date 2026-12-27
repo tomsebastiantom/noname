@@ -20,13 +20,7 @@ export type AgentTaskType =
   | "orchestrate";
 
 export type AgentTaskStatus =
-  | "pending"
-  | "running"
-  | "awaiting_approval"
-  | "completed"
-  | "failed"
-  | "approved"
-  | "rejected";
+  "pending" | "running" | "awaiting_approval" | "completed" | "failed" | "approved" | "rejected";
 
 /** Typed terminal outcome recorded on the task output (AR-D1). No free-text classification. */
 export type AgentTaskOutcomeCode =

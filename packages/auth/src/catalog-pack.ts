@@ -20,8 +20,7 @@ export type SignedPack = {
 };
 
 export type PackVerification =
-  | { ok: true }
-  | { ok: false; reason: "unsigned" | "no_key" | "bad_signature" | "malformed" };
+  { ok: true } | { ok: false; reason: "unsigned" | "no_key" | "bad_signature" | "malformed" };
 
 /** The bytes signed: unambiguous because every field is length-prefixed. */
 export function catalogPackSignatureInput(pack: SignedPack): Uint8Array {

@@ -233,8 +233,7 @@ export type CompiledCondition = WorkflowCondition;
  * declaration that approximates the predicate rather than mechanically restating it, and the report carries it.
  */
 export type GuardEquivalence =
-  | { kind: "condition"; condition: CompiledCondition }
-  | { kind: "expression"; expr: string };
+  { kind: "condition"; condition: CompiledCondition } | { kind: "expression"; expr: string };
 
 export type GuardTranslation = GuardEquivalence & {
   /** The registered guard's `type`, exactly as the definition references it. */

@@ -150,8 +150,9 @@ function refusalMessage(result: CompilationPlanResult, gate: string): string {
   const details = [
     ...result.plan.refused.map(
       (refused) =>
-        `${refused.stateMachine} v${refused.stateMachineVersion}: ${refused.code}` +
-        (refused.constructs.length > 0 ? ` (${refused.constructs.join("; ")})` : ""),
+        `${refused.stateMachine} v${refused.stateMachineVersion}: ${refused.code}${
+          refused.constructs.length > 0 ? ` (${refused.constructs.join("; ")})` : ""
+        }`,
     ),
     ...result.plan.collisions.map(
       (collision) => `${collision.documentName} claimed by ${collision.identities.join(", ")}`,

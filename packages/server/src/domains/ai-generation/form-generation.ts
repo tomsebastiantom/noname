@@ -50,8 +50,7 @@ export type GenerationVerdict = AcceptedGeneration | RejectedGeneration;
 
 /** Stage one's answer: the document itself, before the gates that need a tenant context. */
 export type GenerationShape =
-  | { ok: true; definition: GeneratedFormDefinitionDto }
-  | RejectedGeneration;
+  { ok: true; definition: GeneratedFormDefinitionDto } | RejectedGeneration;
 
 /** A response large enough to be a different document than the one asked for is refused, not parsed. */
 const MAX_RESPONSE_CHARS = 200_000;

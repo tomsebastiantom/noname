@@ -28,8 +28,7 @@ export const checkoutSnapshotSchema = z
 export type CheckoutSnapshot = z.infer<typeof checkoutSnapshotSchema>;
 
 export type CheckoutSnapshotRead =
-  | { ok: true; snapshot: CheckoutSnapshot }
-  | { ok: false; reason: "absent" | "invalid" };
+  { ok: true; snapshot: CheckoutSnapshot } | { ok: false; reason: "absent" | "invalid" };
 
 /**
  * Parse a stored snapshot.

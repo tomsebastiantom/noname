@@ -1010,8 +1010,7 @@ function RouteForm({
   executeRef.current = execute;
   const busy = Boolean(useStateValue(ADMIN_STATE.platformAdmin.busy));
   const panelReference = useStateValue(ADMIN_STATE.platformAdmin.panelReference) as
-    | PlatformAdminPanelReferenceState
-    | undefined;
+    PlatformAdminPanelReferenceState | undefined;
   const ids = useId();
   const initial = item?.data;
   const [title, setTitle] = useState(initial?.title ?? "");
@@ -1635,8 +1634,7 @@ function VersionsPanel({
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const versions = useStateValue(ADMIN_STATE.platformAdmin.versions) as
-    | PlatformAdminVersionsState
-    | undefined;
+    PlatformAdminVersionsState | undefined;
   const [open, setOpen] = useState(false);
   const matching =
     versions && versions.kind === selection.kind && versions.id === selection.item.id
@@ -1747,17 +1745,11 @@ export function AdminRoutesManager({ props }: Readonly<ComponentCtx<AdminRoutesM
   const routes = useStateValue(ADMIN_STATE.platformAdmin.routes) as RouteListState | undefined;
   const panels = useStateValue(ADMIN_STATE.platformAdmin.panels) as PanelListState | undefined;
   const selection = useStateValue(ADMIN_STATE.platformAdmin.selection) as
-    | PlatformAdminSelection
-    | null
-    | undefined;
+    PlatformAdminSelection | null | undefined;
   const notice = useStateValue(ADMIN_STATE.platformAdmin.notice) as
-    | PlatformAdminNotice
-    | null
-    | undefined;
+    PlatformAdminNotice | null | undefined;
   const mutationError = useStateValue(ADMIN_STATE.platformAdmin.error) as
-    | PlatformAdminError
-    | null
-    | undefined;
+    PlatformAdminError | null | undefined;
   const busy = Boolean(useStateValue(ADMIN_STATE.platformAdmin.busy));
   const [tab, setTab] = useState<"routes" | "panels">("routes");
   const [creating, setCreating] = useState<"route" | "panel" | null>(null);

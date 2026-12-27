@@ -16,24 +16,24 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 
 ## Never add
 
-| Do not put here | Use instead |
-|---|---|
-| DB, storage, Drizzle | `@noname/server` `domains/documents/` |
-| HTTP routes, Hono | Server domain |
-| React components | `@noname/client` |
-| Generic slug/string helpers | `@noname/shared` |
-| Auth, JWT | `@noname/auth` |
+| Do not put here             | Use instead                           |
+| --------------------------- | ------------------------------------- |
+| DB, storage, Drizzle        | `@noname/server` `domains/documents/` |
+| HTTP routes, Hono           | Server domain                         |
+| React components            | `@noname/client`                      |
+| Generic slug/string helpers | `@noname/shared`                      |
+| Auth, JWT                   | `@noname/auth`                        |
 
 ---
 
 ## Current exports
 
-| Module | Contents |
-|---|---|
-| `schema.ts` | `ContentFieldSchema`, `ContentTypeSchema` |
-| `refs.ts` | `DocumentRef`, `documentIdFromRef`, `parseDocumentRef`, `documentIdFromFieldValue` |
-| `locale.ts` | `DEFAULT_CONTENT_LOCALE`, `pickLocalizedValue`, `labelFromContentData` |
-| `catalog-props.ts` | `specProps` — flat spec props (config + labels merged) |
+| Module             | Contents                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `schema.ts`        | `ContentFieldSchema`, `ContentTypeSchema`                                          |
+| `refs.ts`          | `DocumentRef`, `documentIdFromRef`, `parseDocumentRef`, `documentIdFromFieldValue` |
+| `locale.ts`        | `DEFAULT_CONTENT_LOCALE`, `pickLocalizedValue`, `labelFromContentData`             |
+| `catalog-props.ts` | `specProps` — flat spec props (config + labels merged)                             |
 
 ---
 

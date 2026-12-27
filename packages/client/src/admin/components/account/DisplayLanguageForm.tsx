@@ -194,9 +194,7 @@ export function DisplayLanguageForm({ props }: DisplayLanguageFormProps) {
   useMountAction("loadUserPreferences");
 
   const loaded = useStateValue(ADMIN_STATE.userPreferences.loaded) as
-    | UserPreferencesLoaded
-    | null
-    | undefined;
+    UserPreferencesLoaded | null | undefined;
   const loading =
     (useStateValue(ADMIN_STATE.userPreferences.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.userPreferences.error) as string | null | undefined;

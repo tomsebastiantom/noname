@@ -524,10 +524,10 @@ function CredentialCreateForm({
   );
   const previewValid = Boolean(
     selectedProvider &&
-      preview &&
-      preview.providerId === providerId &&
-      previewKey !== null &&
-      previewKey === apiKey.trim(),
+    preview &&
+    preview.providerId === providerId &&
+    previewKey !== null &&
+    previewKey === apiKey.trim(),
   );
   const previewModels = previewValid && preview ? preview.models : [];
   // A live list does not override an administrator's disabled catalogue row: that row is enabled

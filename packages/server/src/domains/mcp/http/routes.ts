@@ -150,8 +150,7 @@ function denialFailure(
 }
 
 type ConnectionResolution =
-  | { ok: true; connection: ResolvedExternalConnection }
-  | { ok: false; unavailable: boolean };
+  { ok: true; connection: ResolvedExternalConnection } | { ok: false; unavailable: boolean };
 
 async function resolveConnection(c: Context, deps: McpRouteDeps): Promise<ConnectionResolution> {
   if (!deps.externalConnections) return { ok: false, unavailable: false };

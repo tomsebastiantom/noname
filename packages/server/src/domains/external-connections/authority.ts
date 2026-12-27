@@ -28,8 +28,7 @@ export type ExternalCapabilityDenial = {
 };
 
 export type ExternalCapabilityDecision =
-  | { allowed: true; definition: CapabilityDefinition }
-  | ExternalCapabilityDenial;
+  { allowed: true; definition: CapabilityDefinition } | ExternalCapabilityDenial;
 
 async function extensionAvailable(
   definition: CapabilityDefinition,

@@ -25,8 +25,7 @@ export type DeriveEffectiveCapabilitiesInput = Omit<RunAuthorityInput, "grantCap
 };
 
 export type DeriveEffectiveCapabilitiesResult =
-  | { ok: true; capabilities: string[] }
-  | { ok: false; reason: AuthorityFailureReason };
+  { ok: true; capabilities: string[] } | { ok: false; reason: AuthorityFailureReason };
 
 /**
  * Effective capability ceiling = grant or parent snapshot ∩ child catalogue ∩ user permissions ∩

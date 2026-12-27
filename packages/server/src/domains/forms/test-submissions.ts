@@ -156,12 +156,10 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
               values.some((value) => value.includes(term.toLowerCase())),
             );
           })
-          .map(
-            (row): SubmissionListRow => ({
-              ...row,
-              cursorCreatedAt: cursorTimestamp(row.createdAt),
-            }),
-          )
+          .map((row): SubmissionListRow => ({
+            ...row,
+            cursorCreatedAt: cursorTimestamp(row.createdAt),
+          }))
           .filter((row) => {
             if (!page.position) return true;
             const [at, id] = page.position;

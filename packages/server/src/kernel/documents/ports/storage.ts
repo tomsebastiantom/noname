@@ -48,7 +48,8 @@ import type { TenantSettingsStore } from "./tenant-settings-store";
  * why the fat part of the old interface could not be split "by aggregate": see the SRV-CX-02 report.
  */
 export interface DocumentStorage
-  extends ContentTypeRegistry,
+  extends
+    ContentTypeRegistry,
     TenantSettingsStore,
     DocumentRowStore,
     ContentDocumentStore,

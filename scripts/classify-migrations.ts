@@ -60,4 +60,6 @@ if (asJson) {
   );
 }
 
-process.exit((blockDestructive && report.destructive > 0) || (blockUnsafe && report.unsafe > 0) ? 1 : 0);
+process.exit(
+  (blockDestructive && report.destructive > 0) || (blockUnsafe && report.unsafe > 0) ? 1 : 0,
+);

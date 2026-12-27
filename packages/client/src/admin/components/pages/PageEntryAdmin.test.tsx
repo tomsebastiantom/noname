@@ -59,8 +59,7 @@ type PanelLabels = Parameters<typeof PageEntryAdmin>[0]["props"];
 
 const LABELS = (() => {
   const spec = adminRoutesSpec as
-    | { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> }
-    | undefined;
+    { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(
     (element) => element.type === "PageEntryAdmin",
   );

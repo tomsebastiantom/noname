@@ -46,11 +46,14 @@ function signHmac(payload: string): string {
 async function obtainAdminToken(): Promise<string> {
   const clientId = process.env.ZITADEL_CLIENT_ID?.trim();
   if (!clientId || !DEMO_ORG_ID) {
-    throw new Error("ZITADEL_CLIENT_ID and ZITADEL_DEMO_ORG_ID are required to register the app mapping");
+    throw new Error(
+      "ZITADEL_CLIENT_ID and ZITADEL_DEMO_ORG_ID are required to register the app mapping",
+    );
   }
   const email = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
   const password = process.env.ZITADEL_DEMO_ADMIN_PASSWORD?.trim() ?? "NonameAdmin1!";
-  const redirectUri = process.env.ZITADEL_REDIRECT_URI?.trim() ?? "http://localhost:5173/auth/callback";
+  const redirectUri =
+    process.env.ZITADEL_REDIRECT_URI?.trim() ?? "http://localhost:5173/auth/callback";
   const result = await loginWithCredentials({
     orgId: DEMO_ORG_ID,
     email,
@@ -79,7 +82,9 @@ async function registerAppConnection(): Promise<void> {
   const hmac = signHmac(hmacPayload);
   if (hmac) headers["x-auth-hmac"] = hmac;
 
-  const currentResponse = await fetch(`${API_BASE}/api/documents/tenant_settings/default`, { headers });
+  const currentResponse = await fetch(`${API_BASE}/api/documents/tenant_settings/default`, {
+    headers,
+  });
   if (!currentResponse.ok) {
     throw new Error(`Could not read tenant settings (${currentResponse.status})`);
   }
@@ -87,9 +92,10 @@ async function registerAppConnection(): Promise<void> {
     data?: { integrations?: Record<string, unknown> };
   };
   const integrations = currentBody.data?.integrations ?? {};
-  const nango = integrations.nango && typeof integrations.nango === "object"
-    ? (integrations.nango as Record<string, unknown>)
-    : {};
+  const nango =
+    integrations.nango && typeof integrations.nango === "object"
+      ? (integrations.nango as Record<string, unknown>)
+      : {};
   const updateResponse = await fetch(`${API_BASE}/api/documents/tenant_settings/default`, {
     method: "PUT",
     headers,
@@ -103,7 +109,9 @@ async function registerAppConnection(): Promise<void> {
   if (!updateResponse.ok) {
     throw new Error(`Could not register the app connection (${updateResponse.status})`);
   }
-  console.log(`Registered ${STORE_SLUG} → ${PROVIDER} → ${CONNECTION_ID} in Noname tenant settings.`);
+  console.log(
+    `Registered ${STORE_SLUG} → ${PROVIDER} → ${CONNECTION_ID} in Noname tenant settings.`,
+  );
 }
 
 async function main(): Promise<void> {

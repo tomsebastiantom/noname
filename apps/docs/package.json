@@ -9,8 +9,8 @@
     "build": "docusaurus build",
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
-    "lint": "biome lint",
-    "format": "biome format --write"
+    "lint": "bun lint --no-script",
+    "format": "bun fmt --no-script"
   },
   "dependencies": {
     "@docusaurus/core": "^3.8.0",

@@ -55,7 +55,7 @@ One holder at a time. Locks are recorded in `.dsh/run-state.json` with `owner`, 
 | Resource | Key | Default holder | Lane-safe alternative |
 |---|---|---|---|
 | API `:3100`, edge `:8787`, client `:5173`, ZITADEL `:8080`, infra port-forwards | `stack` | coordinator | fake the port in a test; never start a dev server |
-| full suite `npx vitest run` | `full-suite` | coordinator | the lane's own test files only |
+| full suite `bun --no-env-file test` | `full-suite` | coordinator | the lane's own test files only |
 | the one DSH browser | `browser` | coordinator | none — describe the walk, the coordinator performs it |
 | contracts snapshot / `--write` gates | `contracts-writer` | the lane that owns the change, then coordinator | none |
 | drizzle migrations | `migration` | the wave's migration lane | none; journal resolved by coordinator |
@@ -67,7 +67,7 @@ One holder at a time. Locks are recorded in `.dsh/run-state.json` with `owner`, 
 the coordinator may break it, record `{broken: true, reason}` and tell the lane. No lock survives a coordinator
 restart without being re-acquired.
 
-**What a lane may still do in parallel.** Scoped `tsc --noEmit`, its own `vitest run <path>`, `biome check` on its
+**What a lane may still do in parallel.** Scoped `bun check --no-script` in its package, its own `bun --no-env-file test <path>`, `bun run lint` on its
 files, `grep`/`read`. These are read-only, worktree-local and do not touch a port, the browser or the register.
 
 ---
@@ -130,10 +130,10 @@ coordinator and waits for the lock.
 
 **Every merge** gets two things, in this order, after the merge to `main`:
 
-1. **Regression:** `node scripts/verify-ui.mjs` must print **6/6** on the merged SHA. Restart the stack first when
-   the merge touched boot, auth, storage, permissions, contracts or the edge; otherwise record the generation and
-   run against the watching dev stack. The script is the automated regression gate — not the live check and not a
-   fallback.
+1. **Regression:** run the merged proof through the DSH sidebar on the merged SHA. The former
+   `scripts/verify-ui.mjs` gate was removed on 2026-12-14, so do not cite 6/6. Restart the stack first when the
+   merge touched boot, auth, storage, permissions, contracts or the edge; otherwise record the generation and
+   run against the watching dev stack.
 2. **Live walk:** the coordinator drives the **DSH sidebar browser** on the merged build and performs the RFC's
    acceptance for the surface just merged (open, sign in, act, observe), recording URL + action + what was seen +
    screenshot. This is the evidence of record for "what we built works as the RFC says".

@@ -10,8 +10,7 @@ export const KNOWN_EXTENSION_NAMES = ["commerce"] as const;
 export type KnownExtensionName = (typeof KNOWN_EXTENSION_NAMES)[number];
 
 export type ExtensionListResult =
-  | { ok: true; extensions: string[] }
-  | { ok: false; unknown: string[] };
+  { ok: true; extensions: string[] } | { ok: false; unknown: string[] };
 
 /** Validate a requested extension list: known names only, no duplicates, stable order. */
 export function validateExtensionList(input: unknown): ExtensionListResult {

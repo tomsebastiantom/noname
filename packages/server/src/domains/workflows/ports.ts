@@ -565,13 +565,7 @@ export type SubWorkflowHandler = (request: SubWorkflowInput) => Promise<SubWorkf
  * row, not a second agent model: the agent domain owns creation, approvals and execution.
  */
 export type AgentStepChildStatus =
-  | "pending"
-  | "running"
-  | "awaiting_approval"
-  | "completed"
-  | "failed"
-  | "approved"
-  | "rejected";
+  "pending" | "running" | "awaiting_approval" | "completed" | "failed" | "approved" | "rejected";
 
 export interface AgentStepChild {
   /** The real agent task id (also the A1 run id). `null` only for `missing`. */

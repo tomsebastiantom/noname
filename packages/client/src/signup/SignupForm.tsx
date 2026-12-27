@@ -194,8 +194,7 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
         return;
       }
       const code = (failure?.code ?? "SIGNUP_REQUEST_FAILED") as
-        | SignupErrorCode
-        | "SIGNUP_REQUEST_FAILED";
+        SignupErrorCode | "SIGNUP_REQUEST_FAILED";
       setError(errorLabelFor(code, viewsRef.current));
       setPhase("request");
       // Keep the pending token only for refusals that a retry can still overcome (rate limit or a

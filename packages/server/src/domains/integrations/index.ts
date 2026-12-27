@@ -12,11 +12,7 @@ import { createIntegrationsService } from "./service";
 
 export { createNangoAdapter, nangoAdapterFromEnv } from "./adapters/nango";
 export { registerExtensionDispatcher, startExtensionDeliveryWorker } from "./extension-dispatcher";
-export type {
-  IntegrationId,
-  IntegrationsService,
-  OAuthConnectionsPublic,
-} from "./ports";
+export type { IntegrationId, IntegrationsService, OAuthConnectionsPublic } from "./ports";
 export type { ProviderEventReceiptStore, ProviderReceiptClaim } from "./provider-event-receipts";
 export { createProviderEventReceiptStore, providerEventKey } from "./provider-event-receipts";
 export type {

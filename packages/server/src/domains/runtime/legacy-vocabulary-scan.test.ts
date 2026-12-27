@@ -30,7 +30,7 @@ import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = (() => {
   let directory = dirname(fileURLToPath(import.meta.url));
-  while (!existsSync(join(directory, "pnpm-workspace.yaml"))) {
+  while (!existsSync(join(directory, "bun.lock"))) {
     const parent = dirname(directory);
     if (parent === directory) throw new Error("repository root not found");
     directory = parent;
@@ -204,17 +204,21 @@ describe("no retired aggregate/workflow-definition vocabulary survives the renam
     ).toEqual([]);
   });
 
-  it("the repository contains zero retired names outside the named records", {
-    timeout: 120_000,
-  }, () => {
-    const violations = scanRepository();
-    const report = violations
-      .slice(0, 40)
-      .map(
-        (violation) =>
-          `${violation.file}:${violation.line}  ${violation.token}  | ${violation.text}`,
-      )
-      .join("\n");
-    expect(violations, `${violations.length} retired name(s) survive:\n${report}`).toEqual([]);
-  });
+  it(
+    "the repository contains zero retired names outside the named records",
+    {
+      timeout: 120_000,
+    },
+    () => {
+      const violations = scanRepository();
+      const report = violations
+        .slice(0, 40)
+        .map(
+          (violation) =>
+            `${violation.file}:${violation.line}  ${violation.token}  | ${violation.text}`,
+        )
+        .join("\n");
+      expect(violations, `${violations.length} retired name(s) survive:\n${report}`).toEqual([]);
+    },
+  );
 });

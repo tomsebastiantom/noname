@@ -45,16 +45,12 @@ export function AgentLauncher({ props }: ComponentCtx<AgentLauncherLabels>) {
   const manifest = useAdminManifest();
   const authority =
     (useStateValue(ADMIN_STATE.agentLaunch.authority) as
-      | AgentAuthoritySummaryDto
-      | null
-      | undefined) ?? null;
+      AgentAuthoritySummaryDto | null | undefined) ?? null;
   const agent =
     (useStateValue(ADMIN_STATE.agentLaunch.agent) as RegisteredAgent | null | undefined) ?? null;
   const blockCode = useStateValue(ADMIN_STATE.agentLaunch.blockCode) as string | null | undefined;
   const serverReason = useStateValue(ADMIN_STATE.agentLaunch.serverReason) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const reviewsCount =
     (useStateValue(ADMIN_STATE.agentLaunch.reviewsCount) as number | undefined) ?? 0;
   const reviewsAvailable =

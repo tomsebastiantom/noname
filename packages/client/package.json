@@ -5,11 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "node ../../scripts/ensure-sdk.mjs && rspack serve",
-    "build": "node ../../scripts/ensure-sdk.mjs && rspack build --node-env=production && node scripts/copy-oidc.mjs",
-    "typecheck": "node ../../scripts/ensure-sdk.mjs && tsc --noEmit",
-    "lint": "biome lint",
-    "format": "biome format --write"
+    "dev": "bun run --filter @noname/browser-sdk build && rspack serve",
+    "build": "bun run --filter @noname/browser-sdk build && rspack build --node-env=production && bun scripts/copy-oidc.mjs",
+    "typecheck": "bun run --filter @noname/browser-sdk build && bun check --no-script"
   },
   "dependencies": {
     "@automerge/automerge": "^3.4.0",

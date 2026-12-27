@@ -1954,10 +1954,11 @@ export function validate(files) {
       if (missing.length > 0) {
         err(
           "resources",
-          `${workload.file}: ${workload.kind}/${workload.name} container ${name} is missing ${missing.join(", ")}` +
-            (requests.cpu === undefined && workload.key === "api"
+          `${workload.file}: ${workload.kind}/${workload.name} container ${name} is missing ${missing.join(", ")}${
+            requests.cpu === undefined && workload.key === "api"
               ? " (an HPA cannot compute utilization without requests.cpu)"
-              : ""),
+              : ""
+          }`,
         );
       }
     }

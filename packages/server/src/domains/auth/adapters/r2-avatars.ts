@@ -98,8 +98,7 @@ export function createAvatarStorage(
         });
       }
       const body = response.Body as
-        | { transformToByteArray?: () => Promise<Uint8Array> }
-        | undefined;
+        { transformToByteArray?: () => Promise<Uint8Array> } | undefined;
       if (typeof body?.transformToByteArray !== "function") {
         throw new ServiceUnavailableError("Avatar storage returned no object body");
       }

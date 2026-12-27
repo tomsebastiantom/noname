@@ -1147,9 +1147,9 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
     for (const model of models) {
       model.isDefault = Boolean(
         defaultModel &&
-          defaultPath &&
-          modelRefEquals(model.model, defaultModel) &&
-          model.funding.includes(pathFunding(defaultPath)),
+        defaultPath &&
+        modelRefEquals(model.model, defaultModel) &&
+        model.funding.includes(pathFunding(defaultPath)),
       );
     }
     let defaultCredentialId: string | null = null;

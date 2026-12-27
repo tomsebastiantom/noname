@@ -21,12 +21,7 @@ import {
  * manifest is an explicit error state, and an unmatched `/admin/...` path is "not available".
  */
 export type AdminManifestErrorCode =
-  | "unauthorized"
-  | "forbidden"
-  | "http"
-  | "invalid"
-  | "empty"
-  | "stale";
+  "unauthorized" | "forbidden" | "http" | "invalid" | "empty" | "stale";
 
 export class AdminManifestError extends Error {
   readonly code: AdminManifestErrorCode;

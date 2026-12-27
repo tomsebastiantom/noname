@@ -200,20 +200,18 @@ export function createStateMachineRetirementBlastRadius(
       if (index.truncated || index.refused > 0 || index.collisions > 0) return null;
       const entries = index.map.forWorkflowVersion(workflowId, version);
       return Promise.all(
-        entries.map(
-          async (entry): Promise<StateMachineRetirementBlastRadius> => ({
-            stateMachine: entry.stateMachine,
-            typeVersion: entry.typeVersion,
-            documentName: entry.documentName,
-            workflowVersion: entry.workflowVersion,
-            instances: await deps.instances.countPinnedTo(
-              orgId,
-              entry.stateMachine,
-              entry.typeVersion,
-              index.terminalStates.get(`${entry.stateMachine}\u0000${entry.typeVersion}`) ?? [],
-            ),
-          }),
-        ),
+        entries.map(async (entry): Promise<StateMachineRetirementBlastRadius> => ({
+          stateMachine: entry.stateMachine,
+          typeVersion: entry.typeVersion,
+          documentName: entry.documentName,
+          workflowVersion: entry.workflowVersion,
+          instances: await deps.instances.countPinnedTo(
+            orgId,
+            entry.stateMachine,
+            entry.typeVersion,
+            index.terminalStates.get(`${entry.stateMachine}\u0000${entry.typeVersion}`) ?? [],
+          ),
+        })),
       );
     },
   };

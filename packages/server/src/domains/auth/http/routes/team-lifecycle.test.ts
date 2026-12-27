@@ -293,41 +293,39 @@ describe("deactivate / reactivate", () => {
    * typed 409 naming the state, before the provider is called and without an audit row for a change that never
    * happened.
    */
-  it.each([
-    "USER_STATE_INITIAL",
-    "USER_STATE_LOCKED",
-    "USER_STATE_SUSPENDED",
-  ])("answers 409 naming %s for deactivate, without calling ZITADEL or auditing", async (state) => {
-    const { routes, identity, audit } = app([
-      user("admin-1", "admin"),
-      user("e1", "editor", state),
-    ]);
+  it.each(["USER_STATE_INITIAL", "USER_STATE_LOCKED", "USER_STATE_SUSPENDED"])(
+    "answers 409 naming %s for deactivate, without calling ZITADEL or auditing",
+    async (state) => {
+      const { routes, identity, audit } = app([
+        user("admin-1", "admin"),
+        user("e1", "editor", state),
+      ]);
 
-    const { response, body } = await call(routes, "/org-1/users/e1/deactivate");
+      const { response, body } = await call(routes, "/org-1/users/e1/deactivate");
 
-    expect(response.status).toBe(409);
-    expect(String(body.error)).toContain(state);
-    expect(identity.deactivateUser).not.toHaveBeenCalled();
-    expect(audit).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(409);
+      expect(String(body.error)).toContain(state);
+      expect(identity.deactivateUser).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each([
-    "USER_STATE_INITIAL",
-    "USER_STATE_LOCKED",
-    "USER_STATE_SUSPENDED",
-  ])("answers 409 naming %s for reactivate, without calling ZITADEL or auditing", async (state) => {
-    const { routes, identity, audit } = app([
-      user("admin-1", "admin"),
-      user("e1", "editor", state),
-    ]);
+  it.each(["USER_STATE_INITIAL", "USER_STATE_LOCKED", "USER_STATE_SUSPENDED"])(
+    "answers 409 naming %s for reactivate, without calling ZITADEL or auditing",
+    async (state) => {
+      const { routes, identity, audit } = app([
+        user("admin-1", "admin"),
+        user("e1", "editor", state),
+      ]);
 
-    const { response, body } = await call(routes, "/org-1/users/e1/reactivate");
+      const { response, body } = await call(routes, "/org-1/users/e1/reactivate");
 
-    expect(response.status).toBe(409);
-    expect(String(body.error)).toContain(state);
-    expect(identity.reactivateUser).not.toHaveBeenCalled();
-    expect(audit).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(409);
+      expect(String(body.error)).toContain(state);
+      expect(identity.reactivateUser).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns 404 and calls nothing for a user with no staff role", async () => {
     const { routes, identity } = app([user("admin-1", "admin")]);

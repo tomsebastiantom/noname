@@ -61,16 +61,11 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
   const killSwitches =
     (useStateValue(ADMIN_STATE.agentPolicy.killSwitches) as AgentKillSwitch[] | undefined) ?? [];
   const killSwitchesNextCursor = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const killSwitchesCursors = (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesCursors) as
-    | Array<string | null>
-    | undefined) ?? [null];
+    Array<string | null> | undefined) ?? [null];
   const killSwitchesError = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const killSwitchesLoading =
     (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesLoading) as boolean | undefined) ?? false;
   const registry =

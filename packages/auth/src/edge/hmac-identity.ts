@@ -17,8 +17,7 @@ export type HmacIdentity = {
 };
 
 export type HmacVerification =
-  | { ok: true }
-  | { ok: false; reason: "missing" | "malformed" | "stale" | "mismatch" };
+  { ok: true } | { ok: false; reason: "missing" | "malformed" | "stale" | "mismatch" };
 
 /** Canonical signed string. Any signer that does not use this function will be rejected. */
 export function hmacIdentityPayload(identity: HmacIdentity, issuedAtSeconds: number): string {
