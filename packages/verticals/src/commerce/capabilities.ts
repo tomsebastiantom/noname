@@ -834,7 +834,7 @@ const fulfillOrderInput = z.object({
 const refundOrderInput = z.object({
   orderId: z.string().uuid(),
   expectedRevision: z.number().int().min(1),
-  amountMinor: z.number().int().min(0).optional(),
+  amountMinor: z.number().int().min(1).optional(),
   reason: z.string().trim().max(500).optional(),
 });
 /**

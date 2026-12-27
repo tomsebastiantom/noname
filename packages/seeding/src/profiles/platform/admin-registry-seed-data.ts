@@ -203,6 +203,13 @@ const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
       from: "Changed",
     },
   ],
+  admin_orders: [
+    {
+      elementId: "ordersAdmin",
+      prop: "cancelConfirmLabel",
+      from: "Cancel this order? This will not automatically issue a refund.",
+    },
+  ],
 };
 
 const extensionPanels = extensionAdminPanelEntries();

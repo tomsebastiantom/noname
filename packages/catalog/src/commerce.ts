@@ -56,20 +56,45 @@ export const commerceComponentSchemas = {
       noLineItemsLabel: z.string().default("No line items are available."),
       cancelButtonLabel: z.string().default("Cancel order"),
       cancelReasonLabel: z.string().default("Cancellation reason"),
-      cancelConfirmLabel: z.string().default("Cancel this order? This does not issue a refund."),
+      cancelConfirmLabel: z.string().default("Cancel this order?"),
+      cancelConsequenceTemplate: z
+        .string()
+        .default(
+          "This is final: the order becomes {state} and cannot be reopened. Cancelling does not issue a refund.",
+        ),
+      cancelDialogConfirmLabel: z.string().default("Yes, cancel order"),
       cancellingLabel: z.string().default("Cancelling…"),
       fulfillButtonLabel: z.string().default("Mark fulfilled"),
       fulfillmentReferenceLabel: z.string().default("Fulfillment reference"),
       carrierLabel: z.string().default("Carrier"),
       trackingNumberLabel: z.string().default("Tracking number"),
       fulfillConfirmLabel: z.string().default("Mark this order as fulfilled?"),
+      fulfillConsequenceTemplate: z
+        .string()
+        .default("This is final: the order becomes {state} and cannot be changed afterwards."),
+      fulfillDialogConfirmLabel: z.string().default("Yes, mark fulfilled"),
       fulfillingLabel: z.string().default("Saving fulfillment…"),
       refundButtonLabel: z.string().default("Request refund"),
       refundConfirmLabel: z.string().default("Request a refund for this order?"),
-      refundReasonLabel: z.string().default("Refund reason"),
+      refundDialogConfirmLabel: z.string().default("Yes, request refund"),
+      refundConsequenceTemplate: z
+        .string()
+        .default(
+          "The refund request is sent to the payment provider. The order enters {state} until the provider reports the outcome: it becomes {refundedState}, or it returns to {paidState} if the provider declines. The request cannot be cancelled from this screen.",
+        ),
+      refundReasonLabel: z.string().default("Refund reason (optional)"),
       refundAmountLabel: z.string().default("Refund amount (minor units)"),
+      refundAmountInvalidLabel: z
+        .string()
+        .default(
+          "Enter a positive whole number of minor units, or leave the amount blank to refund the full order amount.",
+        ),
+      refundAmountSummaryLabel: z.string().default("Amount to refund"),
+      refundFullAmountLabel: z.string().default("Full order amount (default)"),
+      refundPendingStatusLabel: z.string().default("Refund pending"),
+      refundedStatusLabel: z.string().default("Refunded"),
       refundingLabel: z.string().default("Submitting refund…"),
-      refundFormCloseLabel: z.string().default("Close"),
+      consequenceResultLabel: z.string().default("Resulting status"),
       actionSuccessLabel: z.string().default("Order updated."),
       reasonRequiredLabel: z
         .string()
@@ -339,7 +364,7 @@ export const commerceActionSchemas = {
     params: z.object({
       orderId: z.string().min(1),
       expectedRevision: z.number().int().min(0),
-      amountMinor: z.number().int().min(0).optional(),
+      amountMinor: z.number().int().min(1).optional(),
       reason: z.string().optional(),
     }),
     description: "Refund a paid order at the expected revision",

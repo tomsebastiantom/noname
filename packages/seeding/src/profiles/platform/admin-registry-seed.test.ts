@@ -878,6 +878,40 @@ describe("admin registry seed", () => {
     expect(props?.accessDocumentsLabel).toBe("Documents");
   });
 
+  it("migrates the stored admin_orders cancellation title to the new question", () => {
+    const seed = ADMIN_PANEL_SEEDS.find((entry) => entry.key === "admin_orders");
+    const seedSpec = seed?.spec as
+      | {
+          root: string;
+          elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+        }
+      | undefined;
+    if (!seed || !seedSpec || !seed.labelMigrations) {
+      throw new Error("admin_orders seed has no label migrations");
+    }
+    const orders = seedSpec.elements.ordersAdmin;
+    if (!orders) throw new Error("admin_orders seed has no ordersAdmin element");
+    const oldSpec = {
+      ...seedSpec,
+      elements: {
+        ...seedSpec.elements,
+        ordersAdmin: {
+          ...orders,
+          props: {
+            ...orders.props,
+            cancelConfirmLabel: "Cancel this order? This will not automatically issue a refund.",
+          },
+        },
+      },
+    };
+    const migrated = mergeMissingPanelStringProps(oldSpec, seedSpec, seed.labelMigrations);
+    expect(migrated.changed).toBe(true);
+    const props = (
+      migrated.spec.elements.ordersAdmin as { props?: Record<string, unknown> } | undefined
+    )?.props;
+    expect(props?.cancelConfirmLabel).toBe("Cancel this order?");
+  });
+
   it("reports a seeded panel with an unpublished draft and migrates after that draft is published", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });

@@ -1,4 +1,14 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import type { ComponentCtx } from "../types";
 import { commerceActions } from "./actions";
 import { commerceComponentSchemas } from "./catalog-schemas";
@@ -21,6 +31,20 @@ type SearchDraft = {
   createdAfter: string;
   createdBefore: string;
 };
+
+type OrderAction = "cancel" | "fulfill" | "refund";
+
+type RefundAmountDraft =
+  { kind: "empty" } | { kind: "valid"; amountMinor: number } | { kind: "invalid" };
+
+function parseRefundAmountDraft(value: string): RefundAmountDraft {
+  const raw = value.trim();
+  if (!raw) return { kind: "empty" };
+  if (!/^\d+$/.test(raw)) return { kind: "invalid" };
+  const amountMinor = Number(raw);
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { kind: "invalid" };
+  return { kind: "valid", amountMinor };
+}
 
 const emptySearch: SearchDraft = {
   search: "",
@@ -48,15 +72,16 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
   const [error, setError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
-  const [cancelFormOpen, setCancelFormOpen] = useState(false);
-  const [fulfillFormOpen, setFulfillFormOpen] = useState(false);
-  const [refundFormOpen, setRefundFormOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<OrderAction | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [fulfillmentReference, setFulfillmentReference] = useState("");
   const [carrier, setCarrier] = useState("");
   const [trackingNumber, setTrackingNumber] = useState("");
   const [refundReason, setRefundReason] = useState("");
-  const [refundAmountMinor, setRefundAmountMinor] = useState<number | undefined>(undefined);
+  const [refundAmountDraft, setRefundAmountDraft] = useState("");
+  const dismissRef = useRef<HTMLButtonElement>(null);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const activeCursor = cursorStack[pageIndex];
 
@@ -89,11 +114,11 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     void loadOrders();
   }, [loadOrders]);
 
-  async function handleActionError(cause: unknown, orderId: string) {
+  async function handleActionError(cause: unknown, orderId: string): Promise<string> {
     const message = errorMessage(cause, props.forbiddenLabel);
     if (!isCommerceOrdersConflictError(cause)) {
       setDetailError(message);
-      return;
+      return message;
     }
 
     setDetailLoading(true);
@@ -105,7 +130,9 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       setDetailLoading(false);
     }
     await loadOrders();
-    setDetailError(`${props.staleRevisionLabel} ${message}`);
+    const staleMessage = `${props.staleRevisionLabel} ${message}`;
+    setDetailError(staleMessage);
+    return staleMessage;
   }
 
   async function selectOrder(row: CommerceOrderSummary) {
@@ -113,7 +140,9 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     setDetailLoading(true);
     setDetailError(null);
     setActionSuccess(null);
-    closeActionForms();
+    setPendingAction(null);
+    setActionError(null);
+    resetActionDrafts();
     try {
       const order = await commerceActions.loadOrderDetail({ orderId: row.id });
       setSelected(order);
@@ -153,12 +182,12 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     if (!selected || actionLoading) return;
     const reason = cancelReason.trim();
     if (reason.length < 3) {
-      setDetailError(props.reasonRequiredLabel);
+      setActionError(props.reasonRequiredLabel);
       return;
     }
-    if (!window.confirm(props.cancelConfirmLabel)) return;
 
     setActionLoading(true);
+    setActionError(null);
     setDetailError(null);
     setActionSuccess(null);
     try {
@@ -169,8 +198,8 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       });
       setSelected({ ...selected, ...updated });
       setRows((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-      setCancelReason("");
-      setCancelFormOpen(false);
+      resetActionDrafts();
+      setPendingAction(null);
       try {
         setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
       } catch (detailCause) {
@@ -179,7 +208,13 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       await loadOrders();
       setActionSuccess(props.actionSuccessLabel);
     } catch (cause) {
-      await handleActionError(cause, selected.id);
+      const message = await handleActionError(cause, selected.id);
+      if (isCommerceOrdersConflictError(cause)) {
+        setPendingAction(null);
+        resetActionDrafts();
+      } else {
+        setActionError(message);
+      }
     } finally {
       setActionLoading(false);
     }
@@ -188,9 +223,9 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
   async function submitFulfillment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || actionLoading) return;
-    if (!window.confirm(props.fulfillConfirmLabel)) return;
 
     setActionLoading(true);
+    setActionError(null);
     setDetailError(null);
     setActionSuccess(null);
     try {
@@ -203,10 +238,8 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       });
       setSelected({ ...selected, ...updated });
       setRows((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-      setFulfillmentReference("");
-      setCarrier("");
-      setTrackingNumber("");
-      setFulfillFormOpen(false);
+      resetActionDrafts();
+      setPendingAction(null);
       try {
         setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
       } catch (detailCause) {
@@ -215,7 +248,13 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       await loadOrders();
       setActionSuccess(props.actionSuccessLabel);
     } catch (cause) {
-      await handleActionError(cause, selected.id);
+      const message = await handleActionError(cause, selected.id);
+      if (isCommerceOrdersConflictError(cause)) {
+        setPendingAction(null);
+        resetActionDrafts();
+      } else {
+        setActionError(message);
+      }
     } finally {
       setActionLoading(false);
     }
@@ -224,23 +263,27 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
   async function submitRefund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || actionLoading) return;
-    if (!window.confirm(props.refundConfirmLabel ?? "Refund this order?")) return;
+    const parsedAmount = parseRefundAmountDraft(refundAmountDraft);
+    if (parsedAmount.kind === "invalid") {
+      setActionError(props.refundAmountInvalidLabel);
+      return;
+    }
 
     setActionLoading(true);
+    setActionError(null);
     setDetailError(null);
     setActionSuccess(null);
     try {
       const updated = await commerceActions.refundOrder({
         orderId: selected.id,
         expectedRevision: selected.revision,
-        amountMinor: refundAmountMinor,
+        amountMinor: parsedAmount.kind === "valid" ? parsedAmount.amountMinor : undefined,
         reason: refundReason.trim() || undefined,
       });
       setSelected({ ...selected, ...updated });
       setRows((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-      setRefundReason("");
-      setRefundAmountMinor(undefined);
-      setRefundFormOpen(false);
+      resetActionDrafts();
+      setPendingAction(null);
       try {
         setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
       } catch (detailCause) {
@@ -249,17 +292,39 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       await loadOrders();
       setActionSuccess(props.actionSuccessLabel);
     } catch (cause) {
-      await handleActionError(cause, selected.id);
+      const message = await handleActionError(cause, selected.id);
+      if (isCommerceOrdersConflictError(cause)) {
+        setPendingAction(null);
+        resetActionDrafts();
+      } else {
+        setActionError(message);
+      }
     } finally {
       setActionLoading(false);
     }
   }
 
-  function closeActionForms() {
-    setCancelFormOpen(false);
-    setFulfillFormOpen(false);
-    setRefundFormOpen(false);
+  function closeActionDialog() {
+    if (actionLoading) return;
+    setPendingAction(null);
+    setActionError(null);
     setDetailError(null);
+    resetActionDrafts();
+  }
+
+  function resetActionDrafts() {
+    setCancelReason("");
+    setFulfillmentReference("");
+    setCarrier("");
+    setTrackingNumber("");
+    setRefundReason("");
+    setRefundAmountDraft("");
+  }
+
+  function openAction(action: OrderAction) {
+    setDetailError(null);
+    setActionError(null);
+    setPendingAction(action);
   }
 
   const canCancel =
@@ -268,6 +333,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() !== "fulfilled";
   const canRefund =
     selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() === "fulfilled";
+  const parsedRefundAmount = parseRefundAmountDraft(refundAmountDraft);
 
   return (
     <div className="space-y-6">
@@ -502,154 +568,46 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
             </div>
           )}
           <div className="mt-6 flex flex-wrap gap-2">
-            {canCancel && !cancelFormOpen && !fulfillFormOpen ? (
+            {canCancel ? (
               <button
                 type="button"
                 className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive disabled:opacity-50"
                 disabled={actionLoading}
-                onClick={() => {
-                  setDetailError(null);
-                  setCancelFormOpen(true);
+                onClick={(event) => {
+                  actionTriggerRef.current = event.currentTarget;
+                  openAction("cancel");
                 }}
               >
                 {props.cancelButtonLabel}
               </button>
             ) : null}
-            {canFulfill && !cancelFormOpen && !fulfillFormOpen ? (
+            {canFulfill ? (
               <button
                 type="button"
                 className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
                 disabled={actionLoading}
-                onClick={() => {
-                  setDetailError(null);
-                  setFulfillFormOpen(true);
+                onClick={(event) => {
+                  actionTriggerRef.current = event.currentTarget;
+                  openAction("fulfill");
                 }}
               >
                 {props.fulfillButtonLabel}
               </button>
             ) : null}
-            {canRefund && !cancelFormOpen && !fulfillFormOpen && !refundFormOpen ? (
+            {canRefund ? (
               <button
                 type="button"
                 className="rounded-md border border-emerald-600 px-3 py-2 text-sm text-emerald-600 disabled:opacity-50"
                 disabled={actionLoading}
-                onClick={() => {
-                  setDetailError(null);
-                  setRefundFormOpen(true);
+                onClick={(event) => {
+                  actionTriggerRef.current = event.currentTarget;
+                  openAction("refund");
                 }}
               >
-                {props.refundButtonLabel ?? "Refund"}
+                {props.refundButtonLabel}
               </button>
             ) : null}
           </div>
-          {cancelFormOpen ? (
-            <form className="mt-4 grid max-w-xl gap-3" onSubmit={submitCancellation}>
-              <label className="grid gap-1 text-sm">
-                <span>{props.cancelReasonLabel}</span>
-                <textarea
-                  className="min-h-24 rounded-md border bg-background px-3 py-2"
-                  maxLength={500}
-                  minLength={3}
-                  required
-                  value={cancelReason}
-                  onChange={(event) => setCancelReason(event.target.value)}
-                />
-              </label>
-              <div className="flex gap-2">
-                <button
-                  className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive disabled:opacity-50"
-                  type="submit"
-                  disabled={actionLoading}
-                >
-                  {actionLoading ? props.cancellingLabel : props.cancelButtonLabel}
-                </button>
-                <button
-                  className="rounded-md border px-3 py-2 text-sm"
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={closeActionForms}
-                >
-                  {props.cancelFormCloseLabel}
-                </button>
-              </div>
-            </form>
-          ) : null}
-          {fulfillFormOpen ? (
-            <form className="mt-4 grid max-w-xl gap-3 sm:grid-cols-2" onSubmit={submitFulfillment}>
-              <TextField
-                label={props.fulfillmentReferenceLabel}
-                value={fulfillmentReference}
-                onChange={setFulfillmentReference}
-              />
-              <TextField label={props.carrierLabel} value={carrier} onChange={setCarrier} />
-              <TextField
-                label={props.trackingNumberLabel}
-                value={trackingNumber}
-                onChange={setTrackingNumber}
-              />
-              <div className="flex items-end gap-2">
-                <button
-                  className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
-                  type="submit"
-                  disabled={actionLoading}
-                >
-                  {actionLoading ? props.fulfillingLabel : props.fulfillButtonLabel}
-                </button>
-                <button
-                  className="rounded-md border px-3 py-2 text-sm"
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={closeActionForms}
-                >
-                  {props.cancelFormCloseLabel}
-                </button>
-              </div>
-            </form>
-          ) : null}
-          {refundFormOpen ? (
-            <form className="mt-4 grid max-w-xl gap-3" onSubmit={submitRefund}>
-              <label className="grid gap-1 text-sm">
-                <span>{props.refundReasonLabel}</span>
-                <textarea
-                  className="min-h-16 rounded-md border bg-background px-3 py-2"
-                  maxLength={500}
-                  required
-                  value={refundReason}
-                  onChange={(event) => setRefundReason(event.target.value)}
-                />
-              </label>
-              <label className="grid gap-1 text-sm">
-                <span>{props.refundAmountLabel}</span>
-                <input
-                  className="rounded-md border bg-background px-3 py-2"
-                  type="number"
-                  min={0}
-                  step={1}
-                  value={refundAmountMinor || ""}
-                  onChange={(event) =>
-                    setRefundAmountMinor(Number(event.target.value) || undefined)
-                  }
-                />
-              </label>
-              <div className="flex gap-2">
-                <button
-                  className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
-                  type="submit"
-                  disabled={actionLoading}
-                >
-                  {actionLoading ? props.refundingLabel : props.refundButtonLabel}
-                </button>
-                <button
-                  className="rounded-md border px-3 py-2 text-sm"
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={closeActionForms}
-                >
-                  {props.cancelFormCloseLabel}
-                </button>
-              </div>
-            </form>
-          ) : null}
           <h3 className="mt-6 text-sm font-medium">{props.evidenceRecordsLabel}</h3>
           <pre className="mt-2 overflow-auto rounded-md bg-muted p-3 text-xs">
             {JSON.stringify(
@@ -668,6 +626,220 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
           )}
         </section>
       ) : null}
+      {selected && pendingAction === "cancel" ? (
+        <OrderDialog
+          title={props.cancelConfirmLabel}
+          onClose={closeActionDialog}
+          busy={actionLoading}
+          dismissRef={dismissRef}
+          returnFocusRef={actionTriggerRef}
+        >
+          <form className="grid gap-4" noValidate onSubmit={submitCancellation}>
+            <OrderActionFacts
+              props={props}
+              order={selected}
+              resultStateLabel={props.cancelledStatusLabel}
+              consequence={filled(props.cancelConsequenceTemplate, {
+                state: props.cancelledStatusLabel,
+              })}
+            />
+            <label className="grid gap-1 text-sm">
+              <span>{props.cancelReasonLabel}</span>
+              <textarea
+                className="min-h-24 rounded-md border bg-background px-3 py-2"
+                maxLength={500}
+                minLength={3}
+                required
+                disabled={actionLoading}
+                value={cancelReason}
+                onChange={(event) => {
+                  setCancelReason(event.target.value);
+                  setActionError(null);
+                }}
+              />
+            </label>
+            {actionError ? (
+              <p role="alert" className="rounded-md border border-destructive p-3 text-sm">
+                {actionError}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                ref={dismissRef}
+                type="button"
+                className="rounded-md border px-3 py-2 text-sm"
+                disabled={actionLoading}
+                onClick={closeActionDialog}
+              >
+                {props.cancelFormCloseLabel}
+              </button>
+              <button
+                className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive disabled:opacity-50"
+                type="submit"
+                disabled={actionLoading}
+              >
+                {actionLoading ? props.cancellingLabel : props.cancelDialogConfirmLabel}
+              </button>
+            </div>
+          </form>
+        </OrderDialog>
+      ) : null}
+      {selected && pendingAction === "fulfill" ? (
+        <OrderDialog
+          title={props.fulfillConfirmLabel}
+          onClose={closeActionDialog}
+          busy={actionLoading}
+          dismissRef={dismissRef}
+          returnFocusRef={actionTriggerRef}
+        >
+          <form className="grid gap-4" onSubmit={submitFulfillment}>
+            <OrderActionFacts
+              props={props}
+              order={selected}
+              resultStateLabel={props.fulfilledStatusLabel}
+              consequence={filled(props.fulfillConsequenceTemplate, {
+                state: props.fulfilledStatusLabel,
+              })}
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField
+                label={props.fulfillmentReferenceLabel}
+                value={fulfillmentReference}
+                onChange={setFulfillmentReference}
+                disabled={actionLoading}
+              />
+              <TextField
+                label={props.carrierLabel}
+                value={carrier}
+                onChange={setCarrier}
+                disabled={actionLoading}
+              />
+              <TextField
+                label={props.trackingNumberLabel}
+                value={trackingNumber}
+                onChange={setTrackingNumber}
+                disabled={actionLoading}
+              />
+            </div>
+            {actionError ? (
+              <p role="alert" className="rounded-md border border-destructive p-3 text-sm">
+                {actionError}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                ref={dismissRef}
+                type="button"
+                className="rounded-md border px-3 py-2 text-sm"
+                disabled={actionLoading}
+                onClick={closeActionDialog}
+              >
+                {props.cancelFormCloseLabel}
+              </button>
+              <button
+                className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
+                type="submit"
+                disabled={actionLoading}
+              >
+                {actionLoading ? props.fulfillingLabel : props.fulfillDialogConfirmLabel}
+              </button>
+            </div>
+          </form>
+        </OrderDialog>
+      ) : null}
+      {selected && pendingAction === "refund" ? (
+        <OrderDialog
+          title={props.refundConfirmLabel}
+          onClose={closeActionDialog}
+          busy={actionLoading}
+          dismissRef={dismissRef}
+          returnFocusRef={actionTriggerRef}
+        >
+          <form className="grid gap-4" onSubmit={submitRefund}>
+            <OrderActionFacts
+              props={props}
+              order={selected}
+              resultStateLabel={props.refundPendingStatusLabel}
+              consequence={filled(props.refundConsequenceTemplate, {
+                state: props.refundPendingStatusLabel,
+                refundedState: props.refundedStatusLabel,
+                paidState: props.paidStatusLabel,
+              })}
+              refundAmount={{
+                label: props.refundAmountSummaryLabel,
+                value:
+                  parsedRefundAmount.kind === "valid"
+                    ? formatMinorAmount(
+                        parsedRefundAmount.amountMinor,
+                        selected.currency,
+                        selected.minorUnitExponent,
+                      )
+                    : parsedRefundAmount.kind === "empty"
+                      ? formatOrderAmount(selected)
+                      : "—",
+                note:
+                  parsedRefundAmount.kind === "empty"
+                    ? props.refundFullAmountLabel
+                    : parsedRefundAmount.kind === "invalid"
+                      ? props.refundAmountInvalidLabel
+                      : null,
+              }}
+            />
+            <label className="grid gap-1 text-sm">
+              <span>{props.refundReasonLabel}</span>
+              <textarea
+                className="min-h-16 rounded-md border bg-background px-3 py-2"
+                maxLength={500}
+                disabled={actionLoading}
+                value={refundReason}
+                onChange={(event) => {
+                  setRefundReason(event.target.value);
+                  setActionError(null);
+                }}
+              />
+            </label>
+            <label className="grid gap-1 text-sm">
+              <span>{props.refundAmountLabel}</span>
+              <input
+                className="rounded-md border bg-background px-3 py-2"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={actionLoading}
+                value={refundAmountDraft}
+                onChange={(event) => {
+                  setRefundAmountDraft(event.target.value);
+                  setActionError(null);
+                }}
+              />
+            </label>
+            {actionError ? (
+              <p role="alert" className="rounded-md border border-destructive p-3 text-sm">
+                {actionError}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                ref={dismissRef}
+                type="button"
+                className="rounded-md border px-3 py-2 text-sm"
+                disabled={actionLoading}
+                onClick={closeActionDialog}
+              >
+                {props.cancelFormCloseLabel}
+              </button>
+              <button
+                className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
+                type="submit"
+                disabled={actionLoading}
+              >
+                {actionLoading ? props.refundingLabel : props.refundDialogConfirmLabel}
+              </button>
+            </div>
+          </form>
+        </OrderDialog>
+      ) : null}
     </div>
   );
 }
@@ -681,14 +853,193 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
+function filled(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+function OrderDialog({
+  title,
+  onClose,
+  busy,
+  dismissRef,
+  returnFocusRef,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  busy: boolean;
+  dismissRef: { current: HTMLButtonElement | null };
+  returnFocusRef: { current: HTMLElement | null };
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previous = returnFocusRef.current ?? (document.activeElement as HTMLElement | null);
+    const background = [...document.body.children].filter(
+      (child): child is HTMLElement => child !== dialog && child instanceof HTMLElement,
+    );
+    const restore = background.map((element) => ({
+      element,
+      inert: element.hasAttribute("inert"),
+      ariaHidden: element.getAttribute("aria-hidden"),
+    }));
+    for (const { element } of restore) {
+      element.setAttribute("inert", "");
+      element.setAttribute("aria-hidden", "true");
+    }
+    (dismissRef.current ?? dialog).focus();
+    return () => {
+      for (const { element, inert, ariaHidden } of restore) {
+        if (inert) element.setAttribute("inert", "");
+        else element.removeAttribute("inert");
+        if (ariaHidden === null) element.removeAttribute("aria-hidden");
+        else element.setAttribute("aria-hidden", ariaHidden);
+      }
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [dismissRef, returnFocusRef]);
+
+  function focusable(): HTMLElement[] {
+    const dialog = dialogRef.current;
+    if (!dialog) return [];
+    return [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((element) => !element.hasAttribute("disabled"));
+  }
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      if (busy) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const elements = focusable();
+    if (elements.length === 0) return;
+    const first = elements[0] as HTMLElement;
+    const last = elements[elements.length - 1] as HTMLElement;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === dialogRef.current)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (!dialogRef.current?.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={dialogRef}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    >
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-lg border border-border bg-background p-4 text-sm text-foreground shadow-lg">
+        <h2 id={titleId} className="text-base font-semibold">
+          {title}
+        </h2>
+        <div className="mt-3">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function OrderActionFacts({
+  props,
+  order,
+  resultStateLabel,
+  consequence,
+  refundAmount,
+}: {
+  props: OrdersAdminProps;
+  order: CommerceOrder;
+  resultStateLabel: string;
+  consequence: string;
+  refundAmount?: { label: string; value: string; note: string | null };
+}) {
+  return (
+    <div className="grid gap-3">
+      <dl className="grid gap-2 sm:grid-cols-2">
+        <Detail label={props.orderRefLabel} value={order.orderRef || order.id} />
+        <Detail label={props.amountColumnHeader} value={formatOrderAmount(order)} />
+        <Detail label={props.currencyColumnHeader} value={order.currency.toUpperCase()} />
+        <Detail label={props.consequenceResultLabel} value={resultStateLabel} />
+        {refundAmount ? <Detail label={refundAmount.label} value={refundAmount.value} /> : null}
+      </dl>
+      {refundAmount?.note ? (
+        <p className="text-xs text-muted-foreground">{refundAmount.note}</p>
+      ) : null}
+      <div>
+        <h3 className="text-sm font-medium">{props.lineItemsTitle}</h3>
+        {order.lineItems.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">{props.noLineItemsLabel}</p>
+        ) : (
+          <div className="mt-2 overflow-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-2">{props.itemLabel}</th>
+                  <th className="p-2">{props.quantityLabel}</th>
+                  <th className="p-2">{props.lineTotalLabel}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.lineItems.map((item) => (
+                  <tr className="border-b" key={`${order.id}-dialog-line-${lineItemKey(item)}`}>
+                    <td className="p-2">
+                      {lineItemValue(item, ["title", "name", "productName", "productId"]) ||
+                        props.itemLabel}
+                    </td>
+                    <td className="p-2">{lineItemValue(item, ["quantity"]) || "—"}</td>
+                    <td className="p-2">
+                      {formatLineAmount(
+                        item,
+                        ["lineAmountMinor", "lineTotalMinor", "totalMinor", "amountMinor"],
+                        order,
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <p className="rounded-md border border-destructive p-3 text-sm text-destructive">
+        {consequence}
+      </p>
+    </div>
+  );
+}
+
 function TextField({
   label,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="grid gap-1 text-sm">
@@ -697,6 +1048,7 @@ function TextField({
         className="rounded-md border bg-background px-3 py-2"
         value={value}
         maxLength={200}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       />
     </label>
@@ -714,6 +1066,10 @@ function displayStatus(value: string | null | undefined, props: OrdersAdminProps
       return props.fulfilledStatusLabel;
     case "unfulfilled":
       return props.unfulfilledStatusLabel;
+    case "refund_pending":
+      return props.refundPendingStatusLabel;
+    case "refunded":
+      return props.refundedStatusLabel;
     default:
       return "—";
   }
