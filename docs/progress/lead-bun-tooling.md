@@ -41,8 +41,8 @@
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| full verify (before restoring build-config test) | `bun run verify` | 0 | 238.28s; 9143 pass / 159 skip / 0 fail; 9302 tests / 1234 files; lint 0 errors / 72 warnings; format all 3134 files |
-| restored client build guard | `bun --no-env-file test packages/client/build-config.test.ts` | 0 | 3 pass / 0 fail |
+| full verify (committed tree) | `bun run verify` | 0 | 197.41s; 9146 pass / 159 skip / 0 fail; 9305 tests / 1235 files; lint 0 errors / 72 warnings; format all 3135 files |
+| restored client build guard | `bun --no-env-file test packages/client/build-config.test.ts` | 0 | 3 pass / 0 fail (also included in full verify) |
 | root scripts typecheck | `bun run check` | 0 | 301 files |
 
 ## Next

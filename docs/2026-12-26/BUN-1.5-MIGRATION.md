@@ -16,10 +16,10 @@ bun run verify
   && bun run typecheck
 ```
 
-It exited **0** in **238.28 s**: contracts passed, lint reported **0 errors / 72 warnings**, all **3134**
-files were formatted, tests reported **9143 pass / 159 skip / 0 fail** across **1234 files (9302 tests)**,
+It exited **0** in **197.41 s**: contracts passed, lint reported **0 errors / 72 warnings**, all **3135**
+files were formatted, tests reported **9146 pass / 159 skip / 0 fail** across **1235 files (9305 tests)**,
 and the workspace typecheck passed. A previously deleted client build guard
-(`packages/client/build-config.test.ts`) was restored and its 3 tests pass under Bun.
+(`packages/client/build-config.test.ts`) was restored and its 3 tests are included in the full run.
 
 ## Key decisions
 
