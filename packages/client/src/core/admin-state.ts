@@ -354,6 +354,8 @@ export const ADMIN_STATE = {
     error: "/admin/platform-llm/error",
     notice: "/admin/platform-llm/notice",
     testResult: "/admin/platform-llm/testResult",
+    /** Last read-only draft-key provider setup preview (Add provider / Add key wizards; never the key). */
+    setupPreview: "/admin/platform-llm/setupPreview",
     /** The selected org's override, effective preview and usage (all loaded together by `loadPlatformOrgLlm`). */
     org: "/admin/platform-llm/org",
     orgLoading: "/admin/platform-llm/orgLoading",

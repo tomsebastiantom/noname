@@ -215,6 +215,34 @@ describe("LLM admin specs", () => {
       "overrideStateExpiredLabel",
       "overrideStateTrialExpiredLabel",
       "modelFilterAllProvidersLabel",
+      "providerAddProviderLabel",
+      "providerAddKeyLabel",
+      "providerAddModelLabel",
+      "providerSetupStepOfTemplate",
+      "providerSetupStepProviderLabel",
+      "providerSetupStepKeyLabel",
+      "providerSetupStepModelsLabel",
+      "providerSetupStepDefaultsLabel",
+      "providerSetupNextLabel",
+      "providerSetupBackLabel",
+      "providerSetupCancelLabel",
+      "providerSetupTestLabel",
+      "providerSetupTestingLabel",
+      "providerSetupSaveLabel",
+      "providerSetupSaveKeyLabel",
+      "providerSetupSavingLabel",
+      "providerSetupDraftKeyHelper",
+      "providerSetupModelsHelper",
+      "providerSetupAddKeyModelsHelper",
+      "providerSetupModelsEmptyLabel",
+      "providerSetupDefaultsHelper",
+      "providerSetupAddKeyDefaultsHelper",
+      "providerSetupSelectAllLabel",
+      "providerSetupPreviewRequiredLabel",
+      "providerSetupProviderNameRequiredLabel",
+      "providerSetupKeyLabelRequiredLabel",
+      "providerSetupModelsRequiredLabel",
+      "providerSetupDefaultOutsideAllowlistLabel",
     ]) {
       const missing = { ...platformProps };
       delete missing[prop];
@@ -350,7 +378,8 @@ describe("LLM admin specs", () => {
       }
     }
     const platformWrites = [
-      "createPlatformLlmProvider",
+      "previewPlatformLlmProviderSetup",
+      "createPlatformLlmProviderSetup",
       "updatePlatformLlmProvider",
       "setPlatformLlmProviderStatus",
       "createPlatformLlmCredential",
@@ -371,6 +400,56 @@ describe("LLM admin specs", () => {
     for (const name of platformWrites) {
       expect(ACTION_PERMISSIONS[name], name).toEqual({ all: [PERMISSIONS.PLATFORM_LLM_MANAGE] });
     }
+    // The guided setup actions validate their L116 bodies and the old provider-only create action is gone.
+    expect(adminActionSchemas).not.toHaveProperty("createPlatformLlmProvider");
+    expect(
+      adminActionSchemas.previewPlatformLlmProviderSetup.params.safeParse({
+        providerId: "prov-plat",
+        apiKey: "sk-draft-12345",
+      }).success,
+    ).toBe(true);
+    expect(
+      adminActionSchemas.previewPlatformLlmProviderSetup.params.safeParse({
+        provider: {
+          name: "OpenAI",
+          kind: "openai_compatible",
+          baseUrl: "https://api.openai.com/v1",
+        },
+        apiKey: "sk-draft-12345",
+      }).success,
+    ).toBe(true);
+    expect(
+      adminActionSchemas.previewPlatformLlmProviderSetup.params.safeParse({
+        providerId: "prov-plat",
+        apiKey: "short",
+      }).success,
+    ).toBe(false);
+    expect(
+      adminActionSchemas.createPlatformLlmProviderSetup.params.safeParse({
+        provider: { name: "OpenAI Two", kind: "openai_compatible" },
+        credential: {
+          label: "Primary key",
+          apiKey: "sk-new-platform-123456",
+          trial: false,
+          defaultModel: { modelId: "gpt-a" },
+          modelAllowlist: [{ modelId: "gpt-a" }],
+        },
+        models: [{ modelId: "gpt-a", displayName: "GPT A" }],
+      }).success,
+    ).toBe(true);
+    expect(
+      adminActionSchemas.createPlatformLlmProviderSetup.params.safeParse({
+        provider: { name: "OpenAI Two", kind: "openai_compatible" },
+        credential: {
+          label: "Primary key",
+          apiKey: "sk-new-platform-123456",
+          trial: false,
+          defaultModel: null,
+          modelAllowlist: null,
+        },
+        models: [],
+      }).success,
+    ).toBe(false);
   });
 
   it("keeps the tenant console rule coherent with its route and the L2 write split", () => {

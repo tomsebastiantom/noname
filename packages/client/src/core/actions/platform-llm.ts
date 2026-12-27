@@ -9,7 +9,8 @@ import type {
   LlmPlatformOrgPolicyInput,
   LlmPlatformPolicyDto,
   LlmPlatformPolicyInput,
-  LlmProviderCreateInput,
+  LlmPlatformProviderSetupInput,
+  LlmPlatformProviderSetupPreviewInput,
   LlmProviderDto,
   LlmProviderUpdateInput,
   LlmUsageRowDto,
@@ -19,7 +20,7 @@ import type {
 import {
   addPlatformLlmModel,
   createPlatformLlmCredential,
-  createPlatformLlmProvider,
+  createPlatformLlmProviderSetup,
   deletePlatformOrgPolicy,
   fetchPlatformLlmCredentialModelRefresh,
   fetchPlatformLlmCredentials,
@@ -30,6 +31,7 @@ import {
   fetchPlatformOrgEffectivePolicy,
   fetchPlatformOrgPolicy,
   fetchSelectableLlmOrgs,
+  previewPlatformLlmProviderSetup,
   refreshPlatformLlmCredentialModels,
   revokePlatformLlmCredential,
   rotatePlatformLlmCredential,
@@ -68,7 +70,7 @@ import type { CatalogActionHandler, CatalogSetState } from "./types";
  */
 
 export type PlatformLlmNotice =
-  | { kind: "providerCreated" }
+  | { kind: "providerSetupCreated" }
   | { kind: "providerUpdated" }
   | { kind: "providerStatusUpdated" }
   | { kind: "credentialCreated" }
@@ -124,6 +126,20 @@ export type PlatformLlmTestResultView = {
   latencyMs: number | null;
   modelCount: number;
   error: string | null;
+  loadedAt: number;
+};
+
+export type PlatformLlmSetupPreviewView = {
+  mode: "draft" | "existing";
+  providerId: string | null;
+  providerName: string | null;
+  providerKind: string | null;
+  providerBaseUrl: string | null;
+  credentialVerified: boolean;
+  verificationMethod: "models-endpoint" | "authenticated-endpoint" | "none";
+  baseUrl: string | null;
+  latencyMs: number;
+  models: Array<{ modelId: string; displayName: string | null }>;
   loadedAt: number;
 };
 
@@ -297,18 +313,96 @@ export const platformLlmActions = guardedActions({
     }
   }) satisfies CatalogActionHandler,
 
-  createPlatformLlmProvider: (async (params, setState, state) => {
+  previewPlatformLlmProviderSetup: (async (params, setState) => {
     const input = asRecord(params);
-    const body: LlmProviderCreateInput = {
-      name: String(input.name ?? "").trim(),
-      kind: input.kind === "anthropic" ? "anthropic" : "openai_compatible",
-      ...(typeof input.baseUrl === "string" && input.baseUrl.trim()
-        ? { baseUrl: input.baseUrl.trim() }
-        : {}),
+    const apiKey = String(input.apiKey ?? "").trim();
+    const providerId =
+      typeof input.providerId === "string" && input.providerId.trim()
+        ? input.providerId.trim()
+        : null;
+    let draft: {
+      name: string;
+      kind: "openai_compatible" | "anthropic";
+      baseUrl: string | null;
+    } | null = null;
+    let body: LlmPlatformProviderSetupPreviewInput;
+    if (providerId) {
+      body = { providerId, apiKey };
+    } else {
+      const raw = asRecord(input.provider);
+      const name = String(raw.name ?? "").trim();
+      const kind = raw.kind === "anthropic" ? "anthropic" : "openai_compatible";
+      const baseUrl =
+        typeof raw.baseUrl === "string" && raw.baseUrl.trim() ? raw.baseUrl.trim() : null;
+      body = { provider: { name, kind, ...(baseUrl ? { baseUrl } : {}) }, apiKey };
+      draft = { name, kind, baseUrl };
+    }
+    const result = await previewPlatformLlmProviderSetup(body);
+    setState(STATE.setupPreview, {
+      mode: providerId ? "existing" : "draft",
+      providerId,
+      providerName: draft?.name ?? null,
+      providerKind: draft?.kind ?? null,
+      providerBaseUrl: draft?.baseUrl ?? null,
+      credentialVerified: result.credentialVerified,
+      verificationMethod: result.verificationMethod,
+      baseUrl: result.baseUrl,
+      latencyMs: result.latencyMs,
+      models: result.models,
+      loadedAt: Date.now(),
+    } satisfies PlatformLlmSetupPreviewView);
+  }) satisfies CatalogActionHandler,
+
+  createPlatformLlmProviderSetup: (async (params, setState, state) => {
+    const input = asRecord(params);
+    const providerRaw = asRecord(input.provider);
+    const credentialRaw = asRecord(input.credential);
+    const modelIdRef = (value: unknown): { modelId: string } | null => {
+      const raw = asRecord(value);
+      const modelId = typeof raw.modelId === "string" ? raw.modelId.trim() : "";
+      return modelId ? { modelId } : null;
     };
-    await createPlatformLlmProvider(body);
+    const allowlistRaw = credentialRaw.modelAllowlist;
+    const modelAllowlist = Array.isArray(allowlistRaw)
+      ? allowlistRaw.flatMap((value) => {
+          const ref = modelIdRef(value);
+          return ref ? [ref] : [];
+        })
+      : null;
+    const models = (Array.isArray(input.models) ? input.models : []).flatMap((value) => {
+      const raw = asRecord(value);
+      const modelId = String(raw.modelId ?? "").trim();
+      if (!modelId) return [];
+      const displayName =
+        typeof raw.displayName === "string" && raw.displayName.trim()
+          ? raw.displayName.trim()
+          : undefined;
+      return [{ modelId, ...(displayName ? { displayName } : {}) }];
+    });
+    const body = {
+      provider: {
+        name: String(providerRaw.name ?? "").trim(),
+        kind: providerRaw.kind === "anthropic" ? "anthropic" : "openai_compatible",
+        ...(typeof providerRaw.baseUrl === "string" && providerRaw.baseUrl.trim()
+          ? { baseUrl: providerRaw.baseUrl.trim() }
+          : {}),
+      },
+      credential: {
+        label: String(credentialRaw.label ?? "").trim(),
+        apiKey: String(credentialRaw.apiKey ?? "").trim(),
+        trial: credentialRaw.trial === true,
+        ...(typeof credentialRaw.expiresAt === "string" && credentialRaw.expiresAt.trim()
+          ? { expiresAt: credentialRaw.expiresAt.trim() }
+          : {}),
+        ...(credentialRaw.limits !== undefined ? { limits: credentialRaw.limits } : {}),
+        defaultModel: modelIdRef(credentialRaw.defaultModel),
+        modelAllowlist,
+      },
+      models,
+    } as LlmPlatformProviderSetupInput;
+    await createPlatformLlmProviderSetup(body);
     await refreshLoadedAndOrg(setState, state);
-    success(setState, { kind: "providerCreated" });
+    success(setState, { kind: "providerSetupCreated" });
   }) satisfies CatalogActionHandler,
 
   updatePlatformLlmProvider: (async (params, setState, state) => {

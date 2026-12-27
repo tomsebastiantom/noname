@@ -11,7 +11,10 @@ import {
   type LlmPlatformOrgPolicyInput,
   type LlmPlatformPolicyDto,
   type LlmPlatformPolicyInput,
-  type LlmProviderCreateInput,
+  type LlmPlatformProviderSetup,
+  type LlmPlatformProviderSetupInput,
+  type LlmPlatformProviderSetupPreview,
+  type LlmPlatformProviderSetupPreviewInput,
   type LlmProviderDto,
   type LlmProviderTestResult,
   type LlmProviderUpdateInput,
@@ -26,6 +29,8 @@ import {
   llmPlatformOrgPolicyDtoSchema,
   llmPlatformOrgPolicyEnvelopeSchema,
   llmPlatformPolicyDtoSchema,
+  llmPlatformProviderSetupPreviewSchema,
+  llmPlatformProviderSetupSchema,
   llmPlatformRouteTable,
   llmProviderDtoSchema,
   llmProviderListDtoSchema,
@@ -165,12 +170,22 @@ export async function fetchPlatformLlmUsage(
   return apiFetchDataParsed(url, llmUsagePageSchema);
 }
 
-export async function createPlatformLlmProvider(
-  input: LlmProviderCreateInput,
-): Promise<LlmProviderDto> {
+export async function previewPlatformLlmProviderSetup(
+  input: LlmPlatformProviderSetupPreviewInput,
+): Promise<LlmPlatformProviderSetupPreview> {
   return apiFetchDataParsed(
-    path(llmPlatformRouteTable.createProvider),
-    llmProviderDtoSchema,
+    path(llmPlatformRouteTable.previewProviderSetup),
+    llmPlatformProviderSetupPreviewSchema,
+    jsonInit("POST", input),
+  );
+}
+
+export async function createPlatformLlmProviderSetup(
+  input: LlmPlatformProviderSetupInput,
+): Promise<LlmPlatformProviderSetup> {
+  return apiFetchDataParsed(
+    path(llmPlatformRouteTable.createProviderSetup),
+    llmPlatformProviderSetupSchema,
     jsonInit("POST", input),
   );
 }

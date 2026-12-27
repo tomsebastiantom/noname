@@ -823,7 +823,10 @@ function CredentialCard({
   const revoked = credential.status === "revoked";
   // D-041: every picker/default offers only available catalogue rows; a stored ref that is no
   // longer offered stays visible/selected in the widget and can be unchecked, never dropped.
-  const selectableModels = availableModelChoices(models);
+  // A key belongs to one provider: its default model and allowlist are provider-scoped.
+  const selectableModels = availableModelChoices(
+    models.filter((model) => model.providerId === credential.providerId),
+  );
 
   const save = () => {
     setFormError(null);

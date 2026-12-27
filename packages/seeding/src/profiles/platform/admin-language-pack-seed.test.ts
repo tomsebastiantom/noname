@@ -243,6 +243,15 @@ describe("shipped admin language packs", () => {
     );
     expect(Object.keys(siteLocales).sort()).toEqual(Object.keys(siteLocalesLabels).sort());
 
+    // The guided platform provider setup wizard copy follows the flat label keys:
+    // the pilot translates the new wizard steps/buttons/helpers and keeps placeholders.
+    const platformLlm = panels["admin_panel.admin_platform_llm"]?.platformLlm ?? {};
+    expect(platformLlm.providerAddProviderLabel).toBe("Ajouter un fournisseur de plateforme");
+    expect(platformLlm.providerAddKeyLabel).toBe("Ajouter une clé");
+    expect(platformLlm.providerSetupTestLabel).toBe("Tester et récupérer les modèles");
+    expect(String(platformLlm.providerSetupStepOfTemplate)).toContain("{step}");
+    expect(String(platformLlm.providerSetupStepOfTemplate)).toContain("{total}");
+
     // Full platform-console panel (finding 9): every translatable prop of `platformTenants` and
     // `schedules` is translated; only behaviour paths (`onboardingHref`) stay excluded.
     expect(platformTenants.statusColumnHeader).toBe("Statut");
