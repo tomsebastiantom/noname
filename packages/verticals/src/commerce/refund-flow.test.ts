@@ -253,6 +253,20 @@ describe("commerce.orders.refund", () => {
     expect(transition).not.toHaveBeenCalled();
   });
 
+  it("rejects an explicit zero refund amount without touching the state", async () => {
+    const { capabilities, transition } = harness(paidOrder(), {
+      stripe: { createRefund: vi.fn() } as unknown as RefundProviderAdapter,
+    });
+
+    await expect(
+      capabilities["commerce.orders.refund"](
+        { orderId: ORDER_ID, expectedRevision: 1, amountMinor: 0 },
+        CONTEXT,
+      ),
+    ).rejects.toThrow();
+    expect(transition).not.toHaveBeenCalled();
+  });
+
   it("refuses to refund an order that is not paid", async () => {
     const order = { ...paidOrder(), currentState: "cancelled" };
     const { capabilities, transition } = harness(order, {

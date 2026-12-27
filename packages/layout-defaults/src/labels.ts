@@ -119,6 +119,8 @@ export const siteDomainLabels = {
   oldAddressStopsServingLabel:
     "The old address stops serving this site. Links and bookmarks that use it will no longer open the site.",
   claimAddressNoteLabel: "The site will start serving at this address once you save.",
+  currentSiteAddressLabel: "Current site address",
+  newSiteAddressLabel: "New site address",
   confirmRenameLabel: "Change site address",
   confirmClaimLabel: "Save site address",
   confirmDismissLabel: "Cancel",

@@ -1,5 +1,5 @@
 import { siteDomainLabels as defaultSiteDomainLabels } from "@noname/layout-defaults";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -20,6 +20,7 @@ import {
   saveSiteDomain,
   saveTenantSiteDomain,
 } from "./site-domain-client";
+import { siteAddressUrl } from "./site-address-url";
 
 /**
  * The site's domain/slug editor (G1).
@@ -55,6 +56,8 @@ type SiteDomainLabels = {
   noCurrentAddressLabel?: string;
   oldAddressStopsServingLabel?: string;
   claimAddressNoteLabel?: string;
+  currentSiteAddressLabel?: string;
+  newSiteAddressLabel?: string;
   confirmRenameLabel?: string;
   confirmClaimLabel?: string;
   confirmDismissLabel?: string;
@@ -64,27 +67,6 @@ type SiteDomainFormProps = ComponentCtx<SiteDomainLabels>;
 
 type PanelState =
   { status: "loading" } | { status: "ready"; slug: string } | { status: "failed"; error: string };
-
-function siteAddressUrl(
-  slug: string,
-  location: Pick<Location, "protocol" | "hostname" | "port"> | undefined,
-): string {
-  const address = slug.trim();
-  if (!address) return "";
-  const hostname = location?.hostname?.trim() ?? "";
-  if (!hostname) return address;
-  const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.includes(":");
-  const labels = hostname.split(".");
-  const base =
-    hostname === "localhost"
-      ? "localhost"
-      : isIp || labels.length < 2
-        ? ""
-        : labels.slice(1).join(".");
-  if (!base) return address;
-  const port = location?.port ? `:${location.port}` : "";
-  return `${location?.protocol ?? "https:"}//${address}.${base}${port}`;
-}
 
 export function SiteDomainForm({ props }: SiteDomainFormProps) {
   const labels = props;
@@ -96,6 +78,9 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
   const [success, setSuccess] = useState<string | null>(null);
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
   const headingId = useId();
+  const confirmHeadingRef = useRef<HTMLHeadingElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreSaveFocusRef = useRef(false);
   const copy = {
     confirmTitle: labels.confirmTitle ?? defaultSiteDomainLabels.confirmTitle,
     currentAddressLabel: labels.currentAddressLabel ?? defaultSiteDomainLabels.currentAddressLabel,
@@ -106,10 +91,24 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
       labels.oldAddressStopsServingLabel ?? defaultSiteDomainLabels.oldAddressStopsServingLabel,
     claimAddressNoteLabel:
       labels.claimAddressNoteLabel ?? defaultSiteDomainLabels.claimAddressNoteLabel,
+    currentSiteAddressLabel:
+      labels.currentSiteAddressLabel ?? defaultSiteDomainLabels.currentSiteAddressLabel,
+    newSiteAddressLabel: labels.newSiteAddressLabel ?? defaultSiteDomainLabels.newSiteAddressLabel,
     confirmRenameLabel: labels.confirmRenameLabel ?? defaultSiteDomainLabels.confirmRenameLabel,
     confirmClaimLabel: labels.confirmClaimLabel ?? defaultSiteDomainLabels.confirmClaimLabel,
     confirmDismissLabel: labels.confirmDismissLabel ?? defaultSiteDomainLabels.confirmDismissLabel,
   };
+
+  useEffect(() => {
+    if (pendingSlug !== null) {
+      confirmHeadingRef.current?.focus();
+      return;
+    }
+    if (restoreSaveFocusRef.current) {
+      restoreSaveFocusRef.current = false;
+      saveButtonRef.current?.focus();
+    }
+  }, [pendingSlug]);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,6 +189,11 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
     void commitSave(slug);
   }
 
+  function dismissRenameConfirmation() {
+    restoreSaveFocusRef.current = true;
+    setPendingSlug(null);
+  }
+
   if (panel.status === "loading") {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
   }
@@ -203,8 +207,8 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
   }
 
   const currentSlug = panel.slug;
-  const currentUrl = currentSlug ? siteAddressUrl(currentSlug, globalThis.location) : "";
-  const nextUrl = pendingSlug ? siteAddressUrl(pendingSlug, globalThis.location) : "";
+  const currentUrl = currentSlug ? siteAddressUrl(currentSlug, globalThis.location) : null;
+  const nextUrl = pendingSlug ? siteAddressUrl(pendingSlug, globalThis.location) : null;
 
   return (
     <Card className="max-w-xl">
@@ -249,22 +253,35 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
               aria-labelledby={headingId}
               className="rounded-md border border-border bg-muted/20 p-3"
             >
-              <h2 id={headingId} className="text-sm font-medium">
+              <h2
+                id={headingId}
+                ref={confirmHeadingRef}
+                tabIndex={-1}
+                className="text-sm font-medium outline-none"
+              >
                 {copy.confirmTitle}
               </h2>
               <div className="mt-2 flex flex-wrap items-start gap-2 text-sm">
                 <div className="min-w-0">
-                  <p className="text-muted-foreground">{copy.currentAddressLabel}</p>
+                  <p className="text-muted-foreground">
+                    {currentSlug
+                      ? currentUrl
+                        ? copy.currentAddressLabel
+                        : copy.currentSiteAddressLabel
+                      : copy.currentAddressLabel}
+                  </p>
                   <p className="break-all font-medium">
-                    {currentSlug ? currentUrl : copy.noCurrentAddressLabel}
+                    {currentSlug ? (currentUrl ?? currentSlug) : copy.noCurrentAddressLabel}
                   </p>
                 </div>
                 <span aria-hidden="true" className="pt-5 text-muted-foreground">
                   →
                 </span>
                 <div className="min-w-0">
-                  <p className="text-muted-foreground">{copy.newAddressLabel}</p>
-                  <p className="break-all font-medium">{nextUrl}</p>
+                  <p className="text-muted-foreground">
+                    {nextUrl ? copy.newAddressLabel : copy.newSiteAddressLabel}
+                  </p>
+                  <p className="break-all font-medium">{nextUrl ?? pendingSlug}</p>
                 </div>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
@@ -275,7 +292,7 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
                   type="button"
                   variant="outline"
                   disabled={saving}
-                  onClick={() => setPendingSlug(null)}
+                  onClick={dismissRenameConfirmation}
                 >
                   {copy.confirmDismissLabel}
                 </Button>
@@ -292,7 +309,7 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
             </section>
           ) : null}
 
-          <Button type="submit" disabled={saving || pendingSlug !== null}>
+          <Button ref={saveButtonRef} type="submit" disabled={saving || pendingSlug !== null}>
             {saving ? labels.savingLabel : labels.saveLabel}
           </Button>
         </form>

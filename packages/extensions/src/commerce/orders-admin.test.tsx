@@ -61,6 +61,32 @@ const FULFILLED_DETAIL = { ...DETAIL, fulfillmentStatus: "fulfilled" };
 
 const PAGE = { items: [SUMMARY], nextCursor: null };
 
+const SECOND_SUMMARY = {
+  ...SUMMARY,
+  id: "order-2",
+  orderRef: "ORD-1002",
+  amountMinor: 7500,
+};
+
+const SECOND_DETAIL = {
+  ...SECOND_SUMMARY,
+  lineItems: [
+    {
+      id: "line-3",
+      title: "Strap",
+      quantity: 1,
+      unitAmountMinor: 2500,
+      lineAmountMinor: 2500,
+    },
+  ],
+  evidenceRecords: [],
+  evidenceLinks: [],
+};
+
+const SECOND_FULFILLED_DETAIL = { ...SECOND_DETAIL, fulfillmentStatus: "fulfilled" };
+
+const TWO_ORDER_PAGE = { items: [SUMMARY, SECOND_SUMMARY], nextCursor: null };
+
 let container: HTMLDivElement;
 let root: Root;
 let confirmMock: ReturnType<typeof vi.fn>;
@@ -116,6 +142,11 @@ async function selectOrder(): Promise<void> {
   expect(mocks.loadOrderDetail).toHaveBeenCalledWith({ orderId: SUMMARY.id });
 }
 
+async function selectOrderRow(summary: { id: string; orderRef: string }): Promise<void> {
+  await click(button(summary.orderRef));
+  expect(mocks.loadOrderDetail).toHaveBeenCalledWith({ orderId: summary.id });
+}
+
 function fieldByLabel(scope: ParentNode, text: string, suffix = ""): HTMLElement {
   const label = [...scope.querySelectorAll("label")].find((candidate) =>
     candidate.textContent?.includes(text),
@@ -138,6 +169,14 @@ async function setField(field: HTMLElement, value: string): Promise<void> {
     field.dispatchEvent(new Event("input", { bubbles: true }));
     await flush();
   });
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -312,5 +351,264 @@ describe("OrdersAdmin consequence dialogs", () => {
     expect(texts).toContain(ordersAdminLabels.refundButtonLabel);
     expect(texts).not.toContain(ordersAdminLabels.cancelButtonLabel);
     expect(texts).not.toContain(ordersAdminLabels.fulfillButtonLabel);
+  });
+
+  it("clears cancellation and fulfillment drafts on close and when another order is selected", async () => {
+    mocks.loadOrdersAdmin.mockResolvedValue(TWO_ORDER_PAGE);
+    mocks.loadOrderDetail.mockImplementation(async ({ orderId }: { orderId: string }) =>
+      orderId === SECOND_SUMMARY.id ? SECOND_DETAIL : DETAIL,
+    );
+    mocks.cancelOrder.mockResolvedValue({ ...SECOND_SUMMARY, status: "cancelled" });
+    await renderOrders();
+    await selectOrder();
+
+    // Dismissing the dialog clears the draft for the same order.
+    await click(button(ordersAdminLabels.cancelButtonLabel));
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.cancelReasonLabel, "textarea"),
+      "A cancel",
+    );
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+    await click(button(ordersAdminLabels.cancelButtonLabel));
+    expect(
+      (
+        fieldByLabel(
+          dialogRequired(),
+          ordersAdminLabels.cancelReasonLabel,
+          "textarea",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("");
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+
+    // Drafts filled on A must not prefill B's dialog.
+    await click(button(ordersAdminLabels.cancelButtonLabel));
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.cancelReasonLabel, "textarea"),
+      "A cancel again",
+    );
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+    await click(button(ordersAdminLabels.fulfillButtonLabel));
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.fulfillmentReferenceLabel, "input"),
+      "A ref",
+    );
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.carrierLabel, "input"),
+      "A carrier",
+    );
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.trackingNumberLabel, "input"),
+      "A track",
+    );
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+
+    await selectOrderRow(SECOND_SUMMARY);
+
+    await click(button(ordersAdminLabels.cancelButtonLabel));
+    expect(
+      (
+        fieldByLabel(
+          dialogRequired(),
+          ordersAdminLabels.cancelReasonLabel,
+          "textarea",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("");
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+
+    await click(button(ordersAdminLabels.fulfillButtonLabel));
+    expect(
+      (
+        fieldByLabel(
+          dialogRequired(),
+          ordersAdminLabels.fulfillmentReferenceLabel,
+          "input",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (fieldByLabel(dialogRequired(), ordersAdminLabels.carrierLabel, "input") as HTMLInputElement)
+        .value,
+    ).toBe("");
+    expect(
+      (
+        fieldByLabel(
+          dialogRequired(),
+          ordersAdminLabels.trackingNumberLabel,
+          "input",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+
+    // A fresh reason for B reaches the API with B's identity, never A's draft.
+    await click(button(ordersAdminLabels.cancelButtonLabel));
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.cancelReasonLabel, "textarea"),
+      "B cancel",
+    );
+    await click(button(ordersAdminLabels.cancelDialogConfirmLabel, dialogRequired()));
+    expect(mocks.cancelOrder).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelOrder).toHaveBeenCalledWith({
+      orderId: SECOND_SUMMARY.id,
+      expectedRevision: SECOND_SUMMARY.revision,
+      reason: "B cancel",
+    });
+  });
+
+  it("clears refund drafts when another order is selected and sends B's blank payload", async () => {
+    mocks.loadOrdersAdmin.mockResolvedValue(TWO_ORDER_PAGE);
+    mocks.loadOrderDetail.mockImplementation(async ({ orderId }: { orderId: string }) =>
+      orderId === SECOND_SUMMARY.id ? SECOND_FULFILLED_DETAIL : FULFILLED_DETAIL,
+    );
+    mocks.refundOrder.mockResolvedValue({ ...SECOND_SUMMARY, status: "refund_pending" });
+    await renderOrders();
+    await selectOrder();
+
+    await click(button(ordersAdminLabels.refundButtonLabel));
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.refundReasonLabel, "textarea"),
+      "A refund",
+    );
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.refundAmountLabel, "input"),
+      "1500",
+    );
+    await click(button(ordersAdminLabels.cancelFormCloseLabel, dialogRequired()));
+
+    await selectOrderRow(SECOND_SUMMARY);
+    await click(button(ordersAdminLabels.refundButtonLabel));
+    const panel = dialogRequired();
+    expect(
+      (fieldByLabel(panel, ordersAdminLabels.refundReasonLabel, "textarea") as HTMLTextAreaElement)
+        .value,
+    ).toBe("");
+    expect(
+      (fieldByLabel(panel, ordersAdminLabels.refundAmountLabel, "input") as HTMLInputElement).value,
+    ).toBe("");
+
+    await click(button(ordersAdminLabels.refundDialogConfirmLabel, panel));
+    expect(mocks.refundOrder).toHaveBeenCalledWith({
+      orderId: SECOND_SUMMARY.id,
+      expectedRevision: SECOND_SUMMARY.revision,
+      amountMinor: undefined,
+      reason: undefined,
+    });
+  });
+
+  it("rejects an explicit zero or non-integer refund amount instead of submitting a full refund", async () => {
+    mocks.loadOrderDetail.mockResolvedValue(FULFILLED_DETAIL);
+    await renderOrders();
+    await selectOrder();
+    await click(button(ordersAdminLabels.refundButtonLabel));
+
+    const amount = fieldByLabel(dialogRequired(), ordersAdminLabels.refundAmountLabel, "input");
+    await setField(amount, "0");
+    await click(button(ordersAdminLabels.refundDialogConfirmLabel, dialogRequired()));
+    expect(mocks.refundOrder).not.toHaveBeenCalled();
+    expect(dialogRequired().textContent).toContain(ordersAdminLabels.refundAmountInvalidLabel);
+
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.refundAmountLabel, "input"),
+      "1.5",
+    );
+    await click(button(ordersAdminLabels.refundDialogConfirmLabel, dialogRequired()));
+    expect(mocks.refundOrder).not.toHaveBeenCalled();
+    expect(dialogRequired().textContent).toContain(ordersAdminLabels.refundAmountInvalidLabel);
+
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.refundAmountLabel, "input"),
+      "1500",
+    );
+    await click(button(ordersAdminLabels.refundDialogConfirmLabel, dialogRequired()));
+    expect(mocks.refundOrder).toHaveBeenCalledWith({
+      orderId: SUMMARY.id,
+      expectedRevision: SUMMARY.revision,
+      amountMinor: 1500,
+      reason: undefined,
+    });
+  });
+
+  it("keeps a blank refund amount as the full-order default", async () => {
+    mocks.loadOrderDetail.mockResolvedValue(FULFILLED_DETAIL);
+    await renderOrders();
+    await selectOrder();
+    await click(button(ordersAdminLabels.refundButtonLabel));
+    expect(dialogRequired().textContent).toContain(ordersAdminLabels.refundFullAmountLabel);
+
+    await click(button(ordersAdminLabels.refundDialogConfirmLabel, dialogRequired()));
+    expect(mocks.refundOrder).toHaveBeenCalledWith({
+      orderId: SUMMARY.id,
+      expectedRevision: SUMMARY.revision,
+      amountMinor: undefined,
+      reason: undefined,
+    });
+  });
+
+  it("focuses the safe dismiss button, keeps the background inert/aria-hidden, traps Tab and restores focus on Escape", async () => {
+    await renderOrders();
+    await selectOrder();
+    const trigger = button(ordersAdminLabels.cancelButtonLabel);
+    await click(trigger);
+    const panel = dialogRequired();
+    const dismiss = button(ordersAdminLabels.cancelFormCloseLabel, panel);
+    expect(document.activeElement).toBe(dismiss);
+    expect(container.hasAttribute("inert")).toBe(true);
+    expect(container.getAttribute("aria-hidden")).toBe("true");
+
+    const reason = fieldByLabel(panel, ordersAdminLabels.cancelReasonLabel, "textarea");
+    const confirm = button(ordersAdminLabels.cancelDialogConfirmLabel, panel);
+    confirm.focus();
+    await act(async () => {
+      panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      await flush();
+    });
+    expect(document.activeElement).toBe(reason);
+
+    reason.focus();
+    await act(async () => {
+      panel.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, shiftKey: true }),
+      );
+      await flush();
+    });
+    expect(document.activeElement).toBe(confirm);
+
+    await act(async () => {
+      panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flush();
+    });
+    expect(dialog()).toBeNull();
+    expect(container.hasAttribute("inert")).toBe(false);
+    expect(container.getAttribute("aria-hidden")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("ignores Escape while an action is in flight and closes after it settles", async () => {
+    const pending = deferred<unknown>();
+    mocks.cancelOrder.mockImplementation(() => pending.promise);
+    await renderOrders();
+    await selectOrder();
+    await click(button(ordersAdminLabels.cancelButtonLabel));
+    await setField(
+      fieldByLabel(dialogRequired(), ordersAdminLabels.cancelReasonLabel, "textarea"),
+      "Customer asked",
+    );
+    await click(button(ordersAdminLabels.cancelDialogConfirmLabel, dialogRequired()));
+    expect(dialog()).not.toBeNull();
+
+    const panel = dialogRequired();
+    await act(async () => {
+      panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flush();
+    });
+    expect(dialog()).not.toBeNull();
+
+    await act(async () => {
+      pending.resolve({ ...SUMMARY, status: "cancelled" });
+      await flush();
+    });
+    expect(dialog()).toBeNull();
   });
 });

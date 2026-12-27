@@ -65,12 +65,18 @@ async function click(element: HTMLElement): Promise<void> {
   });
 }
 
+function setLocation(url: string): void {
+  const happyDOM = (window as Window & { happyDOM?: { setURL(url: string): void } }).happyDOM;
+  happyDOM?.setURL(url);
+}
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.loadSiteDomain.mockReset();
   mocks.loadTenantSiteDomain.mockReset();
   mocks.saveSiteDomain.mockReset();
   mocks.saveTenantSiteDomain.mockReset();
+  setLocation("http://localhost/");
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -198,5 +204,37 @@ describe("SiteDomainForm rename confirmation", () => {
     await click(button(siteDomainLabels.confirmRenameLabel));
     expect(mocks.saveTenantSiteDomain).toHaveBeenCalledWith("org-2", "renamed-store");
     expect(mocks.saveSiteDomain).not.toHaveBeenCalled();
+  });
+
+  it("focuses the rename confirmation heading and restores focus to Save when cancelled", async () => {
+    mocks.loadSiteDomain.mockResolvedValue({ orgId: "org-1", slug: "old-store" });
+    await renderForm();
+    await setInput("new-store");
+
+    const save = button(siteDomainLabels.saveLabel);
+    await click(save);
+
+    const heading = [...container.querySelectorAll("h2")].find(
+      (candidate) => candidate.textContent?.trim() === siteDomainLabels.confirmTitle,
+    );
+    if (!heading) throw new Error("confirmation heading not rendered");
+    expect(document.activeElement).toBe(heading);
+
+    await click(button(siteDomainLabels.confirmDismissLabel));
+    expect(document.activeElement).toBe(save);
+  });
+
+  it("labels a slug-only fallback as a site address when the host cannot produce a tenant URL", async () => {
+    setLocation("http://127.0.0.1:5173/admin/settings/domain");
+    mocks.loadSiteDomain.mockResolvedValue({ orgId: "org-1", slug: "old-store" });
+    await renderForm();
+    await setInput("new-store");
+    await click(button(siteDomainLabels.saveLabel));
+
+    expect(container.textContent).toContain(siteDomainLabels.currentSiteAddressLabel);
+    expect(container.textContent).toContain(siteDomainLabels.newSiteAddressLabel);
+    expect(container.textContent).not.toContain("new-store.127.0.0.1");
+    expect(container.textContent).toContain("old-store");
+    expect(container.textContent).toContain("new-store");
   });
 });

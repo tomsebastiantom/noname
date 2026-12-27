@@ -34,6 +34,18 @@ type SearchDraft = {
 
 type OrderAction = "cancel" | "fulfill" | "refund";
 
+type RefundAmountDraft =
+  { kind: "empty" } | { kind: "valid"; amountMinor: number } | { kind: "invalid" };
+
+function parseRefundAmountDraft(value: string): RefundAmountDraft {
+  const raw = value.trim();
+  if (!raw) return { kind: "empty" };
+  if (!/^\d+$/.test(raw)) return { kind: "invalid" };
+  const amountMinor = Number(raw);
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { kind: "invalid" };
+  return { kind: "valid", amountMinor };
+}
+
 const emptySearch: SearchDraft = {
   search: "",
   status: "",
@@ -67,8 +79,9 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
   const [carrier, setCarrier] = useState("");
   const [trackingNumber, setTrackingNumber] = useState("");
   const [refundReason, setRefundReason] = useState("");
-  const [refundAmountMinor, setRefundAmountMinor] = useState<number | undefined>(undefined);
+  const [refundAmountDraft, setRefundAmountDraft] = useState("");
   const dismissRef = useRef<HTMLButtonElement>(null);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const activeCursor = cursorStack[pageIndex];
 
@@ -129,6 +142,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     setActionSuccess(null);
     setPendingAction(null);
     setActionError(null);
+    resetActionDrafts();
     try {
       const order = await commerceActions.loadOrderDetail({ orderId: row.id });
       setSelected(order);
@@ -184,7 +198,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       });
       setSelected({ ...selected, ...updated });
       setRows((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-      setCancelReason("");
+      resetActionDrafts();
       setPendingAction(null);
       try {
         setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
@@ -197,6 +211,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       const message = await handleActionError(cause, selected.id);
       if (isCommerceOrdersConflictError(cause)) {
         setPendingAction(null);
+        resetActionDrafts();
       } else {
         setActionError(message);
       }
@@ -223,9 +238,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       });
       setSelected({ ...selected, ...updated });
       setRows((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-      setFulfillmentReference("");
-      setCarrier("");
-      setTrackingNumber("");
+      resetActionDrafts();
       setPendingAction(null);
       try {
         setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
@@ -238,6 +251,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       const message = await handleActionError(cause, selected.id);
       if (isCommerceOrdersConflictError(cause)) {
         setPendingAction(null);
+        resetActionDrafts();
       } else {
         setActionError(message);
       }
@@ -249,6 +263,11 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
   async function submitRefund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || actionLoading) return;
+    const parsedAmount = parseRefundAmountDraft(refundAmountDraft);
+    if (parsedAmount.kind === "invalid") {
+      setActionError(props.refundAmountInvalidLabel);
+      return;
+    }
 
     setActionLoading(true);
     setActionError(null);
@@ -258,13 +277,12 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       const updated = await commerceActions.refundOrder({
         orderId: selected.id,
         expectedRevision: selected.revision,
-        amountMinor: refundAmountMinor,
+        amountMinor: parsedAmount.kind === "valid" ? parsedAmount.amountMinor : undefined,
         reason: refundReason.trim() || undefined,
       });
       setSelected({ ...selected, ...updated });
       setRows((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-      setRefundReason("");
-      setRefundAmountMinor(undefined);
+      resetActionDrafts();
       setPendingAction(null);
       try {
         setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
@@ -277,6 +295,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       const message = await handleActionError(cause, selected.id);
       if (isCommerceOrdersConflictError(cause)) {
         setPendingAction(null);
+        resetActionDrafts();
       } else {
         setActionError(message);
       }
@@ -290,6 +309,16 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     setPendingAction(null);
     setActionError(null);
     setDetailError(null);
+    resetActionDrafts();
+  }
+
+  function resetActionDrafts() {
+    setCancelReason("");
+    setFulfillmentReference("");
+    setCarrier("");
+    setTrackingNumber("");
+    setRefundReason("");
+    setRefundAmountDraft("");
   }
 
   function openAction(action: OrderAction) {
@@ -304,6 +333,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() !== "fulfilled";
   const canRefund =
     selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() === "fulfilled";
+  const parsedRefundAmount = parseRefundAmountDraft(refundAmountDraft);
 
   return (
     <div className="space-y-6">
@@ -543,7 +573,10 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
                 type="button"
                 className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive disabled:opacity-50"
                 disabled={actionLoading}
-                onClick={() => openAction("cancel")}
+                onClick={(event) => {
+                  actionTriggerRef.current = event.currentTarget;
+                  openAction("cancel");
+                }}
               >
                 {props.cancelButtonLabel}
               </button>
@@ -553,7 +586,10 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
                 type="button"
                 className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
                 disabled={actionLoading}
-                onClick={() => openAction("fulfill")}
+                onClick={(event) => {
+                  actionTriggerRef.current = event.currentTarget;
+                  openAction("fulfill");
+                }}
               >
                 {props.fulfillButtonLabel}
               </button>
@@ -563,7 +599,10 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
                 type="button"
                 className="rounded-md border border-emerald-600 px-3 py-2 text-sm text-emerald-600 disabled:opacity-50"
                 disabled={actionLoading}
-                onClick={() => openAction("refund")}
+                onClick={(event) => {
+                  actionTriggerRef.current = event.currentTarget;
+                  openAction("refund");
+                }}
               >
                 {props.refundButtonLabel}
               </button>
@@ -593,6 +632,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
           onClose={closeActionDialog}
           busy={actionLoading}
           dismissRef={dismissRef}
+          returnFocusRef={actionTriggerRef}
         >
           <form className="grid gap-4" noValidate onSubmit={submitCancellation}>
             <OrderActionFacts
@@ -650,6 +690,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
           onClose={closeActionDialog}
           busy={actionLoading}
           dismissRef={dismissRef}
+          returnFocusRef={actionTriggerRef}
         >
           <form className="grid gap-4" onSubmit={submitFulfillment}>
             <OrderActionFacts
@@ -712,6 +753,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
           onClose={closeActionDialog}
           busy={actionLoading}
           dismissRef={dismissRef}
+          returnFocusRef={actionTriggerRef}
         >
           <form className="grid gap-4" onSubmit={submitRefund}>
             <OrderActionFacts
@@ -726,14 +768,21 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
               refundAmount={{
                 label: props.refundAmountSummaryLabel,
                 value:
-                  refundAmountMinor !== undefined
+                  parsedRefundAmount.kind === "valid"
                     ? formatMinorAmount(
-                        refundAmountMinor,
+                        parsedRefundAmount.amountMinor,
                         selected.currency,
                         selected.minorUnitExponent,
                       )
-                    : formatOrderAmount(selected),
-                note: refundAmountMinor === undefined ? props.refundFullAmountLabel : null,
+                    : parsedRefundAmount.kind === "empty"
+                      ? formatOrderAmount(selected)
+                      : "—",
+                note:
+                  parsedRefundAmount.kind === "empty"
+                    ? props.refundFullAmountLabel
+                    : parsedRefundAmount.kind === "invalid"
+                      ? props.refundAmountInvalidLabel
+                      : null,
               }}
             />
             <label className="grid gap-1 text-sm">
@@ -753,13 +802,14 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
               <span>{props.refundAmountLabel}</span>
               <input
                 className="rounded-md border bg-background px-3 py-2"
-                type="number"
-                min={0}
-                step={1}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
                 disabled={actionLoading}
-                value={refundAmountMinor || ""}
+                value={refundAmountDraft}
                 onChange={(event) => {
-                  setRefundAmountMinor(Number(event.target.value) || undefined);
+                  setRefundAmountDraft(event.target.value);
                   setActionError(null);
                 }}
               />
@@ -814,12 +864,14 @@ function OrderDialog({
   onClose,
   busy,
   dismissRef,
+  returnFocusRef,
   children,
 }: {
   title: string;
   onClose: () => void;
   busy: boolean;
   dismissRef: { current: HTMLButtonElement | null };
+  returnFocusRef: { current: HTMLElement | null };
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -828,7 +880,7 @@ function OrderDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const previous = returnFocusRef.current ?? (document.activeElement as HTMLElement | null);
     const background = [...document.body.children].filter(
       (child): child is HTMLElement => child !== dialog && child instanceof HTMLElement,
     );
@@ -851,7 +903,7 @@ function OrderDialog({
       }
       if (previous?.isConnected) previous.focus();
     };
-  }, [dismissRef]);
+  }, [dismissRef, returnFocusRef]);
 
   function focusable(): HTMLElement[] {
     const dialog = dialogRef.current;

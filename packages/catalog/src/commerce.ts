@@ -84,12 +84,16 @@ export const commerceComponentSchemas = {
         ),
       refundReasonLabel: z.string().default("Refund reason (optional)"),
       refundAmountLabel: z.string().default("Refund amount (minor units)"),
+      refundAmountInvalidLabel: z
+        .string()
+        .default(
+          "Enter a positive whole number of minor units, or leave the amount blank to refund the full order amount.",
+        ),
       refundAmountSummaryLabel: z.string().default("Amount to refund"),
       refundFullAmountLabel: z.string().default("Full order amount (default)"),
       refundPendingStatusLabel: z.string().default("Refund pending"),
       refundedStatusLabel: z.string().default("Refunded"),
       refundingLabel: z.string().default("Submitting refund…"),
-      refundFormCloseLabel: z.string().default("Close"),
       consequenceResultLabel: z.string().default("Resulting status"),
       actionSuccessLabel: z.string().default("Order updated."),
       reasonRequiredLabel: z
@@ -360,7 +364,7 @@ export const commerceActionSchemas = {
     params: z.object({
       orderId: z.string().min(1),
       expectedRevision: z.number().int().min(0),
-      amountMinor: z.number().int().min(0).optional(),
+      amountMinor: z.number().int().min(1).optional(),
       reason: z.string().optional(),
     }),
     description: "Refund a paid order at the expected revision",

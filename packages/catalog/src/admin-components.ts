@@ -2407,6 +2407,8 @@ export const adminComponentSchemas = {
       noCurrentAddressLabel: z.string().optional(),
       oldAddressStopsServingLabel: z.string().optional(),
       claimAddressNoteLabel: z.string().optional(),
+      currentSiteAddressLabel: z.string().optional(),
+      newSiteAddressLabel: z.string().optional(),
       confirmRenameLabel: z.string().optional(),
       confirmClaimLabel: z.string().optional(),
       confirmDismissLabel: z.string().optional(),
