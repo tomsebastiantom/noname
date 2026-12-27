@@ -1,0 +1,84 @@
+﻿{
+    "startedAt":  "2026-12-26T07:26:09-05:00",
+    "round":  1,
+    "reviews":  {
+
+                },
+    "scratch":  ".dsh/scratch/2026-12-26-residuals-closure/",
+    "previousRuns":  [
+                         "2026-12-25-open-discoveries (closed; snapshot 2026-12-26-open-discoveries-close.json)"
+                     ],
+    "uiGate":  "DSH sidebar browser walk on merged head, writers stopped",
+    "generation":  3,
+    "queue":  [
+                  "L103 D-039..D-042",
+                  "L107 draft audit",
+                  "L108 access keyset",
+                  "L109 template unique",
+                  "L110 signup steps",
+                  "L111 repair async"
+              ],
+    "pending":  [
+                    "D-039",
+                    "D-040",
+                    "D-041",
+                    "D-042",
+                    "D-048",
+                    "L96-residuals",
+                    "L99-draft-audit",
+                    "L100-residuals",
+                    "L101-catalog-reads",
+                    "L102-residuals"
+                ],
+    "contract":  "docs/AGENT-OPERATING-CONTRACT.md",
+    "coordinator":  {
+                        "agent":  "lead",
+                        "note":  "Owner asked to fix remaining residuals and D-039..D-042/D-048 with the same lane+dual-review method.",
+                        "leaseGeneration":  3
+                    },
+    "heartbeatAt":  "2026-12-26T07:44:26-05:00",
+    "snapshots":  [
+
+                  ],
+    "run":  "2026-12-26-residuals-closure",
+    "heavySlots":  {
+                       "maxScoped":  2,
+                       "leases":  [
+
+                                  ]
+                   },
+    "state":  "running",
+    "base":  "f05dedb6",
+    "finding":  "docs/2026-12-26/OPEN-DISCOVERIES-CLOSURE.md residuals; docs/progress/discoveries.md D-039..D-042, D-048",
+    "walks":  {
+
+              },
+    "lanes":  {
+                  "L105":  {
+                               "owner":  "lead",
+                               "base":  "f05dedb6",
+                               "worktree":  "C:\\Workspace\\noname-lane-L63",
+                               "branch":  "lane/L105-agent-client",
+                               "status":  "building",
+                               "task":  "D-048 agent client bootstrap init script + impersonation policy"
+                           },
+                  "L106":  {
+                               "owner":  "lead",
+                               "base":  "f05dedb6",
+                               "worktree":  "C:\\Workspace\\noname-lane-L64",
+                               "branch":  "lane/L106-llm-queue",
+                               "status":  "building",
+                               "task":  "L96 residual: LLM refresh queue race + domain worker seam"
+                           },
+                  "L104":  {
+                               "owner":  "lead",
+                               "base":  "f05dedb6",
+                               "worktree":  "C:\\Workspace\\noname-lane-L62",
+                               "branch":  "lane/L104-auth-hygiene",
+                               "status":  "building",
+                               "task":  "L100 residuals: attempts retention, cache invalidation, lock-pool env, SUSPENDED decision"
+                           }
+              },
+    "plan":  "docs/2026-12-26/RESIDUALS-FIX-PLAN.md",
+    "gate":  "pnpm verify + pnpm verify:db"
+}

@@ -406,3 +406,21 @@ Rows for [WALK-FIRST-ADMIN-INVITATION](../2026-12-24/WALK-FIRST-ADMIN-INVITATION
 | **Cleanup** | state snapshot copied; scratch/run dir removed; L65 copied runtime files removed; concurrent L92 files never staged; shared DB/stack released to L92 | closure |
 
 Fixes found by the walk and pushed to main:  1331151 (bootstrap password complexity, D-032), d07e5c19 (eval machine reuse, D-031), 4b260d4 (owner tenant grant, D-033), eb7254c2 (biome format), plus 91fbdbaf (repair raw throws → ContractError, error-taxonomy ratchet). Residuals: D-034 welcome template boundary; L91 delete→invite/TOCTOU/members/composition residuals in [L91.md](../progress/L91.md).
+
+
+### Results — admin shell top bar and sidebar chrome (UX-GEN-01 + UX-GEN-02, 2026-12-26)
+
+Rows for [WALK-ADMIN-SHELL-UX](../2026-12-26/WALK-ADMIN-SHELL-UX.md); evidence in
+[walk-evidence](../2026-12-26/walk-evidence/). Merged `main` at `ebcf0332` (L118 lane
+`5defc00f`, tag `l118-merged`; base `ff9bdc92`; rebased onto `cc66c87a`). Stack restarted from the
+merged head; `pnpm verify` exit 0 (1195 files passed / 39 skipped, 9029 tests passed / 156 skipped,
+contracts + biome + all-package typecheck + deploy checks); `pnpm -r build` exit 0. Standards and
+Spec/UX review findings were fixed and rechecked; both signed off with the stale-badge residual
+accepted.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-GEN-01** | **PASS** — shell top bar on tenant + platform admin: Search, unread bell, profile; page title remained in `AdminPageHeader`; command palette routes/actions with `Ctrl+K`, Enter navigation and Escape focus return; real click Open notifications focused the bell; unread 2 → mark one → 1 → mark all → 0 with DB `read_at` updates and read rows non-interactive; profile identity/My account; SPA Open inbox; load/write failure/retry paths covered by tests | admin-shell-topbar-desktop.png, admin-shell-notifications-unread.png, admin-shell-both-badges.png; `AdminTopBar.test.tsx`, `useAdminShellNotifications.test.tsx` |
+| **UX-GEN-02** | **PASS** — 20 distinct sidebar SVG icons; `seed:admin-registry` backfilled 25/25 nav route icons at revision 4; rail 224 → 64 px persisted across reload/new tab; Settings section collapse persisted by route ids and restored; positive Agents + Integrations badges (`…, 1 needing attention`) shown only when fixture data existed, then removed; zero review count showed no false zero; 375 px Playwright: no horizontal scroll, compact top bar, Open-navigation drawer with 20 links/icons/badges, Ctrl+K/Enter search | admin-shell-rail-collapsed.png, admin-shell-section-collapsed.png, admin-shell-both-badges.png, admin-shell-375-desktop.png, admin-shell-375-drawer.png; `AdminShell.test.tsx`, `AdminNav.test.tsx`, icon/storage/queue tests |
+| **Walk data** | **PASS** — demo tenant initially had 0 inbox/failed-delivery/review rows; temporary DB fixtures (2 inbox, 1 failed delivery, 1 task + 1 review request) proved the positive paths and were then deleted; post-walk DB check confirmed all absent; seed icon backfill of 25 published routes at rev 4 remains intentionally | DB probes recorded in walk doc; cleanup verified |
+| **Residuals** | Queue badges refresh on mount/active route/window focus, not immediately after own-page review/retry; no aria-live for async badge counts (accessible names carry them); notification write-failure UI and sign-out action covered by unit tests, not live-forced; two unrelated 403s from `/api/capabilities/commerce.orders.search` on the dashboard | walk doc |

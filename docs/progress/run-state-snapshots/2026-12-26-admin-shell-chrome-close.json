@@ -1,0 +1,102 @@
+{
+  "run": "2026-12-26-admin-shell-chrome",
+  "startedAt": "2026-12-26T17:16:00-05:00",
+  "base": "ff9bdc92",
+  "state": "complete",
+  "round": 2,
+  "generation": 4,
+  "coordinator": {
+    "agent": "lead",
+    "leaseGeneration": 4,
+    "note": "Owner selected UX-GEN-01 and UX-GEN-02 only; fresh run after the stale 2026-12-26-residuals-closure state."
+  },
+  "heartbeatAt": "2026-12-26T20:57:00-05:00",
+  "contract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "backlog": "docs/2026-12-26/ADMIN-SHELL-UX-PLAN.md",
+  "plan": "docs/2026-12-26/ADMIN-SHELL-UX-PLAN.md",
+  "queue": [],
+  "lanes": {
+    "L118": {
+      "owner": "lead",
+      "base": "ff9bdc92",
+      "worktree": "C:\\Workspace\\noname-lane-L64",
+      "branch": "lane/L118-admin-shell-chrome",
+      "status": "verified",
+      "task": "UX-GEN-01 shell top bar and UX-GEN-02 sidebar icons/collapse/badges only",
+      "mergedRevision": "ebcf0332",
+      "mergeTag": "l118-merged",
+      "laneBranchHead": "5defc00f",
+      "reviews": {
+        "standards": {
+          "status": "pass",
+          "revision": "6fb1f649"
+        },
+        "spec": {
+          "status": "pass",
+          "revision": "ebcf0332",
+          "residual": "stale queue-badge refresh after own-page actions"
+        }
+      },
+      "walks": {
+        "UX-GEN-01": "verified",
+        "UX-GEN-02": "verified",
+        "walkDoc": "docs/2026-12-26/WALK-ADMIN-SHELL-UX.md",
+        "closureDoc": "docs/2026-12-26/ADMIN-SHELL-UX-CLOSURE.md"
+      }
+    }
+  },
+  "pending": [],
+  "ascoped": [],
+  "reviews": {
+    "standards": {
+      "status": "pass",
+      "revision": "6fb1f649"
+    },
+    "spec": {
+      "status": "pass",
+      "revision": "ebcf0332",
+      "residual": "stale queue-badge refresh after own-page actions"
+    }
+  },
+  "walks": {
+    "UX-GEN-01": "PASS",
+    "UX-GEN-02": "PASS",
+    "evidence": "docs/2026-12-26/walk-evidence/",
+    "walkDoc": "docs/2026-12-26/WALK-ADMIN-SHELL-UX.md"
+  },
+  "heavySlots": {
+    "maxScoped": 2,
+    "leases": []
+  },
+  "gate": "pnpm verify",
+  "uiGate": "DSH sidebar browser walk on merged head, writers stopped",
+  "scratch": ".dsh/scratch/2026-12-26-admin-shell-chrome/",
+  "snapshots": [
+    "2026-12-26-stale-before-admin-shell-chrome.json",
+    "2026-12-26-admin-shell-chrome-close.json"
+  ],
+  "previousRuns": [
+    "2026-12-26-residuals-closure (stale, snapshotted before this run)"
+  ],
+  "completedAt": "2026-12-26T20:57:00-05:00",
+  "mergedHead": "ebcf0332",
+  "mergedFrom": "cc66c87a",
+  "gates": {
+    "verify": {
+      "command": "pnpm verify",
+      "exitCode": 0,
+      "files": "1195 passed / 39 skipped",
+      "tests": "9029 passed / 156 skipped"
+    },
+    "build": {
+      "command": "pnpm -r build",
+      "exitCode": 0
+    }
+  },
+  "cleanup": {
+    "fixturesRemoved": true,
+    "seedIconBackfill": "25 route icons at revision 4",
+    "stack": "restarted from merged head; API/edge/client healthy",
+    "browserTabs": "closed by the desktop session after the walk"
+  }
+}
