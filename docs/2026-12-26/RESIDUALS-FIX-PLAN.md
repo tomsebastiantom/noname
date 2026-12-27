@@ -58,6 +58,7 @@ and live verification.
 | **L115** provider-scoped credential model picker | — | live platform form | **superseded by L116/L117 and folded into the guided setup**; no separate implementation |
 | **L116** platform provider setup backend | L63 | owner decision | draft-key preview + atomic provider/credential/selected-fetched-models commit |
 | **L117** platform provider setup UI | L63 (after L116) | owner decision | one guided wizard; remove old platform creation forms; provider-scoped edit pickers |
+| **L118** provider setup backend extension | L64 | L117 review P1/P2 | manual model fallback in setup + atomic existing-provider credential setup with fetched-model import |
 
 Wave 1: L106, L104, L105. Wave 2: L103, L107, L108 (L103 after L106 merged). Wave 3: L109, L110, L111. L109/L110/L111
 may run together (disjoint files; all re-use provisioning).
