@@ -22,7 +22,7 @@ catalog components) and run Standards + Spec/DDD + Spec-driven-ui review before 
 | **G2 Authoring: layouts + forms** | UX-FORM-01, UX-LAYOUT-01, UX-LAYOUT-02 | Forms admin/editor, Layouts panel/editor entry, content picker | P1 |
 | **G3 Feature flags** | UX-FLAG-01, UX-FLAG-03 | Feature flags admin components/specs | P1 |
 | **G4 Agents / AI review entry** | UX-GEN-18, UX-AGENT-01, UX-AGENT-02 | Admin top bar/needs-review entry, Agents landing/review queue | P1 |
-| **G5 Trust + settings transparency** | UX-ACCESS-02, UX-REPLAY-02, UX-INT-03 | Access summary, Session replay privacy card, Integrations email test | P1 |
+| **G5 Trust + settings transparency** | UX-ACCESS-02 (verify-only), UX-REPLAY-02, UX-INT-03 | Access summary, Session replay privacy card, Integrations email test | P1 |
 | **G6 Cross-cutting shell/page system** | UX-GEN-03, UX-GEN-04, UX-GEN-06…UX-GEN-17 (and any remaining GEN P2/P3) | Shell labels/grouping, page frame, list state machine, URL state, jargon, preference/dirty/freshness/AI entry | P2/P3 |
 | **G7 Authoring surfaces P2/P3** | UX-CONTENT-*, UX-ROUTE-*, UX-WORKFLOW-*, UX-EDITOR-* | Content, Routes, Workflows, editor | P2/P3 |
 | **G8 Commerce surfaces** | UX-ORDER-02…06, commerce-adjacent settings | Orders, checkout presentation | P2/P3 |
@@ -65,6 +65,13 @@ contracts unchanged; keyboard/focus and error states walked.
   queue/landing.
 - **L125 / G5**: effective access summary completeness, replay privacy posture, email provider test
   send/verified state.
+- **UX-ACCESS-02 is verify-only:** L101/L108 already closed the direct-document and truthful-hint
+  gap. Do not open a code lane for it; add the Team-drawer access-summary walk and open a follow-up
+  only if the walk finds a gap.
+- Recommended order after P0: **L122 alone** (broad forms/layouts scope) → **L123 + L125**
+  concurrently (disjoint flags vs. trust/replay/email) → **L124 alone** (serialized shell/agents
+  labels). If priority puts G4 first, run L124 before the concurrent pair. All lanes touch the
+  shared label/schema/spec files, so merges remain sequential.
 - After these, all 17 P1 rows are addressed; the remaining 120 P2/P3 rows are grouped by surface
   (G6–G10) and run in priority order, with each row's full finding in the area document.
 
