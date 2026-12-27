@@ -88,7 +88,7 @@ export type AdminRouteSeed = {
   requiredAnyPermissions?: string[];
   requiredExtension?: string;
   nav: boolean;
-  icon: null;
+  icon: string | null;
   system: boolean;
 };
 
@@ -304,6 +304,7 @@ type RouteInput = {
   requiredExtension?: string;
   nav?: boolean;
   system?: boolean;
+  icon?: string;
 };
 
 function routeFrom(input: RouteInput): AdminRouteSeed {
@@ -324,7 +325,7 @@ function routeFrom(input: RouteInput): AdminRouteSeed {
       : {}),
     ...(input.requiredExtension ? { requiredExtension: input.requiredExtension } : {}),
     nav: input.nav !== false,
-    icon: null,
+    icon: input.icon ?? null,
     system: input.system === true,
   };
 }
@@ -344,6 +345,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_home",
     title: "Dashboard",
     section: "Navigation",
+    icon: "home",
     order: 10,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.home,
@@ -354,6 +356,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_routes",
     title: "Routes",
     section: "Navigation",
+    icon: "route",
     order: 20,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.pages,
@@ -375,6 +378,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_content",
     title: "Content",
     section: "Navigation",
+    icon: "content",
     order: 30,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.content,
@@ -396,6 +400,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_forms",
     title: "Forms",
     section: "Navigation",
+    icon: "form",
     order: 40,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.forms,
@@ -406,6 +411,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_workflows",
     title: "Workflows",
     section: "Navigation",
+    icon: "workflow",
     order: 50,
     surface: "tenant",
     permissionsFrom: WORKFLOWS_ROUTE,
@@ -427,6 +433,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_layout",
     title: "Layouts",
     section: "Navigation",
+    icon: "layout",
     order: 60,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.layout,
@@ -448,6 +455,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_orders",
     title: "Orders",
     section: "Navigation",
+    icon: "order",
     order: 70,
     surface: "tenant",
     permissionsFrom: ordersExtension.panel.permission,
@@ -472,6 +480,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_auth",
     title: "Auth settings",
     section: "Settings",
+    icon: "auth",
     order: 100,
     surface: "tenant",
     permissionsFrom: AUTH_ROUTE,
@@ -493,6 +502,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_site_domain",
     title: "Site domain",
     section: "Settings",
+    icon: "domain",
     order: 110,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.domain,
@@ -503,6 +513,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_site_locales",
     title: "Languages",
     section: "Settings",
+    icon: "language",
     order: 105,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.languages,
@@ -513,6 +524,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_integrations",
     title: "Integrations",
     section: "Settings",
+    icon: "integration",
     order: 120,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.integrations,
@@ -523,6 +535,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_ai",
     title: "AI & LLM",
     section: "AI",
+    icon: "ai",
     order: 170,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.ai,
@@ -533,6 +546,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_access",
     title: "Access",
     section: "Settings",
+    icon: "access",
     order: 130,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.access,
@@ -587,6 +601,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_agents",
     title: "Agents",
     section: "AI",
+    icon: "agent",
     order: 180,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents,
@@ -641,6 +656,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_audiences",
     title: "Audiences",
     section: "Settings",
+    icon: "audience",
     order: 160,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.audiences,
@@ -652,6 +668,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_analytics",
     title: "Analytics",
     section: "Observability",
+    icon: "analytics",
     order: 200,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.analytics,
@@ -662,6 +679,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_flags",
     title: "Feature flags",
     section: "Observability",
+    icon: "flag",
     order: 210,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.flags,
@@ -672,6 +690,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_replay",
     title: "Session replay",
     section: "Observability",
+    icon: "replay",
     order: 220,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.replay,
@@ -682,6 +701,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_traces",
     title: "Traces",
     section: "Observability",
+    icon: "trace",
     order: 230,
     surface: "tenant",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.traces,
@@ -693,6 +713,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_account",
     title: "My account",
     section: "Account",
+    icon: "account",
     order: 300,
     surface: "tenant",
     permissionsFrom: ACCOUNT_ROUTE,
@@ -714,6 +735,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: "admin_platform",
     title: "Admin platform console",
     section: "Platform",
+    icon: "platform",
     order: 10,
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform,
@@ -749,6 +771,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
     title: "Admin panels & routes",
     section: "Platform",
+    icon: "panels",
     order: 20,
     surface: "platform",
     permissions: [PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION],
@@ -760,6 +783,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: PLATFORM_LLM_PANEL_KEY,
     title: "Platform LLM",
     section: "Platform",
+    icon: "ai",
     order: 30,
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_llm,
@@ -771,6 +795,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: PLATFORM_ACCOUNT_PANEL_KEY,
     title: "My account",
     section: "Account",
+    icon: "account",
     order: 60,
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_account,
@@ -782,6 +807,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     panelKey: PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
     title: "Admin fallback language",
     section: "Platform",
+    icon: "language",
     order: 50,
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_language_settings,

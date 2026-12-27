@@ -19,14 +19,18 @@ import {
   type LlmOrgMemberPolicyInput,
   type LlmOrgPolicyDto,
   type LlmOrgPolicyInput,
+  type LlmPlatformCredentialSetup,
+  type LlmPlatformCredentialSetupInput,
   type LlmPlatformOrgPolicyDto,
   type LlmPlatformOrgPolicyInput,
   type LlmPlatformPolicyDto,
   type LlmPlatformPolicyInput,
   type LlmPlatformProviderSetup,
+  type LlmPlatformProviderSetupCredentialInput,
   type LlmPlatformProviderSetupInput,
   type LlmPlatformProviderSetupPreview,
   type LlmPlatformProviderSetupPreviewInput,
+  type LlmPlatformSetupModelInput,
   type LlmProviderCreateInput,
   type LlmProviderDto,
   type LlmProviderKind,
@@ -103,6 +107,8 @@ import {
   type LlmSelectionService,
   loadPolicyContext,
 } from "./selection";
+import { mergeSetupModelRows, type SetupModelSelection } from "./setup-models";
+import type { LlmCredentialSetupResult } from "./storage-types";
 import {
   type LlmUsageCursorPosition,
   type LlmUsageListInput,
@@ -483,6 +489,157 @@ export function createLlmService(deps: LlmServiceDeps) {
     }));
   }
 
+  /** Shared setup credential validation: the guided commands enforce the same bounds as createCredential. */
+  function parseSetupCredential(
+    credentialInput: LlmPlatformProviderSetupCredentialInput,
+    at: Date,
+  ): { label: string; apiKey: string; expiresAt: Date | null } {
+    const label = credentialInput.label.trim();
+    if (label.length === 0 || label.length > LLM_CREDENTIAL_LABEL_MAX_LENGTH) {
+      throw llmError("LLM_CREDENTIAL_INVALID", "The credential label is invalid", {
+        field: "label",
+      });
+    }
+    const apiKey = credentialInput.apiKey.trim();
+    if (apiKey.length < LLM_API_KEY_MIN_LENGTH || apiKey.length > LLM_API_KEY_MAX_LENGTH) {
+      throw llmError(
+        "LLM_CREDENTIAL_INVALID",
+        `apiKey must be ${LLM_API_KEY_MIN_LENGTH}-${LLM_API_KEY_MAX_LENGTH} characters`,
+        { field: "apiKey" },
+      );
+    }
+    const expiresAt = parseOptionalDate(credentialInput.expiresAt, "expiresAt") ?? null;
+    if (expiresAt && expiresAt.getTime() <= at.getTime()) {
+      throw llmError("LLM_CREDENTIAL_INVALID", "expiresAt must be in the future", {
+        field: "expiresAt",
+      });
+    }
+    return { label, apiKey, expiresAt };
+  }
+
+  /** Shared setup model selection validation: bounded, unique by modelId and fetched/manual sourced. */
+  function selectSetupModels(models: readonly LlmPlatformSetupModelInput[]): SetupModelSelection[] {
+    if (models.length === 0 || models.length > LLM_MODEL_IMPORT_MAX) {
+      throw llmError("LLM_INVALID_SELECTION", `A setup selects 1-${LLM_MODEL_IMPORT_MAX} models`, {
+        field: "models",
+      });
+    }
+    const seenModelIds = new Set<string>();
+    return models.map((entry) => {
+      const modelId = entry.modelId.trim();
+      if (modelId.length === 0 || modelId.length > 200) {
+        throw llmError("LLM_INVALID_SELECTION", "Each selected model needs a valid modelId", {
+          field: "models",
+        });
+      }
+      if (seenModelIds.has(modelId)) {
+        throw llmError("LLM_INVALID_SELECTION", "Each selected model must be unique", {
+          field: "models",
+          modelId,
+        });
+      }
+      seenModelIds.add(modelId);
+      const displayName = entry.displayName ?? null;
+      if (displayName !== null && (displayName.trim().length === 0 || displayName.length > 200)) {
+        throw llmError("LLM_INVALID_SELECTION", "A selected model displayName is invalid", {
+          field: "models",
+          modelId,
+        });
+      }
+      const source = entry.source;
+      if (source !== "fetched" && source !== "manual") {
+        throw llmError("LLM_INVALID_SELECTION", "A selected model source is invalid", {
+          field: "models",
+          modelId,
+        });
+      }
+      return { modelId, displayName, source };
+    });
+  }
+
+  function expandSetupCredentialRefs(
+    providerId: string,
+    credentialInput: LlmPlatformProviderSetupCredentialInput,
+  ): { allowlist: LlmModelRef[] | null; defaultModel: LlmModelRef | null } {
+    const allowlist =
+      credentialInput.modelAllowlist === null
+        ? null
+        : credentialInput.modelAllowlist.map((entry) => ({
+            providerId,
+            modelId: entry.modelId.trim(),
+          }));
+    const defaultModel =
+      credentialInput.defaultModel === null
+        ? null
+        : { providerId, modelId: credentialInput.defaultModel.modelId.trim() };
+    return { allowlist, defaultModel };
+  }
+
+  /** Shared platform-setup credential row builder (both guided setup commands). */
+  function setupCredentialRecord(input: {
+    credentialId: string;
+    providerId: string;
+    label: string;
+    apiKey: string;
+    expiresAt: Date | null;
+    credential: LlmPlatformProviderSetupCredentialInput;
+    allowlist: LlmModelRef[] | null;
+    defaultModel: LlmModelRef | null;
+    actorId: string | null;
+    at: Date;
+  }): LlmCredentialRecord {
+    return {
+      id: input.credentialId,
+      providerId: input.providerId,
+      scope: "platform",
+      orgId: null,
+      label: input.label,
+      vaultPath: credentialVaultPath({
+        prefix: pathPrefix,
+        scope: "platform",
+        orgId: null,
+        credentialId: input.credentialId,
+      }),
+      vaultKey: "apiKey",
+      funding: "platform",
+      status: "active",
+      trial: input.credential.trial ?? false,
+      expiresAt: input.expiresAt,
+      modelAllowlist: input.allowlist,
+      defaultModel: input.defaultModel,
+      limits: normalizeLimitsInput(input.credential.limits),
+      governance: {},
+      last4: last4Of(input.apiKey),
+      createdBy: input.actorId,
+      updatedBy: input.actorId,
+      createdAt: input.at,
+      updatedAt: input.at,
+    };
+  }
+
+  /**
+   * Write the setup secret before the storage commit and retire it if that commit fails. Only the
+   * commit is inside the try, so a post-commit DTO-mapping failure never retires a secret for rows
+   * that exist; a Vault put failure never reaches storage.
+   */
+  async function persistSetupCredential<T>(input: {
+    credential: LlmCredentialRecord;
+    apiKey: string;
+    commit: () => Promise<T>;
+  }): Promise<T> {
+    await vault.put(input.credential.vaultPath, { apiKey: input.apiKey });
+    try {
+      return await input.commit();
+    } catch (cause) {
+      try {
+        await vault.retire(input.credential.vaultPath);
+      } catch (retireCause) {
+        noteSwallowed("llm.service#setup-credential-vault-rollback", retireCause);
+      }
+      throw cause;
+    }
+  }
+
   async function listProviders(ref: ScopeRef): Promise<LlmProviderDto[]> {
     const providers = await visibleProviders(ref);
     return providers
@@ -647,58 +804,8 @@ export function createLlmService(deps: LlmServiceDeps) {
     });
 
     const credentialInput = body.credential;
-    const label = credentialInput.label.trim();
-    if (label.length === 0 || label.length > LLM_CREDENTIAL_LABEL_MAX_LENGTH) {
-      throw llmError("LLM_CREDENTIAL_INVALID", "The credential label is invalid", {
-        field: "label",
-      });
-    }
-    const apiKey = credentialInput.apiKey.trim();
-    if (apiKey.length < LLM_API_KEY_MIN_LENGTH || apiKey.length > LLM_API_KEY_MAX_LENGTH) {
-      throw llmError(
-        "LLM_CREDENTIAL_INVALID",
-        `apiKey must be ${LLM_API_KEY_MIN_LENGTH}-${LLM_API_KEY_MAX_LENGTH} characters`,
-        { field: "apiKey" },
-      );
-    }
-    const expiresAt = parseOptionalDate(credentialInput.expiresAt, "expiresAt") ?? null;
-    if (expiresAt && expiresAt.getTime() <= at.getTime()) {
-      throw llmError("LLM_CREDENTIAL_INVALID", "expiresAt must be in the future", {
-        field: "expiresAt",
-      });
-    }
-
-    if (body.models.length === 0 || body.models.length > LLM_MODEL_IMPORT_MAX) {
-      throw llmError(
-        "LLM_INVALID_SELECTION",
-        `A provider setup selects 1-${LLM_MODEL_IMPORT_MAX} fetched models`,
-        { field: "models" },
-      );
-    }
-    const seenModelIds = new Set<string>();
-    const selectedModels = body.models.map((entry) => {
-      const modelId = entry.modelId.trim();
-      if (modelId.length === 0 || modelId.length > 200) {
-        throw llmError("LLM_INVALID_SELECTION", "Each selected model needs a valid modelId", {
-          field: "models",
-        });
-      }
-      if (seenModelIds.has(modelId)) {
-        throw llmError("LLM_INVALID_SELECTION", "Each selected model must be unique", {
-          field: "models",
-          modelId,
-        });
-      }
-      seenModelIds.add(modelId);
-      const displayName = entry.displayName ?? null;
-      if (displayName !== null && (displayName.trim().length === 0 || displayName.length > 200)) {
-        throw llmError("LLM_INVALID_SELECTION", "A selected model displayName is invalid", {
-          field: "models",
-          modelId,
-        });
-      }
-      return { modelId, displayName };
-    });
+    const { label, apiKey, expiresAt } = parseSetupCredential(credentialInput, at);
+    const selectedModels = selectSetupModels(body.models);
 
     // Expand the setup's `{ modelId }` refs to the new provider id and validate them through the
     // same credential policy rules as `createCredential`: own-provider, selected/available, and
@@ -706,91 +813,49 @@ export function createLlmService(deps: LlmServiceDeps) {
     const setupCatalog: Catalog = {
       providers: new Map([[providerId, providerRecord]]),
       models: new Map(
-        selectedModels.map((entry, index) => {
-          const row: LlmModelRecord = {
-            id: `setup-model-${index}`,
-            providerId,
-            modelId: entry.modelId,
-            displayName: entry.displayName,
-            source: "fetched",
-            available: true,
-            lastSeenAt: at,
-            metadata: {},
-            createdAt: at,
-            updatedAt: at,
-          };
-          return [modelKey({ providerId, modelId: entry.modelId }), row] as const;
-        }),
+        mergeSetupModelRows([], selectedModels, at, {
+          providerId,
+          newId: (index) => `setup-model-${index}`,
+        }).effective.map((row) => [
+          modelKey({ providerId: row.providerId, modelId: row.modelId }),
+          row,
+        ]),
       ),
     };
-    const allowlist =
-      credentialInput.modelAllowlist === null
-        ? null
-        : credentialInput.modelAllowlist.map((entry) => ({
-            providerId,
-            modelId: entry.modelId.trim(),
-          }));
-    const defaultModel =
-      credentialInput.defaultModel === null
-        ? null
-        : { providerId, modelId: credentialInput.defaultModel.modelId.trim() };
+    const { allowlist, defaultModel } = expandSetupCredentialRefs(providerId, credentialInput);
     validateCredentialModelPolicy(setupCatalog, providerId, allowlist, defaultModel);
 
     const verification = await assertCredentialVerifiable(providerRecord, apiKey);
 
     const credentialId = randomId();
-    const vaultPath = credentialVaultPath({
-      prefix: pathPrefix,
-      scope: "platform",
-      orgId: null,
+    const credentialRecord = setupCredentialRecord({
       credentialId,
-    });
-    await vault.put(vaultPath, { apiKey });
-    const credentialRecord: LlmCredentialRecord = {
-      id: credentialId,
       providerId,
-      scope: "platform",
-      orgId: null,
       label,
-      vaultPath,
-      vaultKey: "apiKey",
-      funding: "platform",
-      status: "active",
-      trial: credentialInput.trial ?? false,
+      apiKey,
       expiresAt,
-      modelAllowlist: allowlist,
+      credential: credentialInput,
+      allowlist,
       defaultModel,
-      limits: normalizeLimitsInput(credentialInput.limits),
-      governance: {},
-      last4: last4Of(apiKey),
-      createdBy: input.actorId,
-      updatedBy: input.actorId,
-      createdAt: at,
-      updatedAt: at,
-    };
-    let stored: LlmProviderSetupResult;
-    try {
-      stored = await storage.insertProviderSetup({
-        provider: providerRecord,
-        credential: credentialRecord,
-        models: selectedModels.map((entry) => ({
-          modelId: entry.modelId,
-          displayName: entry.displayName,
-          metadata: {},
-        })),
-        at,
-      });
-    } catch (cause) {
-      // The provider row is the source of truth; a secret without a committed setup must not
-      // linger in Vault. Only the storage transaction is in this try: a DTO-mapping failure after
-      // commit must not retire the secret for rows that exist. Best-effort retire, then rethrow.
-      try {
-        await vault.retire(vaultPath);
-      } catch (retireCause) {
-        noteSwallowed("llm.service#create-provider-setup-vault-rollback", retireCause);
-      }
-      throw cause;
-    }
+      actorId: input.actorId,
+      at,
+    });
+    const stored: LlmProviderSetupResult = await persistSetupCredential({
+      credential: credentialRecord,
+      apiKey,
+      commit: () =>
+        storage.insertProviderSetup({
+          provider: providerRecord,
+          credential: credentialRecord,
+          models: selectedModels.map((entry) => ({
+            modelId: entry.modelId,
+            displayName: entry.displayName,
+            source: entry.source,
+            metadata: {},
+          })),
+          at,
+        }),
+    });
     // The setup committed: publish the verification outcome now (the route audits after commit).
     input.onVerification?.(verification);
     return {
@@ -798,6 +863,88 @@ export function createLlmService(deps: LlmServiceDeps) {
       credential: toCredentialDto(stored.credential, {
         name: stored.provider.name,
         kind: stored.provider.kind,
+      }),
+      models: stored.models
+        .map(toModelDto)
+        .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
+    };
+  }
+
+  /**
+   * L119: Add key to an existing platform provider with an atomic selected-model import/merge.
+   * Validation covers the credential fields, the provider's own scope, and default/allowlist
+   * membership against the existing available catalogue plus the selected rows (after the storage
+   * merge rules, so a disabled fetched row cannot become a default). Order: verify draft key →
+   * Vault put → one storage transaction; a failed transaction retires the Vault secret, and the
+   * callback fires only after commit. No provider row is created.
+   */
+  async function createPlatformCredentialSetup(input: {
+    body: LlmPlatformCredentialSetupInput;
+    actorId: string | null;
+    onVerification?: (verification: ProviderCredentialVerification) => void;
+  }): Promise<LlmPlatformCredentialSetup> {
+    const body = input.body;
+    const at = now();
+    const provider = await requireProviderInScope(body.providerId, {
+      scope: "platform",
+      orgId: null,
+    });
+    const credentialInput = body.credential;
+    const { label, apiKey, expiresAt } = parseSetupCredential(credentialInput, at);
+    const selectedModels = selectSetupModels(body.models);
+
+    const existingModels = await storage.listModels({ providerId: provider.id });
+    const effectiveCatalog: Catalog = {
+      providers: new Map([[provider.id, provider]]),
+      models: new Map(
+        mergeSetupModelRows(existingModels, selectedModels, at, {
+          providerId: provider.id,
+          newId: (index) => `setup-model-${index}`,
+        }).effective.map((row) => [
+          modelKey({ providerId: row.providerId, modelId: row.modelId }),
+          row,
+        ]),
+      ),
+    };
+    const { allowlist, defaultModel } = expandSetupCredentialRefs(provider.id, credentialInput);
+    validateCredentialModelPolicy(effectiveCatalog, provider.id, allowlist, defaultModel);
+
+    const verification = await assertCredentialVerifiable(provider, apiKey);
+
+    const credentialId = randomId();
+    const credentialRecord = setupCredentialRecord({
+      credentialId,
+      providerId: provider.id,
+      label,
+      apiKey,
+      expiresAt,
+      credential: credentialInput,
+      allowlist,
+      defaultModel,
+      actorId: input.actorId,
+      at,
+    });
+    const stored: LlmCredentialSetupResult = await persistSetupCredential({
+      credential: credentialRecord,
+      apiKey,
+      commit: () =>
+        storage.insertCredentialSetup({
+          providerId: provider.id,
+          credential: credentialRecord,
+          models: selectedModels.map((entry) => ({
+            modelId: entry.modelId,
+            displayName: entry.displayName,
+            source: entry.source,
+            metadata: {},
+          })),
+          at,
+        }),
+    });
+    input.onVerification?.(verification);
+    return {
+      credential: toCredentialDto(stored.credential, {
+        name: provider.name,
+        kind: provider.kind,
       }),
       models: stored.models
         .map(toModelDto)
@@ -2024,6 +2171,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     updateProvider,
     previewPlatformProviderSetup,
     createPlatformProviderSetup,
+    createPlatformCredentialSetup,
     // credentials
     listCredentials,
     getCredential,

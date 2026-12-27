@@ -127,6 +127,22 @@ export async function markCommsInboxRead(itemId: string): Promise<CommsInboxItem
   );
 }
 
+export async function loadCommsInboxUnreadCount(): Promise<number> {
+  const body = await apiFetchDataParsed(
+    notificationRouteTable.unreadCount.path,
+    notificationRouteTable.unreadCount.response,
+  );
+  return body.unread;
+}
+
+export async function markAllCommsInboxRead(): Promise<void> {
+  await apiFetchDataParsed(
+    notificationRouteTable.markAllRead.path,
+    notificationRouteTable.markAllRead.response,
+    { method: "POST" },
+  );
+}
+
 /** RFC-COMMS-001 §4.6 — the People page row. */
 export type CommsContactRow = NotificationContactDto;
 

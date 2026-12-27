@@ -106,7 +106,7 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
         createdBy: "operator-1",
         updatedBy: "operator-1",
       }),
-      models: [{ modelId: "gpt-a", displayName: "GPT A" }],
+      models: [{ modelId: "gpt-a", displayName: "GPT A", source: "fetched" }],
       at: now,
     });
 
@@ -168,7 +168,7 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
           providerId: "prov-new",
           vaultPath: "noname/platform/llm/cred-new",
         }),
-        models: [{ modelId: "gpt-a" }],
+        models: [{ modelId: "gpt-a", source: "fetched" }],
         at: now,
       }),
     ).rejects.toThrow("injected model insert failure");
@@ -230,7 +230,7 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
             providerId: "prov-new",
             vaultPath: "noname/platform/llm/cred-new",
           }),
-          models: [{ modelId: "gpt-a" }],
+          models: [{ modelId: "gpt-a", source: "fetched" }],
           at: now,
         }),
         constraint,
@@ -253,7 +253,7 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
           providerId: "prov-new",
           vaultPath: "noname/platform/llm/cred-new",
         }),
-        models: [{ modelId: "gpt-a" }],
+        models: [{ modelId: "gpt-a", source: "fetched" }],
         at: now,
       }),
     ).rejects.toMatchObject(unrelated);
@@ -289,5 +289,238 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
     const fake = fakeUpdateDb(unrelated);
     const storage = createPostgresLlmStorage(fake.db);
     await expect(storage.updateProvider("prov-new", { name: "x" }, now)).rejects.toBe(unrelated);
+  });
+});
+
+describe("LLM Postgres insertCredentialSetup (L119)", () => {
+  const now = new Date("2026-12-26T12:00:00.000Z");
+  const credentialRow = {
+    id: "cred-added",
+    providerId: "prov-existing",
+    scope: "platform",
+    orgId: null,
+    label: "Added key",
+    vaultPath: "noname/platform/llm/cred-added",
+    vaultKey: "apiKey",
+    funding: "platform",
+    status: "active",
+    trial: false,
+    expiresAt: null,
+    modelAllowlist: null,
+    defaultModel: null,
+    limits: {},
+    governance: {},
+    last4: "3456",
+    createdBy: "operator-1",
+    updatedBy: "operator-1",
+    createdAt: T0,
+    updatedAt: T0,
+  };
+  const modelRows = [
+    {
+      id: "model-manual",
+      providerId: "prov-existing",
+      modelId: "gpt-manual",
+      displayName: "Manual",
+      source: "manual",
+      available: true,
+      lastSeenAt: null,
+      metadata: {},
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "model-fetched",
+      providerId: "prov-existing",
+      modelId: "gpt-fetched",
+      displayName: "Fetched",
+      source: "fetched",
+      available: true,
+      lastSeenAt: now,
+      metadata: {},
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  function fakeDb() {
+    const credentialReturning = vi.fn(async () => [credentialRow]);
+    const credentialValues = vi.fn(() => ({ returning: credentialReturning }));
+    const conflictUpdate = vi.fn(async () => undefined);
+    const conflictNothing = vi.fn(async () => undefined);
+    const modelValues = vi.fn(() => ({
+      onConflictDoUpdate: conflictUpdate,
+      onConflictDoNothing: conflictNothing,
+    }));
+    const insert = vi.fn((table: unknown) => {
+      if (table === llmCredentials) return { values: credentialValues };
+      if (table === llmModels) return { values: modelValues };
+      throw new Error("unexpected table");
+    });
+    const orderBy = vi.fn(async () => modelRows);
+    const where = vi.fn(() => ({ orderBy }));
+    const from = vi.fn(() => ({ where }));
+    const select = vi.fn(() => ({ from }));
+    const tx = { insert, select };
+    const transaction = vi.fn(async (callback: (value: typeof tx) => Promise<unknown>) =>
+      callback(tx),
+    );
+    return {
+      db: { transaction } as never,
+      transaction,
+      insert,
+      select,
+      credentialValues,
+      credentialReturning,
+      modelValues,
+      conflictUpdate,
+      conflictNothing,
+    };
+  }
+
+  function write() {
+    return {
+      providerId: "prov-existing",
+      credential: credential({
+        id: "cred-added",
+        providerId: "prov-existing",
+        vaultPath: "noname/platform/llm/cred-added",
+        label: "Added key",
+        createdBy: "operator-1",
+        updatedBy: "operator-1",
+      }),
+      models: [
+        { modelId: "gpt-fetched", displayName: "Fetched", source: "fetched" as const },
+        { modelId: "gpt-manual", displayName: "Manual", source: "manual" as const },
+      ],
+      at: now,
+    };
+  }
+
+  it("writes the credential and merged fetched/manual rows in one transaction without a provider insert", async () => {
+    const fake = fakeDb();
+    const storage = createPostgresLlmStorage(fake.db);
+    const result = await storage.insertCredentialSetup(write());
+
+    expect(fake.transaction).toHaveBeenCalledTimes(1);
+    expect(fake.insert.mock.calls.map(([table]) => table)).toEqual([
+      llmCredentials,
+      llmModels,
+      llmModels,
+    ]);
+    expect(fake.credentialValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "cred-added",
+        providerId: "prov-existing",
+        vaultPath: "noname/platform/llm/cred-added",
+        funding: "platform",
+      }),
+    );
+    // Fetched rows are one upsert batch; manual rows are a separate insert-only batch.
+    expect(fake.modelValues).toHaveBeenCalledTimes(2);
+    const fetchedRows = fake.modelValues.mock.calls[0]?.[0] as unknown as Array<
+      Record<string, unknown>
+    >;
+    const manualRows = fake.modelValues.mock.calls[1]?.[0] as unknown as Array<
+      Record<string, unknown>
+    >;
+    expect(fetchedRows).toEqual([
+      expect.objectContaining({
+        providerId: "prov-existing",
+        modelId: "gpt-fetched",
+        displayName: "Fetched",
+        source: "fetched",
+        available: true,
+        lastSeenAt: now,
+      }),
+    ]);
+    expect(manualRows).toEqual([
+      expect.objectContaining({
+        providerId: "prov-existing",
+        modelId: "gpt-manual",
+        displayName: "Manual",
+        source: "manual",
+        available: true,
+        lastSeenAt: null,
+      }),
+    ]);
+    // The fetched conflict update is filtered to existing fetched rows and preserves availability;
+    // the manual conflict does nothing.
+    expect(fake.conflictUpdate).toHaveBeenCalledTimes(1);
+    expect(fake.conflictUpdate.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        target: expect.anything(),
+        set: expect.objectContaining({ lastSeenAt: now, updatedAt: now }),
+        setWhere: expect.anything(),
+      }),
+    );
+    expect(fake.conflictNothing).toHaveBeenCalledTimes(1);
+    expect(fake.select).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      credential: { id: "cred-added" },
+      models: [
+        { modelId: "gpt-manual", source: "manual", lastSeenAt: null },
+        { modelId: "gpt-fetched", source: "fetched", lastSeenAt: now },
+      ],
+    });
+  });
+
+  it("propagates a model write failure so the credential insert rolls back with it", async () => {
+    const fake = fakeDb();
+    fake.conflictUpdate.mockRejectedValueOnce(new Error("injected model merge failure"));
+    const storage = createPostgresLlmStorage(fake.db);
+    await expect(storage.insertCredentialSetup(write())).rejects.toThrow(
+      "injected model merge failure",
+    );
+    // The adapter never catches inside the transaction callback: the failure rejects the
+    // transaction promise, so Postgres rolls the already-inserted credential row back.
+    expect(fake.transaction).toHaveBeenCalledTimes(1);
+    expect(fake.insert.mock.calls.map(([table]) => table)).toEqual([llmCredentials, llmModels]);
+  });
+
+  it("writes manual provider setup models with source manual and null lastSeenAt", async () => {
+    const modelReturning = vi.fn(async () => []);
+    const modelValues = vi.fn(() => ({ returning: modelReturning }));
+    const providerRow = provider({ id: "prov-manual", name: "Manual provider" });
+    const providerReturning = vi.fn(async () => [providerRow]);
+    const credentialReturning = vi.fn(async () => [
+      credential({ id: "cred-manual", providerId: "prov-manual", vaultPath: "v" }),
+    ]);
+    const insert = vi.fn((table: unknown) => {
+      if (table === llmProviders)
+        return { values: vi.fn(() => ({ returning: providerReturning })) };
+      if (table === llmCredentials)
+        return { values: vi.fn(() => ({ returning: credentialReturning })) };
+      if (table === llmModels) return { values: modelValues };
+      throw new Error("unexpected table");
+    });
+    const tx = { insert };
+    const transaction = vi.fn(async (callback: (value: typeof tx) => Promise<unknown>) =>
+      callback(tx),
+    );
+    const storage = createPostgresLlmStorage({ transaction } as never);
+    await storage.insertProviderSetup({
+      provider: providerRow,
+      credential: credential({ id: "cred-manual", providerId: "prov-manual", vaultPath: "v" }),
+      models: [
+        { modelId: "gpt-manual", displayName: "Manual", source: "manual" },
+        { modelId: "gpt-fetched", source: "fetched" },
+      ],
+      at: now,
+    });
+    expect(modelValues).toHaveBeenCalledWith([
+      expect.objectContaining({
+        modelId: "gpt-manual",
+        source: "manual",
+        available: true,
+        lastSeenAt: null,
+      }),
+      expect.objectContaining({
+        modelId: "gpt-fetched",
+        source: "fetched",
+        available: true,
+        lastSeenAt: now,
+      }),
+    ]);
   });
 });

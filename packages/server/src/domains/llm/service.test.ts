@@ -2687,7 +2687,10 @@ describe("guided platform provider setup (L116)", () => {
     modelAllowlist: [{ modelId: "gpt-a" }],
     ...overrides,
   });
-  const selectedModels = [{ modelId: "gpt-a", displayName: "GPT A" }, { modelId: "gpt-b" }];
+  const selectedModels = [
+    { modelId: "gpt-a", displayName: "GPT A", source: "fetched" as const },
+    { modelId: "gpt-b", source: "fetched" as const },
+  ];
 
   function recordingFetch(ids = ["gpt-a", "gpt-b"]) {
     const calls: Array<{ url: string; authorization: string | null }> = [];
@@ -3037,6 +3040,486 @@ describe("guided platform provider setup (L116)", () => {
     expect(storage.state.models.size).toBe(2);
     expect(await vault.get("noname/platform/llm/id-2")).toEqual({
       apiKey: "sk-provider-setup-123456",
+    });
+  });
+
+  it("commits manual setup models with source manual, available true and null lastSeenAt", async () => {
+    const { fetch } = recordingFetch(["gpt-manual"]);
+    const { service, storage } = makeService({ providers: [], models: [] }, { fetch });
+    const setup = await service.createPlatformProviderSetup({
+      body: {
+        provider: newProvider,
+        credential: setupCredential({
+          defaultModel: { modelId: "gpt-manual" },
+          modelAllowlist: [{ modelId: "gpt-manual" }, { modelId: "gpt-fetched" }],
+        }),
+        models: [
+          { modelId: "gpt-manual", displayName: "Manual GPT", source: "manual" },
+          { modelId: "gpt-fetched", source: "fetched" },
+        ],
+      },
+      actorId: "operator-1",
+    });
+    expect(setup.models).toEqual([
+      expect.objectContaining({
+        modelId: "gpt-fetched",
+        source: "fetched",
+        available: true,
+        lastSeenAt: NOW.toISOString(),
+      }),
+      expect.objectContaining({
+        modelId: "gpt-manual",
+        displayName: "Manual GPT",
+        source: "manual",
+        available: true,
+        lastSeenAt: null,
+      }),
+    ]);
+    expect(setup.credential.defaultModel).toEqual({ providerId: "id-1", modelId: "gpt-manual" });
+    expect(storage.state.models.get("id-1\u0000gpt-manual")).toMatchObject({
+      source: "manual",
+      available: true,
+      lastSeenAt: null,
+    });
+    expect(storage.state.models.get("id-1\u0000gpt-fetched")).toMatchObject({
+      source: "fetched",
+      available: true,
+    });
+  });
+
+  it("rejects an invalid setup model source before verification and writes nothing", async () => {
+    const fetch = vi.fn();
+    const { service, storage, vault } = makeService(
+      { providers: [], models: [] },
+      { fetch: fetch as unknown as typeof fetch },
+    );
+    expect(
+      await codeOf(
+        service.createPlatformProviderSetup({
+          body: {
+            provider: newProvider,
+            credential: setupCredential(),
+            models: [{ modelId: "gpt-a", source: "catalog" as never }],
+          },
+          actorId: "operator-1",
+        }),
+      ),
+    ).toBe("LLM_INVALID_SELECTION");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+    expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+  });
+
+  describe("existing platform provider credential setup (L119)", () => {
+    const existingProvider = provider({
+      id: "prov-platform",
+      name: "Platform OpenAI",
+      baseUrl: "https://api.openai.com/v1",
+    });
+    const existingModels = [
+      model("prov-platform", "gpt-a", { displayName: "GPT A" }),
+      model("prov-platform", "gpt-manual", {
+        displayName: "Manual GPT",
+        source: "manual",
+        lastSeenAt: null,
+      }),
+      model("prov-platform", "gpt-disabled", { displayName: "Disabled GPT", available: false }),
+      model("prov-platform", "gpt-fetched", { displayName: "Fetched GPT" }),
+      model("prov-platform", "gpt-manual-disabled", {
+        source: "manual",
+        available: false,
+        lastSeenAt: null,
+      }),
+    ];
+    const credentialSetup = (overrides: Record<string, unknown> = {}) =>
+      setupCredential({
+        defaultModel: { modelId: "gpt-a" },
+        modelAllowlist: null,
+        ...overrides,
+      });
+    const existingSeed = { providers: [existingProvider, ORG_GATEWAY], models: existingModels };
+
+    it("validates against the existing catalogue plus selected rows, commits credential + models atomically, and emits verification after commit", async () => {
+      const { fetch, calls } = recordingFetch(["gpt-a", "gpt-new"]);
+      const { service, storage, vault } = makeService(existingSeed, { fetch });
+      const verification = vi.fn();
+      const setup = await service.createPlatformCredentialSetup({
+        body: {
+          providerId: "prov-platform",
+          credential: credentialSetup({
+            modelAllowlist: [
+              { modelId: "gpt-a" },
+              { modelId: "gpt-new" },
+              { modelId: "gpt-manual-new" },
+            ],
+          }),
+          models: [
+            { modelId: "gpt-new", displayName: "GPT New", source: "fetched" },
+            { modelId: "gpt-manual-new", displayName: "Manual New", source: "manual" },
+          ],
+        },
+        actorId: "operator-1",
+        onVerification: verification,
+      });
+      expect(calls).toHaveLength(1);
+      expect(verification).toHaveBeenCalledWith({
+        credentialVerified: true,
+        verificationMethod: "models-endpoint",
+      });
+      expect(setup.credential).toMatchObject({
+        id: "id-1",
+        providerId: "prov-platform",
+        scope: "platform",
+        orgId: null,
+        label: "Draft key",
+        funding: "platform",
+        status: "active",
+        trial: true,
+        defaultModel: { providerId: "prov-platform", modelId: "gpt-a" },
+        modelAllowlist: [
+          { providerId: "prov-platform", modelId: "gpt-a" },
+          { providerId: "prov-platform", modelId: "gpt-new" },
+          { providerId: "prov-platform", modelId: "gpt-manual-new" },
+        ],
+        last4: "3456",
+      });
+      expect(JSON.stringify(setup)).not.toContain("sk-provider-setup-123456");
+      expect(setup.models).toEqual([
+        expect.objectContaining({
+          providerId: "prov-platform",
+          modelId: "gpt-manual-new",
+          displayName: "Manual New",
+          source: "manual",
+          available: true,
+          lastSeenAt: null,
+        }),
+        expect.objectContaining({
+          providerId: "prov-platform",
+          modelId: "gpt-new",
+          displayName: "GPT New",
+          source: "fetched",
+          available: true,
+          lastSeenAt: NOW.toISOString(),
+        }),
+      ]);
+      expect(await vault.get("noname/platform/llm/id-1")).toEqual({
+        apiKey: "sk-provider-setup-123456",
+      });
+      // No provider row created; only the credential (1) and the two selected rows are new.
+      expect(storage.state.providers.size).toBe(2);
+      expect(storage.state.credentials.size).toBe(1);
+      expect(storage.state.models.size).toBe(existingModels.length + 2);
+      expect(storage.state.models.get("prov-platform\u0000gpt-new")).toMatchObject({
+        source: "fetched",
+        lastSeenAt: NOW,
+        available: true,
+      });
+      expect(storage.state.models.get("prov-platform\u0000gpt-manual-new")).toMatchObject({
+        source: "manual",
+        lastSeenAt: null,
+        available: true,
+      });
+    });
+
+    it("refuses an org-owned or unknown provider before verification and writes nothing", async () => {
+      const fetch = vi.fn();
+      const { service, storage, vault } = makeService(existingSeed, {
+        fetch: fetch as unknown as typeof fetch,
+      });
+      for (const providerId of ["prov-org", "prov-missing"]) {
+        expect(
+          await codeOf(
+            service.createPlatformCredentialSetup({
+              body: {
+                providerId,
+                credential: credentialSetup(),
+                models: [{ modelId: "gpt-new", source: "fetched" }],
+              },
+              actorId: "operator-1",
+            }),
+          ),
+          providerId,
+        ).toBe("LLM_PROVIDER_NOT_FOUND");
+      }
+      expect(fetch).not.toHaveBeenCalled();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
+      expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+    });
+
+    it("validates default/allowlist against the post-merge catalogue and rejects before verification", async () => {
+      const fetch = vi.fn();
+      const { service, storage } = makeService(existingSeed, {
+        fetch: fetch as unknown as typeof fetch,
+      });
+      const run = (credential: Record<string, unknown>, models: unknown[] = []) =>
+        codeOf(
+          service.createPlatformCredentialSetup({
+            body: {
+              providerId: "prov-platform",
+              credential: credentialSetup(credential),
+              models: models.length > 0 ? models : [{ modelId: "gpt-new", source: "fetched" }],
+            } as never,
+            actorId: "operator-1",
+          }),
+        );
+      // Not in the existing catalogue and not selected.
+      expect(await run({ defaultModel: { modelId: "gpt-missing" } })).toBe("LLM_MODEL_NOT_FOUND");
+      // Default outside its own allowlist.
+      expect(
+        await run({
+          defaultModel: { modelId: "gpt-a" },
+          modelAllowlist: [{ modelId: "gpt-new" }],
+        }),
+      ).toBe("LLM_MODEL_NOT_ALLOWED");
+      // A fetched selection of an admin-disabled fetched row keeps it unavailable, so it cannot
+      // become the default (the final catalogue, not the raw selection, is validated).
+      expect(
+        await run({ defaultModel: { modelId: "gpt-disabled" } }, [
+          { modelId: "gpt-disabled", source: "fetched" },
+        ]),
+      ).toBe("LLM_MODEL_NOT_ALLOWED");
+      // A manual selection of an existing disabled manual row does not re-enable it.
+      expect(
+        await run({ defaultModel: { modelId: "gpt-manual-disabled" } }, [
+          { modelId: "gpt-manual-disabled", source: "manual" },
+        ]),
+      ).toBe("LLM_MODEL_NOT_ALLOWED");
+      expect(fetch).not.toHaveBeenCalled();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
+    });
+
+    it("rejects invalid credential fields and selected-model lists before verification", async () => {
+      const fetch = vi.fn();
+      const { service, storage } = makeService(existingSeed, {
+        fetch: fetch as unknown as typeof fetch,
+      });
+      const run = (body: Record<string, unknown>) =>
+        codeOf(
+          service.createPlatformCredentialSetup({
+            body: { providerId: "prov-platform", ...body } as never,
+            actorId: "operator-1",
+          }),
+        );
+      expect(
+        await run({
+          credential: credentialSetup({ apiKey: "short" }),
+          models: [{ modelId: "gpt-new", source: "fetched" }],
+        }),
+      ).toBe("LLM_CREDENTIAL_INVALID");
+      expect(
+        await run({
+          credential: credentialSetup({ label: "   " }),
+          models: [{ modelId: "gpt-new", source: "fetched" }],
+        }),
+      ).toBe("LLM_CREDENTIAL_INVALID");
+      expect(
+        await run({
+          credential: credentialSetup({ expiresAt: "2020-01-01T00:00:00.000Z" }),
+          models: [{ modelId: "gpt-new", source: "fetched" }],
+        }),
+      ).toBe("LLM_CREDENTIAL_INVALID");
+      expect(await run({ credential: credentialSetup(), models: [] })).toBe(
+        "LLM_INVALID_SELECTION",
+      );
+      expect(
+        await run({
+          credential: credentialSetup(),
+          models: [
+            { modelId: "gpt-new", source: "fetched" },
+            { modelId: "gpt-new", source: "fetched" },
+          ],
+        }),
+      ).toBe("LLM_INVALID_SELECTION");
+      expect(
+        await run({
+          credential: credentialSetup(),
+          models: [{ modelId: "gpt-new", source: "catalog" }],
+        }),
+      ).toBe("LLM_INVALID_SELECTION");
+      expect(fetch).not.toHaveBeenCalled();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
+    });
+
+    it("merges fetched and manual selections without flipping source, re-enabling or touching manual rows", async () => {
+      const { fetch } = recordingFetch(["gpt-disabled"]);
+      const { service, storage } = makeService(existingSeed, { fetch });
+      const result = await service.createPlatformCredentialSetup({
+        body: {
+          providerId: "prov-platform",
+          credential: credentialSetup(),
+          models: [
+            { modelId: "gpt-disabled", source: "fetched" },
+            { modelId: "gpt-manual", source: "fetched" },
+            { modelId: "gpt-manual-disabled", source: "manual" },
+            { modelId: "gpt-fetched", source: "manual" },
+            { modelId: "gpt-new-fetched", displayName: "New fetched", source: "fetched" },
+            { modelId: "gpt-new-manual", displayName: "New manual", source: "manual" },
+          ],
+        },
+        actorId: "operator-1",
+      });
+      expect(result.models.map((entry) => entry.modelId)).toEqual([
+        "gpt-disabled",
+        "gpt-fetched",
+        "gpt-manual",
+        "gpt-manual-disabled",
+        "gpt-new-fetched",
+        "gpt-new-manual",
+      ]);
+      const row = (modelId: string) => storage.state.models.get(`prov-platform\u0000${modelId}`);
+      // Fetched refresh keeps availability untouched.
+      expect(row("gpt-disabled")).toMatchObject({
+        source: "fetched",
+        available: false,
+        displayName: "Disabled GPT",
+        lastSeenAt: NOW,
+      });
+      // Fetched selection never touches a manual row.
+      expect(row("gpt-manual")).toMatchObject({
+        source: "manual",
+        available: true,
+        displayName: "Manual GPT",
+        lastSeenAt: null,
+        updatedAt: T0,
+      });
+      // Manual selection is insert-only: a disabled manual row stays disabled; a fetched row keeps
+      // its source.
+      expect(row("gpt-manual-disabled")).toMatchObject({
+        source: "manual",
+        available: false,
+        lastSeenAt: null,
+        updatedAt: T0,
+      });
+      expect(row("gpt-fetched")).toMatchObject({
+        source: "fetched",
+        available: true,
+        displayName: "Fetched GPT",
+        updatedAt: T0,
+      });
+      expect(row("gpt-new-fetched")).toMatchObject({
+        source: "fetched",
+        available: true,
+        lastSeenAt: NOW,
+      });
+      expect(row("gpt-new-manual")).toMatchObject({
+        source: "manual",
+        available: true,
+        lastSeenAt: null,
+      });
+      expect(storage.state.credentials.size).toBe(1);
+    });
+
+    it("stores nothing when the provider rejects the draft key", async () => {
+      const fetch = (async () =>
+        new Response(JSON.stringify({ error: "invalid key" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch;
+      const { service, storage, vault } = makeService(existingSeed, { fetch });
+      const verification = vi.fn();
+      expect(
+        await codeOf(
+          service.createPlatformCredentialSetup({
+            body: {
+              providerId: "prov-platform",
+              credential: credentialSetup(),
+              models: [{ modelId: "gpt-new", source: "fetched" }],
+            },
+            actorId: "operator-1",
+            onVerification: verification,
+          }),
+        ),
+      ).toBe("LLM_CREDENTIAL_REJECTED");
+      expect(verification).not.toHaveBeenCalled();
+      expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
+    });
+
+    it("does not reach storage when Vault is unconfigured", async () => {
+      const { fetch } = recordingFetch(["gpt-new"]);
+      const { service, storage } = makeService(existingSeed, {
+        fetch,
+        vault: createVaultSecretStore(null),
+      });
+      const insert = vi.spyOn(storage, "insertCredentialSetup");
+      expect(
+        await codeOf(
+          service.createPlatformCredentialSetup({
+            body: {
+              providerId: "prov-platform",
+              credential: credentialSetup(),
+              models: [{ modelId: "gpt-new", source: "fetched" }],
+            },
+            actorId: "operator-1",
+          }),
+        ),
+      ).toBe("LLM_VAULT_UNCONFIGURED");
+      expect(insert).not.toHaveBeenCalled();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
+    });
+
+    it("retires the Vault secret and leaves no credential/model changes when the transaction fails", async () => {
+      const { fetch } = recordingFetch(["gpt-new"]);
+      const { service, storage, vault } = makeService(existingSeed, { fetch });
+      vi.spyOn(storage, "insertCredentialSetup").mockRejectedValueOnce(
+        new Error("injected credential setup transaction failure"),
+      );
+      const verification = vi.fn();
+      await expect(
+        service.createPlatformCredentialSetup({
+          body: {
+            providerId: "prov-platform",
+            credential: credentialSetup(),
+            models: [{ modelId: "gpt-new", source: "fetched" }],
+          },
+          actorId: "operator-1",
+          onVerification: verification,
+        }),
+      ).rejects.toThrow("injected credential setup transaction failure");
+      expect(verification).not.toHaveBeenCalled();
+      expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+      expect(storage.state.credentials.size).toBe(0);
+      expect(storage.state.models.size).toBe(existingModels.length);
+    });
+
+    it("keeps the committed credential/models and Vault secret when DTO mapping fails after commit", async () => {
+      const { fetch } = recordingFetch(["gpt-new"]);
+      const { service, storage, vault } = makeService(existingSeed, { fetch });
+      const insert = storage.insertCredentialSetup.bind(storage);
+      vi.spyOn(storage, "insertCredentialSetup").mockImplementation(async (write) => {
+        const stored = await insert(write);
+        return {
+          ...stored,
+          models: stored.models.map((entry) => ({ ...entry, modelId: undefined as never })),
+        };
+      });
+      await expect(
+        service.createPlatformCredentialSetup({
+          body: {
+            providerId: "prov-platform",
+            credential: credentialSetup(),
+            // Two rows so the response mapping's sort actually compares a model with the
+            // injected undefined modelId and throws after the transaction committed.
+            models: [
+              { modelId: "gpt-new", source: "fetched" },
+              { modelId: "gpt-new-2", source: "fetched" },
+            ],
+          },
+          actorId: "operator-1",
+        }),
+      ).rejects.toThrow();
+      expect(storage.state.credentials.size).toBe(1);
+      expect(storage.state.models.size).toBe(existingModels.length + 2);
+      expect(await vault.get("noname/platform/llm/id-1")).toEqual({
+        apiKey: "sk-provider-setup-123456",
+      });
     });
   });
 });

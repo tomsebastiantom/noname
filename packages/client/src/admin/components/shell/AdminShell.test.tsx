@@ -7,6 +7,39 @@ import { AdminShell } from "./AdminShell";
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: vi.fn(async () => undefined) }),
 }));
+vi.mock("../../../auth/admin-access", () => ({
+  useAdminSession: () => ({
+    loading: false,
+    session: {
+      userId: "user-1",
+      requireMfaForAdmin: false,
+      mfaEnrolled: true,
+      roles: [],
+      permissions: [],
+      teamRole: "admin",
+      email: "admin@example.com",
+      displayName: "Ada Lovelace",
+      avatarVisibility: "team",
+    },
+    retry: vi.fn(),
+  }),
+}));
+vi.mock("../../../core/hooks/useAdminShellNotifications", () => ({
+  useAdminShellNotifications: () => ({
+    unread: 0,
+    items: [],
+    loading: false,
+    loadError: false,
+    writeError: false,
+    refresh: vi.fn(),
+    retryWrite: vi.fn(),
+    markRead: vi.fn(),
+    markAllRead: vi.fn(),
+  }),
+}));
+vi.mock("../../../core/hooks/useAdminWorkQueueCounts", () => ({
+  useAdminWorkQueueCounts: () => ({ badges: {} }),
+}));
 
 const PROPS = {
   activeNav: "home",
@@ -19,7 +52,31 @@ const PROPS = {
   navigationLabel: "Admin navigation",
   openNavigationLabel: "Open navigation",
   closeNavigationLabel: "Close navigation",
+  collapseNavigationLabel: "Collapse navigation",
+  expandNavigationLabel: "Expand navigation",
   skipToContentLabel: "Skip to content",
+  searchLabel: "Search",
+  searchPlaceholder: "Search pages and actions…",
+  searchDialogLabel: "Search pages and actions",
+  searchCloseLabel: "Close search",
+  searchNoResultsLabel: "No matching pages or actions.",
+  searchPagesLabel: "Go to",
+  searchActionsLabel: "Actions",
+  notificationsLabel: "Notifications",
+  notificationsUnreadAriaLabel: "Notifications, {count} unread",
+  notificationsLoadingLabel: "Loading notifications…",
+  notificationsEmptyLabel: "No notifications yet.",
+  notificationsErrorLabel: "Notifications could not be loaded.",
+  notificationsWriteErrorLabel: "Notifications could not be updated.",
+  notificationsRetryLabel: "Retry",
+  notificationsMarkAllReadLabel: "Mark all read",
+  notificationsMarkReadLabel: "Mark as read",
+  notificationsOpenInboxLabel: "Open inbox",
+  searchOpenNotificationsLabel: "Open notifications",
+  searchToggleNavigationLabel: "Toggle navigation",
+  profileMenuLabel: "Account menu",
+  profileNameFallbackLabel: "Account",
+  workQueueCountAriaLabel: "{label}, {count} needing attention",
   settingsSectionLabel: "",
   observabilitySectionLabel: "",
   accountSectionLabel: "",
@@ -35,6 +92,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-access-token");
+  localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -44,6 +102,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 function menuButton(): HTMLButtonElement {
@@ -55,6 +114,95 @@ function menuButton(): HTMLButtonElement {
 }
 
 describe("AdminShell responsive navigation", () => {
+  it("renders the shell top bar and keeps the page title in the page header", () => {
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    const topBar = container.querySelector("header");
+    expect(topBar?.querySelector('button[aria-label="Search"]')).not.toBeNull();
+    expect(topBar?.querySelector('button[aria-label="Notifications"]')).not.toBeNull();
+    expect(topBar?.querySelector('button[aria-label="Account menu"]')).not.toBeNull();
+    expect(topBar?.textContent).not.toContain("Access");
+    expect(container.querySelector("h2")?.textContent).toBe("Access");
+  });
+
+  it("persists the collapsed desktop navigation rail across a remount", () => {
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    const collapse = [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Collapse navigation",
+    );
+    act(() => collapse?.click());
+    expect(localStorage.getItem("noname:admin-shell:sidebar-collapsed")).toBe("true");
+    expect(
+      [...container.querySelectorAll("button")].some(
+        (button) => button.getAttribute("aria-label") === "Expand navigation",
+      ),
+    ).toBe(true);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(
+      [...container.querySelectorAll("button")].some(
+        (button) => button.getAttribute("aria-label") === "Expand navigation",
+      ),
+    ).toBe(true);
+  });
+
+  it("shares a closed section from desktop navigation with the mobile drawer", () => {
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      sections: [
+        { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
+        {
+          label: "Settings",
+          items: [
+            {
+              id: "account",
+              label: "My account",
+              href: "/admin/settings/account",
+            },
+          ],
+        },
+      ],
+    } as never;
+    act(() => {
+      root.render(
+        <AdminShell props={props} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    const settings = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    act(() => settings?.click());
+    act(() => menuButton().click());
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector('a[href="/admin/settings/account"]')).toBeNull();
+    const drawerSettings = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    expect(drawerSettings?.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("offers a first-focus skip link to the admin main region", () => {
     act(() => {
       root.render(
