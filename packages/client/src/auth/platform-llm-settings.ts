@@ -7,6 +7,8 @@ import {
   type LlmModelDto,
   type LlmModelRefreshAttempt,
   type LlmPlatformCredentialGovernanceInput,
+  type LlmPlatformCredentialSetup,
+  type LlmPlatformCredentialSetupInput,
   type LlmPlatformOrgPolicyDto,
   type LlmPlatformOrgPolicyInput,
   type LlmPlatformPolicyDto,
@@ -26,6 +28,7 @@ import {
   llmModelListDtoSchema,
   llmModelRefreshAttemptSchema,
   llmPath,
+  llmPlatformCredentialSetupSchema,
   llmPlatformOrgPolicyDtoSchema,
   llmPlatformOrgPolicyEnvelopeSchema,
   llmPlatformPolicyDtoSchema,
@@ -186,6 +189,16 @@ export async function createPlatformLlmProviderSetup(
   return apiFetchDataParsed(
     path(llmPlatformRouteTable.createProviderSetup),
     llmPlatformProviderSetupSchema,
+    jsonInit("POST", input),
+  );
+}
+
+export async function createPlatformLlmCredentialSetup(
+  input: LlmPlatformCredentialSetupInput,
+): Promise<LlmPlatformCredentialSetup> {
+  return apiFetchDataParsed(
+    path(llmPlatformRouteTable.createCredentialSetup),
+    llmPlatformCredentialSetupSchema,
     jsonInit("POST", input),
   );
 }

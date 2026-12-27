@@ -340,6 +340,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   // platform-only Platform LLM console (platform:llm_manage, never tenant-grantable)
   previewPlatformLlmProviderSetup: MANAGE_PLATFORM_LLM,
   createPlatformLlmProviderSetup: MANAGE_PLATFORM_LLM,
+  createPlatformLlmCredentialSetup: MANAGE_PLATFORM_LLM,
   updatePlatformLlmProvider: MANAGE_PLATFORM_LLM,
   setPlatformLlmProviderStatus: MANAGE_PLATFORM_LLM,
   createPlatformLlmCredential: MANAGE_PLATFORM_LLM,

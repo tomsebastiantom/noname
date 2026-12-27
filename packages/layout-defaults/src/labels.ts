@@ -1123,19 +1123,28 @@ export const platformLlmAdminLabels = {
   providerSetupDraftKeyHelper:
     "The draft key is sent to the provider for verification only. Nothing is stored until you save.",
   providerSetupModelsHelper:
-    "Select the models to import. The default model and allowlist can use only these models.",
+    "Select the models to import, or add manual models below. The default model and allowlist can use only the selected models.",
   providerSetupAddKeyModelsHelper:
-    "Select the existing models this key may use, or leave empty for unrestricted access. Only this provider's catalogue models are offered.",
+    "Select existing or fetched models to add, or enter manual models below. Leave empty to add only a key without adding models.",
   providerSetupModelsEmptyLabel:
-    "No models were returned for this key. Add models manually from the provider card after saving.",
-  providerSetupDefaultsHelper: "Default model and allowlist are limited to the selected models.",
+    "No models were returned. Add manual models below, or go back and test the key again.",
+  providerSetupManualModelTitle: "Manual models",
+  providerSetupManualModelHelper:
+    "Add a model ID manually when the provider has no listing or the model is missing from the fetch results. Manual models are saved with this setup.",
+  providerSetupManualModelAddLabel: "Add model",
+  providerSetupManualModelRemoveLabel: "Remove",
+  providerSetupManualModelDuplicateLabel: "That model is already selected. Use a unique model ID.",
+  providerSetupManualModelExistsLabel:
+    "This provider already has that model. Use the existing catalogue row.",
+  providerSetupDefaultsHelper:
+    "Default model and allowlist are limited to the selected and manual models.",
   providerSetupAddKeyDefaultsHelper:
-    "Default model and allowlist are limited to this provider's catalogue.",
+    "Default model and allowlist are limited to this provider's available catalogue and the selected models.",
   providerSetupSelectAllLabel: "Select all",
   providerSetupPreviewRequiredLabel: "Test the key and fetch models before continuing.",
   providerSetupProviderNameRequiredLabel: "Enter a provider name.",
   providerSetupKeyLabelRequiredLabel: "Enter a key label.",
-  providerSetupModelsRequiredLabel: "Select at least one model to import.",
+  providerSetupModelsRequiredLabel: "Select or add at least one model.",
   providerSetupDefaultOutsideAllowlistLabel: "The default model must be included in the allowlist.",
   providerEditTitle: "Edit platform provider",
   providerNameLabel: "Provider name",

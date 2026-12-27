@@ -235,6 +235,12 @@ describe("LLM admin specs", () => {
       "providerSetupModelsHelper",
       "providerSetupAddKeyModelsHelper",
       "providerSetupModelsEmptyLabel",
+      "providerSetupManualModelTitle",
+      "providerSetupManualModelHelper",
+      "providerSetupManualModelAddLabel",
+      "providerSetupManualModelRemoveLabel",
+      "providerSetupManualModelDuplicateLabel",
+      "providerSetupManualModelExistsLabel",
       "providerSetupDefaultsHelper",
       "providerSetupAddKeyDefaultsHelper",
       "providerSetupSelectAllLabel",
@@ -380,6 +386,7 @@ describe("LLM admin specs", () => {
     const platformWrites = [
       "previewPlatformLlmProviderSetup",
       "createPlatformLlmProviderSetup",
+      "createPlatformLlmCredentialSetup",
       "updatePlatformLlmProvider",
       "setPlatformLlmProviderStatus",
       "createPlatformLlmCredential",
@@ -434,7 +441,10 @@ describe("LLM admin specs", () => {
           defaultModel: { modelId: "gpt-a" },
           modelAllowlist: [{ modelId: "gpt-a" }],
         },
-        models: [{ modelId: "gpt-a", displayName: "GPT A" }],
+        models: [
+          { modelId: "gpt-a", displayName: "GPT A" },
+          { modelId: "local-model", source: "manual" },
+        ],
       }).success,
     ).toBe(true);
     expect(
@@ -443,6 +453,35 @@ describe("LLM admin specs", () => {
         credential: {
           label: "Primary key",
           apiKey: "sk-new-platform-123456",
+          trial: false,
+          defaultModel: null,
+          modelAllowlist: null,
+        },
+        models: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      adminActionSchemas.createPlatformLlmCredentialSetup.params.safeParse({
+        providerId: "prov-plat",
+        credential: {
+          label: "Key two",
+          apiKey: "sk-platform-123456",
+          trial: false,
+          defaultModel: { modelId: "gpt-a" },
+          modelAllowlist: [{ modelId: "gpt-a" }],
+        },
+        models: [
+          { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
+          { modelId: "local-model", source: "manual" },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      adminActionSchemas.createPlatformLlmCredentialSetup.params.safeParse({
+        providerId: "prov-plat",
+        credential: {
+          label: "Key two",
+          apiKey: "sk-platform-123456",
           trial: false,
           defaultModel: null,
           modelAllowlist: null,

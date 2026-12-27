@@ -53,6 +53,7 @@ import {
   parseJsonObject,
   parseModelKey,
   providerKindText,
+  providerModelChoices,
   providerNameFor,
   providerStatusText,
   toDateTimeLocal,
@@ -324,6 +325,14 @@ type SetupWizardMode = { kind: "new" } | { kind: "add-key"; provider: LlmProvide
 
 type SetupStep = "provider" | "key" | "models" | "defaults";
 
+type ManualSetupModel = { modelId: string; displayName: string | null };
+
+type SetupModelInput = {
+  modelId: string;
+  displayName?: string;
+  source: "fetched" | "manual";
+};
+
 function modelIdsFromKeys(keys: string[]): string[] {
   return keys.flatMap((key) => {
     const ref = parseModelKey(key);
@@ -363,9 +372,7 @@ function ProviderSetupWizard({
 }) {
   const catalog = useCatalogSubmit();
   const preview = useStateValue(STATE.setupPreview) as
-    | PlatformLlmSetupPreviewView
-    | null
-    | undefined;
+    PlatformLlmSetupPreviewView | null | undefined;
   const isNew = mode.kind === "new";
   const existingProvider = mode.kind === "add-key" ? mode.provider : null;
   const steps: SetupStep[] = isNew
@@ -383,24 +390,38 @@ function ProviderSetupWizard({
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [previewProviderSig, setPreviewProviderSig] = useState<string | null>(null);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
+  const [manualModels, setManualModels] = useState<ManualSetupModel[]>([]);
+  const [manualModelId, setManualModelId] = useState("");
+  const [manualDisplayName, setManualDisplayName] = useState("");
   const [defaultModelId, setDefaultModelId] = useState("");
   const [restrict, setRestrict] = useState(false);
   const [allowlistIds, setAllowlistIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const draftSig = draftProviderSignature(name, kind, baseUrl);
   const previewMatches = isNew
-    ? preview?.mode === "draft" &&
+    ? preview?.providerId === null &&
       previewKey !== null &&
       previewKey === apiKey.trim() &&
       previewProviderSig === draftSig
-    : preview?.mode === "existing" &&
-      preview?.providerId === existingProvider?.id &&
+    : preview?.providerId === existingProvider?.id &&
       previewKey !== null &&
       previewKey === apiKey.trim();
   const fetchedModels = previewMatches && preview ? preview.models : [];
-  const providerCatalogue = existingProvider
-    ? availableModelChoices(models.filter((model) => model.providerId === existingProvider.id))
+  const providerCatalogueRows = existingProvider
+    ? models.filter((model) => model.providerId === existingProvider.id)
     : [];
+  const providerCatalogue = availableModelChoices(providerCatalogueRows);
+  const providerCatalogueIds = new Set(providerCatalogue.map((model) => model.modelId));
+  const unavailableCatalogueIds = new Set(
+    providerCatalogueRows.filter((model) => !model.available).map((model) => model.modelId),
+  );
+  const allCatalogueIds = new Set(providerCatalogueRows.map((model) => model.modelId));
+  const catalogueSourceById = new Map(
+    providerCatalogueRows.map((model) => [model.modelId, model.source] as const),
+  );
+  const freshPreviewModels = fetchedModels.filter(
+    (model) => !unavailableCatalogueIds.has(model.modelId),
+  );
   const draftProviderName = name.trim() || labels.providerAddProviderLabel;
   const choicesProviderId = existingProvider?.id ?? DRAFT_PROVIDER_ID;
   const choicesProviders = isNew
@@ -411,25 +432,42 @@ function ProviderSetupWizard({
     modelId: model.modelId,
     displayName: model.displayName,
   }));
-  const importedChoices: ModelChoice[] = fetchedModels
-    .filter((model) => selectedModelIds.includes(model.modelId))
-    .map((model) => ({
-      providerId: DRAFT_PROVIDER_ID,
-      modelId: model.modelId,
-      displayName: model.displayName,
-    }));
-  const modelStepChoices = isNew ? fetchedChoices : providerCatalogue;
-  const defaultChoices = isNew ? importedChoices : providerCatalogue;
-  const allowlistChoices = isNew ? importedChoices : providerCatalogue;
-  const modelStepKeys = isNew
-    ? selectedModelIds.map((modelId) => JSON.stringify([DRAFT_PROVIDER_ID, modelId]))
-    : allowlistIds.map((modelId) => JSON.stringify([existingProvider?.id ?? "", modelId]));
+  const addKeyChoices = existingProvider
+    ? providerModelChoices(existingProvider.id, providerCatalogue, freshPreviewModels)
+    : [];
+  const modelStepChoices = isNew ? fetchedChoices : addKeyChoices;
+  const baseChoiceIds = isNew ? [] : providerCatalogue.map((model) => model.modelId);
+  const selectedPickerChoices = modelStepChoices.filter((choice) =>
+    selectedModelIds.includes(choice.modelId),
+  );
+  const selectedFetchedChoices = isNew
+    ? selectedPickerChoices
+    : selectedPickerChoices.filter((choice) => !providerCatalogueIds.has(choice.modelId));
+  const manualChoices: ModelChoice[] = manualModels.map((row) => ({
+    providerId: choicesProviderId,
+    modelId: row.modelId,
+    displayName: row.displayName,
+  }));
+  const defaultChoices: ModelChoice[] = isNew
+    ? [...selectedPickerChoices, ...manualChoices]
+    : [...providerCatalogue, ...selectedFetchedChoices, ...manualChoices];
+  const allowlistChoices = defaultChoices;
+  const modelStepKeys = selectedModelIds.map((modelId) =>
+    JSON.stringify([choicesProviderId, modelId]),
+  );
   const allowlistKeys = allowlistIds.map((modelId) => JSON.stringify([choicesProviderId, modelId]));
   const defaultKey = defaultModelId ? JSON.stringify([choicesProviderId, defaultModelId]) : "";
   const currentIndex = Math.max(0, steps.indexOf(step));
 
+  const pruneDefaultAndAllowlist = (bank: Set<string>) => {
+    setDefaultModelId((current) => (current && !bank.has(current) ? "" : current));
+    setAllowlistIds((current) => current.filter((id) => bank.has(id)));
+  };
   const clearModelSelections = () => {
     setSelectedModelIds([]);
+    setManualModels([]);
+    setManualModelId("");
+    setManualDisplayName("");
     setDefaultModelId("");
     setRestrict(false);
     setAllowlistIds([]);
@@ -441,16 +479,53 @@ function ProviderSetupWizard({
   };
   const updateSelectedModels = (keys: string[]) => {
     const ids = modelIdsFromKeys(keys);
+    const nextManual = manualModels.filter((row) => !ids.includes(row.modelId));
     setSelectedModelIds(ids);
-    setDefaultModelId((current) => (current && !ids.includes(current) ? "" : current));
-    setAllowlistIds((current) => current.filter((id) => ids.includes(id)));
-  };
-  const updateAddKeyModels = (keys: string[]) => {
-    const ids = modelIdsFromKeys(keys);
-    setAllowlistIds(ids);
-    setRestrict(ids.length > 0);
+    if (nextManual.length !== manualModels.length) setManualModels(nextManual);
+    pruneDefaultAndAllowlist(
+      new Set([...baseChoiceIds, ...ids, ...nextManual.map((row) => row.modelId)]),
+    );
   };
   const updateAllowlist = (keys: string[]) => setAllowlistIds(modelIdsFromKeys(keys));
+  const addManualModel = () => {
+    setFormError(null);
+    const modelId = manualModelId.trim();
+    if (!modelId) return;
+    if (!isNew && allCatalogueIds.has(modelId)) {
+      setFormError(labels.providerSetupManualModelExistsLabel);
+      return;
+    }
+    if (selectedModelIds.includes(modelId) || manualModels.some((row) => row.modelId === modelId)) {
+      setFormError(labels.providerSetupManualModelDuplicateLabel);
+      return;
+    }
+    setManualModels((current) => [
+      ...current,
+      { modelId, displayName: manualDisplayName.trim() || null },
+    ]);
+    setManualModelId("");
+    setManualDisplayName("");
+  };
+  const removeManualModel = (modelId: string) => {
+    const nextManual = manualModels.filter((row) => row.modelId !== modelId);
+    setManualModels(nextManual);
+    pruneDefaultAndAllowlist(
+      new Set([...baseChoiceIds, ...selectedModelIds, ...nextManual.map((row) => row.modelId)]),
+    );
+  };
+  const selectedSetupModels = (): SetupModelInput[] => {
+    const pickerRows = selectedPickerChoices.map<SetupModelInput>((choice) => ({
+      modelId: choice.modelId,
+      ...(choice.displayName ? { displayName: choice.displayName } : {}),
+      source: isNew ? "fetched" : (catalogueSourceById.get(choice.modelId) ?? "fetched"),
+    }));
+    const manualRows = manualModels.map<SetupModelInput>((row) => ({
+      modelId: row.modelId,
+      ...(row.displayName ? { displayName: row.displayName } : {}),
+      source: "manual",
+    }));
+    return [...pickerRows, ...manualRows];
+  };
 
   const runPreview = () => {
     setFormError(null);
@@ -522,7 +597,7 @@ function ProviderSetupWizard({
       return;
     }
     if (step === "models") {
-      if (isNew && selectedModelIds.length === 0) {
+      if (isNew && selectedModelIds.length + manualModels.length === 0) {
         setFormError(labels.providerSetupModelsRequiredLabel);
         return;
       }
@@ -536,7 +611,8 @@ function ProviderSetupWizard({
 
   const goBack = () => {
     setFormError(null);
-    if (currentIndex > 0) setStep(steps[currentIndex - 1] as SetupStep);
+    const previousStep = steps[currentIndex - 1];
+    if (previousStep) setStep(previousStep);
   };
 
   const save = () => {
@@ -550,7 +626,7 @@ function ProviderSetupWizard({
         setFormError(labels.providerBaseUrlRequiredLabel);
         return;
       }
-      if (selectedModelIds.length === 0) {
+      if (selectedModelIds.length + manualModels.length === 0) {
         setFormError(labels.providerSetupModelsRequiredLabel);
         return;
       }
@@ -590,52 +666,54 @@ function ProviderSetupWizard({
       ...(expiry ? { expiresAt: expiry } : {}),
       ...(hasAnyCap(limits) ? { limits: parsedLimits.value } : {}),
     };
-    const params = isNew
-      ? {
+    const setupModels = selectedSetupModels();
+    const credentialFields = {
+      ...common,
+      defaultModel: defaultModelId ? { modelId: defaultModelId } : null,
+      modelAllowlist: restrict ? allowlistIds.map((modelId) => ({ modelId })) : null,
+    };
+    if (isNew) {
+      void catalog.submit({
+        action: "createPlatformLlmProviderSetup",
+        params: {
           provider: {
             name: name.trim(),
             kind,
             ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
           },
-          credential: {
-            ...common,
-            defaultModel: defaultModelId ? { modelId: defaultModelId } : null,
-            modelAllowlist: restrict ? allowlistIds.map((modelId) => ({ modelId })) : null,
-          },
-          models: selectedModelIds.flatMap((modelId) => {
-            const fetched = fetchedModels.find((model) => model.modelId === modelId);
-            return [
-              {
-                modelId,
-                ...(fetched?.displayName ? { displayName: fetched.displayName } : {}),
-              },
-            ];
-          }),
-        }
-      : {
-          providerId: existingProvider?.id ?? "",
-          funding: "platform",
-          ...common,
-          ...(defaultModelId
-            ? {
-                defaultModel: {
-                  providerId: existingProvider?.id ?? "",
-                  modelId: defaultModelId,
-                },
-              }
-            : {}),
-          ...(restrict
-            ? {
-                modelAllowlist: allowlistIds.map((modelId) => ({
-                  providerId: existingProvider?.id ?? "",
-                  modelId,
-                })),
-              }
-            : {}),
-        };
+          credential: credentialFields,
+          models: setupModels,
+        },
+        onSuccess: onDone,
+      });
+      return;
+    }
+    const providerId = existingProvider?.id ?? "";
+    if (selectedModelIds.length + manualModels.length > 0) {
+      void catalog.submit({
+        action: "createPlatformLlmCredentialSetup",
+        params: {
+          providerId,
+          credential: credentialFields,
+          models: setupModels,
+        },
+        onSuccess: onDone,
+      });
+      return;
+    }
     void catalog.submit({
-      action: isNew ? "createPlatformLlmProviderSetup" : "createPlatformLlmCredential",
-      params,
+      action: "createPlatformLlmCredential",
+      params: {
+        providerId,
+        funding: "platform",
+        ...common,
+        ...(defaultModelId ? { defaultModel: { providerId, modelId: defaultModelId } } : {}),
+        ...(restrict
+          ? {
+              modelAllowlist: allowlistIds.map((modelId) => ({ providerId, modelId })),
+            }
+          : {}),
+      },
       onSuccess: onDone,
     });
   };
@@ -784,26 +862,84 @@ function ProviderSetupWizard({
         </div>
       ) : null}
       {step === "models" ? (
-        <div className="space-y-2">
+        <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
             {isNew ? labels.providerSetupModelsHelper : labels.providerSetupAddKeyModelsHelper}
           </p>
-          {isNew && fetchedModels.length === 0 ? (
+          {modelStepChoices.length === 0 ? (
             <p className="text-sm text-muted-foreground">{labels.providerSetupModelsEmptyLabel}</p>
-          ) : null}
-          {!isNew && providerCatalogue.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{labels.modelsEmptyLabel}</p>
-          ) : null}
-          {modelStepChoices.length > 0 ? (
+          ) : (
             <ModelPicker
               labels={labels}
               models={modelStepChoices}
               providers={choicesProviders}
               selected={modelStepKeys}
-              onChange={isNew ? updateSelectedModels : updateAddKeyModels}
+              onChange={updateSelectedModels}
               selectAllLabel={labels.providerSetupSelectAllLabel}
             />
-          ) : null}
+          )}
+          <div className="space-y-2 rounded-md border p-2">
+            <p className="text-sm font-medium">{labels.providerSetupManualModelTitle}</p>
+            <p className="text-xs text-muted-foreground">{labels.providerSetupManualModelHelper}</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="platform-provider-setup-manual-model-id">
+                  {labels.modelIdLabel}
+                </Label>
+                <Input
+                  id="platform-provider-setup-manual-model-id"
+                  value={manualModelId}
+                  placeholder={labels.modelIdPlaceholder}
+                  onChange={(event) => setManualModelId(event.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="platform-provider-setup-manual-display">
+                  {labels.modelDisplayNameLabel}
+                </Label>
+                <Input
+                  id="platform-provider-setup-manual-display"
+                  value={manualDisplayName}
+                  placeholder={labels.modelDisplayNamePlaceholder}
+                  onChange={(event) => setManualDisplayName(event.target.value)}
+                />
+              </div>
+            </div>
+            {manualModels.length > 0 ? (
+              <ul className="space-y-1">
+                {manualModels.map((row) => (
+                  <li
+                    key={row.modelId}
+                    className="flex items-center justify-between gap-2 rounded bg-muted/50 px-2 py-1 text-xs"
+                  >
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{row.displayName ?? row.modelId}</span>
+                      {row.displayName ? (
+                        <span className="font-mono text-muted-foreground">{row.modelId}</span>
+                      ) : null}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeManualModel(row.modelId)}
+                    >
+                      {labels.providerSetupManualModelRemoveLabel}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!manualModelId.trim()}
+              onClick={addManualModel}
+            >
+              {labels.providerSetupManualModelAddLabel}
+            </Button>
+          </div>
         </div>
       ) : null}
       {step === "defaults" ? (
@@ -985,6 +1121,7 @@ function ProvidersSection({
                       onClick={() => {
                         setEditingId(provider.id);
                         setAddModelFor(null);
+                        setWizard(null);
                       }}
                     >
                       {labels.providerEditLabel}
@@ -1009,6 +1146,7 @@ function ProvidersSection({
                       onClick={() => {
                         setAddModelFor(addModelFor === provider.id ? null : provider.id);
                         setEditingId(null);
+                        setWizard(null);
                       }}
                     >
                       {labels.providerAddModelLabel}

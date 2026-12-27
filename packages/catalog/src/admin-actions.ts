@@ -24,6 +24,7 @@ import {
   llmOrgMemberPolicyInputSchema,
   llmOrgPolicyInputSchema,
   llmPlatformCredentialGovernanceInputSchema,
+  llmPlatformCredentialSetupInputSchema,
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
   llmPlatformProviderSetupInputSchema,
@@ -150,6 +151,11 @@ export const adminActionSchemas = {
     params: llmPlatformProviderSetupInputSchema,
     description:
       "Create a platform provider, its key and the selected fetched models in one atomic setup",
+  },
+  createPlatformLlmCredentialSetup: {
+    params: llmPlatformCredentialSetupInputSchema,
+    description:
+      "Add a key and selected fetched or manual models to an existing platform provider in one atomic setup",
   },
   updatePlatformLlmProvider: {
     params: z.object({

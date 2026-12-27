@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   setPlatformLlmModelAvailability: vi.fn(),
   previewPlatformLlmProviderSetup: vi.fn(),
   createPlatformLlmProviderSetup: vi.fn(),
+  createPlatformLlmCredentialSetup: vi.fn(),
 }));
 
 vi.mock("../../auth/llm-settings", async (importOriginal) => {
@@ -111,6 +112,7 @@ vi.mock("../../auth/platform-llm-settings", async (importOriginal) => {
     setPlatformLlmModelAvailability: mocks.setPlatformLlmModelAvailability,
     previewPlatformLlmProviderSetup: mocks.previewPlatformLlmProviderSetup,
     createPlatformLlmProviderSetup: mocks.createPlatformLlmProviderSetup,
+    createPlatformLlmCredentialSetup: mocks.createPlatformLlmCredentialSetup,
   };
 });
 
@@ -786,17 +788,20 @@ describe("platform LLM actions", () => {
       apiKey: "sk-draft-12345",
     });
     expect(state[PLATFORM.setupPreview]).toMatchObject({
-      mode: "draft",
       providerId: null,
-      providerName: "New provider",
-      providerKind: "openai_compatible",
-      providerBaseUrl: "https://api.example/v1",
       credentialVerified: true,
       verificationMethod: "models-endpoint",
-      baseUrl: "https://api.example/v1",
       latencyMs: 12,
       models: [{ modelId: "m1", displayName: "Model One" }],
     });
+    expect(Object.keys(state[PLATFORM.setupPreview] as object).sort()).toEqual([
+      "credentialVerified",
+      "latencyMs",
+      "loadedAt",
+      "models",
+      "providerId",
+      "verificationMethod",
+    ]);
     expect(JSON.stringify(state[PLATFORM.setupPreview])).not.toContain("sk-draft");
   });
 
@@ -819,15 +824,19 @@ describe("platform LLM actions", () => {
       apiKey: "sk-draft-12345",
     });
     expect(state[PLATFORM.setupPreview]).toMatchObject({
-      mode: "existing",
       providerId: "prov-plat",
-      providerName: null,
-      providerKind: null,
-      providerBaseUrl: null,
       credentialVerified: false,
       verificationMethod: "none",
       models: [{ modelId: "gpt-a", displayName: "GPT A" }],
     });
+    expect(Object.keys(state[PLATFORM.setupPreview] as object).sort()).toEqual([
+      "credentialVerified",
+      "latencyMs",
+      "loadedAt",
+      "models",
+      "providerId",
+      "verificationMethod",
+    ]);
   });
 
   it("surfaces a preview failure without writing preview state", async () => {
@@ -869,7 +878,10 @@ describe("platform LLM actions", () => {
           defaultModel: { modelId: "m1" },
           modelAllowlist: [{ modelId: "m1" }],
         },
-        models: [{ modelId: "m1", displayName: "Model One" }],
+        models: [
+          { modelId: "m1", displayName: "Model One" },
+          { modelId: "m2", displayName: "Manual Two", source: "manual" },
+        ],
       },
       setState,
       state,
@@ -885,11 +897,86 @@ describe("platform LLM actions", () => {
         defaultModel: { modelId: "m1" },
         modelAllowlist: [{ modelId: "m1" }],
       },
-      models: [{ modelId: "m1", displayName: "Model One" }],
+      models: [
+        { modelId: "m1", displayName: "Model One", source: "fetched" },
+        { modelId: "m2", displayName: "Manual Two", source: "manual" },
+      ],
     });
     expect(state[PLATFORM.notice]).toEqual({ kind: "providerSetupCreated" });
     expect(mocks.fetchPlatformOrgPolicy).toHaveBeenCalledWith("org-1");
     expect(mocks.fetchPlatformOrgEffectivePolicy).toHaveBeenCalledWith("org-1");
+  });
+
+  it("creates an existing-provider credential setup atomically and refreshes the selected org", async () => {
+    mocks.createPlatformLlmCredentialSetup.mockResolvedValueOnce({
+      credential: { id: "cred-new" },
+      models: [],
+    });
+    const { state, setState } = harness();
+    await platformLlmActions.loadPlatformLlm({}, setState);
+    mocks.fetchPlatformOrgPolicy.mockClear();
+    mocks.fetchPlatformOrgEffectivePolicy.mockClear();
+    await platformLlmActions.createPlatformLlmCredentialSetup(
+      {
+        providerId: "prov-plat",
+        credential: {
+          label: "Key",
+          apiKey: "sk-new-123456",
+          trial: false,
+          defaultModel: { modelId: "m1" },
+          modelAllowlist: [{ modelId: "m1" }],
+        },
+        models: [
+          { modelId: "m1", displayName: "Model One", source: "fetched" },
+          { modelId: "local-model", source: "manual" },
+        ],
+      },
+      setState,
+      state,
+    );
+    expect(mocks.createPlatformLlmCredentialSetup).toHaveBeenCalledWith({
+      providerId: "prov-plat",
+      credential: {
+        label: "Key",
+        apiKey: "sk-new-123456",
+        trial: false,
+        defaultModel: { modelId: "m1" },
+        modelAllowlist: [{ modelId: "m1" }],
+      },
+      models: [
+        { modelId: "m1", displayName: "Model One", source: "fetched" },
+        { modelId: "local-model", source: "manual" },
+      ],
+    });
+    expect(mocks.createPlatformLlmCredential).not.toHaveBeenCalled();
+    expect(state[PLATFORM.notice]).toEqual({ kind: "credentialCreated" });
+    expect(mocks.fetchPlatformOrgPolicy).toHaveBeenCalledWith("org-1");
+    expect(mocks.fetchPlatformOrgEffectivePolicy).toHaveBeenCalledWith("org-1");
+  });
+
+  it("propagates a credential setup failure without reporting a success notice", async () => {
+    mocks.createPlatformLlmCredentialSetup.mockRejectedValueOnce(
+      new ApiFailureError("key rejected", "LLM_CREDENTIAL_REJECTED", 401),
+    );
+    const { state, setState } = harness();
+    await expect(
+      platformLlmActions.createPlatformLlmCredentialSetup(
+        {
+          providerId: "prov-plat",
+          credential: {
+            label: "Key",
+            apiKey: "sk-new-123456",
+            trial: false,
+            defaultModel: null,
+            modelAllowlist: null,
+          },
+          models: [{ modelId: "m1" }],
+        },
+        setState,
+        state,
+      ),
+    ).rejects.toThrow("LLM_CREDENTIAL_REJECTED: key rejected");
+    expect(state[PLATFORM.notice]).toBeUndefined();
   });
 
   it("propagates a setup conflict without reporting a success notice", async () => {
