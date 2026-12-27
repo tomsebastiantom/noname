@@ -476,28 +476,7 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       return await db.transaction(async (tx) => {
         const [credentialRow] = await tx
           .insert(llmCredentials)
-          .values({
-            id: write.credential.id,
-            providerId: write.credential.providerId,
-            scope: write.credential.scope,
-            orgId: write.credential.orgId,
-            label: write.credential.label,
-            vaultPath: write.credential.vaultPath,
-            vaultKey: write.credential.vaultKey,
-            funding: write.credential.funding,
-            status: write.credential.status,
-            trial: write.credential.trial,
-            expiresAt: write.credential.expiresAt,
-            modelAllowlist: write.credential.modelAllowlist,
-            defaultModel: write.credential.defaultModel,
-            limits: write.credential.limits,
-            governance: write.credential.governance,
-            last4: write.credential.last4,
-            createdBy: write.credential.createdBy,
-            updatedBy: write.credential.updatedBy,
-            createdAt: write.credential.createdAt,
-            updatedAt: write.credential.updatedAt,
-          })
+          .values(credentialInsertValues(write.credential))
           .returning();
         const fetched = write.models.filter((entry) => entry.source === "fetched");
         const manual = write.models.filter((entry) => entry.source === "manual");
