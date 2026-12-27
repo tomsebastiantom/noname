@@ -5,6 +5,7 @@ import { analyticsActions } from "./analytics";
 import { audienceActions } from "./audiences";
 import { authActions } from "./auth";
 import { contentActions } from "./content";
+import { contentPickerActions } from "./content-picker";
 import { flagActions } from "./flags";
 import { formsActions } from "./forms";
 import { formsAdminActions } from "./forms-admin";
@@ -34,6 +35,7 @@ export const coreActionHandlers = {
   ...authActions,
   ...audienceActions,
   ...contentActions,
+  ...contentPickerActions,
   ...layoutActions,
   ...teamActions,
   ...agentActions,

@@ -1,4 +1,4 @@
-import { useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
 import { localizedRouteUrl } from "@noname/documents";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
@@ -12,7 +12,7 @@ import type { RoutingLocalesLoaded } from "../../../core/actions/site-locales";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
-import { savePreviewSession } from "../../../data/preview-session";
+import type { ContentPickerOption } from "../../../core/actions/content-picker";
 import {
   canonicalizeRouteLocaleInput,
   formatRouteLocaleOption,
@@ -26,18 +26,12 @@ import {
   routePreviewHref,
   saveRoutingPage,
 } from "../../../data/routing-entries";
-import {
-  type ContentAdminEntryDto,
-  entryLabel,
-  getContentEntry,
-  getContentType,
-  listContentEntriesPage,
-  listEnabledContentLocales,
-} from "../../../documents/content-entries";
+import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { ContentEntryPicker } from "../shared/ContentEntryPicker";
 import { DataTable } from "../shared/DataTable";
 
 type PageEntryLabels = {
@@ -77,7 +71,8 @@ type PageEntryLabels = {
   contentRefHint: string;
   contentLocaleScopeTemplate: string;
   contentLocaleEmptyTemplate: string;
-  contentRefPlaceholder: string;
+  contentEmptyLabel: string;
+  contentUnavailableLabel: string;
   noContentOptionLabel: string;
   clearContentLabel: string;
   optionsLoadingLabel: string;
@@ -141,6 +136,7 @@ const PAGE_SIZE = 25;
  * browser treat the real navigation as a blocked popup.
  */
 function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
+  const { execute } = useActions();
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const canPreview = Boolean(defaultLocale);
@@ -153,11 +149,9 @@ function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
       const tab = window.open("about:blank", "_blank");
       if (tab) tab.opener = null;
       try {
-        await savePreviewSession({
-          environment: "live",
-          snapshotId: null,
-          audienceKey: null,
-          locale: route.data.locale || null,
+        await execute({
+          action: "mintRoutePreviewSession",
+          params: { locale: route.data.locale || null },
         });
         const publicPath = localizedRouteUrl(route.data.path, route.data.locale, defaultLocale);
         const href = routePreviewHref(publicPath);
@@ -170,13 +164,11 @@ function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
         setPreviewingId(null);
       }
     },
-    [defaultLocale, labels.previewFailedMessage],
+    [defaultLocale, execute, labels.previewFailedMessage],
   );
 
   return { previewingId, previewError, openPreview, canPreview };
 }
-
-type ContentOption = { value: string; label: string };
 
 type StatusFilter = "" | "draft" | "published" | "archived";
 
@@ -321,31 +313,6 @@ function LayoutPicker({
 function formatUpdated(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function contentOptionFromDto(entry: { id: string; type: string; label: string }): ContentOption {
-  return { value: `${entry.type}:${entry.id}`, label: `${entry.label} · ${entry.type}` };
-}
-
-async function resolveCurrentContentOption(
-  contentRef: string,
-  locale: string,
-): Promise<ContentOption | null> {
-  const separator = contentRef.indexOf(":");
-  if (separator <= 0 || separator === contentRef.length - 1) return null;
-  const type = contentRef.slice(0, separator);
-  const id = contentRef.slice(separator + 1);
-  try {
-    const [entry, typeSummary] = await Promise.all([
-      getContentEntry(type, id),
-      getContentType(type),
-    ]);
-    if (!entry) return null;
-    const label = typeSummary ? entryLabel(entry, typeSummary.schema, locale) : entry.key;
-    return { value: contentRef, label: `${label} · ${type}` };
-  } catch {
-    return null;
-  }
 }
 
 function RoutesList({ labels }: { labels: PageEntryLabels }) {
@@ -675,9 +642,9 @@ function RouteEditor({
   const [pending, setPending] = useState(false);
   const preview = useRoutePreview(labels, defaultLocale);
 
-  const [contentQueryDraft, setContentQueryDraft] = useState("");
-  const [contentQuery, setContentQuery] = useState("");
-  const [selectedContentOption, setSelectedContentOption] = useState<ContentOption | null>(null);
+  const [selectedContentOption, setSelectedContentOption] = useState<ContentPickerOption | null>(
+    null,
+  );
   const [enabledLocales, setEnabledLocales] = useState<string[] | null>(null);
   const [localeLoadError, setLocaleLoadError] = useState<string | null>(null);
   const localeTouchedRef = useRef(false);
@@ -761,78 +728,8 @@ function RouteEditor({
     };
   }, [isNew]);
 
-  // The target row keys the content picker (and its selection) for an existing route.
-  const optionsKey = isNew ? "new" : (route?.id ?? "");
   const currentLayout = route?.data.layoutRef ?? null;
-
-  const currentContentRef = route?.data.contentRef ?? null;
-
-  // Content options are a searchable server picker driven by the shared CursorPager: query changes
-  // reset to page one, Next/Previous commit history only after a successful response, and a failed
-  // navigation keeps the visible options with the error.
-  type RouteContentQuery = { routeKey: string; locale?: string; q?: string };
   const contentLocale = locale || defaultLocale;
-  const contentPagerQuery = useMemo<RouteContentQuery>(
-    () => ({
-      routeKey: optionsKey,
-      ...(contentLocale ? { locale: contentLocale } : {}),
-      ...(contentQuery ? { q: contentQuery } : {}),
-    }),
-    [contentLocale, optionsKey, contentQuery],
-  );
-  const contentFetchPage = useMemo<CursorPageFetcher<ContentAdminEntryDto, RouteContentQuery>>(
-    () =>
-      ({ query: pageQuery, cursor, limit, signal }) =>
-        pageQuery.routeKey
-          ? listContentEntriesPage(
-              {
-                limit: limit ?? 25,
-                ...(pageQuery.locale ? { locale: pageQuery.locale } : {}),
-                ...(pageQuery.q ? { q: pageQuery.q } : {}),
-                ...(cursor !== null ? { cursor } : {}),
-              },
-              { signal },
-            )
-          : Promise.resolve({ items: [], nextCursor: null }),
-    [],
-  );
-  const { pager: contentPager, state: contentState } = useCursorPager<
-    ContentAdminEntryDto,
-    RouteContentQuery
-  >({
-    query: contentPagerQuery,
-    limit: 25,
-    fetchPage: contentFetchPage,
-  });
-  const contentOptionsLoading = contentState.loading;
-  const contentOptionsError = contentState.error ? formatApiError(contentState.error) : null;
-
-  useEffect(() => {
-    if (!currentContentRef) {
-      setSelectedContentOption(null);
-      return;
-    }
-    let cancelled = false;
-    void resolveCurrentContentOption(currentContentRef, locale || defaultLocale || "en-US").then(
-      (option) => {
-        if (!cancelled) setSelectedContentOption(option);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [currentContentRef, defaultLocale, locale]);
-
-  const contentOptions = useMemo<ContentOption[]>(() => {
-    const options = contentState.items.map((entry) => contentOptionFromDto(entry));
-    if (
-      selectedContentOption &&
-      !options.some((option) => option.value === selectedContentOption.value)
-    ) {
-      return [selectedContentOption, ...options];
-    }
-    return options;
-  }, [contentState.items, selectedContentOption]);
 
   const localeOptions = useMemo(() => {
     const enabled = enabledLocales ?? [];
@@ -850,20 +747,14 @@ function RouteEditor({
       ? localizedRouteUrl(normalizedPublicPath, locale, defaultLocale || locale)
       : "";
 
-  function searchContent() {
-    const next = contentQueryDraft.trim();
-    if (next === contentQuery) {
-      void contentPager.loadFirst();
-      return;
-    }
-    setContentQuery(next);
-  }
-
   const selectedLayoutLabel = layoutRef;
-  const selectedContentLabel =
-    contentOptions.find((option) => option.value === contentRef)?.label ||
-    contentRef ||
-    labels.noContentOptionLabel;
+  const selectedContentLabel = contentRef
+    ? selectedContentOption?.value === contentRef
+      ? selectedContentOption.unavailable
+        ? labels.contentUnavailableLabel
+        : selectedContentOption.label
+      : labels.contentUnavailableLabel
+    : labels.noContentOptionLabel;
 
   async function handleSave() {
     setSaveError(null);
@@ -1124,106 +1015,15 @@ function RouteEditor({
             <p className="text-xs text-muted-foreground">{labels.layoutRefHint}</p>
             {layoutError ? <p className="text-xs text-destructive">{layoutError}</p> : null}
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="content-ref">{labels.contentRefLabel}</Label>
-            <div className="flex min-w-0 flex-wrap gap-2">
-              <Input
-                id="content-search"
-                value={contentQueryDraft}
-                onChange={(event) => setContentQueryDraft(event.target.value)}
-                placeholder={labels.contentSearchPlaceholder}
-                aria-label={labels.contentSearchLabel}
-                className="h-9 min-w-0 flex-1"
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    searchContent();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={searchContent}
-              >
-                {labels.searchContentActionLabel}
-              </Button>
-            </div>
-            <div className="flex min-w-0 flex-wrap gap-2">
-              <select
-                id="content-ref"
-                className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                value={contentRef}
-                onChange={(event) => setContentRef(event.target.value)}
-              >
-                <option value="">{labels.noContentOptionLabel}</option>
-                {contentOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!contentRef}
-                onClick={() => setContentRef("")}
-              >
-                {labels.clearContentLabel}
-              </Button>
-            </div>
-            {contentState.previousCursors.length > 0 || contentState.nextCursor !== null ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={contentOptionsLoading || contentState.previousCursors.length === 0}
-                  onClick={() => void contentPager.previous()}
-                >
-                  {labels.contentPreviousLabel}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={contentOptionsLoading || contentState.nextCursor === null}
-                  onClick={() => void contentPager.next()}
-                >
-                  {labels.contentNextLabel}
-                </Button>
-              </div>
-            ) : null}
-            <p className="text-xs text-muted-foreground">{labels.contentRefHint}</p>
-            <p className="text-xs text-muted-foreground">
-              {labels.contentLocaleScopeTemplate.replace(
-                "{locale}",
-                formatRouteLocaleOption(contentLocale || defaultLocale),
-              )}
-            </p>
-            {contentOptionsLoading ? (
-              <p className="text-xs text-muted-foreground">{labels.optionsLoadingLabel}</p>
-            ) : null}
-            {contentOptionsError ? (
-              <p className="text-xs text-muted-foreground">{labels.contentOptionsErrorLabel}</p>
-            ) : null}
-            {!contentOptionsLoading && contentOptions.length === 0 && contentQuery ? (
-              <p className="text-xs text-muted-foreground">{labels.contentNoMatchesLabel}</p>
-            ) : null}
-            {!contentOptionsLoading &&
-            !contentOptionsError &&
-            contentOptions.length === 0 &&
-            !contentQuery ? (
-              <p className="text-xs text-muted-foreground">
-                {labels.contentLocaleEmptyTemplate.replace(
-                  "{locale}",
-                  formatRouteLocaleOption(contentLocale || defaultLocale),
-                )}
-              </p>
-            ) : null}
-          </div>
+          <ContentEntryPicker
+            id="content-ref"
+            pickerKey="route-editor"
+            value={contentRef}
+            onChange={setContentRef}
+            locale={contentLocale}
+            labels={labels}
+            onSelectedOption={setSelectedContentOption}
+          />
         </div>
 
         <div className="rounded-md border border-border bg-muted/20 p-3 text-sm">

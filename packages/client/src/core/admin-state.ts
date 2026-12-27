@@ -213,6 +213,10 @@ export const ADMIN_STATE = {
     loading: "/admin/layout/loading",
     error: "/admin/layout/error",
   },
+  contentPicker: {
+    /** Root for per-picker option pages and resolved selections (keys are fixed surface ids). */
+    root: "/admin/contentPicker",
+  },
   scope: {
     collections: "/admin/scope/collections",
     collectionsNextCursor: "/admin/scope/collectionsNextCursor",
@@ -499,4 +503,9 @@ export function contentAssetUploadPath(requestId: string): string {
 /** One media asset's preview metadata, keyed by the asset id the field holds. */
 export function contentAssetPreviewPath(assetId: string): string {
   return `${ADMIN_STATE.content.assetPreviews}/${assetId}`;
+}
+
+/** One content picker's option page or resolved selection, keyed by its surface id. */
+export function contentPickerStatePath(key: string, part: "options" | "selected"): string {
+  return `${ADMIN_STATE.contentPicker.root}/${encodeURIComponent(key)}/${part}`;
 }

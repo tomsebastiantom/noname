@@ -3,7 +3,7 @@ import { adminLayoutSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_STATE } from "../../../core/admin-state";
+import { ADMIN_STATE, contentPickerStatePath } from "../../../core/admin-state";
 import { LayoutEntryAdmin } from "./LayoutEntryAdmin";
 
 const hoisted = vi.hoisted(() => ({
@@ -121,6 +121,12 @@ async function submit() {
   });
 }
 
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
   it("keeps the server status and uses truthful save copy after saving a published row", async () => {
     await render();
@@ -197,5 +203,124 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
 
     expect(hoisted.routeAccess.retry).toHaveBeenCalledTimes(1);
     expect(hoisted.execute).toHaveBeenCalledWith({ action: "refreshLayoutAdminSession" });
+  });
+
+  it("shows used-by routes with the visual editor as the primary action", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      usedByRoutes: [{ id: "route-1", path: "/about", locale: "en-US", status: "published" }],
+      usedByRoutesNextCursor: null,
+      usedByRoutesError: null,
+      defaultLocale: "en-US",
+    };
+    const openedTab = {
+      opener: {} as Window | null,
+      location: { href: "" },
+      close: vi.fn(),
+    };
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(openedTab as unknown as Window);
+    await render();
+
+    expect(container.textContent).toContain("Used by routes");
+    expect(container.querySelector('a[href="/admin/routes/route-1"]')?.textContent).toContain(
+      "/about",
+    );
+    const button = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === "Open visual editor",
+    );
+    expect(button).toBeDefined();
+    await act(async () => {
+      button?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(openSpy).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "mintRoutePreviewSession",
+      params: { locale: "en-US" },
+    });
+    expect(openedTab.location.href).toBe("/about?edit=true");
+    openSpy.mockRestore();
+  });
+
+  it("shows a plain not-used state and a Routes path when no route uses the layout", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      usedByRoutes: [],
+      usedByRoutesNextCursor: null,
+      usedByRoutesError: null,
+      defaultLocale: "en-US",
+    };
+    await render();
+
+    expect(container.textContent).toContain("Not used by a route yet.");
+    expect(container.querySelector('a[href="/admin/routes"]')?.textContent).toContain(
+      LABELS.usedByRoutesLinkLabel,
+    );
+    const visualEditor = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === LABELS.openVisualEditorLabel,
+    );
+    expect(visualEditor).toBeUndefined();
+  });
+
+  it("loads the next used-by routes page through the catalog action", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      usedByRoutes: [{ id: "route-1", path: "/about", locale: "en-US", status: "published" }],
+      usedByRoutesNextCursor: "cursor-2",
+      usedByRoutesError: null,
+      defaultLocale: "en-US",
+    };
+    await render();
+
+    const button = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === LABELS.usedByRoutesShowMoreLabel,
+    );
+    expect(button).toBeDefined();
+    await act(async () => {
+      button?.click();
+      await settle();
+    });
+
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "loadLayoutUsedByRoutes",
+      params: { templateName: "home", cursor: "cursor-2" },
+    });
+  });
+
+  it("keeps raw JSON collapsed and read-only until the operator opts in", async () => {
+    await render();
+
+    const details = container.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBe(false);
+    const spec = container.querySelector<HTMLTextAreaElement>("#specJson");
+    expect(spec?.readOnly).toBe(true);
+    const toggle = container.querySelector<HTMLInputElement>("details input[type=checkbox]");
+    expect(toggle).not.toBeNull();
+    await act(async () => {
+      toggle?.click();
+    });
+    expect(container.querySelector<HTMLTextAreaElement>("#specJson")?.readOnly).toBe(false);
+  });
+
+  it("replaces the free-text contentRef with a human-labelled searchable picker", async () => {
+    hoisted.state[contentPickerStatePath("layout-detail", "options")] = {
+      items: [{ value: "product:p1", label: "Blue shoes · product" }],
+      nextCursor: null,
+      previousCursors: [],
+      loading: false,
+      error: null,
+    };
+    await render();
+
+    expect(container.querySelector("input#contentRef")).toBeNull();
+    const select = container.querySelector<HTMLSelectElement>("select#contentRef");
+    expect(select).not.toBeNull();
+    expect([...(select?.options ?? [])].map((option) => option.textContent)).toEqual([
+      LABELS.noContentOptionLabel,
+      "Blue shoes · product",
+    ]);
+    expect(container.querySelector("input#contentRef-search")).not.toBeNull();
   });
 });

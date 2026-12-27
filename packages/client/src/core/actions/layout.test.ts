@@ -7,6 +7,8 @@ const hoisted = vi.hoisted(() => ({
   getLayoutForTemplate: vi.fn(),
   fetchSession: vi.fn(),
   loadLoginBrandingSettings: vi.fn(),
+  listRoutesPage: vi.fn(),
+  listEnabledContentLocales: vi.fn(),
 }));
 
 vi.mock("../../auth/session-snapshot", async (importOriginal) => {
@@ -27,6 +29,16 @@ vi.mock("../../documents/layout-entries", async (importOriginal) => {
 vi.mock("../../data/login-branding", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../data/login-branding")>();
   return { ...actual, loadLoginBrandingSettings: hoisted.loadLoginBrandingSettings };
+});
+
+vi.mock("../../data/routing-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../data/routing-entries")>();
+  return { ...actual, listRoutesPage: hoisted.listRoutesPage };
+});
+
+vi.mock("../../documents/content-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../documents/content-entries")>();
+  return { ...actual, listEnabledContentLocales: hoisted.listEnabledContentLocales };
 });
 
 import { type LayoutAdminLoaded, layoutActions } from "./layout";
@@ -52,6 +64,10 @@ function loaded(status = "draft"): LayoutAdminLoaded {
     canManageAccess: false,
     canBrowseFolders: false,
     sessionUnavailable: false,
+    usedByRoutes: [],
+    usedByRoutesNextCursor: null,
+    usedByRoutesError: null,
+    defaultLocale: "en-US",
   };
 }
 
@@ -74,6 +90,11 @@ describe("layout action server response", () => {
     hoisted.getLayoutForTemplate.mockReset();
     hoisted.fetchSession.mockReset();
     hoisted.loadLoginBrandingSettings.mockReset();
+    hoisted.listRoutesPage.mockReset().mockResolvedValue({ items: [], nextCursor: null });
+    hoisted.listEnabledContentLocales.mockReset().mockResolvedValue({
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+    });
   });
 
   it("returns the saved DTO and mirrors its status/updatedAt into loaded state", async () => {
@@ -159,6 +180,57 @@ describe("layout action server response", () => {
         canBrowseFolders: false,
         sessionUnavailable: true,
       }),
+    );
+  });
+
+  it("loads the routes that use the layout and the tenant default locale", async () => {
+    hoisted.fetchSession.mockResolvedValue({ permissions: ["layout:publish"] });
+    hoisted.getLayoutForTemplate.mockResolvedValue(
+      savedRow("published", "2026-12-26T02:00:06.000Z"),
+    );
+    hoisted.listRoutesPage.mockResolvedValue({
+      items: [
+        {
+          id: "route-1",
+          status: "published",
+          data: { path: "/about", locale: "en-US" },
+        },
+      ],
+      nextCursor: "cursor-2",
+    });
+    hoisted.listEnabledContentLocales.mockResolvedValue({
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+    });
+    const setState = vi.fn();
+
+    await layoutActions.loadLayoutAdmin({ templateName: "home", segment: "default" }, setState);
+
+    expect(hoisted.listRoutesPage).toHaveBeenCalledWith({ layoutRef: "home", limit: 25 });
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        usedByRoutes: [{ id: "route-1", path: "/about", locale: "en-US", status: "published" }],
+        usedByRoutesNextCursor: "cursor-2",
+        usedByRoutesError: null,
+        defaultLocale: "en-US",
+      }),
+    );
+  });
+
+  it("only treats routes as users of the default layout segment", async () => {
+    hoisted.fetchSession.mockResolvedValue({ permissions: ["layout:publish"] });
+    hoisted.getLayoutForTemplate.mockResolvedValue(
+      savedRow("published", "2026-12-26T02:00:06.000Z"),
+    );
+    const setState = vi.fn();
+
+    await layoutActions.loadLayoutAdmin({ templateName: "home", segment: "vip" }, setState);
+
+    expect(hoisted.listRoutesPage).not.toHaveBeenCalled();
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({ usedByRoutes: [], defaultLocale: "en-US" }),
     );
   });
 

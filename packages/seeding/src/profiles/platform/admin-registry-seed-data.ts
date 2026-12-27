@@ -179,6 +179,23 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
 };
 
 const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
+  admin_layout: [
+    {
+      elementId: "layoutAdmin",
+      prop: "contentRefLabel",
+      from: "contentRef (optional)",
+    },
+    {
+      elementId: "layoutAdmin",
+      prop: "contentRefHint",
+      from: "Storefront templates only. Login/admin specs usually leave this empty.",
+    },
+    {
+      elementId: "layoutAdmin",
+      prop: "specJsonLabel",
+      from: "json-render spec (JSON)",
+    },
+  ],
   admin_access: [
     {
       elementId: "people",

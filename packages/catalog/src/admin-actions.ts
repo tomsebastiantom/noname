@@ -370,7 +370,39 @@ export const adminActionSchemas = {
         segment: z.string().optional(),
       })
       .optional(),
-    description: "Load layout templates list or one layout template editor",
+    description:
+      "Load one layout template editor with the routes that use it, the tenant default locale, and the current permission projection",
+  },
+  loadLayoutUsedByRoutes: {
+    params: z.object({
+      templateName: z.string().min(1),
+      cursor: z.string().nullable().optional(),
+    }),
+    description: "Load the next page of routes that use a layout template",
+  },
+  loadContentPickerOptions: {
+    params: z.object({
+      key: z.string().min(1),
+      locale: z.string().optional(),
+      q: z.string().optional(),
+    }),
+    description: "Load the first page of a searchable content-entry picker (catalog-owned fetch)",
+  },
+  nextContentPickerOptionsPage: {
+    params: z.object({ key: z.string().min(1) }),
+    description: "Load the next page of a content-entry picker",
+  },
+  previousContentPickerOptionsPage: {
+    params: z.object({ key: z.string().min(1) }),
+    description: "Return to the previous page of a content-entry picker",
+  },
+  resolveContentPickerSelection: {
+    params: z.object({
+      key: z.string().min(1),
+      contentRef: z.string().nullable().optional(),
+      locale: z.string().optional(),
+    }),
+    description: "Resolve the human label of the currently selected content entry picker value",
   },
   loadLoginBranding: {
     params: z
@@ -625,6 +657,13 @@ export const adminActionSchemas = {
       contentRef: z.string().nullable().optional(),
     }),
     description: "Create or update a route document",
+  },
+  mintRoutePreviewSession: {
+    params: z.object({
+      locale: z.string().nullable().optional(),
+    }),
+    description:
+      "Mint the signed preview session for a route locale before opening its visual editor",
   },
   listReplaySessions: {
     params: z
