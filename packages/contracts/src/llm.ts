@@ -467,9 +467,9 @@ export const llmProviderModelImportInputSchema = z
 export type LlmProviderModelImportInput = z.infer<typeof llmProviderModelImportInputSchema>;
 
 /**
- * L116: guided platform provider setup. A platform operator previews a draft provider/key (or an
- * existing platform provider with a new draft key), then commits the provider, its first platform
- * credential and the selected fetched models as one atomic setup. The model references in the
+ * L116/L119: guided platform provider setup. A platform operator previews a draft provider/key (or
+ * an existing platform provider with a new draft key), then commits the provider, its first
+ * platform credential and the selected models as one atomic setup. The model references in the
  * setup body are `{ modelId }` only because the provider row does not exist yet; the service
  * expands them to the new provider id. A `providerId` in a reference is a 400 (cross-provider
  * references are not expressible).
@@ -478,6 +478,37 @@ export const llmProviderSetupModelRefSchema = z
   .object({ modelId: z.string().trim().min(1).max(200) })
   .strict();
 export type LlmProviderSetupModelRef = z.infer<typeof llmProviderSetupModelRefSchema>;
+
+/**
+ * One selected model in a platform setup. `source` defaults to `fetched` (a listing selection) and
+ * may be `manual` for providers without a listing endpoint: the manual fallback is still committed
+ * by the same setup command, never as a zero-model provider.
+ */
+export const llmPlatformSetupModelInputSchema = z
+  .object({
+    modelId: z.string().trim().min(1).max(200),
+    displayName: z.string().trim().min(1).max(200).nullable().optional(),
+    source: llmModelSourceSchema.default("fetched"),
+  })
+  .strict();
+export type LlmPlatformSetupModelInput = z.infer<typeof llmPlatformSetupModelInputSchema>;
+
+/** Selected models in one setup are unique by `modelId`; duplicates are a 400, never a silent dedupe. */
+function uniquePlatformSetupModels(message: string) {
+  return (value: { models: readonly { modelId: string }[] }, ctx: z.RefinementCtx) => {
+    const seen = new Set<string>();
+    value.models.forEach((entry, index) => {
+      if (seen.has(entry.modelId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["models", index, "modelId"],
+          message,
+        });
+      }
+      seen.add(entry.modelId);
+    });
+  };
+}
 
 const llmSetupApiKeySchema = llmCredentialCreateInputSchema.shape.apiKey;
 
@@ -538,22 +569,10 @@ export const llmPlatformProviderSetupInputSchema = z
   .object({
     provider: llmProviderCreateInputSchema,
     credential: llmPlatformProviderSetupCredentialInputSchema,
-    models: z.array(llmModelImportItemSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
+    models: z.array(llmPlatformSetupModelInputSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
   })
   .strict()
-  .superRefine((value, ctx) => {
-    const seen = new Set<string>();
-    value.models.forEach((entry, index) => {
-      if (seen.has(entry.modelId)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["models", index, "modelId"],
-          message: "duplicate modelId in one provider setup",
-        });
-      }
-      seen.add(entry.modelId);
-    });
-  });
+  .superRefine(uniquePlatformSetupModels("duplicate modelId in one provider setup"));
 export type LlmPlatformProviderSetupInput = z.infer<typeof llmPlatformProviderSetupInputSchema>;
 
 export const llmPlatformProviderSetupSchema = z.object({
@@ -562,6 +581,29 @@ export const llmPlatformProviderSetupSchema = z.object({
   models: z.array(llmModelDtoSchema),
 });
 export type LlmPlatformProviderSetup = z.infer<typeof llmPlatformProviderSetupSchema>;
+
+/**
+ * L119: Add key to an **existing** platform provider. The credential fields are the same as the
+ * provider setup's (model refs are `{ modelId }` only and expanded to the named existing provider);
+ * the selected models may mix `fetched` and `manual` rows. The service validates default/allowlist
+ * against the provider's existing available catalogue plus the selected rows, verifies the draft
+ * key, and commits the credential and selected models in one transaction. No provider row is created.
+ */
+export const llmPlatformCredentialSetupInputSchema = z
+  .object({
+    providerId: z.string().trim().min(1),
+    credential: llmPlatformProviderSetupCredentialInputSchema,
+    models: z.array(llmPlatformSetupModelInputSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
+  })
+  .strict()
+  .superRefine(uniquePlatformSetupModels("duplicate modelId in one credential setup"));
+export type LlmPlatformCredentialSetupInput = z.infer<typeof llmPlatformCredentialSetupInputSchema>;
+
+export const llmPlatformCredentialSetupSchema = z.object({
+  credential: llmCredentialDtoSchema,
+  models: z.array(llmModelDtoSchema),
+});
+export type LlmPlatformCredentialSetup = z.infer<typeof llmPlatformCredentialSetupSchema>;
 
 export const llmModelAvailabilityInputSchema = z
   .object({
@@ -1302,6 +1344,11 @@ export const llmPlatformRouteTable = {
     method: "POST",
     path: "/api/platform/llm/provider-setups",
     response: llmPlatformProviderSetupSchema,
+  },
+  createCredentialSetup: {
+    method: "POST",
+    path: "/api/platform/llm/credential-setups",
+    response: llmPlatformCredentialSetupSchema,
   },
   credentials: {
     method: "GET",

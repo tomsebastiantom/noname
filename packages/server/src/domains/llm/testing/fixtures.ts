@@ -382,9 +382,9 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         providerId: write.provider.id,
         modelId: entry.modelId,
         displayName: entry.displayName ?? null,
-        source: "fetched",
+        source: entry.source,
         available: true,
-        lastSeenAt: write.at,
+        lastSeenAt: entry.source === "fetched" ? write.at : null,
         metadata: entry.metadata ?? {},
         createdAt: write.at,
         updatedAt: write.at,
@@ -398,6 +398,95 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         provider: { ...write.provider },
         credential: { ...write.credential },
         models: models.map((entry) => ({ ...entry })),
+      };
+    },
+    async insertCredentialSetup(write) {
+      // L119 fake mirrors the Postgres transaction and merge rules: validate first, compute every
+      // row, then commit credential + selected model rows together. A failed lookup/duplicate leaves
+      // no credential and no model change.
+      if (!state.providers.has(write.providerId)) {
+        throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", {
+          providerId: write.providerId,
+        });
+      }
+      if (state.credentials.has(write.credential.id)) {
+        throw llmError("LLM_CREDENTIAL_INVALID", "The LLM credential already exists", {
+          credentialId: write.credential.id,
+        });
+      }
+      const seen = new Set<string>();
+      for (const entry of write.models) {
+        if (seen.has(entry.modelId)) {
+          throw llmError(
+            "LLM_MODEL_NOT_ALLOWED",
+            `Model ${entry.modelId} is already present in this credential setup`,
+            { providerId: write.providerId, modelId: entry.modelId },
+          );
+        }
+        seen.add(entry.modelId);
+      }
+      const committed = new Map<string, LlmModelRecord>();
+      const selected: LlmModelRecord[] = [];
+      for (const entry of write.models) {
+        const key = modelKeyOf(write.providerId, entry.modelId);
+        const existing = state.models.get(key);
+        let next: LlmModelRecord;
+        if (entry.source === "manual") {
+          // Manual rows are insert-only: an existing row (manual or fetched) is never flipped,
+          // re-enabled or renamed.
+          next =
+            existing ??
+            ({
+              id: nextId("model"),
+              providerId: write.providerId,
+              modelId: entry.modelId,
+              displayName: entry.displayName ?? null,
+              source: "manual",
+              available: true,
+              lastSeenAt: null,
+              metadata: entry.metadata ?? {},
+              createdAt: write.at,
+              updatedAt: write.at,
+            } satisfies LlmModelRecord);
+        } else if (existing) {
+          // Fetched selections refresh only existing fetched rows; `available` is deliberately
+          // untouched so an admin-disabled row stays disabled. Manual rows are never touched.
+          next =
+            existing.source === "fetched"
+              ? {
+                  ...existing,
+                  displayName: entry.displayName ?? existing.displayName,
+                  lastSeenAt: write.at,
+                  metadata: { ...existing.metadata, ...(entry.metadata ?? {}) },
+                  updatedAt: write.at,
+                }
+              : existing;
+        } else {
+          next = {
+            id: nextId("model"),
+            providerId: write.providerId,
+            modelId: entry.modelId,
+            displayName: entry.displayName ?? null,
+            source: "fetched",
+            available: true,
+            lastSeenAt: write.at,
+            metadata: entry.metadata ?? {},
+            createdAt: write.at,
+            updatedAt: write.at,
+          };
+        }
+        committed.set(key, next);
+        selected.push(next);
+      }
+      state.credentials.set(write.credential.id, { ...write.credential });
+      for (const [key, row] of committed) {
+        state.models.set(key, { ...row });
+      }
+      return {
+        credential: { ...write.credential },
+        models: selected
+          .map((entry) => ({ ...entry }))
+          .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
       };
     },
     async updateProvider(id, patch: LlmProviderPatch, at) {

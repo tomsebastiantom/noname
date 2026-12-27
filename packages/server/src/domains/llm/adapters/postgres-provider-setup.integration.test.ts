@@ -22,6 +22,7 @@ describe.skipIf(!databaseUrl)("LLM Postgres insertProviderSetup (L116 real DB)",
   let db: Database;
   let storage: ReturnType<typeof createPostgresLlmStorage>;
   const T0 = new Date("2026-12-26T10:00:00.000Z");
+  const T1 = new Date("2026-12-26T12:00:00.000Z");
   const cleanupProviderIds: string[] = [];
   const cleanupCredentialIds: string[] = [];
 
@@ -94,8 +95,8 @@ describe.skipIf(!databaseUrl)("LLM Postgres insertProviderSetup (L116 real DB)",
       provider: providerRecord(providerId, `setup-main-${randomUUID()}`),
       credential: credentialRecord(credentialId, providerId, `noname/platform/llm/${credentialId}`),
       models: [
-        { modelId: "gpt-b", displayName: "GPT B" },
-        { modelId: "gpt-a", displayName: "GPT A" },
+        { modelId: "gpt-b", displayName: "GPT B", source: "fetched" },
+        { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
       ],
       at: T0,
     });
@@ -145,7 +146,10 @@ describe.skipIf(!databaseUrl)("LLM Postgres insertProviderSetup (L116 real DB)",
         ),
         // Duplicate (provider_id, model_id) makes the third insert fail after the provider and
         // credential inserts have already run inside the transaction.
-        models: [{ modelId: "gpt-dup" }, { modelId: "gpt-dup" }],
+        models: [
+          { modelId: "gpt-dup", source: "fetched" },
+          { modelId: "gpt-dup", source: "fetched" },
+        ],
         at: T0,
       }),
     ).rejects.toThrow();
@@ -161,5 +165,109 @@ describe.skipIf(!databaseUrl)("LLM Postgres insertProviderSetup (L116 real DB)",
     expect(providerRows).toEqual([]);
     expect(credentialRows).toEqual([]);
     expect(modelRows).toEqual([]);
+  });
+
+  it("writes a credential for an existing provider and merges selected fetched/manual rows in one transaction", async () => {
+    const providerId = randomUUID();
+    const initialCredentialId = randomUUID();
+    const credentialId = randomUUID();
+    cleanupProviderIds.push(providerId);
+    cleanupCredentialIds.push(initialCredentialId, credentialId);
+    await storage.insertProviderSetup({
+      provider: providerRecord(providerId, `existing-main-${randomUUID()}`),
+      credential: credentialRecord(
+        initialCredentialId,
+        providerId,
+        `noname/platform/llm/${initialCredentialId}`,
+      ),
+      models: [
+        { modelId: "gpt-existing", displayName: "Existing", source: "fetched" },
+        { modelId: "gpt-manual-existing", displayName: "Manual existing", source: "manual" },
+      ],
+      at: T0,
+    });
+    await storage.setModelAvailable(providerId, "gpt-existing", false, T0);
+
+    const setup = await storage.insertCredentialSetup({
+      providerId,
+      credential: credentialRecord(credentialId, providerId, `noname/platform/llm/${credentialId}`),
+      models: [
+        { modelId: "gpt-existing", source: "fetched" },
+        { modelId: "gpt-manual-existing", source: "fetched" },
+        { modelId: "gpt-new-fetched", displayName: "New fetched", source: "fetched" },
+        { modelId: "gpt-new-manual", displayName: "New manual", source: "manual" },
+      ],
+      at: T1,
+    });
+    expect(setup.credential).toMatchObject({ id: credentialId, providerId });
+    expect(setup.models.map((entry) => entry.modelId)).toEqual([
+      "gpt-existing",
+      "gpt-manual-existing",
+      "gpt-new-fetched",
+      "gpt-new-manual",
+    ]);
+    const rows = await storage.listModels({ providerId });
+    const byId = new Map(rows.map((row) => [row.modelId, row]));
+    // Fetched merge keeps an admin-disabled row disabled and refreshes lastSeenAt.
+    expect(byId.get("gpt-existing")).toMatchObject({
+      source: "fetched",
+      available: false,
+      lastSeenAt: T1,
+    });
+    // A fetched selection never touches an existing manual row.
+    expect(byId.get("gpt-manual-existing")).toMatchObject({
+      source: "manual",
+      displayName: "Manual existing",
+      lastSeenAt: null,
+      updatedAt: T0,
+    });
+    expect(byId.get("gpt-new-fetched")).toMatchObject({
+      source: "fetched",
+      available: true,
+      lastSeenAt: T1,
+    });
+    expect(byId.get("gpt-new-manual")).toMatchObject({
+      source: "manual",
+      available: true,
+      lastSeenAt: null,
+    });
+    expect((await storage.getCredential(credentialId))?.providerId).toBe(providerId);
+  });
+
+  it("rolls the credential back when a model row fails inside the credential setup transaction", async () => {
+    const providerId = randomUUID();
+    const initialCredentialId = randomUUID();
+    const credentialId = randomUUID();
+    cleanupProviderIds.push(providerId);
+    cleanupCredentialIds.push(initialCredentialId, credentialId);
+    await storage.insertProviderSetup({
+      provider: providerRecord(providerId, `existing-rollback-${randomUUID()}`),
+      credential: credentialRecord(
+        initialCredentialId,
+        providerId,
+        `noname/platform/llm/${initialCredentialId}`,
+      ),
+      models: [{ modelId: "gpt-existing", source: "fetched" }],
+      at: T0,
+    });
+    await expect(
+      storage.insertCredentialSetup({
+        providerId,
+        credential: credentialRecord(
+          credentialId,
+          providerId,
+          `noname/platform/llm/${credentialId}`,
+        ),
+        // Duplicate fetched rows make the model merge fail after the credential insert ran.
+        models: [
+          { modelId: "gpt-dup", source: "fetched" },
+          { modelId: "gpt-dup", source: "fetched" },
+        ],
+        at: T1,
+      }),
+    ).rejects.toThrow();
+    expect(await storage.getCredential(credentialId)).toBeNull();
+    const rows = await storage.listModels({ providerId });
+    expect(rows.map((entry) => entry.modelId)).toEqual(["gpt-existing"]);
   });
 });

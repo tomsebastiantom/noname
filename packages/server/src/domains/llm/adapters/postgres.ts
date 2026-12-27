@@ -441,9 +441,9 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
                       providerId: write.provider.id,
                       modelId: entry.modelId,
                       displayName: entry.displayName ?? null,
-                      source: "fetched" as const,
+                      source: entry.source,
                       available: true,
-                      lastSeenAt: write.at,
+                      lastSeenAt: entry.source === "fetched" ? write.at : null,
                       metadata: entry.metadata ?? {},
                       createdAt: write.at,
                       updatedAt: write.at,
@@ -461,6 +461,102 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       } catch (cause) {
         throwProviderNameConflict(cause);
       }
+    },
+
+    async insertCredentialSetup(write) {
+      // L119 Add key: the new credential and the selected model rows are one unit. Fetched rows
+      // follow the D-039 merge (refresh only existing fetched rows, never re-enable a disabled row,
+      // never touch manual rows); manual rows are insert-only. Any failure rolls the credential and
+      // every model change back together; no provider row is written.
+      return await db.transaction(async (tx) => {
+        const [credentialRow] = await tx
+          .insert(llmCredentials)
+          .values({
+            id: write.credential.id,
+            providerId: write.credential.providerId,
+            scope: write.credential.scope,
+            orgId: write.credential.orgId,
+            label: write.credential.label,
+            vaultPath: write.credential.vaultPath,
+            vaultKey: write.credential.vaultKey,
+            funding: write.credential.funding,
+            status: write.credential.status,
+            trial: write.credential.trial,
+            expiresAt: write.credential.expiresAt,
+            modelAllowlist: write.credential.modelAllowlist,
+            defaultModel: write.credential.defaultModel,
+            limits: write.credential.limits,
+            governance: write.credential.governance,
+            last4: write.credential.last4,
+            createdBy: write.credential.createdBy,
+            updatedBy: write.credential.updatedBy,
+            createdAt: write.credential.createdAt,
+            updatedAt: write.credential.updatedAt,
+          })
+          .returning();
+        const fetched = write.models.filter((entry) => entry.source === "fetched");
+        const manual = write.models.filter((entry) => entry.source === "manual");
+        if (fetched.length > 0) {
+          await tx
+            .insert(llmModels)
+            .values(
+              fetched.map((entry) => ({
+                providerId: write.providerId,
+                modelId: entry.modelId,
+                displayName: entry.displayName ?? null,
+                source: "fetched" as const,
+                available: true,
+                lastSeenAt: write.at,
+                metadata: entry.metadata ?? {},
+                createdAt: write.at,
+                updatedAt: write.at,
+              })),
+            )
+            .onConflictDoUpdate({
+              target: [llmModels.providerId, llmModels.modelId],
+              set: {
+                displayName: sql`coalesce(excluded.display_name, ${llmModels.displayName})`,
+                lastSeenAt: write.at,
+                metadata: sql`${llmModels.metadata} || excluded.metadata`,
+                updatedAt: write.at,
+              },
+              setWhere: eq(llmModels.source, "fetched"),
+            });
+        }
+        if (manual.length > 0) {
+          await tx
+            .insert(llmModels)
+            .values(
+              manual.map((entry) => ({
+                providerId: write.providerId,
+                modelId: entry.modelId,
+                displayName: entry.displayName ?? null,
+                source: "manual" as const,
+                available: true,
+                lastSeenAt: null,
+                metadata: entry.metadata ?? {},
+                createdAt: write.at,
+                updatedAt: write.at,
+              })),
+            )
+            .onConflictDoNothing({ target: [llmModels.providerId, llmModels.modelId] });
+        }
+        const selectedIds = write.models.map((entry) => entry.modelId);
+        const modelRows =
+          selectedIds.length === 0
+            ? []
+            : await tx
+                .select()
+                .from(llmModels)
+                .where(
+                  and(
+                    eq(llmModels.providerId, write.providerId),
+                    inArray(llmModels.modelId, selectedIds),
+                  ),
+                )
+                .orderBy(asc(llmModels.modelId), asc(llmModels.id));
+        return { credential: credentialOf(credentialRow!), models: modelRows.map(modelOf) };
+      });
     },
 
     async listCredentials(filter: LlmCredentialFilter) {

@@ -11,6 +11,7 @@ import {
   llmModelCreateInputSchema,
   llmModelListQuerySchema,
   llmPlatformCredentialGovernanceInputSchema,
+  llmPlatformCredentialSetupInputSchema,
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
   llmPlatformProviderSetupInputSchema,
@@ -255,6 +256,53 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     return created(
       c,
       parseWire(llmPlatformRouteTable.createProviderSetup.response, setup, "llm provider setup"),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // Guided existing-provider credential setup (L119): Add key with selected models
+  // -------------------------------------------------------------------------
+
+  routes.post("/credential-setups", async (c) => {
+    const operator = await requireLlmOperator(c);
+    if (operator instanceof Response) return operator;
+    const body = parseBody(
+      llmPlatformCredentialSetupInputSchema.safeParse(await c.req.json()),
+      "llm credential setup",
+    );
+    let verification: ProviderCredentialVerification | undefined;
+    const setup = await service.createPlatformCredentialSetup({
+      body,
+      actorId: operator.userId,
+      onVerification: (result) => {
+        verification = result;
+      },
+    });
+    // Exactly one event, after the credential + model transaction committed. Never before commit.
+    await auditOperator(c, operator, {
+      action: "platform.llm.credential_setup.created",
+      subjectType: "llm.credential_setup",
+      subjectId: setup.credential.id,
+      metadata: {
+        providerId: setup.credential.providerId,
+        credentialId: setup.credential.id,
+        modelIds: setup.models.map((model) => model.modelId),
+        modelCount: setup.models.length,
+        ...(verification
+          ? {
+              credentialVerified: verification.credentialVerified,
+              verificationMethod: verification.verificationMethod,
+            }
+          : {}),
+      },
+    });
+    return created(
+      c,
+      parseWire(
+        llmPlatformRouteTable.createCredentialSetup.response,
+        setup,
+        "llm credential setup",
+      ),
     );
   });
 
