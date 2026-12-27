@@ -493,6 +493,16 @@ export const llmPlatformSetupModelInputSchema = z
   .strict();
 export type LlmPlatformSetupModelInput = z.infer<typeof llmPlatformSetupModelInputSchema>;
 
+/**
+ * L120: whether a guided setup must verify the draft key through the provider endpoint before
+ * writing anything. `required` is the default; `skip` is the explicit manual path for a provider
+ * whose listing/verification endpoint is broken or absent. Skip still validates the provider,
+ * models, defaults and policy, still writes Vault and the atomic transaction, and reports the
+ * credential as unverified in the audit. It is never implied by a failed preview.
+ */
+export const llmSetupVerificationModeSchema = z.enum(["required", "skip"]);
+export type LlmSetupVerificationMode = z.infer<typeof llmSetupVerificationModeSchema>;
+
 /** Selected models in one setup are unique by `modelId`; duplicates are a 400, never a silent dedupe. */
 function uniquePlatformSetupModels(message: string) {
   return (value: { models: readonly { modelId: string }[] }, ctx: z.RefinementCtx) => {
@@ -570,6 +580,7 @@ export const llmPlatformProviderSetupInputSchema = z
     provider: llmProviderCreateInputSchema,
     credential: llmPlatformProviderSetupCredentialInputSchema,
     models: z.array(llmPlatformSetupModelInputSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
+    verification: llmSetupVerificationModeSchema.default("required"),
   })
   .strict()
   .superRefine(uniquePlatformSetupModels("duplicate modelId in one provider setup"));
@@ -594,6 +605,7 @@ export const llmPlatformCredentialSetupInputSchema = z
     providerId: z.string().trim().min(1),
     credential: llmPlatformProviderSetupCredentialInputSchema,
     models: z.array(llmPlatformSetupModelInputSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
+    verification: llmSetupVerificationModeSchema.default("required"),
   })
   .strict()
   .superRefine(uniquePlatformSetupModels("duplicate modelId in one credential setup"));
