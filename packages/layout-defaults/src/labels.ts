@@ -1618,6 +1618,8 @@ export const layoutAdminLabels = {
   contentLocaleScopeTemplate: "Content choices are scoped to entries published in {locale}.",
   contentLocaleEmptyTemplate:
     "No content entries are published in {locale} yet. You can save the layout without a content entry.",
+  contentLocaleUnavailableLabel:
+    "Content choices need this site's languages. Reload before choosing a content entry.",
   contentEmptyLabel: "No content entries are available yet.",
   noContentOptionLabel: "None",
   clearContentLabel: "Clear content",
@@ -1741,6 +1743,8 @@ export const pageEntryAdminLabels = {
   contentLocaleScopeTemplate: "Content choices are scoped to entries published in {locale}.",
   contentLocaleEmptyTemplate:
     "No content entries are published in {locale} yet. You can save the route without a content entry.",
+  contentLocaleUnavailableLabel:
+    "Content choices need this site's languages. Reload before choosing a content entry.",
   contentEmptyLabel: "No content entries are available yet.",
   noContentOptionLabel: "No content entry",
   clearContentLabel: "Clear content",
@@ -3614,8 +3618,8 @@ export const formsAdminLabels = {
   ...formRetentionLabels,
   ...formSharePanelLabels,
   ...submissionBulkBarLabels,
-  ...formFieldControlLabels,
-  ...formPaymentLabels,
+  formUrlPlaceholder: formFieldControlLabels.formUrlPlaceholder,
+  formSelectPlaceholder: formFieldControlLabels.formSelectPlaceholder,
   empty: "No forms yet. Create one to start collecting answers.",
   newFormLabel: "New form",
   newFormTitleLabel: "Form title",
@@ -3771,7 +3775,8 @@ export const formsAdminLabels = {
   previewSuccessMessage: "Test complete — nothing was saved.",
   previewErrorMessage: "Some answers are missing or invalid. Nothing was saved.",
   previewEmptyFieldsMessage: "This draft has no fields yet.",
-  previewFileUnavailableLabel: "File upload is not available in draft preview.",
+  previewFileUnavailableLabel:
+    "File uploads are disabled in draft preview, so file fields are not validated here.",
 };
 
 /** Public form page (`/f/<slug>`) — the canonical shareable URL for a published form. */

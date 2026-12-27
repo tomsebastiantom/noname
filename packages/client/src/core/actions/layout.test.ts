@@ -234,6 +234,131 @@ describe("layout action server response", () => {
     );
   });
 
+  it("appends the next used-by routes page from the current cursor", async () => {
+    hoisted.listRoutesPage.mockResolvedValue({
+      items: [{ id: "route-2", status: "published", data: { path: "/b", locale: "fr-CA" } }],
+      nextCursor: null,
+    });
+    const setState = vi.fn();
+    const state = {
+      [ADMIN_STATE.layout.loaded]: {
+        ...loaded("published"),
+        usedByRoutes: [{ id: "route-1", path: "/a", locale: "en-US", status: "published" }],
+        usedByRoutesNextCursor: "cursor-2",
+      },
+    };
+
+    await layoutActions.loadLayoutUsedByRoutes(
+      { templateName: "home", cursor: "cursor-2" },
+      setState,
+      state,
+    );
+
+    expect(hoisted.listRoutesPage).toHaveBeenCalledWith({
+      layoutRef: "home",
+      limit: 25,
+      cursor: "cursor-2",
+    });
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        usedByRoutes: [
+          { id: "route-1", path: "/a", locale: "en-US", status: "published" },
+          { id: "route-2", path: "/b", locale: "fr-CA", status: "published" },
+        ],
+        usedByRoutesNextCursor: null,
+        usedByRoutesError: null,
+      }),
+    );
+  });
+
+  it("ignores a stale cursor and leaves the current used-by page untouched", async () => {
+    const setState = vi.fn();
+    const state = {
+      [ADMIN_STATE.layout.loaded]: {
+        ...loaded("published"),
+        usedByRoutesNextCursor: "cursor-2",
+      },
+    };
+
+    await layoutActions.loadLayoutUsedByRoutes(
+      { templateName: "home", cursor: "stale-cursor" },
+      setState,
+      state,
+    );
+
+    expect(hoisted.listRoutesPage).not.toHaveBeenCalled();
+    expect(setState).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed used-by page without dropping the loaded routes", async () => {
+    hoisted.listRoutesPage.mockRejectedValue(new Error("HTTP 500"));
+    const setState = vi.fn();
+    const routes = [{ id: "route-1", path: "/a", locale: "en-US", status: "published" }];
+    const state = {
+      [ADMIN_STATE.layout.loaded]: {
+        ...loaded("published"),
+        usedByRoutes: routes,
+        usedByRoutesNextCursor: "cursor-2",
+      },
+    };
+
+    await layoutActions.loadLayoutUsedByRoutes(
+      { templateName: "home", cursor: "cursor-2" },
+      setState,
+      state,
+    );
+
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        usedByRoutes: routes,
+        usedByRoutesNextCursor: "cursor-2",
+        usedByRoutesError: "HTTP 500",
+      }),
+    );
+  });
+
+  it("guards re-entry while the same used-by page is in flight", async () => {
+    let resolvePage: ((value: { items: unknown[]; nextCursor: string | null }) => void) | undefined;
+    const page = new Promise<{ items: unknown[]; nextCursor: string | null }>((resolve) => {
+      resolvePage = resolve;
+    });
+    hoisted.listRoutesPage.mockReturnValue(page);
+    const setState = vi.fn();
+    const state = {
+      [ADMIN_STATE.layout.loaded]: {
+        ...loaded("published"),
+        usedByRoutesNextCursor: "cursor-2",
+      },
+    };
+
+    const first = layoutActions.loadLayoutUsedByRoutes(
+      { templateName: "home", cursor: "cursor-2" },
+      setState,
+      state,
+    );
+    const second = layoutActions.loadLayoutUsedByRoutes(
+      { templateName: "home", cursor: "cursor-2" },
+      setState,
+      state,
+    );
+    expect(hoisted.listRoutesPage).toHaveBeenCalledTimes(1);
+    resolvePage?.({
+      items: [{ id: "route-2", status: "published", data: { path: "/b", locale: "en-US" } }],
+      nextCursor: null,
+    });
+    await Promise.all([first, second]);
+
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        usedByRoutes: [{ id: "route-2", path: "/b", locale: "en-US", status: "published" }],
+        usedByRoutesNextCursor: null,
+      }),
+    );
+  });
+
   it("refreshes only the session flags without touching the loaded spec", async () => {
     hoisted.fetchSession.mockResolvedValue({
       permissions: ["layout:publish", "auth:manage"],

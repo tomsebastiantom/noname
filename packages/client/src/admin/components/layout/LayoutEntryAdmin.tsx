@@ -59,6 +59,7 @@ type LayoutEntryLabels = {
   contentRefHint: string;
   contentLocaleScopeTemplate: string;
   contentLocaleEmptyTemplate: string;
+  contentLocaleUnavailableLabel: string;
   contentEmptyLabel: string;
   noContentOptionLabel: string;
   clearContentLabel: string;

@@ -22,6 +22,9 @@ import { formatCollectionId } from "../../lib/collection-id";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
+/** Re-entry guard for page-by-page used-by route loads (same template + cursor). */
+const usedByRoutesInFlight = new Set<string>();
+
 export type LayoutAdminUsedByRoute = {
   id: string;
   path: string;
@@ -203,6 +206,9 @@ export const layoutActions = {
     ) {
       return;
     }
+    const lock = `${templateName}:${cursor ?? ""}`;
+    if (usedByRoutesInFlight.has(lock)) return;
+    usedByRoutesInFlight.add(lock);
     try {
       const page = await listRoutesPage({
         layoutRef: templateName,
@@ -228,6 +234,8 @@ export const layoutActions = {
         ...current,
         usedByRoutesError: formatApiError(error),
       } satisfies LayoutAdminLoaded);
+    } finally {
+      usedByRoutesInFlight.delete(lock);
     }
   }) satisfies CatalogActionHandler,
 

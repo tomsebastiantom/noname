@@ -393,6 +393,7 @@
         "previousLabel": "Précédent",
         "nextLabel": "Suivant",
         "retryLabel": "Réessayer",
+        "contentLocaleUnavailableLabel": "Les choix de contenu ont besoin des langues de ce site. Rechargez la page avant de choisir une entrée de contenu.",
         "contentEmptyLabel": "Aucune entrée de contenu n'est disponible pour le moment.",
         "contentUnavailableLabel": "Entrée de contenu indisponible"
       }
@@ -403,6 +404,7 @@
         "contentRefHint": "Choisissez l'entrée de contenu que les pages publiques fusionnent dans cette mise en page. Les écrans d'administration et de connexion n'utilisent pas d'entrées de contenu.",
         "contentLocaleScopeTemplate": "Les choix de contenu sont limités aux entrées publiées en {locale}.",
         "contentLocaleEmptyTemplate": "Aucune entrée de contenu n'est publiée en {locale} pour le moment. Vous pouvez enregistrer la mise en page sans entrée de contenu.",
+        "contentLocaleUnavailableLabel": "Les choix de contenu ont besoin des langues de ce site. Rechargez la page avant de choisir une entrée de contenu.",
         "contentEmptyLabel": "Aucune entrée de contenu n'est disponible pour le moment.",
         "noContentOptionLabel": "Aucune",
         "clearContentLabel": "Effacer le contenu",
@@ -492,13 +494,7 @@
         "previewSuccessMessage": "Test terminé — rien n'a été enregistré.",
         "previewErrorMessage": "Certaines réponses sont manquantes ou invalides. Rien n'a été enregistré.",
         "previewEmptyFieldsMessage": "Ce brouillon ne contient encore aucun champ.",
-        "previewFileUnavailableLabel": "Le téléversement de fichiers n'est pas disponible dans la prévisualisation du brouillon.",
-        "formPaymentStateAwaitingLabel": "Paiement en attente",
-        "formPaymentStatePaidLabel": "Payé",
-        "formPaymentStateFailedLabel": "Le paiement n'a pas abouti",
-        "formPaymentStateRefundedLabel": "Remboursé",
-        "formPaymentContinueLabel": "Continuer vers le paiement",
-        "formHoneypotLabel": "Laissez ce champ vide",
+        "previewFileUnavailableLabel": "Le téléversement de fichiers est désactivé dans la prévisualisation du brouillon ; les champs de fichier n'y sont donc pas validés.",
         "formUrlPlaceholder": "https://",
         "formSelectPlaceholder": "—"
       }

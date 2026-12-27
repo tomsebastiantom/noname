@@ -649,6 +649,7 @@ function BoundField({
       formVersion={formVersion}
       clientKey={clientKey}
       labels={labels}
+      paymentLabels={labels}
       fileLabels={labels}
       bindingPath={`${FORM_STATE.answers}/${field.key}`}
     />

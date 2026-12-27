@@ -5,6 +5,7 @@ import {
   ConsentControl,
   type ConsentValue,
   DateControl,
+  FieldShell,
   LongTextControl,
   PhoneControl,
   RatingControl,
@@ -19,7 +20,7 @@ import { FieldPayment, type FormPaymentLabels, paymentFieldProps } from "./field
 export type FormFieldViewLabels = {
   formUrlPlaceholder: string;
   formSelectPlaceholder: string;
-} & FormPaymentLabels;
+};
 
 /**
  * The one field-type switch shared by the published `FormBlock` and the admin draft preview.
@@ -37,6 +38,7 @@ export function FormFieldView({
   formVersion,
   clientKey,
   labels,
+  paymentLabels,
   fileLabels,
   fileUnavailableMessage,
   bindingPath,
@@ -51,6 +53,8 @@ export function FormFieldView({
   formVersion: number;
   clientKey: string;
   labels: FormFieldViewLabels;
+  /** Required for a public form's settlement state/redirect copy; draft previews omit it. */
+  paymentLabels?: FormPaymentLabels;
   /** Required when file uploads are offered; the draft preview disables uploads instead. */
   fileLabels?: FieldFileLabels;
   /** When set, a file field renders this explanation and never opens the upload flow. */
@@ -174,13 +178,19 @@ export function FormFieldView({
     case "file":
       if (fileUnavailableMessage) {
         return (
-          <div className="space-y-1" data-field-id={field.key}>
-            <p className="text-sm font-medium">
-              {chrome.label}
-              {chrome.required ? <span className="text-destructive"> *</span> : null}
+          <FieldShell chrome={chrome}>
+            <input
+              id={chrome.id}
+              name={chrome.id}
+              type="file"
+              disabled
+              aria-describedby={`${chrome.id}-preview-note`}
+              className="block w-full cursor-not-allowed rounded-md border border-input bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
+            />
+            <p id={`${chrome.id}-preview-note`} className="text-xs text-muted-foreground">
+              {fileUnavailableMessage}
             </p>
-            <p className="text-sm text-muted-foreground">{fileUnavailableMessage}</p>
-          </div>
+          </FieldShell>
         );
       }
       if (!fileLabels) return null;
@@ -197,7 +207,15 @@ export function FormFieldView({
         />
       );
     case "payment":
-      return <FieldPayment props={{ ...paymentFieldProps(field), labels }} emit={() => {}} />;
+      return (
+        <FieldPayment
+          props={{
+            ...paymentFieldProps(field),
+            ...(paymentLabels ? { labels: paymentLabels } : {}),
+          }}
+          emit={() => {}}
+        />
+      );
     default:
       return (
         <TextControl

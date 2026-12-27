@@ -20,6 +20,10 @@ const hoisted = vi.hoisted(() => ({
   listContentEntriesPage: vi.fn(),
   getContentEntry: vi.fn(),
   getContentType: vi.fn(),
+  listLayoutSummariesPage: vi.fn(),
+  fetch: vi.fn(() => {
+    throw new Error("PageEntryAdmin tests must not hit the network");
+  }),
   siteLocaleData: {
     loadSiteLocales: vi.fn(),
     saveSiteLocales: vi.fn(),
@@ -66,6 +70,11 @@ vi.mock("../../../documents/content-entries", async (importOriginal) => {
 });
 
 vi.mock("../../../documents/site-locales", () => hoisted.siteLocaleData);
+
+vi.mock("../../../documents/layout-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/layout-entries")>();
+  return { ...actual, listLayoutSummariesPage: hoisted.listLayoutSummariesPage };
+});
 
 import { handlers } from "../../../platform/handlers";
 import { PageEntryAdmin } from "./PageEntryAdmin";
@@ -123,6 +132,9 @@ beforeEach(() => {
   hoisted.listContentEntriesPage.mockReset().mockResolvedValue({ items: [], nextCursor: null });
   hoisted.getContentEntry.mockReset().mockResolvedValue(null);
   hoisted.getContentType.mockReset().mockResolvedValue(null);
+  hoisted.listLayoutSummariesPage.mockReset().mockResolvedValue({ items: [], nextCursor: null });
+  hoisted.fetch.mockClear();
+  vi.stubGlobal("fetch", hoisted.fetch);
   hoisted.listEnabledContentLocales.mockReset().mockResolvedValue({
     locales: ["en-US", "fr-CA"],
     defaultLocale: "en-US",
@@ -141,6 +153,8 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   openSpy.mockRestore();
+  expect(hoisted.fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });
 
 async function settle(): Promise<void> {
@@ -249,5 +263,27 @@ describe("PageEntryAdmin route preview", () => {
     expect(store.get(contentPickerStatePath("route-editor", "options"))).toMatchObject({
       items: [{ value: "page:p1", label: "About page · page" }],
     });
+  });
+
+  it("does not widen the route content picker when enabled locales cannot load", async () => {
+    window.history.replaceState(null, "", "/admin/routes/new");
+    hoisted.listEnabledContentLocales.mockRejectedValue(new Error("HTTP 503"));
+    const actionHandlers = handlers(
+      () => store.set.bind(store) as unknown as SetState,
+      () => store.getSnapshot(),
+    );
+    await act(async () => {
+      root.render(
+        <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
+          <PageEntryAdmin props={LABELS} emit={() => undefined} />
+        </JSONUIProvider>,
+      );
+    });
+    await settle();
+    await settle();
+
+    expect(container.textContent).toContain(LABELS.contentLocaleUnavailableLabel);
+    expect(container.querySelector("select#content-ref")).toBeNull();
+    expect(hoisted.listContentEntriesPage).not.toHaveBeenCalled();
   });
 });

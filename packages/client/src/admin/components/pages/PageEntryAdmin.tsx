@@ -71,6 +71,7 @@ type PageEntryLabels = {
   contentRefHint: string;
   contentLocaleScopeTemplate: string;
   contentLocaleEmptyTemplate: string;
+  contentLocaleUnavailableLabel: string;
   contentEmptyLabel: string;
   contentUnavailableLabel: string;
   noContentOptionLabel: string;

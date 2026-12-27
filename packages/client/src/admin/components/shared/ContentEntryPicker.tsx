@@ -17,6 +17,7 @@ export type ContentPickerLabels = {
   contentRefHint: string;
   contentLocaleScopeTemplate: string;
   contentLocaleEmptyTemplate: string;
+  contentLocaleUnavailableLabel: string;
   contentEmptyLabel: string;
   noContentOptionLabel: string;
   clearContentLabel: string;
@@ -36,9 +37,36 @@ export type ContentPickerLabels = {
  *
  * The server page is fetched by the catalog's content-picker actions; this component only emits
  * actions and reads `$state`, so it stays inside the spec-driven no-fetch boundary. A value that
- * is already in use stays selectable even when it is not on the visible page.
+ * is already in use stays selectable even when it is not on the visible page. Without a locale the
+ * picker renders an unavailable state instead of widening to every draft/archived entry.
  */
-export function ContentEntryPicker({
+type ContentEntryPickerProps = {
+  id: string;
+  /** Fixed surface key for the action-owned pager and selection state. */
+  pickerKey: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** Locale whose published entries are selectable; required for a usable picker. */
+  locale?: string;
+  labels: ContentPickerLabels;
+  /** Reports the human label of the active selection (e.g. for the route summary). */
+  onSelectedOption?: (option: ContentPickerOption | null) => void;
+};
+
+export function ContentEntryPicker(props: ContentEntryPickerProps) {
+  const locale = props.locale?.trim();
+  if (!locale) {
+    return (
+      <div className="flex min-w-0 flex-col gap-1.5" role="status">
+        <p className="text-sm font-medium">{props.labels.contentRefLabel}</p>
+        <p className="text-xs text-destructive">{props.labels.contentLocaleUnavailableLabel}</p>
+      </div>
+    );
+  }
+  return <ContentEntryPickerInner {...props} locale={locale} />;
+}
+
+function ContentEntryPickerInner({
   id,
   pickerKey,
   value,
@@ -46,18 +74,7 @@ export function ContentEntryPicker({
   locale,
   labels,
   onSelectedOption,
-}: {
-  id: string;
-  /** Fixed surface key for the action-owned pager and selection state. */
-  pickerKey: string;
-  value: string;
-  onChange: (value: string) => void;
-  /** Locale whose published entries are selectable; absent lists all pages the server offers. */
-  locale?: string;
-  labels: ContentPickerLabels;
-  /** Reports the human label of the active selection (e.g. for the route summary). */
-  onSelectedOption?: (option: ContentPickerOption | null) => void;
-}) {
+}: ContentEntryPickerProps & { locale: string }) {
   const { execute } = useActions();
   const [queryDraft, setQueryDraft] = useState("");
   const [query, setQuery] = useState("");

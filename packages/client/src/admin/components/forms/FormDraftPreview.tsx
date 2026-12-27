@@ -126,18 +126,24 @@ export function FormDraftPreview({
   }
 
   function testSubmit() {
+    // Uploads are disabled in the preview, so preview-disabled file fields do not gate the local
+    // test submit (and no placeholder claim is invented for them).
+    const validationDefinition: FormDefinition = {
+      ...definition,
+      fields: definition.fields.filter((field) => field.type !== "file"),
+    };
     const data = fieldAnswers(
       answers,
-      definition.fields.map((field) => field.key),
+      validationDefinition.fields.map((field) => field.key),
     );
-    const check = evaluateForm({ definition, data, mode: "validate" });
+    const check = evaluateForm({ definition: validationDefinition, data, mode: "validate" });
     if (check.errors.length > 0) {
       fail(check.errors);
       return;
     }
     const visibleDefinition: FormDefinition = {
-      ...definition,
-      fields: definition.fields.filter((field) => check.visible.includes(field.key)),
+      ...validationDefinition,
+      fields: validationDefinition.fields.filter((field) => check.visible.includes(field.key)),
     };
     const shape = validateFormSubmission(visibleDefinition, data);
     if (!shape.valid) {

@@ -305,6 +305,10 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
   });
 
   it("replaces the free-text contentRef with a human-labelled searchable picker", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      defaultLocale: "en-US",
+    };
     hoisted.state[contentPickerStatePath("layout-detail", "options")] = {
       items: [{ value: "product:p1", label: "Blue shoes · product" }],
       nextCursor: null,
@@ -322,5 +326,19 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
       "Blue shoes · product",
     ]);
     expect(container.querySelector("input#contentRef-search")).not.toBeNull();
+  });
+
+  it("keeps the content picker unavailable when the default locale cannot load", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      usedByRoutes: [],
+      usedByRoutesNextCursor: null,
+      usedByRoutesError: null,
+      defaultLocale: "",
+    };
+    await render();
+
+    expect(container.textContent).toContain(LABELS.contentLocaleUnavailableLabel);
+    expect(container.querySelector("select#contentRef")).toBeNull();
   });
 });
