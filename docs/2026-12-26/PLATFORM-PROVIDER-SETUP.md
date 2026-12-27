@@ -62,3 +62,34 @@ Current ledger stores tokens only; provider-reported cache/reasoning/cost are no
 missing usage maps to 0. Pricing requires a versioned model price (input/output/cache/reasoning, provider cost vs
 billable cost), accurate usage provenance (`provider`/`estimated`/`unknown`), provider reconciliation, and cost
 budgets/credits. Do not attach prices to the setup flow until that ledger exists.
+
+## L119 backend extension (2026-12-26)
+
+**Status:** implemented in L119 (base `7ad2ba89`, branch `lane/L119-provider-setup-backend-2`).
+
+- **Manual setup models.** Selected model items in both guided setup commands now accept an optional
+  `source: "fetched" | "manual"` defaulting to `"fetched"` (`llmPlatformSetupModelInputSchema`). Manual rows
+  are stored `source: "manual", available: true, lastSeenAt: null`; fetched rows get `lastSeenAt: at`. A new
+  provider whose preview returns zero models is still savable through manual model rows; defaults/allowlists
+  remain constrained to the selected/available models.
+- **Existing-provider credential setup.** Add key to an existing provider uses the new use-case command
+  `POST /api/platform/llm/credential-setups` (platform route table `createCredentialSetup`), body
+  `{ providerId, credential, models }` with the same credential fields and `{ modelId }` default/allowlist refs
+  expanded to `providerId`, response `{ credential, models }`. The service `createPlatformCredentialSetup`
+  validates the platform provider and the existing available catalogue plus the selected rows, verifies the
+  draft key, writes Vault, and commits the credential + selected model rows in one transaction through the new
+  `LlmStoragePort.insertCredentialSetup` port (Postgres `db.transaction` + memory fake). A failed transaction
+  retires the Vault secret; `onVerification` fires only after commit. No provider row is created. The existing
+  `POST /api/platform/llm/credentials` resource route remains for API/client use.
+- **Merge rules.** Fetched selections refresh only existing fetched rows (display name/lastSeen/metadata/
+  updatedAt; availability and source are never changed, so an admin-disabled fetched row stays disabled) and
+  never touch manual rows. Manual selections are insert-only: new rows are available with `lastSeenAt: null`;
+  an existing row is never flipped, re-enabled or renamed. One pure
+  `mergeSetupModelRows(existing, selected, at, { providerId, newId })` helper is shared by the service's policy
+  validation catalogue and the memory fake; the Postgres SQL mirrors it and the real-DB integration suite
+  cross-checks the two (including a disabled fetched row selected as fetched being rejected as default and
+  allowlist, and manual/fetched source/availability/`lastSeenAt` read-back).
+- **Audit.** Existing-provider setup emits exactly one `platform.llm.credential_setup.created` event after
+  commit, subjectType `llm.credential_setup` with the credential id as subject, metadata `providerId`,
+  `credentialId`, `modelIds`, `modelCount` and the verification outcome (never the key). Provider setup keeps
+  `platform.llm.provider_setup.created`; both previews keep their `provider_setup.previewed` event.

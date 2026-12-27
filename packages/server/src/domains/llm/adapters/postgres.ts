@@ -135,6 +135,32 @@ function credentialOf(row: typeof llmCredentials.$inferSelect): LlmCredentialRec
   };
 }
 
+/** The one credential insert column list shared by credential create and both setup transactions. */
+function credentialInsertValues(record: LlmCredentialRecord) {
+  return {
+    id: record.id,
+    providerId: record.providerId,
+    scope: record.scope,
+    orgId: record.orgId,
+    label: record.label,
+    vaultPath: record.vaultPath,
+    vaultKey: record.vaultKey,
+    funding: record.funding,
+    status: record.status,
+    trial: record.trial,
+    expiresAt: record.expiresAt,
+    modelAllowlist: record.modelAllowlist,
+    defaultModel: record.defaultModel,
+    limits: record.limits,
+    governance: record.governance,
+    last4: record.last4,
+    createdBy: record.createdBy,
+    updatedBy: record.updatedBy,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
 function modelOf(row: typeof llmModels.$inferSelect): LlmModelRecord {
   return {
     id: row.id,
@@ -408,28 +434,7 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
             .returning();
           const [credentialRow] = await tx
             .insert(llmCredentials)
-            .values({
-              id: write.credential.id,
-              providerId: write.credential.providerId,
-              scope: write.credential.scope,
-              orgId: write.credential.orgId,
-              label: write.credential.label,
-              vaultPath: write.credential.vaultPath,
-              vaultKey: write.credential.vaultKey,
-              funding: write.credential.funding,
-              status: write.credential.status,
-              trial: write.credential.trial,
-              expiresAt: write.credential.expiresAt,
-              modelAllowlist: write.credential.modelAllowlist,
-              defaultModel: write.credential.defaultModel,
-              limits: write.credential.limits,
-              governance: write.credential.governance,
-              last4: write.credential.last4,
-              createdBy: write.credential.createdBy,
-              updatedBy: write.credential.updatedBy,
-              createdAt: write.credential.createdAt,
-              updatedAt: write.credential.updatedAt,
-            })
+            .values(credentialInsertValues(write.credential))
             .returning();
           const modelRows =
             write.models.length === 0
@@ -593,28 +598,7 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async insertCredential(record) {
-      await db.insert(llmCredentials).values({
-        id: record.id,
-        providerId: record.providerId,
-        scope: record.scope,
-        orgId: record.orgId,
-        label: record.label,
-        vaultPath: record.vaultPath,
-        vaultKey: record.vaultKey,
-        funding: record.funding,
-        status: record.status,
-        trial: record.trial,
-        expiresAt: record.expiresAt,
-        modelAllowlist: record.modelAllowlist,
-        defaultModel: record.defaultModel,
-        limits: record.limits,
-        governance: record.governance,
-        last4: record.last4,
-        createdBy: record.createdBy,
-        updatedBy: record.updatedBy,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-      });
+      await db.insert(llmCredentials).values(credentialInsertValues(record));
     },
 
     async updateCredential(id, patch: LlmCredentialPatch, at) {

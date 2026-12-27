@@ -14,7 +14,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../../drizzle";
 import type { LlmCredentialRecord, LlmProviderRecord } from "../entity";
 import { llmCredentials, llmModels, llmProviders } from "../schema";
+import { createLlmService } from "../service";
 import { createPostgresLlmStorage } from "./postgres";
+import { createMemoryVault } from "./vault";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -269,5 +271,135 @@ describe.skipIf(!databaseUrl)("LLM Postgres insertProviderSetup (L116 real DB)",
     expect(await storage.getCredential(credentialId)).toBeNull();
     const rows = await storage.listModels({ providerId });
     expect(rows.map((entry) => entry.modelId)).toEqual(["gpt-existing"]);
+  });
+
+  it("service + real Postgres: a disabled fetched row selected as fetched cannot be default/allowlist, and the SQL merge binds manual/fetched semantics", async () => {
+    const providerId = randomUUID();
+    const initialCredentialId = randomUUID();
+    const credentialId = randomUUID();
+    cleanupProviderIds.push(providerId);
+    cleanupCredentialIds.push(initialCredentialId, credentialId);
+    await storage.insertProviderSetup({
+      provider: providerRecord(providerId, `service-setup-${randomUUID()}`),
+      credential: credentialRecord(
+        initialCredentialId,
+        providerId,
+        `noname/platform/llm/${initialCredentialId}`,
+      ),
+      models: [
+        { modelId: "gpt-disabled", displayName: "Disabled", source: "fetched" },
+        { modelId: "gpt-fetched", displayName: "Fetched", source: "fetched" },
+        { modelId: "gpt-manual", displayName: "Manual", source: "manual" },
+      ],
+      at: T0,
+    });
+    await storage.setModelAvailable(providerId, "gpt-disabled", false, T0);
+    const vault = createMemoryVault();
+    const service = createLlmService({
+      storage,
+      vault,
+      endpoint: {
+        listModels: async () => {
+          throw new Error("the credential setup service proof must not fetch a listing");
+        },
+        verifyCredential: async () => ({
+          credentialVerified: true,
+          verificationMethod: "models-endpoint" as const,
+        }),
+      },
+      now: () => T1,
+      randomId: () => credentialId,
+    });
+    const baseCredential = {
+      label: "Add key",
+      apiKey: "sk-integration-test-key-123456",
+      trial: false,
+      expiresAt: null,
+      limits: {},
+      defaultModel: null,
+      modelAllowlist: null,
+    };
+
+    // The service's merge helper keeps the selected disabled fetched row unavailable, so neither a
+    // default nor an allowlist reference to it passes validation. Both fail before Vault/storage.
+    for (const credential of [
+      { ...baseCredential, defaultModel: { modelId: "gpt-disabled" } },
+      { ...baseCredential, modelAllowlist: [{ modelId: "gpt-disabled" }] },
+    ]) {
+      await expect(
+        service.createPlatformCredentialSetup({
+          body: {
+            providerId,
+            credential,
+            models: [{ modelId: "gpt-disabled", source: "fetched" }],
+          },
+          actorId: "integration",
+        }),
+      ).rejects.toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED" });
+    }
+    expect(await storage.getCredential(credentialId)).toBeNull();
+    expect(await vault.get(`noname/platform/llm/${credentialId}`)).toBeNull();
+    expect(
+      (await storage.listModels({ providerId })).find((row) => row.modelId === "gpt-disabled"),
+    ).toMatchObject({ available: false, source: "fetched", updatedAt: T0 });
+
+    // A successful service commit: the service validated this selection with the pure helper, and
+    // the read-back rows prove the Postgres SQL applies the same manual/fetched merge rules.
+    const setup = await service.createPlatformCredentialSetup({
+      body: {
+        providerId,
+        credential: baseCredential,
+        models: [
+          { modelId: "gpt-disabled", source: "fetched" },
+          { modelId: "gpt-manual", source: "fetched" },
+          { modelId: "gpt-fetched", source: "manual" },
+          { modelId: "gpt-new-manual", displayName: "New manual", source: "manual" },
+          { modelId: "gpt-new-fetched", displayName: "New fetched", source: "fetched" },
+        ],
+      },
+      actorId: "integration",
+    });
+    expect(setup.credential).toMatchObject({ id: credentialId, providerId });
+    expect(setup.models.map((entry) => entry.modelId)).toEqual([
+      "gpt-disabled",
+      "gpt-fetched",
+      "gpt-manual",
+      "gpt-new-fetched",
+      "gpt-new-manual",
+    ]);
+    const rows = await storage.listModels({ providerId });
+    const byId = new Map(rows.map((row) => [row.modelId, row]));
+    // Fetched SQL refresh preserves the admin-disabled availability and refreshes lastSeenAt.
+    expect(byId.get("gpt-disabled")).toMatchObject({
+      source: "fetched",
+      available: false,
+      lastSeenAt: T1,
+    });
+    // A fetched selection leaves an existing manual row untouched.
+    expect(byId.get("gpt-manual")).toMatchObject({
+      source: "manual",
+      displayName: "Manual",
+      lastSeenAt: null,
+      updatedAt: T0,
+    });
+    // A manual selection is insert-only: the existing fetched row is not flipped or refreshed.
+    expect(byId.get("gpt-fetched")).toMatchObject({
+      source: "fetched",
+      displayName: "Fetched",
+      updatedAt: T0,
+    });
+    expect(byId.get("gpt-new-manual")).toMatchObject({
+      source: "manual",
+      available: true,
+      lastSeenAt: null,
+    });
+    expect(byId.get("gpt-new-fetched")).toMatchObject({
+      source: "fetched",
+      available: true,
+      lastSeenAt: T1,
+    });
+    expect(await vault.get(`noname/platform/llm/${credentialId}`)).toEqual({
+      apiKey: baseCredential.apiKey,
+    });
   });
 });

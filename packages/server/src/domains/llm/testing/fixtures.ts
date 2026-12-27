@@ -38,6 +38,7 @@ import {
   type LlmModelRefreshJobInput,
   type LlmModelRefreshQueuePort,
 } from "../refresh-attempt";
+import { mergeSetupModelRows } from "../setup-models";
 import { usageCursorLiteral } from "../usage";
 
 /**
@@ -377,18 +378,10 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         }
         seen.add(entry.modelId);
       }
-      const models: LlmModelRecord[] = write.models.map((entry) => ({
-        id: nextId("model"),
+      const models = mergeSetupModelRows([], write.models, write.at, {
         providerId: write.provider.id,
-        modelId: entry.modelId,
-        displayName: entry.displayName ?? null,
-        source: entry.source,
-        available: true,
-        lastSeenAt: entry.source === "fetched" ? write.at : null,
-        metadata: entry.metadata ?? {},
-        createdAt: write.at,
-        updatedAt: write.at,
-      }));
+        newId: () => nextId("model"),
+      }).selected;
       state.providers.set(write.provider.id, { ...write.provider });
       state.credentials.set(write.credential.id, { ...write.credential });
       for (const entry of models) {
@@ -425,66 +418,20 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         }
         seen.add(entry.modelId);
       }
-      const committed = new Map<string, LlmModelRecord>();
-      const selected: LlmModelRecord[] = [];
-      for (const entry of write.models) {
-        const key = modelKeyOf(write.providerId, entry.modelId);
-        const existing = state.models.get(key);
-        let next: LlmModelRecord;
-        if (entry.source === "manual") {
-          // Manual rows are insert-only: an existing row (manual or fetched) is never flipped,
-          // re-enabled or renamed.
-          next =
-            existing ??
-            ({
-              id: nextId("model"),
-              providerId: write.providerId,
-              modelId: entry.modelId,
-              displayName: entry.displayName ?? null,
-              source: "manual",
-              available: true,
-              lastSeenAt: null,
-              metadata: entry.metadata ?? {},
-              createdAt: write.at,
-              updatedAt: write.at,
-            } satisfies LlmModelRecord);
-        } else if (existing) {
-          // Fetched selections refresh only existing fetched rows; `available` is deliberately
-          // untouched so an admin-disabled row stays disabled. Manual rows are never touched.
-          next =
-            existing.source === "fetched"
-              ? {
-                  ...existing,
-                  displayName: entry.displayName ?? existing.displayName,
-                  lastSeenAt: write.at,
-                  metadata: { ...existing.metadata, ...(entry.metadata ?? {}) },
-                  updatedAt: write.at,
-                }
-              : existing;
-        } else {
-          next = {
-            id: nextId("model"),
-            providerId: write.providerId,
-            modelId: entry.modelId,
-            displayName: entry.displayName ?? null,
-            source: "fetched",
-            available: true,
-            lastSeenAt: write.at,
-            metadata: entry.metadata ?? {},
-            createdAt: write.at,
-            updatedAt: write.at,
-          };
-        }
-        committed.set(key, next);
-        selected.push(next);
-      }
+      const existing = [...state.models.values()].filter(
+        (entry) => entry.providerId === write.providerId,
+      );
+      const merged = mergeSetupModelRows(existing, write.models, write.at, {
+        providerId: write.providerId,
+        newId: () => nextId("model"),
+      });
       state.credentials.set(write.credential.id, { ...write.credential });
-      for (const [key, row] of committed) {
-        state.models.set(key, { ...row });
+      for (const row of merged.effective) {
+        state.models.set(modelKeyOf(row.providerId, row.modelId), { ...row });
       }
       return {
         credential: { ...write.credential },
-        models: selected
+        models: merged.selected
           .map((entry) => ({ ...entry }))
           .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
       };
