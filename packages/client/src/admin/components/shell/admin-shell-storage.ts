@@ -29,7 +29,7 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
 
 /** Section keys whose items are collapsed in the expanded sidebar. The first section is unlabeled. */
 export function readClosedSections(): Set<string> {
-  let raw: string | null = null;
+  let raw: string | null;
   try {
     raw = storage()?.getItem(SIDEBAR_CLOSED_SECTIONS_KEY) ?? null;
   } catch {

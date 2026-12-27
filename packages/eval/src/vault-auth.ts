@@ -28,7 +28,7 @@ function parseMap(value: string | undefined, name: string): Record<string, strin
     if (!parsed || typeof parsed !== "object") throw new Error("not an object");
     return parsed;
   } catch (cause) {
-    throw new Error(`${name} must be a JSON object of orgId -> value: ${String(cause)}`);
+    throw new Error(`${name} must be a JSON object of orgId -> value: ${String(cause)}`, { cause });
   }
 }
 

@@ -118,7 +118,7 @@ async function fetchBody(url: string, init: RequestInit = {}): Promise<unknown> 
       headers: mergeHeaders(init),
     });
   } catch (err) {
-    throw new Error(formatApiError(err));
+    throw new Error(formatApiError(err), { cause: err });
   }
   if (!res.ok) {
     await readApiError(res);
@@ -138,7 +138,7 @@ async function fetchOptionalBody(url: string, init: RequestInit = {}): Promise<u
       headers: mergeHeaders(init),
     });
   } catch (err) {
-    throw new Error(formatApiError(err));
+    throw new Error(formatApiError(err), { cause: err });
   }
   if (res.status === 404) return null;
   if (!res.ok) {
@@ -196,6 +196,7 @@ export async function apiFetchDataParsed<T>(
     }
     throw new Error(
       `API response from ${url} did not match its contract: ${describeParseError(error)}`,
+      { cause: error },
     );
   }
 }
@@ -213,6 +214,7 @@ export async function apiFetchOptionalParsed<T>(
   } catch (error) {
     throw new Error(
       `API response from ${url} did not match its contract: ${describeParseError(error)}`,
+      { cause: error },
     );
   }
 }
@@ -250,6 +252,7 @@ export async function apiFetchDataOptionalParsed<T>(
   } catch (error) {
     throw new Error(
       `API response from ${url} did not match its contract: ${describeParseError(error)}`,
+      { cause: error },
     );
   }
 }
@@ -265,7 +268,7 @@ export async function apiFetchText(url: string, init: RequestInit = {}): Promise
   try {
     res = await fetch(url, { ...init, headers: mergeHeaders(init) });
   } catch (err) {
-    throw new Error(formatApiError(err));
+    throw new Error(formatApiError(err), { cause: err });
   }
   if (!res.ok) {
     await readApiError(res);

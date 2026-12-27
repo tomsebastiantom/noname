@@ -228,9 +228,10 @@ function Probe() {
     editMode: false,
   });
   latest = page;
+  const { loadPage } = page;
   useEffect(() => {
-    void page.loadPage();
-  }, [page.loadPage]);
+    void loadPage();
+  }, [loadPage]);
   return null;
 }
 

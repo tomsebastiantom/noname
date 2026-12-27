@@ -17,8 +17,8 @@ import type { BrowserObserver, CartFlow, EgressProbe, PageVisit } from "../types
  */
 
 /** Playwright colours its call log with ANSI escapes (ESC[2m … ESC[22m); a failure reason must be plain text. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: matching the ANSI ESC byte is the point
-const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
+const ESC = String.fromCharCode(27);
+const ANSI_ESCAPE = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
 
 /**
  * Playwright errors are several lines (reason + call log). The check turns this into its failure reason, which

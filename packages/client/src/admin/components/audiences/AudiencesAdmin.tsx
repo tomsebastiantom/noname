@@ -238,9 +238,9 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
   const definitions =
     (useStateValue(ADMIN_STATE.audiences.definitions) as AudienceDefinitionSummary[] | undefined) ??
     [];
-  const activityTypes =
-    (useStateValue(ADMIN_STATE.audiences.activityTypes) as RegisteredActivityType[] | undefined) ??
-    [];
+  const activityTypesValue = useStateValue(ADMIN_STATE.audiences.activityTypes) as
+    RegisteredActivityType[] | undefined;
+  const activityTypes = useMemo(() => activityTypesValue ?? [], [activityTypesValue]);
   const bindings =
     (useStateValue(ADMIN_STATE.audiences.bindings) as ExperienceBinding[] | undefined) ?? [];
   const performance = useStateValue(ADMIN_STATE.audiences.performance) as

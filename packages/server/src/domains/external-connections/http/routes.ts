@@ -61,7 +61,7 @@ async function requireOwner(
   if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
   const orgId = getOrgId(c);
   if (!orgId) return c.json({ error: "Organization is required" }, 401);
-  let member = false;
+  let member: boolean;
   try {
     member = await membership(orgId, actor.userId);
   } catch (cause) {

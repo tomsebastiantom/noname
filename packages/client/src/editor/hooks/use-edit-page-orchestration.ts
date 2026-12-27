@@ -173,22 +173,23 @@ export function useEditPageOrchestration({
     onRemoteSpec: updateStoredSpec,
   });
   collabRef.current = layoutCollab;
+  const { connected: collabConnected, updatePresence: updateCollabPresence } = layoutCollab;
 
   useEffect(() => {
-    if (!collabEnabled || !layoutCollab.connected) return;
-    layoutCollab.updatePresence({ selectedElementId: selection?.elementId ?? null });
-  }, [collabEnabled, layoutCollab.connected, layoutCollab.updatePresence, selection?.elementId]);
+    if (!collabEnabled || !collabConnected) return;
+    updateCollabPresence({ selectedElementId: selection?.elementId ?? null });
+  }, [collabEnabled, collabConnected, updateCollabPresence, selection?.elementId]);
 
   const reportCollabPointerMove = useCallback(
     (cursorX: number | null, cursorY: number | null) => {
-      if (!collabEnabled || !layoutCollab.connected) return;
-      layoutCollab.updatePresence({
+      if (!collabEnabled || !collabConnected) return;
+      updateCollabPresence({
         selectedElementId: selectionRef.current?.elementId ?? null,
         cursorX,
         cursorY,
       });
     },
-    [collabEnabled, layoutCollab.connected, layoutCollab.updatePresence],
+    [collabEnabled, collabConnected, updateCollabPresence],
   );
 
   const reloadLayoutAfterAgentPatch = useCallback(async () => {

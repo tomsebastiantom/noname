@@ -868,7 +868,6 @@ export async function ensureAgentClient(
       }
     } else {
       if (!existing) throw new Error("reuse plan without an existing application");
-      targetApplicationId = existing.appId;
       const updated = await input.api.updateApplication(
         updateAgentApplicationBody(projectId, existing.appId),
       );

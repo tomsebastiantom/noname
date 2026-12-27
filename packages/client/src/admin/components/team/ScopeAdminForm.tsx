@@ -32,11 +32,11 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const { submit, run, executeAction, pending, error, success, reset } = catalog;
   const { execute } = useActions();
 
-  const collections =
-    (useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined) ?? [];
+  const collections = useStateValue(ADMIN_STATE.scope.collections) as
+    ScopeCatalogEntry[] | undefined;
   const uniqueCollections = useMemo(() => {
     const bySlug = new Map<string, ScopeCatalogEntry>();
-    for (const entry of collections) {
+    for (const entry of collections ?? []) {
       if (!bySlug.has(entry.slug)) bySlug.set(entry.slug, entry);
     }
     return [...bySlug.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -62,7 +62,8 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
     string | null | undefined;
   const agentBindingsPageCursors = useStateValue(ADMIN_STATE.scope.agentBindingsPageCursors) as
     Array<string | null> | undefined;
-  const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
+  const usersValue = useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined;
+  const users = useMemo(() => usersValue ?? [], [usersValue]);
   const usersNextCursor = useStateValue(ADMIN_STATE.team.nextCursor) as string | null | undefined;
   const usersPageCursors = useStateValue(ADMIN_STATE.team.pageCursors) as
     Array<string | null> | undefined;

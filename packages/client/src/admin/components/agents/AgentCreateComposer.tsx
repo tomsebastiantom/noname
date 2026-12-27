@@ -84,7 +84,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   const [mode, setMode] = useState<"drafts" | "review">("drafts");
   const [modelKeyChoice, setModelKeyChoice] = useState<string | null>(null);
   const [credentialChoice, setCredentialChoice] = useState<string | null>(null);
-  const models = eligibility?.models ?? [];
+  const models = useMemo(() => eligibility?.models ?? [], [eligibility]);
   const selectedModel = useMemo(() => {
     if (models.length === 0) return null;
     if (modelKeyChoice) {
@@ -101,7 +101,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
       : undefined;
     return preferred ?? models[0] ?? null;
   }, [models, modelKeyChoice, eligibility]);
-  const credentialChoices = selectedModel?.credentialChoices ?? [];
+  const credentialChoices = useMemo(() => selectedModel?.credentialChoices ?? [], [selectedModel]);
   const selectedCredentialId = useMemo(() => {
     if (credentialChoices.length <= 1) return null;
     const chosen = credentialChoice

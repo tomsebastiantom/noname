@@ -103,7 +103,7 @@ export async function runModelRefresh(runner: ModelRefreshRunner): Promise<void>
   const pollIntervalMs = runner.pollIntervalMs ?? MODEL_REFRESH_POLL_INTERVAL_MS;
   const maxPolls = runner.maxPolls ?? MODEL_REFRESH_MAX_POLLS;
   const onRetry = runner.onRetry ?? logModelRefreshRetry;
-  let attempt: LlmModelRefreshAttempt | null = null;
+  let attempt: LlmModelRefreshAttempt | null;
   try {
     attempt = await runner.trigger();
   } catch (error) {

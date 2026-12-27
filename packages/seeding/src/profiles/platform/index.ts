@@ -253,6 +253,7 @@ async function runPlatformSeed(context: SeedContext) {
     const detail = (cause as { cause?: unknown })?.cause ?? cause;
     throw new Error(
       `API server not reachable at ${API_BASE} — start with: pnpm dev (${String(detail)})`,
+      { cause },
     );
   }
   if (!health.ok) {

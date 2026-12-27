@@ -75,9 +75,8 @@ export async function loadOAuthConnections(): Promise<OAuthConnectionsState> {
   const storeSlug = requireStoreSlug();
   const baseUrl = integrationsPath(integrationsRouteTable.oauthConnections, storeSlug);
   const connections: OAuthConnectionState[] = [];
-  let oauthConfigured = false;
   let cursor: string | null = null;
-  do {
+  while (true) {
     const page: {
       oauthConfigured: boolean;
       items: OAuthConnectionState[];
@@ -86,11 +85,10 @@ export async function loadOAuthConnections(): Promise<OAuthConnectionsState> {
       buildPageUrl(baseUrl, { limit: 200, cursor }),
       oauthConnectionsSchema,
     );
-    oauthConfigured = page.oauthConfigured;
     connections.push(...page.items);
+    if (!page.nextCursor) return { oauthConfigured: page.oauthConfigured, connections };
     cursor = page.nextCursor;
-  } while (cursor);
-  return { oauthConfigured, connections };
+  }
 }
 
 export async function startOAuthConnect(integrationId: string): Promise<OAuthConnectSession> {

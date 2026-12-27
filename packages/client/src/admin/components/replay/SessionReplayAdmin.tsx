@@ -1,6 +1,6 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteSession } from "../../../auth/admin-access";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -194,8 +194,9 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   useMountAction("listReplaySessions");
   useMountAction("loadReplayRetention");
 
-  const sessions =
-    (useStateValue(ADMIN_STATE.replay.sessions) as ReplaySessionSummary[] | undefined) ?? [];
+  const sessionsValue = useStateValue(ADMIN_STATE.replay.sessions) as
+    ReplaySessionSummary[] | undefined;
+  const sessions = useMemo(() => sessionsValue ?? [], [sessionsValue]);
   const loading = (useStateValue(ADMIN_STATE.replay.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.replay.error) as string | null | undefined;
   const storage = useStateValue(ADMIN_STATE.replay.storage) as

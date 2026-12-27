@@ -203,7 +203,7 @@ export function createReleasePointerService(
       const current = await store.get(orgId);
       // Channel releases are tenant-owned today (`activate` is org-scoped). Resolve through the tenant
       // and record the owner it reports, so the pointer stays one unambiguous read.
-      let channelReleaseOrgId = orgId;
+      let channelReleaseOrgId: string;
       let channelRelease: ReleaseDTO;
       try {
         channelRelease = await releases.get(orgId, channel.releaseId);

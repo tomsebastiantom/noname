@@ -54,6 +54,7 @@ function bomOffenders(): string[] {
       const read = readSync(fd, head, 0, 3, 0);
       if (read === 3 && head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) found.push(file);
     } catch {
+      // An unreadable or concurrently removed path is skipped by this guard.
     } finally {
       if (fd !== undefined) closeSync(fd);
     }

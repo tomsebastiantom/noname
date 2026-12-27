@@ -15,7 +15,11 @@ function memoryCounter() {
 
 describe("admission control", () => {
   it("admits up to the per-tenant limit and then delays", async () => {
-    const admit = createAdmission({ counter: memoryCounter(), limits: { txPerWindow: 3 } });
+    const admit = createAdmission({
+      counter: memoryCounter(),
+      limits: { txPerWindow: 3 },
+      now: () => 0,
+    });
 
     await expect(admit("org-1", "tx")).resolves.toEqual({ ok: true });
     await expect(admit("org-1", "tx")).resolves.toEqual({ ok: true });
@@ -27,7 +31,11 @@ describe("admission control", () => {
   });
 
   it("keeps tenants independent", async () => {
-    const admit = createAdmission({ counter: memoryCounter(), limits: { txPerWindow: 1 } });
+    const admit = createAdmission({
+      counter: memoryCounter(),
+      limits: { txPerWindow: 1 },
+      now: () => 0,
+    });
     await expect(admit("org-1", "tx")).resolves.toEqual({ ok: true });
     await expect(admit("org-2", "tx")).resolves.toEqual({ ok: true });
     await expect(admit("org-1", "tx")).resolves.toMatchObject({ ok: false });
@@ -37,6 +45,7 @@ describe("admission control", () => {
     const admit = createAdmission({
       counter: memoryCounter(),
       limits: { txPerWindow: 5, bulkPerWindow: 2 },
+      now: () => 0,
     });
     await expect(admit("org-1", "bulk")).resolves.toEqual({ ok: true });
     await expect(admit("org-1", "bulk")).resolves.toEqual({ ok: true });

@@ -1789,7 +1789,7 @@ export function AdminRoutesManager({ props }: Readonly<ComponentCtx<AdminRoutesM
     event.preventDefault();
     const order: Array<"routes" | "panels"> = ["routes", "panels"];
     const currentIndex = order.indexOf(tab);
-    let next: "routes" | "panels" = tab;
+    let next: "routes" | "panels";
     if (event.key === "Home") next = order[0] ?? "routes";
     else if (event.key === "End") next = order[1] ?? "panels";
     else {

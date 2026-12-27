@@ -693,14 +693,14 @@ function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
  * (ADMIN-ACCESS §5.1). Publishing is already gated by the load response (`canPublish`), not by route access.
  */
 export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
-  const write = useAdminRouteState("layout");
+  const { state: writeState, retry: retryWrite } = useAdminRouteState("layout");
   const { execute } = useActions();
   const loaded = useStateValue(ADMIN_STATE.layout.loaded) as LayoutAdminLoaded | null | undefined;
   const sessionUnavailableLabel = props.props.sessionUnavailableLabel;
   const retrySession = useCallback(() => {
-    write.retry();
+    retryWrite();
     void execute({ action: "refreshLayoutAdminSession" });
-  }, [execute, write.retry]);
+  }, [execute, retryWrite]);
   return (
     <>
       {loaded?.mode === "detail" && loaded.sessionUnavailable && sessionUnavailableLabel ? (
@@ -713,7 +713,7 @@ export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
           </AlertDescription>
         </Alert>
       ) : null}
-      <AdminWriteScope state={write.state} onRetry={retrySession}>
+      <AdminWriteScope state={writeState} onRetry={retrySession}>
         <LayoutEntryAdminBody {...props} />
       </AdminWriteScope>
     </>

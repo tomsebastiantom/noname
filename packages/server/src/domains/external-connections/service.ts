@@ -155,7 +155,7 @@ export function createExternalConnectionService(
         );
       }
       if (definition.extension) {
-        let installed = false;
+        let installed: boolean;
         try {
           installed = await deps.isExtensionInstalled(orgId, definition.extension);
         } catch (cause) {

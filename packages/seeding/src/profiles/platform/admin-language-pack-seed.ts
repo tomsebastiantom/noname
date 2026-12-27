@@ -169,7 +169,7 @@ export function validateAdminLanguagePackFile(
     parsed = adminLanguagePackSchema.parse(raw);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`admin language pack ${fileLabel}: ${detail}`);
+    throw new Error(`admin language pack ${fileLabel}: ${detail}`, { cause: error });
   }
   const canonical = canonicalLocaleTag(parsed.locale);
   if (canonical !== parsed.locale) {
@@ -181,7 +181,7 @@ export function validateAdminLanguagePackFile(
     return validateAdminLanguagePack(parsed, vocabulary);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`admin language pack ${fileLabel}: ${detail}`);
+    throw new Error(`admin language pack ${fileLabel}: ${detail}`, { cause: error });
   }
 }
 
@@ -207,7 +207,9 @@ export function loadAdminLanguagePacks(
       raw = JSON.parse(readFileSync(join(directory, file), "utf8"));
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`admin language pack ${fileLabel}: invalid JSON (${detail})`);
+      throw new Error(`admin language pack ${fileLabel}: invalid JSON (${detail})`, {
+        cause: error,
+      });
     }
     const pack = validateAdminLanguagePackFile(fileLabel, raw, vocabulary);
     const duplicate = seen.get(pack.locale);

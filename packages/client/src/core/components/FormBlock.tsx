@@ -101,6 +101,9 @@ function fillTemplate(template: string, values: Record<string, string | number>)
   );
 }
 
+/** Stable empty answer map for renders before the form store has written any answers. */
+const EMPTY_ANSWERS: Record<string, unknown> = {};
+
 /**
  * The form session: loads a published form by slug, renders its fields, and evaluates them with the *same*
  * `evaluateForm` the submit handler runs.
@@ -113,7 +116,7 @@ function fillTemplate(template: string, values: Record<string, string | number>)
 export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const render = useStateValue<FormRenderState>(FORM_STATE.render);
   const submit = useStateValue<FormSubmitState>(FORM_STATE.status);
-  const answers = useStateValue<Record<string, unknown>>(FORM_STATE.answers) ?? {};
+  const answers = useStateValue<Record<string, unknown>>(FORM_STATE.answers) ?? EMPTY_ANSWERS;
   const access = useStateValue<FormAccessState>(FORM_STATE.access) ?? {};
   const { execute } = useActions();
   const { set } = useStateStore();
@@ -199,21 +202,23 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const clampedPageIndex = pages.length === 0 ? 0 : Math.min(pageIndex, pages.length - 1);
   const requiredKeys = useMemo(() => new Set(evaluation?.required ?? []), [evaluation?.required]);
 
-  const visibleKey = evaluation?.visible.join("|") ?? "";
-  // The branch, not every keystroke: `answers` is read to prune it, and re-running on each answer would loop with
-  // the very state this writes. `visibleKey` changes exactly when a condition's verdict changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the derived visible set
-  useEffect(() => {
-    if (!definition || !evaluation) return;
+  const prunedAnswers = useMemo(() => {
+    if (!definition || !evaluation) return null;
     // An answer that hides another field must not be submitted for it; pruning here keeps the visitor's state and
     // the payload the same thing.
-    const pruned = pruneHiddenAnswers(
+    return pruneHiddenAnswers(
       answers,
       evaluation.visible,
       definition.fields.map((field) => field.key),
     );
-    if (pruned.changed) set(FORM_STATE.answers, pruned.answers);
-  }, [visibleKey, definition]);
+  }, [answers, definition, evaluation]);
+
+  // `prunedAnswers` reports whether anything actually changed: once the hidden keys are gone the next derivation
+  // reports `changed: false`, so writing the pruned map cannot loop with the state it writes.
+  useEffect(() => {
+    if (!prunedAnswers?.changed) return;
+    set(FORM_STATE.answers, prunedAnswers.answers);
+  }, [prunedAnswers, set]);
 
   useEffect(() => {
     if (pages.length === 0) return;

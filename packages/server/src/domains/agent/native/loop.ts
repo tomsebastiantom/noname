@@ -660,7 +660,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let reentryRetries = 0;
   let chargedTotal = 0;
   let lastFinishReason: string | undefined;
-  let lastAssistantText = "";
+  let lastAssistantText: string;
   let finalText = "";
   let output: unknown;
   let outputSource: AgentLoopResult["outputSource"];
@@ -2076,7 +2076,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         },
         "agent.native.loop#step-span-end-unwind",
       );
-      openStepSpan = undefined;
     }
   } finally {
     // Close the run span with what we know, whatever happened. Trace failures are swallowed by

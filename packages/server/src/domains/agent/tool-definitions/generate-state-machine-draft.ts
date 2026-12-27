@@ -47,7 +47,7 @@ export function createGenerateStateMachineDraftDefinition(
         return { proposed: false, reason: "draft_sink_unavailable" };
       }
       let definition: ReturnType<typeof extractStateMachineDefinition>;
-      let attempts = 1;
+      let attempts: number;
       try {
         const generated = await deps.aiPipeline.generateDraft(orgId, "aggregate_type", {
           prompt: description,
