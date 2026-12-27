@@ -3712,7 +3712,7 @@ describe("guided platform provider setup (L116)", () => {
       });
     });
 
-    it("L120: skip mode validates the existing provider base URL, catalogue policy and selection before any write", async () => {
+    it("L120: skip mode validates the existing provider base URL, verification profile, catalogue policy and selection before any write", async () => {
       const fetch = vi.fn(async () => {
         throw new Error("the provider endpoint must not be called when verification is skipped");
       }) as unknown as typeof fetch;
@@ -3721,10 +3721,22 @@ describe("guided platform provider setup (L116)", () => {
         name: "Bad Platform",
         baseUrl: "https://user:pass@api.openai.com/v1",
       });
+      const badProfileProvider = provider({
+        id: "prov-bad-profile",
+        name: "Bad Profile Platform",
+        baseUrl: "https://api.openai.com/v1",
+        capabilities: {
+          verification: { method: "authenticated-endpoint", path: "//evil.example" },
+        },
+      });
       const { service, storage, vault } = makeService(
         {
-          providers: [existingProvider, badProvider, ORG_GATEWAY],
-          models: [...existingModels, model("prov-bad", "gpt-a")],
+          providers: [existingProvider, badProvider, badProfileProvider, ORG_GATEWAY],
+          models: [
+            ...existingModels,
+            model("prov-bad", "gpt-a"),
+            model("prov-bad-profile", "gpt-a"),
+          ],
         },
         { fetch },
       );
@@ -3746,6 +3758,9 @@ describe("guided platform provider setup (L116)", () => {
         );
       // A stored provider with an invalid base URL is rejected on skip even without an endpoint call.
       expect(await run({ providerId: "prov-bad" })).toBe("LLM_CREDENTIAL_INVALID");
+      // A stored provider with a malformed verification profile is rejected too; skip validates
+      // the profile locally instead of resolving it only inside an endpoint call.
+      expect(await run({ providerId: "prov-bad-profile" })).toBe("LLM_CREDENTIAL_INVALID");
       expect(await run({ credential: { defaultModel: { modelId: "gpt-missing" } } })).toBe(
         "LLM_MODEL_NOT_FOUND",
       );
@@ -3767,7 +3782,7 @@ describe("guided platform provider setup (L116)", () => {
       expect(await run({ credential: { apiKey: "short" } })).toBe("LLM_CREDENTIAL_INVALID");
       expect(fetch).not.toHaveBeenCalled();
       expect(storage.state.credentials.size).toBe(0);
-      expect(storage.state.models.size).toBe(existingModels.length + 1);
+      expect(storage.state.models.size).toBe(existingModels.length + 2);
       expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
       // Positive control: a valid skip request succeeds without any endpoint call (the parent's
       // required path would call the failing endpoint and fail here).

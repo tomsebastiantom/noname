@@ -115,9 +115,12 @@ budgets/credits. Do not attach prices to the setup flow until that ledger exists
   only on this explicit request. `onVerification` is not called.
 - **Audit truth.** A skipped setup still emits exactly one created event after commit, with
   `credentialVerified:false` and `verificationMethod:"none"` (provider setup:
-  `platform.llm.provider_setup.created`; Add key: `platform.llm.credential_setup.created`). Skipping is
-  never silent: the request must carry `verification:"skip"` and the audit row records the unverified
-  outcome alongside provider/credential/model ids.
+  `platform.llm.provider_setup.created`; Add key: `platform.llm.credential_setup.created`). Both created
+  events also carry `verificationMode:"required"|"skip"` from the explicit request, so an operator's
+  skip choice is distinguishable from a required save whose provider profile is `none` (which also
+  truthfully reports `credentialVerified:false`). Skipping is never silent: the request must carry
+  `verification:"skip"` and the audit row records the mode and unverified outcome alongside
+  provider/credential/model ids. The preview audit is unchanged.
 - **UI contract (L117).** Offer skip/manual only after an explicit user choice on a preview failure;
   send `verification:"skip"` on the save command for that choice and keep the default `required` path
   otherwise. No new response shape: the response still contains only the committed provider/credential/

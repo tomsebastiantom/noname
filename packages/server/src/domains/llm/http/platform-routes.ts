@@ -109,7 +109,8 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
   /**
    * L120: an explicit `verification:"skip"` never calls onVerification, so the route audits it
    * truthfully as unverified. A required setup keeps the endpoint outcome (and omits it when no
-   * callback fired, as before).
+   * callback fired, as before). Both created events also record the requested `verificationMode`
+   * so an operator skip is distinguishable from a required save whose provider profile is `none`.
    */
   function setupAuditVerification(
     mode: LlmSetupVerificationMode,
@@ -259,6 +260,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         credentialId: setup.credential.id,
         modelIds: setup.models.map((model) => model.modelId),
         modelCount: setup.models.length,
+        verificationMode: body.verification,
         ...(auditVerification
           ? {
               credentialVerified: auditVerification.credentialVerified,
@@ -303,6 +305,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         credentialId: setup.credential.id,
         modelIds: setup.models.map((model) => model.modelId),
         modelCount: setup.models.length,
+        verificationMode: body.verification,
         ...(auditVerification
           ? {
               credentialVerified: auditVerification.credentialVerified,

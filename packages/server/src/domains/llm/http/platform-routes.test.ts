@@ -438,6 +438,7 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
           credentialId: "id-2",
           modelIds: ["gpt-a", "gpt-b"],
           modelCount: 2,
+          verificationMode: "required",
           credentialVerified: true,
           verificationMethod: "models-endpoint",
         },
@@ -560,6 +561,7 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
           credentialId: "id-2",
           modelIds: ["gpt-a", "gpt-b"],
           modelCount: 2,
+          verificationMode: "skip",
           credentialVerified: false,
           verificationMethod: "none",
         },
@@ -569,6 +571,58 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     expect(h.storage.state.credentials.size).toBe(1);
     expect(h.storage.state.models.size).toBe(6);
     expect(h.entries?.get("noname/platform/llm/id-2")).toEqual({ apiKey: skippedKey });
+  });
+
+  it("L120: rejects an unknown verification mode with 400/no write/no audit, while explicit skip is the accepted bypass", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const credentialBody = (verification: string) => ({
+      providerId: PLATFORM_PROVIDER.id,
+      credential: setupBody().credential,
+      models: [{ modelId: "gpt-a" }],
+      verification,
+    });
+    const cases = [
+      {
+        path: "/provider-setups",
+        invalid: setupBody({ verification: "manual" }),
+        skip: setupBody({ verification: "skip" }),
+        action: "platform.llm.provider_setup.created",
+        subjectType: "llm.provider_setup",
+      },
+      {
+        path: "/credential-setups",
+        invalid: credentialBody("manual"),
+        skip: credentialBody("skip"),
+        action: "platform.llm.credential_setup.created",
+        subjectType: "llm.credential_setup",
+      },
+    ];
+    for (const target of cases) {
+      const h = createPlatformHarness({ fetch });
+      const invalidRes = await call(h, "POST", target.path, target.invalid);
+      expect(invalidRes.status, target.path).toBe(400);
+      expect((await readJson(invalidRes)).code).toBe("VALIDATION_ERROR");
+      expect(h.auditEvents).toEqual([]);
+      expect(h.storage.state.providers.size).toBe(3);
+      expect(h.storage.state.credentials.size).toBe(0);
+      expect(h.storage.state.models.size).toBe(4);
+      expect(h.entries?.size ?? 0).toBe(0);
+      // Positive control: explicit skip is the accepted unverified save (the base strict schema
+      // rejects `verification` entirely, so this call fails on the parent).
+      const skipRes = await call(h, "POST", target.path, target.skip);
+      expect(skipRes.status, target.path).toBe(201);
+      expect(h.auditEvents).toHaveLength(1);
+      expect(h.auditEvents[0]).toMatchObject({
+        action: target.action,
+        subjectType: target.subjectType,
+        metadata: expect.objectContaining({
+          verificationMode: "skip",
+          credentialVerified: false,
+          verificationMethod: "none",
+        }),
+      });
+    }
+    expect(calls).toEqual([]);
   });
 });
 
@@ -659,6 +713,7 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
           credentialId: "id-1",
           modelIds: ["gpt-manual", "gpt-new"],
           modelCount: 2,
+          verificationMode: "required",
           credentialVerified: true,
           verificationMethod: "models-endpoint",
         },
@@ -783,6 +838,7 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
           credentialId: "id-1",
           modelIds: ["gpt-manual", "gpt-new"],
           modelCount: 2,
+          verificationMode: "skip",
           credentialVerified: false,
           verificationMethod: "none",
         },
