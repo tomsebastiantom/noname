@@ -59,6 +59,7 @@ and live verification.
 | **L116** platform provider setup backend | L63 | owner decision | draft-key preview + atomic provider/credential/selected-fetched-models commit |
 | **L117** platform provider setup UI | L63 (after L116) | owner decision | one guided wizard; remove old platform creation forms; provider-scoped edit pickers |
 | **L119** provider setup backend extension | L62 | L117 review P1/P2 | manual model fallback in setup + atomic existing-provider credential setup with fetched-model import |
+| **L120** explicit setup verification skip | L62 (after L119) | L117 review P2 | providers without a listing endpoint can save manually with explicit unverified audit |
 
 Wave 1: L106, L104, L105. Wave 2: L103, L107, L108 (L103 after L106 merged). Wave 3: L109, L110, L111. L109/L110/L111
 may run together (disjoint files; all re-use provisioning).
