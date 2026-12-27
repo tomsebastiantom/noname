@@ -261,7 +261,7 @@ function parseRetryAfter(
 
 function quotaError(status: number | undefined, body: unknown): boolean {
   if (status !== 402 && status !== 403 && status !== 429) return false;
-  let text = "";
+  let text: string;
   try {
     text = typeof body === "string" ? body : JSON.stringify(body ?? "");
   } catch (cause) {

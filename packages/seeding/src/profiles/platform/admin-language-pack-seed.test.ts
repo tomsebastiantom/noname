@@ -466,6 +466,10 @@ describe("shipped admin language packs", () => {
 });
 
 describe("pack validation against the seeded vocabulary", () => {
+  // Temp-dir I/O is ~0.1 s alone but can be starved past the global 15 s while the full parallel
+  // suite is running on Windows; this is a load allowance, like the route-census probe's 60 s.
+  const FILE_IO_TIMEOUT_MS = 60_000;
+
   it("rejects unknown shell/route/panel/element/prop keys, non-string props and translated structure", () => {
     const pilot = frCA();
     const base = basePack();
@@ -764,42 +768,46 @@ describe("pack validation against the seeded vocabulary", () => {
     ).toThrow(/already used by base section/);
   });
 
-  it("rejects non-canonical or duplicate locales, missing base pack and invalid JSON files", () => {
-    const dir = mkdtempSync(join(tmpdir(), "noname-admin-language-"));
-    try {
-      const write = (name: string, value: unknown) =>
-        writeFileSync(join(dir, name), typeof value === "string" ? value : JSON.stringify(value));
-      const base = basePack();
-      const pilot = frCA();
+  it(
+    "rejects non-canonical or duplicate locales, missing base pack and invalid JSON files",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "noname-admin-language-"));
+      try {
+        const write = (name: string, value: unknown) =>
+          writeFileSync(join(dir, name), typeof value === "string" ? value : JSON.stringify(value));
+        const base = basePack();
+        const pilot = frCA();
 
-      // Missing base pack.
-      write("fr-CA.json", pilot);
-      expect(() => loadAdminLanguagePacks(dir)).toThrow(/base pack 'en-US' is required/);
-      rmSync(join(dir, "fr-CA.json"));
+        // Missing base pack.
+        write("fr-CA.json", pilot);
+        expect(() => loadAdminLanguagePacks(dir)).toThrow(/base pack 'en-US' is required/);
+        rmSync(join(dir, "fr-CA.json"));
 
-      // Invalid JSON.
-      write("en-US.json", "{ not json");
-      expect(() => loadAdminLanguagePacks(dir)).toThrow(/invalid JSON/);
-      rmSync(join(dir, "en-US.json"));
+        // Invalid JSON.
+        write("en-US.json", "{ not json");
+        expect(() => loadAdminLanguagePacks(dir)).toThrow(/invalid JSON/);
+        rmSync(join(dir, "en-US.json"));
 
-      // Non-canonical locale.
-      write("en-US.json", base);
-      write("bad.json", { ...pilot, locale: "fr-ca" });
-      expect(() => loadAdminLanguagePacks(dir)).toThrow(/not canonical/);
-      rmSync(join(dir, "bad.json"));
+        // Non-canonical locale.
+        write("en-US.json", base);
+        write("bad.json", { ...pilot, locale: "fr-ca" });
+        expect(() => loadAdminLanguagePacks(dir)).toThrow(/not canonical/);
+        rmSync(join(dir, "bad.json"));
 
-      // Duplicate locale in two files.
-      write("fr-CA.json", pilot);
-      write("fr-CA-copy.json", pilot);
-      expect(() => loadAdminLanguagePacks(dir)).toThrow(/already defined by/);
-      rmSync(join(dir, "fr-CA-copy.json"));
+        // Duplicate locale in two files.
+        write("fr-CA.json", pilot);
+        write("fr-CA-copy.json", pilot);
+        expect(() => loadAdminLanguagePacks(dir)).toThrow(/already defined by/);
+        rmSync(join(dir, "fr-CA-copy.json"));
 
-      // A clean directory loads and validates.
-      expect(loadAdminLanguagePacks(dir).map((pack) => pack.locale)).toEqual(["en-US", "fr-CA"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        // A clean directory loads and validates.
+        expect(loadAdminLanguagePacks(dir).map((pack) => pack.locale)).toEqual(["en-US", "fr-CA"]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    FILE_IO_TIMEOUT_MS,
+  );
 });
 
 describe("seedAdminLanguagePacks idempotency", () => {

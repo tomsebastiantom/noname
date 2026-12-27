@@ -254,7 +254,11 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     baseUrl: "https://api.openai.com/v1",
   };
   const setupBody = (
-    overrides: { provider?: Record<string, unknown>; credential?: Record<string, unknown> } = {},
+    overrides: {
+      provider?: Record<string, unknown>;
+      credential?: Record<string, unknown>;
+      verification?: unknown;
+    } = {},
   ) => ({
     provider: { ...SETUP_PROVIDER, ...(overrides.provider ?? {}) },
     credential: {
@@ -268,6 +272,7 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
       ...(overrides.credential ?? {}),
     },
     models: [{ modelId: "gpt-a", displayName: "GPT A" }, { modelId: "gpt-b" }],
+    ...(overrides.verification !== undefined ? { verification: overrides.verification } : {}),
   });
 
   it("refuses the setup and preview routes without platform:llm_manage and touches nothing", async () => {
@@ -433,6 +438,7 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
           credentialId: "id-2",
           modelIds: ["gpt-a", "gpt-b"],
           modelCount: 2,
+          verificationMode: "required",
           credentialVerified: true,
           verificationMethod: "models-endpoint",
         },
@@ -512,6 +518,112 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     expect(h.storage.state.models.size).toBe(4);
     expect(h.entries?.size ?? 0).toBe(0);
   });
+
+  it("L120: explicit skip saves the setup without calling the endpoint and audits credentialVerified false / none", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "invalid key" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const h = createPlatformHarness({ fetch });
+    const skippedKey = "sk-skip-invalid-key-123456";
+    const res = await call(
+      h,
+      "POST",
+      "/provider-setups",
+      setupBody({ verification: "skip", credential: { apiKey: skippedKey } }),
+    );
+    expect(res.status).toBe(201);
+    expect(fetch).not.toHaveBeenCalled();
+    const raw = await res.text();
+    expect(raw).not.toContain(skippedKey);
+    const data = JSON.parse(raw).data;
+    expect(data.provider).toMatchObject({
+      id: "id-1",
+      scope: "platform",
+      orgId: null,
+      name: "Platform Setup",
+    });
+    expect(data.credential).toMatchObject({ id: "id-2", providerId: "id-1" });
+    expect(data.models).toHaveLength(2);
+    expect(h.auditEvents).toEqual([
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.provider_setup.created",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.provider_setup",
+        subjectId: "id-1",
+        metadata: {
+          providerId: "id-1",
+          credentialId: "id-2",
+          modelIds: ["gpt-a", "gpt-b"],
+          modelCount: 2,
+          verificationMode: "skip",
+          credentialVerified: false,
+          verificationMethod: "none",
+        },
+      }),
+    ]);
+    expect(h.storage.state.providers.size).toBe(4);
+    expect(h.storage.state.credentials.size).toBe(1);
+    expect(h.storage.state.models.size).toBe(6);
+    expect(h.entries?.get("noname/platform/llm/id-2")).toEqual({ apiKey: skippedKey });
+  });
+
+  it("L120: rejects an unknown verification mode with 400/no write/no audit, while explicit skip is the accepted bypass", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const credentialBody = (verification: string) => ({
+      providerId: PLATFORM_PROVIDER.id,
+      credential: setupBody().credential,
+      models: [{ modelId: "gpt-a" }],
+      verification,
+    });
+    const cases = [
+      {
+        path: "/provider-setups",
+        invalid: setupBody({ verification: "manual" }),
+        skip: setupBody({ verification: "skip" }),
+        action: "platform.llm.provider_setup.created",
+        subjectType: "llm.provider_setup",
+      },
+      {
+        path: "/credential-setups",
+        invalid: credentialBody("manual"),
+        skip: credentialBody("skip"),
+        action: "platform.llm.credential_setup.created",
+        subjectType: "llm.credential_setup",
+      },
+    ];
+    for (const target of cases) {
+      const h = createPlatformHarness({ fetch });
+      const invalidRes = await call(h, "POST", target.path, target.invalid);
+      expect(invalidRes.status, target.path).toBe(400);
+      expect((await readJson(invalidRes)).code).toBe("VALIDATION_ERROR");
+      expect(h.auditEvents).toEqual([]);
+      expect(h.storage.state.providers.size).toBe(3);
+      expect(h.storage.state.credentials.size).toBe(0);
+      expect(h.storage.state.models.size).toBe(4);
+      expect(h.entries?.size ?? 0).toBe(0);
+      // Positive control: explicit skip is the accepted unverified save (the base strict schema
+      // rejects `verification` entirely, so this call fails on the parent).
+      const skipRes = await call(h, "POST", target.path, target.skip);
+      expect(skipRes.status, target.path).toBe(201);
+      expect(h.auditEvents).toHaveLength(1);
+      expect(h.auditEvents[0]).toMatchObject({
+        action: target.action,
+        subjectType: target.subjectType,
+        metadata: expect.objectContaining({
+          verificationMode: "skip",
+          credentialVerified: false,
+          verificationMethod: "none",
+        }),
+      });
+    }
+    expect(calls).toEqual([]);
+  });
 });
 
 describe("platform LLM routes — existing-provider credential setup (L119)", () => {
@@ -520,6 +632,7 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
       providerId?: string;
       credential?: Record<string, unknown>;
       models?: unknown[];
+      verification?: unknown;
     } = {},
   ) => ({
     providerId: overrides.providerId ?? PLATFORM_PROVIDER.id,
@@ -537,6 +650,7 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
       { modelId: "gpt-new", displayName: "GPT New" },
       { modelId: "gpt-manual", displayName: "Manual model", source: "manual" },
     ],
+    ...(overrides.verification !== undefined ? { verification: overrides.verification } : {}),
   });
 
   it("commits credential + selected fetched/manual models, returns 201 with credential/models, and audits exactly once", async () => {
@@ -599,6 +713,7 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
           credentialId: "id-1",
           modelIds: ["gpt-manual", "gpt-new"],
           modelCount: 2,
+          verificationMode: "required",
           credentialVerified: true,
           verificationMethod: "models-endpoint",
         },
@@ -677,6 +792,62 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
     expect(h.storage.state.credentials.size).toBe(0);
     expect(h.storage.state.models.size).toBe(4);
     expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("L120: explicit skip saves credential + selected models without calling the endpoint and audits credentialVerified false / none", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "invalid key" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const h = createPlatformHarness({ fetch });
+    const skippedKey = "sk-skip-invalid-key-123456";
+    const res = await call(
+      h,
+      "POST",
+      "/credential-setups",
+      credentialSetupBody({ verification: "skip", credential: { apiKey: skippedKey } }),
+    );
+    expect(res.status).toBe(201);
+    expect(fetch).not.toHaveBeenCalled();
+    const raw = await res.text();
+    expect(raw).not.toContain(skippedKey);
+    const data = JSON.parse(raw).data;
+    expect(data).not.toHaveProperty("provider");
+    expect(data.credential).toMatchObject({
+      id: "id-1",
+      providerId: PLATFORM_PROVIDER.id,
+      funding: "platform",
+    });
+    expect(data.models.map((entry: { modelId: string }) => entry.modelId)).toEqual([
+      "gpt-manual",
+      "gpt-new",
+    ]);
+    expect(h.auditEvents).toEqual([
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.credential_setup.created",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.credential_setup",
+        subjectId: "id-1",
+        metadata: {
+          providerId: PLATFORM_PROVIDER.id,
+          credentialId: "id-1",
+          modelIds: ["gpt-manual", "gpt-new"],
+          modelCount: 2,
+          verificationMode: "skip",
+          credentialVerified: false,
+          verificationMethod: "none",
+        },
+      }),
+    ]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.has("id-1")).toBe(true);
+    expect(h.storage.state.models.size).toBe(6);
+    expect(h.entries?.get("noname/platform/llm/id-1")).toEqual({ apiKey: skippedKey });
   });
 });
 

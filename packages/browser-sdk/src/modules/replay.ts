@@ -399,7 +399,7 @@ export async function createReplayModule(
     // A beacon is the transport an unloading page has; it carries the **gzipped** bytes (a JSON body over ~64 KiB is refused)
     // and its boolean answer is honoured: only a queued chunk leaves the outbox.
     for (const chunk of outbox) {
-      let queued = false;
+      let queued: boolean;
       try {
         const json = JSON.stringify({
           sessionId: chunk.sessionId,

@@ -1,6 +1,7 @@
 # Bun 1.5 migration
 
-Date: 2026-12-26. Base: `fb8b3fbe` (plus the uncommitted migration changes).
+Date: 2026-12-26. Base: `fb8b3fbe`; migration commits `1bb4b8d9` and `ad3d2d6a`, followed by the lint-fix
+round.
 
 ## Result
 
@@ -16,10 +17,16 @@ bun run verify
   && bun run typecheck
 ```
 
-It exited **0** in **197.41 s**: contracts passed, lint reported **0 errors / 72 warnings**, all **3135**
-files were formatted, tests reported **9146 pass / 159 skip / 0 fail** across **1235 files (9305 tests)**,
-and the workspace typecheck passed. A previously deleted client build guard
+It exited **0** in **184.82 s**: contracts passed, lint reported **no problems in 3065 files** (0 errors,
+0 warnings), all **3135** files were formatted, tests reported **9146 pass / 159 skip / 0 fail** across
+**1235 files (9305 tests)**, and the workspace typecheck passed. A previously deleted client build guard
 (`packages/client/build-config.test.ts`) was restored and its 3 tests are included in the full run.
+
+All 72 initial lint warnings were fixed at root cause without changing lint rules: 29 dead assignments
+removed or restructured, 26 hook dependency causes stabilized, 14 thrown wrappers preserve their `cause`,
+2 intentional control-character regexes are built with `String.fromCharCode`, and 1 intentional skip has
+an explanatory comment. Two full-parallel flakes were fixed at root cause too: admission-control tests
+inject a fixed clock, and the temp-dir language-pack test gets a 60 s load allowance.
 
 ## Key decisions
 

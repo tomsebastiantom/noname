@@ -1269,7 +1269,6 @@ export function createCommerceCapabilities(deps: {
        */
       let refundRevision: number;
       let amountMinor: number | undefined;
-      let currency: string;
       if (instance.currentState === "refund_pending") {
         const storedRevision = orderContext.refundRevision;
         if (!Number.isSafeInteger(storedRevision)) {
@@ -1281,10 +1280,9 @@ export function createCommerceCapabilities(deps: {
         amountMinor = Number.isSafeInteger(orderContext.refundAmountMinor)
           ? (orderContext.refundAmountMinor as number)
           : undefined;
-        currency = readString(orderContext.refundCurrency) ?? "CAD";
       } else {
         const snapshot = orderSnapshot(instance);
-        currency = snapshot?.currency ?? readString(orderContext.checkoutCurrency) ?? "CAD";
+        const currency = snapshot?.currency ?? readString(orderContext.checkoutCurrency) ?? "CAD";
         const capturedMinor =
           snapshot?.totalMinor ??
           (Number.isSafeInteger(orderContext.checkoutAmount)

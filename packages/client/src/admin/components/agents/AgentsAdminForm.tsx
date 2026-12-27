@@ -51,8 +51,8 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   useMountAction("loadAgentsAdmin");
   useMountAction("listScopeCollections");
 
-  const registry =
-    (useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined) ?? [];
+  const registryValue = useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined;
+  const registry = useMemo(() => registryValue ?? [], [registryValue]);
   const tasks = (useStateValue(ADMIN_STATE.agents.tasks) as AgentTask[] | undefined) ?? [];
   const tasksNextCursor = useStateValue(ADMIN_STATE.agents.tasksNextCursor) as
     string | null | undefined;
@@ -77,8 +77,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   const mintedToken = useStateValue(ADMIN_STATE.agents.mintedToken) as string | null | undefined;
   const mintedExpires = useStateValue(ADMIN_STATE.agents.mintedTokenExpiresAt) as
     string | null | undefined;
-  const folders =
-    (useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined) ?? [];
+  const folders = useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined;
   const [slug, setSlug] = useState("");
   const [label, setLabel] = useState("");
   const [agentType, setAgentType] = useState("");
@@ -91,7 +90,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   // registry's `mine` probe, not from whichever registry page happened to be loaded.
   const folderCatalog = useMemo(
     () =>
-      folders
+      (folders ?? [])
         .filter((entry): entry is ScopeCatalogEntry & { id: string } => Boolean(entry.id))
         .map((entry) => ({
           id: entry.id,

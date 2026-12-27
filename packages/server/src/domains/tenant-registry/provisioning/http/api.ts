@@ -174,7 +174,7 @@ async function inviteFirstAdmin(input: {
     return { email, status: "invited", userId, emailQueued: false };
   }
 
-  let emailQueued = false;
+  let emailQueued: boolean;
   if (!mailer) {
     // The link was still requested (a dev stack can log it with AUTH_SET_PASSWORD_LINK_LOG=1), but no
     // transport accepted a message: report not-queued explicitly instead of claiming delivery.

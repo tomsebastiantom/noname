@@ -117,7 +117,7 @@ function listenForRedirect(frame, origin) {
 function placeFrame(frame) {
   const target = attribute("data-target");
   if (target) {
-    let host = null;
+    let host;
     try {
       host = document.querySelector(target);
     } catch {

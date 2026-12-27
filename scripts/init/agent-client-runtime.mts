@@ -329,6 +329,11 @@ export interface RunAgentClientBootstrapResult {
   policyStatus: SecurityPolicyResult["status"];
 }
 
+/** A non-Error rejection has no Error text to scrub; throw a redacted Error instead. */
+function throwRedactedNonError(message: string): never {
+  throw new Error(message);
+}
+
 /**
  * Full bootstrap run used by the CLI. Every error leaves this function with the PAT and any
  * known client secret replaced by `[REDACTED]`; the secret is registered the moment it is known
@@ -374,6 +379,12 @@ export async function runAgentClientBootstrap(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(redactSecrets(message, secrets));
+    const redacted = redactSecrets(message, secrets);
+    if (!(error instanceof Error)) throwRedactedNonError(redacted);
+    // The wrapper message is redacted; the cause must be too, or a ZITADEL response that echoed
+    // the PAT/client secret would leave through `cause.message`.
+    error.message = redacted;
+    if (typeof error.stack === "string") error.stack = redactSecrets(error.stack, secrets);
+    throw new Error(redacted, { cause: error });
   }
 }

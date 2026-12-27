@@ -19,7 +19,7 @@ export function resolveLevel(
 
   if (route) {
     for (const entry of config?.assertMatrix ?? []) {
-      let matches = false;
+      let matches: boolean;
       try {
         matches = new RegExp(entry.matchingRoute).test(route);
       } catch {

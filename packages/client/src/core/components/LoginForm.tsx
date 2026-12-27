@@ -88,7 +88,6 @@ export function LoginForm({
   const allowPassword = authConfig?.allowPassword !== false;
   const allowSignUp = authConfig?.allowSignUp === true;
   const allowPasswordReset = authConfig?.allowPasswordReset !== false;
-  const providerLabels = authConfig?.providerLabels ?? {};
   const providerIcons = authConfig?.providerIcons ?? {};
 
   const search = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -101,12 +100,12 @@ export function LoginForm({
   const resetCode = search.get("code") ?? "";
 
   const mergedProviderLabels = useMemo(() => {
-    const merged: Record<string, string> = { ...providerLabels };
+    const merged: Record<string, string> = { ...(authConfig?.providerLabels ?? {}) };
     for (const [key, value] of Object.entries(providers ?? {})) {
       if (value) merged[key] = value;
     }
     return merged;
-  }, [providerLabels, providers]);
+  }, [authConfig?.providerLabels, providers]);
 
   const showSocial = enabledProviders.length > 0 && view === "login";
   const showPasswordForm = allowPassword && (view === "login" || view === "signup");

@@ -80,6 +80,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
 
   useEffect(() => {
     if (!navigationOpen) return;
+    const menuButton = menuButtonRef.current;
     const drawer = mobileDrawerRef.current;
     const focusable = drawer?.querySelector<HTMLElement>("a, button");
     focusable?.focus();
@@ -110,7 +111,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      menuButtonRef.current?.focus();
+      menuButton?.focus();
     };
   }, [navigationOpen]);
 

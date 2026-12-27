@@ -141,7 +141,7 @@ export async function verifyAccessToken(
   if (!rsHash && !esHash) return null;
 
   const kid = typeof header.kid === "string" ? header.kid : undefined;
-  let jwk: JsonWebKey | null = null;
+  let jwk: JsonWebKey | null;
   try {
     jwk = await options.resolveKey({
       alg,
@@ -160,7 +160,7 @@ export async function verifyAccessToken(
   const subtle = getSubtleCrypto();
   if (!subtle) return null;
 
-  let verified = false;
+  let verified: boolean;
   try {
     const cryptoKey = await subtle.importKey(
       "jwk",

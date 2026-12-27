@@ -155,15 +155,13 @@ export function truncateTranscript(
 
   const kept = groups.flat();
   let next = [...systemMessages, marker(removed, false), ...kept];
-  let compacted = false;
   let steps = 0;
   while (serializedSize(next) > limit) {
     if (steps >= 200) return { messages: next, truncated: true, removed, overflow: true };
     steps += 1;
     const changed = shrinkLargestPayload(kept, 0);
     if (!changed) return { messages: next, truncated: true, removed, overflow: true };
-    compacted = true;
-    next = [...systemMessages, marker(removed, compacted), ...kept];
+    next = [...systemMessages, marker(removed, true), ...kept];
   }
   return { messages: next, truncated: true, removed, overflow: false };
 }

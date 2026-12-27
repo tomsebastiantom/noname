@@ -576,7 +576,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
         } else {
           await attempts.markProviderFailed(open.id, "provider_not_applied");
         }
-        open = null;
       }
       if (current) {
         assertCanManageTarget(actor.permissions, current);
@@ -970,7 +969,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
         } else {
           await attempts.markProviderFailed(open.id, "provider_not_applied");
         }
-        open = null;
       }
       assertCanManageTarget(actor.permissions, current);
 
@@ -1108,7 +1106,6 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
         } else {
           await attempts.markProviderFailed(open.id, "provider_not_applied");
         }
-        open = null;
       }
 
       await executeLifecycleWrite(selfScope, {

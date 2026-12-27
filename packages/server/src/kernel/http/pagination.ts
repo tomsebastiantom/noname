@@ -152,8 +152,9 @@ const CURSOR_TAG_LENGTH = 16;
 const CURSOR_KEY_VERSION_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const CURSOR_BODY_RE = /^[A-Za-z0-9_-]+$/;
 const CURSOR_FINGERPRINT_RE = /^[0-9a-f]{64}$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: collection kinds must be printable
-const CURSOR_CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const CURSOR_CONTROL_CHARS_RE = new RegExp(
+  `[${String.fromCharCode(0)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}]`,
+);
 const CURSOR_MAX_POSITION_ITEMS = 32;
 const CURSOR_MAX_STRING_LENGTH = 1024;
 

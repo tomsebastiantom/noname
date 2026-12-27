@@ -380,7 +380,7 @@ async function executeCapability(
   if (definition.extension) {
     if (!scope.deps.isExtensionInstalled)
       return deny(scope, name, 403, "Capability is unavailable");
-    let installed = false;
+    let installed: boolean;
     try {
       installed = await scope.deps.isExtensionInstalled(scope.orgId, definition.extension);
     } catch (cause) {
@@ -433,7 +433,7 @@ async function executeCapability(
     ...(scope.run ? { run: scope.run } : {}),
   };
   if (definition.authorize) {
-    let allowed = false;
+    let allowed: boolean;
     try {
       allowed = await definition.authorize(request.input, context);
     } catch (cause) {

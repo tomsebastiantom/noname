@@ -79,9 +79,9 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
     const orgId = requireHeaderOrgId(c);
     if (orgId instanceof Response) return orgId;
 
-    let sessionId = "";
-    let timestamp = Date.now();
-    let events: unknown[] = [];
+    let sessionId: string;
+    let timestamp: number;
+    let events: unknown[];
     try {
       const parsed = parseReplayIngestBody(raw, contentType);
       sessionId = parsed.sessionId;

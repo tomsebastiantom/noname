@@ -56,10 +56,12 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
   const { execute } = useActions();
   const { loading: sessionLoading, session, retry: retrySession } = useAdminSession();
 
-  const storedPolicies =
-    (useStateValue(ADMIN_STATE.agentPolicy.storedPolicies) as AgentPolicies | undefined) ?? {};
-  const killSwitches =
-    (useStateValue(ADMIN_STATE.agentPolicy.killSwitches) as AgentKillSwitch[] | undefined) ?? [];
+  const storedPoliciesValue = useStateValue(ADMIN_STATE.agentPolicy.storedPolicies) as
+    AgentPolicies | undefined;
+  const storedPolicies = useMemo(() => storedPoliciesValue ?? {}, [storedPoliciesValue]);
+  const killSwitchesValue = useStateValue(ADMIN_STATE.agentPolicy.killSwitches) as
+    AgentKillSwitch[] | undefined;
+  const killSwitches = useMemo(() => killSwitchesValue ?? [], [killSwitchesValue]);
   const killSwitchesNextCursor = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesNextCursor) as
     string | null | undefined;
   const killSwitchesCursors = (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesCursors) as
@@ -68,8 +70,9 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
     string | null | undefined;
   const killSwitchesLoading =
     (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesLoading) as boolean | undefined) ?? false;
-  const registry =
-    (useStateValue(ADMIN_STATE.agentPolicy.registry) as RegisteredAgent[] | undefined) ?? [];
+  const registryValue = useStateValue(ADMIN_STATE.agentPolicy.registry) as
+    RegisteredAgent[] | undefined;
+  const registry = useMemo(() => registryValue ?? [], [registryValue]);
   const loading = (useStateValue(ADMIN_STATE.agentPolicy.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agentPolicy.error) as string | null | undefined;
 

@@ -367,11 +367,6 @@ export async function runRepairFirstAdmins(
 
     // ---- legacy INITIAL first admins ---------------------------------------
     if (doInitial) {
-      let candidates: Array<{
-        userId: string;
-        email: string;
-        reason: "ORG_OWNER" | "STEP_REFERENCE";
-      }> = [];
       try {
         const [initialUsers, ownerIds, record] = await Promise.all([
           deps.listInitialUsers(orgId),
@@ -382,7 +377,11 @@ export async function runRepairFirstAdmins(
         const inviteDetail = record?.steps.invite?.detail as { userId?: unknown } | undefined;
         const referencedUserId =
           typeof inviteDetail?.userId === "string" ? inviteDetail.userId.trim() : undefined;
-        candidates = initialUsers
+        const candidates: Array<{
+          userId: string;
+          email: string;
+          reason: "ORG_OWNER" | "STEP_REFERENCE";
+        }> = initialUsers
           .map((user) => {
             const isOwner = owners.has(user.userId);
             const isReferenced = !!referencedUserId && referencedUserId === user.userId;

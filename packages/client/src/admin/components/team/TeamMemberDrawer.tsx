@@ -169,6 +169,7 @@ export function TeamMemberDrawer({
             reconcile === "refreshed"
               ? labels.actionUnconfirmedRefreshedMessage
               : labels.actionUnconfirmedReloadMessage,
+            { cause: err },
           );
         }
       },

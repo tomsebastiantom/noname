@@ -201,7 +201,7 @@ export function guardedActions<T extends Record<string, CatalogActionHandler>>(a
       try {
         await handler(params, setState, state);
       } catch (error) {
-        throw new Error(describeLlmError(error));
+        throw new Error(describeLlmError(error), { cause: error });
       }
     };
   }

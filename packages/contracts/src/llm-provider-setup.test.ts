@@ -262,4 +262,36 @@ describe("L116 platform provider setup contracts", () => {
     );
     expect(llmPlatformCredentialSetupSchema.safeParse({}).success).toBe(false);
   });
+
+  it("defaults both guided setup verification modes to required and accepts only required/skip", () => {
+    const credentialBody = {
+      providerId: "prov-platform",
+      credential: setup.credential,
+      models: selectedModels,
+    };
+    expect(llmPlatformProviderSetupInputSchema.parse(setup).verification).toBe("required");
+    expect(llmPlatformCredentialSetupInputSchema.parse(credentialBody).verification).toBe(
+      "required",
+    );
+    for (const verification of ["required", "skip"] as const) {
+      expect(
+        llmPlatformProviderSetupInputSchema.parse({ ...setup, verification }).verification,
+      ).toBe(verification);
+      expect(
+        llmPlatformCredentialSetupInputSchema.parse({ ...credentialBody, verification })
+          .verification,
+      ).toBe(verification);
+    }
+    for (const verification of ["optional", "manual", "SKIP", "", null, true, 0]) {
+      expect(
+        llmPlatformProviderSetupInputSchema.safeParse({ ...setup, verification }).success,
+        JSON.stringify(verification),
+      ).toBe(false);
+      expect(
+        llmPlatformCredentialSetupInputSchema.safeParse({ ...credentialBody, verification })
+          .success,
+        JSON.stringify(verification),
+      ).toBe(false);
+    }
+  });
 });

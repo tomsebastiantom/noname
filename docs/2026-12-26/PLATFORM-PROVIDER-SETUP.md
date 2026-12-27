@@ -93,3 +93,36 @@ budgets/credits. Do not attach prices to the setup flow until that ledger exists
   commit, subjectType `llm.credential_setup` with the credential id as subject, metadata `providerId`,
   `credentialId`, `modelIds`, `modelCount` and the verification outcome (never the key). Provider setup keeps
   `platform.llm.provider_setup.created`; both previews keep their `provider_setup.previewed` event.
+
+## L120 verification skip (2026-12-27)
+
+**Status:** implemented in L120 (base `0e4a741a`, branch `lane/L120-setup-skip-verification`).
+
+- **Explicit mode on both guided setup inputs.** `POST /api/platform/llm/provider-setups` and
+  `POST /api/platform/llm/credential-setups` accept an optional top-level
+  `verification: "required" | "skip"` (`llmSetupVerificationModeSchema`), defaulting to `"required"`.
+  Strict bodies reject any other value with a 400. The preview input and its read-only behavior are
+  unchanged; a failed preview is what the UI offers the explicit skip/manual path for.
+- **`required` is unchanged.** The draft key is verified through the provider endpoint before Vault and
+  storage; `onVerification` fires after commit and the setup audit records the endpoint outcome
+  (`credentialVerified`/`verificationMethod`). Omitting the field keeps this path.
+- **`skip` never calls the provider endpoint.** It still runs the full non-network validation: provider
+  base URL/SSRF posture and `capabilities.verification` profile, provider name conflict, credential
+  label/key bounds and future expiry, selected-model bounds/source/uniqueness, and default/allowlist
+  policy against the selected models (new provider) or the post-merge existing catalogue (Add key).
+  The key is written to Vault before the same atomic storage transaction; a transaction failure still
+  retires the Vault secret. The key is therefore saved even when an endpoint would have rejected it —
+  only on this explicit request. `onVerification` is not called.
+- **Audit truth.** A skipped setup still emits exactly one created event after commit, with
+  `credentialVerified:false` and `verificationMethod:"none"` (provider setup:
+  `platform.llm.provider_setup.created`; Add key: `platform.llm.credential_setup.created`). Both created
+  events also carry `verificationMode:"required"|"skip"` from the explicit request, so an operator's
+  skip choice is distinguishable from a required save whose provider profile is `none` (which also
+  truthfully reports `credentialVerified:false`). Skipping is never silent: the request must carry
+  `verification:"skip"` and the audit row records the mode and unverified outcome alongside
+  provider/credential/model ids. The preview audit is unchanged.
+- **UI contract (L117).** Offer skip/manual only after an explicit user choice on a preview failure;
+  send `verification:"skip"` on the save command for that choice and keep the default `required` path
+  otherwise. No new response shape: the response still contains only the committed provider/credential/
+  model DTOs; the audit row is the durable record of the unverified setup. A later credential test or
+  model refresh re-verifies the stored key against the provider.
