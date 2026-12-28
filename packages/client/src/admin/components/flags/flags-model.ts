@@ -338,9 +338,9 @@ export function buildFlagUpdate(flag: FlagRow, draft: FlagDraft): BuildFlagUpdat
 }
 
 /**
- * A quick toggle is safe only for an active boolean flag with no schema/variant scope whose
- * targeting is empty (default only) or one `always` rule matching the default. Anything else may
- * only be edited explicitly.
+ * A quick toggle is safe only for an active boolean flag with no schema/variant scope and a
+ * boolean default: targeting is empty (default only) or one `always` rule with a boolean value.
+ * Anything else may only be edited explicitly.
  */
 export function canQuickToggle(flag: FlagRow): boolean {
   if (flag.status !== "active" || flag.type !== "boolean") return false;
@@ -379,8 +379,8 @@ export function quickToggleUpdate(
 
 /** The value the definition serves unconditionally, or `targeted` when rules can change it. */
 export function flagValueSummary(flag: FlagRow): FlagValueSummary {
-  // Inactive/archived flags are not evaluated; the evaluator returns the default value with the
-  // `flag_inactive` reason, so the current value is that default rather than a targeted rule.
+  // The evaluate endpoint only evaluates active flags, so inactive/archived flags return no
+  // evaluation result; the stored default is all the definition still declares for them.
   if (flag.status !== "active") return { kind: "value", value: flag.defaultValue };
   // A scoped flag can be scoped out for the current layout/variant, so it is not an unconditional
   // value even when its targeting is one always rule.

@@ -19,6 +19,14 @@ const SOURCE_FILES = [
   "flags-model.ts",
 ] as const;
 
+/**
+ * The panel title/description stay in the catalog schema and seed spec because AdminShell renders
+ * them as page chrome; the component must not reference them again.
+ */
+const PAGE_CHROME_KEYS = new Set(["title", "description"]);
+const LABEL_KEYS = Object.keys(featureFlagsAdminLabels);
+const EXPECTED_KEYS = [...PAGE_CHROME_KEYS, ...LABEL_KEYS].sort();
+
 const SPEC_ELEMENT = (() => {
   const spec = adminFlagsSpec as
     { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
@@ -29,14 +37,13 @@ const SPEC_ELEMENT = (() => {
 
 describe("feature flags label / schema / spec / action parity", () => {
   it("keeps the flat label bundle, catalog schema, and seed spec in exact parity", () => {
-    const expectedKeys = ["title", "description", ...Object.keys(featureFlagsAdminLabels)].sort();
     const schema = adminComponentSchemas.FeatureFlagsAdmin as unknown as {
       props: { shape: Record<string, unknown> };
     };
 
-    expect(Object.keys(schema.props.shape).sort()).toEqual(expectedKeys);
+    expect(Object.keys(schema.props.shape).sort()).toEqual(EXPECTED_KEYS);
     expect(SPEC_ELEMENT).toBeDefined();
-    expect(Object.keys(SPEC_ELEMENT?.props ?? {}).sort()).toEqual(expectedKeys);
+    expect(Object.keys(SPEC_ELEMENT?.props ?? {}).sort()).toEqual(EXPECTED_KEYS);
     expect(SPEC_ELEMENT?.props).toMatchObject({
       title: "Feature flags",
       ...featureFlagsAdminLabels,
@@ -56,10 +63,11 @@ describe("feature flags label / schema / spec / action parity", () => {
     ).join("\n");
 
     expect(source).not.toMatch(/fetch\s*\(/);
-    const unreferenced = Object.keys(featureFlagsAdminLabels).filter(
-      (key) => !new RegExp(`\\b${key}\\b`).test(source),
+    const unreferenced = [...PAGE_CHROME_KEYS, ...LABEL_KEYS].filter(
+      (key) => !PAGE_CHROME_KEYS.has(key) && !new RegExp(`\\b${key}\\b`).test(source),
     );
     expect(unreferenced).toEqual([]);
+    expect(source).not.toMatch(/\blabels\.(?:title|description)\b/);
     expect(source).not.toMatch(/\bforbiddenLabel\b/);
   });
 

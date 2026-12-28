@@ -1,4 +1,5 @@
 import type { EvaluationRecord, EvaluationResult } from "@noname/contracts";
+import { getByPath } from "@json-render/core";
 import {
   archiveFlag as archiveFlagApi,
   evaluateFlagKey,
@@ -119,8 +120,12 @@ function applySelectedFlagUpdate(
   setState: CatalogSetState,
   state: Record<string, unknown>,
   updated: FlagRow,
+  expectedDetailToken: number,
 ): void {
-  if (state[ADMIN_STATE.flags.selectedId] !== updated.id) return;
+  // The handler snapshot is nested (`{ admin: { flags: { selectedId } } }`), so read the same
+  // JSON-pointer path the renderer uses. A detail load/close started during the write also wins.
+  if (detailRequestToken !== expectedDetailToken) return;
+  if (getByPath(state, ADMIN_STATE.flags.selectedId) !== updated.id) return;
   detailRequestToken += 1;
   evaluationRequestToken += 1;
   setState(ADMIN_STATE.flags.selectedId, updated.id);
@@ -249,9 +254,10 @@ export const flagActions = {
   updateFlag: (async (params, setState, state) => {
     const { flagId, ...input } = params as { flagId: string } & FlagUpdateInput;
     setState(ADMIN_STATE.flags.error, null);
+    const detailToken = detailRequestToken;
     try {
       const updated = await updateFlagApi(flagId, input);
-      applySelectedFlagUpdate(setState, state, updated);
+      applySelectedFlagUpdate(setState, state, updated, detailToken);
       const pager = attachFlagsPager(setState);
       await pager.reload();
     } catch (err) {
@@ -263,9 +269,10 @@ export const flagActions = {
   archiveFlag: (async (params, setState, state) => {
     const { flagId } = params as { flagId: string };
     setState(ADMIN_STATE.flags.error, null);
+    const detailToken = detailRequestToken;
     try {
       const archived = await archiveFlagApi(flagId);
-      applySelectedFlagUpdate(setState, state, archived);
+      applySelectedFlagUpdate(setState, state, archived, detailToken);
       const pager = attachFlagsPager(setState);
       await pager.reload();
     } catch (err) {

@@ -1,3 +1,4 @@
+import { createStateStore } from "@json-render/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../admin-state";
 
@@ -78,6 +79,13 @@ function deferred<T>() {
     resolve = settle;
   });
   return { promise, resolve };
+}
+
+/** The handler snapshot is nested; build it the same way json-render does. */
+function snapshot(entries: Record<string, unknown> = {}): Record<string, unknown> {
+  const store = createStateStore({});
+  for (const [path, value] of Object.entries(entries)) store.set(path, value);
+  return store.getSnapshot();
 }
 
 beforeEach(() => {
@@ -162,9 +170,11 @@ describe("flag write actions", () => {
       variantId: "00000000-0000-4000-8000-000000000001",
     };
 
-    await flagActions.updateFlag(params, setState, {
-      [ADMIN_STATE.flags.selectedId]: FLAG.id,
-    });
+    await flagActions.updateFlag(
+      params,
+      setState,
+      snapshot({ [ADMIN_STATE.flags.selectedId]: FLAG.id }),
+    );
 
     expect(hoisted.updateFlag).toHaveBeenCalledWith(FLAG.id, {
       description: "Promoted checkout",
@@ -184,30 +194,50 @@ describe("flag write actions", () => {
     const { state, setState } = captureState();
 
     await expect(
-      flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, {}),
+      flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, snapshot()),
     ).rejects.toThrow("HTTP 409");
     expect(state[ADMIN_STATE.flags.error]).toBe("HTTP 409");
   });
 
-  it("archives through the existing delete endpoint and stores the archived row", async () => {
-    const { state, setState } = captureState();
-
-    await flagActions.archiveFlag({ flagId: FLAG.id }, setState, {
+  it("archives through the existing delete endpoint, flips the selected detail to archived, and clears evaluation", async () => {
+    const evaluation = [
+      {
+        flagKey: FLAG.key,
+        flagId: FLAG.id,
+        value: false,
+        matchedRule: null,
+        reason: "default_value",
+      },
+    ];
+    const { state, setState } = captureState({
       [ADMIN_STATE.flags.selectedId]: FLAG.id,
+      [ADMIN_STATE.flags.selected]: FLAG,
+      [ADMIN_STATE.flags.selectedLoading]: true,
+      [ADMIN_STATE.flags.evaluation]: evaluation,
+      [ADMIN_STATE.flags.evaluationLoading]: true,
     });
+
+    await flagActions.archiveFlag(
+      { flagId: FLAG.id },
+      setState,
+      snapshot({ [ADMIN_STATE.flags.selectedId]: FLAG.id }),
+    );
 
     expect(hoisted.archiveFlag).toHaveBeenCalledWith(FLAG.id);
     expect(state[ADMIN_STATE.flags.selected]).toMatchObject({
       id: FLAG.id,
       status: "archived",
     });
+    expect(state[ADMIN_STATE.flags.selectedLoading]).toBe(false);
+    expect(state[ADMIN_STATE.flags.evaluation]).toBeNull();
+    expect(state[ADMIN_STATE.flags.evaluationLoading]).toBe(false);
     expect(hoisted.listFlags).toHaveBeenCalled();
   });
 
   it("does not open or alter detail for a list-row toggle when nothing is selected", async () => {
     const { state, setState } = captureState();
 
-    await flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, {});
+    await flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, snapshot());
 
     expect(hoisted.updateFlag).toHaveBeenCalledWith(FLAG.id, { defaultValue: true });
     expect(state[ADMIN_STATE.flags.selectedId]).toBeUndefined();
@@ -246,7 +276,11 @@ describe("flag write actions", () => {
     const { state, setState } = captureState(initial);
     hoisted.updateFlag.mockResolvedValueOnce({ ...otherFlag, defaultValue: true });
 
-    await flagActions.updateFlag({ flagId: otherFlag.id, defaultValue: true }, setState, state);
+    await flagActions.updateFlag(
+      { flagId: otherFlag.id, defaultValue: true },
+      setState,
+      snapshot({ [ADMIN_STATE.flags.selectedId]: openFlag.id }),
+    );
 
     // selectedId/selected stay A, so the keyed detail and its local draft stay mounted; history and
     // evaluation for A are untouched.
@@ -282,7 +316,11 @@ describe("flag write actions", () => {
     const detailLoad = flagActions.loadFlagDetail({ flagId: FLAG.id }, setState);
     const evaluationRun = flagActions.evaluateFlag({ flagKey: FLAG.key }, setState);
 
-    await flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, state);
+    await flagActions.updateFlag(
+      { flagId: FLAG.id, defaultValue: true },
+      setState,
+      snapshot({ [ADMIN_STATE.flags.selectedId]: FLAG.id }),
+    );
 
     staleDetail.resolve(FLAG);
     staleEvaluation.resolve([
@@ -300,6 +338,34 @@ describe("flag write actions", () => {
     expect(state[ADMIN_STATE.flags.selectedLoading]).toBe(false);
     expect(state[ADMIN_STATE.flags.evaluation]).toBeNull();
     expect(state[ADMIN_STATE.flags.evaluationLoading]).toBe(false);
+  });
+
+  it("skips the selected detail update when the selection changes during a save", async () => {
+    const staleSave = deferred<unknown>();
+    hoisted.updateFlag.mockReturnValueOnce(staleSave.promise);
+    const { state, setState } = captureState({
+      [ADMIN_STATE.flags.selectedId]: FLAG.id,
+      [ADMIN_STATE.flags.selected]: FLAG,
+    });
+    const savePromise = flagActions.updateFlag(
+      { flagId: FLAG.id, defaultValue: true },
+      setState,
+      snapshot({ [ADMIN_STATE.flags.selectedId]: FLAG.id }),
+    );
+    const otherFlag = {
+      ...FLAG,
+      id: "flag-other",
+      key: "other_flag",
+      updatedAt: "2026-12-28T06:00:00.000Z",
+    };
+    hoisted.getFlag.mockResolvedValueOnce(otherFlag);
+
+    await flagActions.loadFlagDetail({ flagId: otherFlag.id }, setState);
+    staleSave.resolve(UPDATED);
+    await savePromise;
+
+    expect(state[ADMIN_STATE.flags.selectedId]).toBe(otherFlag.id);
+    expect(state[ADMIN_STATE.flags.selected]).toEqual(otherFlag);
   });
 
   it("stores the evaluations returned by the real evaluate endpoint", async () => {

@@ -270,9 +270,10 @@ function historyRowByReason(reason: string): HTMLLIElement | null {
 }
 
 function quickToggles(row: Element): HTMLButtonElement[] {
+  const labels = new Set([label("setDefaultOnLabel"), label("setDefaultOffLabel")]);
   return [...row.querySelectorAll("button")].filter((button) => {
     const text = (button.textContent ?? "").trim();
-    return /^Turn (on|off)$/i.test(text);
+    return labels.has(text) || /^Turn (on|off)$/i.test(text);
   });
 }
 
@@ -409,7 +410,9 @@ describe("UX-FLAG-01 quick-toggle scope", () => {
 
     const row = rowByKey("checkout_v2");
     expect(row).not.toBeNull();
-    expect(quickToggles(row!)).toEqual([]);
+    expect(quickToggles(row!).map((button) => (button.textContent ?? "").trim())).toEqual([
+      label("setDefaultOffLabel"),
+    ]);
     expect(buttonByText(row!, label("setDefaultOnLabel"))).toBeNull();
 
     await click(buttonByText(row!, label("setDefaultOffLabel")));

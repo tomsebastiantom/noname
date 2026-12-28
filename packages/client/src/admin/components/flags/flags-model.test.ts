@@ -107,7 +107,7 @@ describe("flag value summary", () => {
     ).toEqual({ kind: "targeted" });
   });
 
-  it("reports the default value for an inactive flag, matching the evaluator's flag_inactive path", () => {
+  it("reports the stored default for an inactive flag, which the evaluate endpoint does not evaluate", () => {
     expect(
       flagValueSummary(
         flag({
