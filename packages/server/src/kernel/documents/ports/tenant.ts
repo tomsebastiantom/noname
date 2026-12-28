@@ -13,6 +13,12 @@ export interface TenantSeoConfig {
 /** Comms gate rollout mode (RFC-COMMS-001 §6.5): observe records what would be blocked, enforce blocks. */
 export type CommsGateMode = "observe" | "enforce";
 
+/** Recorded only after a test email was accepted by the saved provider. */
+export interface TenantCommsVerification {
+  verifiedAt: string;
+  result: "sent" | "queued";
+}
+
 export interface TenantCommsIntegration {
   emailProvider?: CommsProviderName;
   fromEmail?: string;
@@ -24,6 +30,11 @@ export interface TenantCommsIntegration {
    * declare it — the writer type was narrower than every reader.
    */
   gateMode?: CommsGateMode;
+  /**
+   * Last successful test send for this tenant's saved provider credentials. Saving the comms
+   * settings never writes or clears this record; only a successful diagnostic updates it.
+   */
+  lastVerified?: TenantCommsVerification;
 }
 
 export interface TenantOAuthConnection {

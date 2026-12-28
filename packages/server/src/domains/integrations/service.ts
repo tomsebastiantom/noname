@@ -1,4 +1,8 @@
-import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
+import {
+  commsEmailProviderSchema,
+  type CommsProviderName,
+  isCommsProviderName,
+} from "@noname/contracts";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { NotFoundError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, cursorCodecFromEnv, pageFromRows } from "../../kernel/http/pagination";
@@ -12,6 +16,8 @@ import { OAUTH_CONNECTIONS_CURSOR_KIND, oauthConnectionsFingerprint } from "./pa
 import type {
   CommsIntegrationPublic,
   CommsIntegrationUpdate,
+  CommsTestEmailSender,
+  CommsTestEmailResult,
   ConnectSessionResult,
   IntegrationOAuthPort,
   IntegrationsService,
@@ -29,6 +35,20 @@ function normalizeCommsProvider(value: string | undefined): CommsProviderName {
     return value;
   }
   return "resend";
+}
+
+/** A provider error can echo its request body; never let the configured credential leave it. */
+function safeTestEmailError(
+  error: unknown,
+  credentials: { apiKey: string; secretKey?: string },
+): string {
+  let message = error instanceof Error ? error.message : String(error ?? "");
+  message = message.trim();
+  if (!message) return "The email provider rejected the test message.";
+  for (const secret of [credentials.apiKey, credentials.secretKey]) {
+    if (secret) message = message.split(secret).join("[redacted]");
+  }
+  return message.length > 300 ? `${message.slice(0, 297)}…` : message;
 }
 
 interface OAuthConnectionRow {
@@ -81,6 +101,8 @@ function buildOAuthConnectionsPage(
 export function createIntegrationsService(deps: {
   secrets: SecretsService;
   tenantSettings: TenantSettingsService;
+  /** The existing email adapter path; absent only in unit tests that never send a test message. */
+  emailSender?: CommsTestEmailSender;
   oauth?: IntegrationOAuthPort | null;
   providerEventMappings?: ProviderEventMapping[];
   enqueueProviderEvent?: (event: ProviderForwardedEvent, jobId: string) => Promise<void>;
@@ -133,6 +155,12 @@ export function createIntegrationsService(deps: {
       fromEmail: comms?.fromEmail,
       fromName: comms?.fromName,
       mailgunDomain: comms?.mailgunDomain,
+      ...(comms?.lastVerified
+        ? {
+            lastVerifiedAt: comms.lastVerified.verifiedAt,
+            lastVerifiedResult: comms.lastVerified.result,
+          }
+        : {}),
     };
   }
 
@@ -162,6 +190,7 @@ export function createIntegrationsService(deps: {
       }
 
       const current = await tenantSettings.get(orgId);
+      const currentComms = current.integrations.comms;
       await tenantSettings.upsert(orgId, {
         // Locale fields are owned by the locale service; omitted, the store preserves the stored values.
         seo: current.seo,
@@ -169,15 +198,83 @@ export function createIntegrationsService(deps: {
         integrations: {
           ...current.integrations,
           comms: {
+            ...currentComms,
             emailProvider,
-            fromEmail: patch.fromEmail ?? current.integrations.comms?.fromEmail,
-            fromName: patch.fromName ?? current.integrations.comms?.fromName,
-            mailgunDomain: patch.mailgunDomain ?? current.integrations.comms?.mailgunDomain,
+            fromEmail: patch.fromEmail ?? currentComms?.fromEmail,
+            fromName: patch.fromName ?? currentComms?.fromName,
+            mailgunDomain: patch.mailgunDomain ?? currentComms?.mailgunDomain,
           },
         },
       });
 
       return getCommsConfig(orgId);
+    },
+
+    async sendTestEmail(orgId, recipient): Promise<CommsTestEmailResult> {
+      const credentials = await secrets.resolveCommsCredentials(orgId);
+      if (!credentials) {
+        return {
+          status: "failed",
+          error: "No email provider credentials are configured for this organization.",
+        };
+      }
+      if (!commsEmailProviderSchema.safeParse(credentials.provider).success) {
+        return {
+          status: "failed",
+          provider: credentials.provider,
+          error: `${credentials.provider} is an SMS provider and cannot send email.`,
+        };
+      }
+      const emailSender = deps.emailSender;
+      if (!emailSender) {
+        return {
+          status: "failed",
+          provider: credentials.provider,
+          error: "Test email sending is not configured on this server.",
+        };
+      }
+
+      let sent: { provider: string; messageId: string };
+      try {
+        // The same resolved credentials and adapter send real delivery email; this is a direct,
+        // unthrottled diagnostic, not a campaign, so no contact/consent record is involved.
+        sent = await emailSender.send(credentials, {
+          to: recipient,
+          subject: "Test email from your site",
+          html: "<p>This is a test message from your site's email settings. If you received it, the saved provider and credentials can send email.</p>",
+          text: "This is a test message from your site's email settings. If you received it, the saved provider and credentials can send email.",
+        });
+      } catch (error) {
+        return {
+          status: "failed",
+          provider: credentials.provider,
+          error: safeTestEmailError(error, credentials),
+        };
+      }
+
+      // A provider success is not retried through this path; persistence is a separate step and a
+      // failure there surfaces as a server error rather than as a false provider failure.
+      const verifiedAt = new Date().toISOString();
+      const current = await tenantSettings.get(orgId);
+      await tenantSettings.upsert(orgId, {
+        // Locale fields are owned by the locale service; omitted, the store preserves the stored values.
+        seo: current.seo,
+        auth: current.auth,
+        integrations: {
+          ...current.integrations,
+          comms: {
+            ...current.integrations.comms,
+            lastVerified: { verifiedAt, result: "sent" },
+          },
+        },
+      });
+      return {
+        status: "sent",
+        provider: credentials.provider,
+        messageId: sent.messageId,
+        lastVerifiedAt: verifiedAt,
+        lastVerifiedResult: "sent",
+      };
     },
 
     async getOAuthConnections(orgId, page): Promise<OAuthConnectionsPublic> {

@@ -1,4 +1,5 @@
 import type { CommsProviderName } from "@noname/contracts";
+import type { CommsCredentials } from "../secrets/ports";
 
 /** External integration unique key — any id enabled in the platform OAuth catalog. */
 export type IntegrationId = string;
@@ -59,6 +60,9 @@ export interface CommsIntegrationPublic {
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
+  /** Set only after a successful test send, never by saving settings. */
+  lastVerifiedAt?: string;
+  lastVerifiedResult?: "sent" | "queued";
 }
 
 export interface CommsIntegrationUpdate {
@@ -67,6 +71,26 @@ export interface CommsIntegrationUpdate {
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
+}
+
+export interface CommsTestEmailResult {
+  status: "sent" | "queued" | "failed";
+  provider?: CommsProviderName;
+  messageId?: string;
+  error?: string;
+  lastVerifiedAt?: string;
+  lastVerifiedResult?: "sent" | "queued";
+}
+
+/**
+ * The existing email transport, injected from the composition root so a credential test uses
+ * exactly the adapter path real deliveries use.
+ */
+export interface CommsTestEmailSender {
+  send(
+    credentials: CommsCredentials,
+    input: { to: string; subject: string; html: string; text?: string },
+  ): Promise<{ provider: string; messageId: string }>;
 }
 
 import type { CursorPage } from "@noname/contracts";
@@ -83,6 +107,7 @@ export interface IntegrationsService {
     actorId: string,
     patch: CommsIntegrationUpdate,
   ): Promise<CommsIntegrationPublic>;
+  sendTestEmail(orgId: string, recipient: string): Promise<CommsTestEmailResult>;
   getOAuthConnections(
     orgId: string,
     page: { limit: number; position: OAuthConnectionsCursorPosition | null },

@@ -166,6 +166,8 @@ export const ADMIN_STATE = {
     filters: "/admin/replay/filters",
     /** The storage backend descriptor the server reported. */
     storage: "/admin/replay/storage",
+    /** The deployment's effective replay sampling + masking policy (from the SDK init source). */
+    privacy: "/admin/replay/privacy",
   },
   flags: {
     flags: "/admin/flags/rows",
@@ -324,6 +326,10 @@ export const ADMIN_STATE = {
       loaded: "/admin/integrations/comms/loaded",
       loading: "/admin/integrations/comms/loading",
       error: "/admin/integrations/comms/error",
+      /** A test send is in flight. */
+      testSending: "/admin/integrations/comms/test-sending",
+      /** The last test send's truthful outcome (sent/queued/failed), never a credential. */
+      testResult: "/admin/integrations/comms/test-result",
     },
     oauth: {
       loaded: "/admin/integrations/oauth/loaded",

@@ -249,6 +249,86 @@ describe("SessionReplayAdmin retention affordance (DEF-WE-2)", () => {
   });
 });
 
+describe("SessionReplayAdmin recording & privacy card (UX-REPLAY-02)", () => {
+  function currentPolicy(overrides: Record<string, unknown> = {}) {
+    return {
+      sampleRate: 0,
+      maskAllInputs: true,
+      alwaysMaskedInputTypes: ["password"],
+      maxDurationMs: 600_000,
+      maskTextClass: "noname-mask",
+      blockClass: "noname-block",
+      ignoreClass: "noname-ignore",
+      ...overrides,
+    };
+  }
+
+  it("reports 0% sampling as recording off instead of claiming playback is being recorded", async () => {
+    hoisted.state[ADMIN_STATE.replay.privacy] = currentPolicy({ sampleRate: 0 });
+
+    await renderPanel();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("Recording & privacy");
+    expect(text).toContain("Recording off");
+    expect(text).not.toContain("Recording on");
+    expect(text).toContain("0% of eligible browser sessions are sampled for replay.");
+    expect(text).toContain("no new recordings are captured");
+    expect(text).toContain("only on local development hosts");
+    expect(text).toContain("All form input values are masked by default.");
+    expect(text).toContain("Password inputs are always masked.");
+    expect(text).toContain("noname-mask");
+    expect(text).toContain("noname-block");
+    expect(text).toContain("noname-ignore");
+    expect(text).toContain("What is captured");
+    expect(text).toContain("DOM snapshots");
+    expect(text).toContain("Consent & configuration");
+    expect(text).toContain("no per-tenant recording or consent setting");
+    expect(text).toContain("Do Not Track");
+    expect(text).toContain("Global Privacy Control");
+  });
+
+  it("shows the local-dev 100% posture as recording on", async () => {
+    hoisted.state[ADMIN_STATE.replay.privacy] = currentPolicy({ sampleRate: 1 });
+
+    await renderPanel();
+
+    expect(container.textContent).toContain("Recording on");
+    expect(container.textContent).toContain("100% of eligible browser sessions are sampled");
+    expect(container.textContent).not.toContain("no new recordings are captured");
+  });
+
+  it("uses the off-copy when maskAllInputs is disabled rather than overclaiming", async () => {
+    hoisted.state[ADMIN_STATE.replay.privacy] = currentPolicy({ maskAllInputs: false });
+
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "Masking all form inputs is off in this deployment; only password inputs are masked.",
+    );
+    expect(container.textContent).not.toContain("All form input values are masked by default.");
+  });
+
+  it("links the card to the existing Retention tab", async () => {
+    hoisted.state[ADMIN_STATE.replay.privacy] = currentPolicy();
+
+    await renderPanel();
+    await clickButton("View retention policy");
+
+    expect(container.textContent).toContain("Replay retention");
+    const retentionTab = [...container.querySelectorAll('[role="tab"]')].find(
+      (tab) => tab.textContent?.trim() === "Retention",
+    );
+    expect(retentionTab?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("mounts the deployment policy read action", async () => {
+    await renderPanel();
+
+    expect(hoisted.dispatches).toContain("loadReplayPrivacy");
+  });
+});
+
 const SESSION = {
   sessionId: "11111111-1111-4111-8111-111111111111",
   chunkCount: 2,

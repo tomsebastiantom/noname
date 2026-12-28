@@ -11,6 +11,7 @@ import {
   type ReplayStorageStatus,
   saveReplayRetention,
 } from "../../data/session-replay";
+import { getDeploymentReplayPolicy } from "../../platform/browser-replay-policy";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
@@ -128,6 +129,11 @@ export function resetReplayPagerForTests(): void {
 }
 
 export const replayActions = {
+  loadReplayPrivacy: (async (_params, setState) => {
+    // A host read: the same sample predicate and SDK defaults the browser observability init uses.
+    setState(ADMIN_STATE.replay.privacy, getDeploymentReplayPolicy());
+  }) satisfies CatalogActionHandler,
+
   listReplaySessions: (async (params, setState) => {
     await loadSessions((params ?? {}) as ReplaySessionListFilter, setState);
   }) satisfies CatalogActionHandler,

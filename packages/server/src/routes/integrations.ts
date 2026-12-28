@@ -1,6 +1,7 @@
 import type { CommerceStaticContribution } from "@noname/verticals/commerce";
 import type { Hono } from "hono";
 import { createIntegrationsDomain } from "../domains/integrations";
+import { getEmailSender } from "../domains/notifications/adapters/email";
 import { createProviderEventReceiptStore } from "../domains/integrations/provider-event-receipts";
 
 type IntegrationsDeps = Parameters<typeof createIntegrationsDomain>[0];
@@ -28,6 +29,10 @@ export function mountIntegrationRoutes(
     isExtensionInstalled: options.isExtensionInstalled,
     secrets: options.secrets,
     tenantSettings: options.tenantSettings,
+    // Credential tests use the exact transport a real email delivery picks, never a second client.
+    emailSender: {
+      send: (credentials, input) => getEmailSender(credentials.provider).send(credentials, input),
+    },
     providerEventRuntime: options.providerEventRuntime,
     providerEventMappings: [...options.commerce.providerMappings],
     providerEventReceipts: createProviderEventReceiptStore(options.db),

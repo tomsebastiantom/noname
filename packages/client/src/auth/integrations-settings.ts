@@ -1,6 +1,7 @@
 import {
-  type CommsProviderName,
   commsIntegrationSchema,
+  commsTestEmailResultSchema,
+  type CommsProviderName,
   integrationsPath,
   integrationsRouteTable,
   oauthConnectionsSchema,
@@ -36,6 +37,17 @@ export interface CommsIntegrationState {
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
+  lastVerifiedAt?: string;
+  lastVerifiedResult?: "sent" | "queued";
+}
+
+export interface CommsTestEmailResult {
+  status: "sent" | "queued" | "failed";
+  provider?: CommsProviderName;
+  messageId?: string;
+  error?: string;
+  lastVerifiedAt?: string;
+  lastVerifiedResult?: "sent" | "queued";
 }
 
 export async function loadCommsIntegration(): Promise<CommsIntegrationState> {
@@ -67,6 +79,19 @@ export async function saveCommsIntegration(input: {
         fromName: input.fromName?.trim() || undefined,
         mailgunDomain: input.mailgunDomain?.trim() || undefined,
       }),
+    },
+  );
+}
+
+export async function sendCommsTestEmail(recipient: string): Promise<CommsTestEmailResult> {
+  const storeSlug = requireStoreSlug();
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.testCommsEmail, storeSlug),
+    commsTestEmailResultSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipient }),
     },
   );
 }

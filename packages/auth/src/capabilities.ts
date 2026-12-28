@@ -321,6 +321,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
 
   // tenant AI & LLM console (LLM RFC §6.4/§8/§10): keys/providers/models need integrations:manage;
   // policy/member policy writes need an agent-policy permission.
+  sendCommsTestEmail: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   createLlmProvider: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   updateLlmProvider: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   createLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },

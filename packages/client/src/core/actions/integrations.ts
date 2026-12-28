@@ -1,10 +1,12 @@
 import type { CommsProviderName } from "@noname/contracts";
 import {
   type CommsIntegrationState,
+  type CommsTestEmailResult,
   loadCommsIntegration,
   loadOAuthConnections,
   type OAuthConnectionsState,
   saveCommsIntegration,
+  sendCommsTestEmail,
   startOAuthConnect,
 } from "../../auth/integrations-settings";
 import {
@@ -184,6 +186,8 @@ export const integrationsActions = {
   loadIntegrationsComms: (async (_params, setState) => {
     setState(ADMIN_STATE.integrations.comms.loading, true);
     setState(ADMIN_STATE.integrations.comms.error, null);
+    setState(ADMIN_STATE.integrations.comms.testSending, false);
+    setState(ADMIN_STATE.integrations.comms.testResult, null);
     try {
       const loaded = await loadCommsIntegration();
       setState(ADMIN_STATE.integrations.comms.loaded, { ...loaded, loadedAt: Date.now() });
@@ -214,6 +218,44 @@ export const integrationsActions = {
       mailgunDomain,
     });
     setState(ADMIN_STATE.integrations.comms.loaded, { ...loaded, loadedAt: Date.now() });
+    // A saved provider has not been tested; do not leave the previous configuration's result on screen.
+    setState(ADMIN_STATE.integrations.comms.testResult, null);
+  }) satisfies CatalogActionHandler,
+
+  sendCommsTestEmail: (async (params, setState, state) => {
+    const recipient = (params as { recipient?: unknown } | null | undefined)?.recipient;
+    const to = typeof recipient === "string" ? recipient.trim() : "";
+    if (!to) {
+      setState(ADMIN_STATE.integrations.comms.testResult, {
+        status: "failed",
+        error: "A test recipient is required.",
+      } satisfies CommsTestEmailResult);
+      return;
+    }
+    setState(ADMIN_STATE.integrations.comms.testSending, true);
+    setState(ADMIN_STATE.integrations.comms.testResult, null);
+    try {
+      const result = await sendCommsTestEmail(to);
+      setState(ADMIN_STATE.integrations.comms.testResult, result);
+      if (result.status !== "failed" && result.lastVerifiedAt) {
+        const current = state[ADMIN_STATE.integrations.comms.loaded] as
+          IntegrationsCommsLoaded | null | undefined;
+        if (current) {
+          setState(ADMIN_STATE.integrations.comms.loaded, {
+            ...current,
+            lastVerifiedAt: result.lastVerifiedAt,
+            lastVerifiedResult: result.lastVerifiedResult ?? "sent",
+          });
+        }
+      }
+    } catch (error) {
+      setState(ADMIN_STATE.integrations.comms.testResult, {
+        status: "failed",
+        error: messageOf(error),
+      } satisfies CommsTestEmailResult);
+    } finally {
+      setState(ADMIN_STATE.integrations.comms.testSending, false);
+    }
   }) satisfies CatalogActionHandler,
 
   loadIntegrationsOAuth: (async (_params, setState) => {

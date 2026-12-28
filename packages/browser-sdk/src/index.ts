@@ -1,6 +1,7 @@
 import { createIdentity } from "./core/identity";
 import { setDebug } from "./core/logger";
 import { isBot, trackingForbidden } from "./core/privacy";
+import { resolveReplayPrivacyPolicy } from "./core/replay-policy";
 import { getOrCreateSession, touchSession } from "./core/session";
 import {
   disabledBrowserSDK,
@@ -148,15 +149,16 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
 
   // Replay is the one subsystem with a side effect at construction (the recorder starts), so it must short-circuit *before*
   // the await rather than be swapped afterwards.
+  const replayPolicy = resolveReplayPrivacyPolicy(options.replay);
   const replay =
     options.replay?.enabled === false
       ? noopReplay
       : await createReplayModule(
           options.replay?.endpoint ?? DEFAULT_REPLAY_ENDPOINT,
           () => identity.getSessionId(),
-          options.replay?.sampleRate ?? 0.05,
-          options.replay?.maskAllInputs ?? true,
-          options.replay?.maxDurationMs ?? 600_000,
+          replayPolicy.sampleRate,
+          replayPolicy.maskAllInputs,
+          replayPolicy.maxDurationMs,
         );
 
   const sdk: BrowserSDK = {
@@ -267,3 +269,12 @@ export type {
   BrowserSDKOptions,
   FlagEvaluationClientContext,
 } from "./types";
+export {
+  REPLAY_ALWAYS_MASKED_INPUTS,
+  REPLAY_BLOCK_CLASS,
+  REPLAY_DEFAULTS,
+  REPLAY_IGNORE_CLASS,
+  REPLAY_MASK_TEXT_CLASS,
+  type ReplayPrivacyPolicy,
+  resolveReplayPrivacyPolicy,
+} from "./core/replay-policy";

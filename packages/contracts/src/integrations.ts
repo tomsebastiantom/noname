@@ -14,6 +14,24 @@ export const commsIntegrationSchema = z.object({
   fromEmail: z.string().optional(),
   fromName: z.string().optional(),
   mailgunDomain: z.string().optional(),
+  /** When a test email was last accepted by the saved provider, and that successful result. */
+  lastVerifiedAt: z.string().optional(),
+  lastVerifiedResult: z.enum(["sent", "queued"]).optional(),
+});
+
+/** A test send always names an explicit recipient; it never borrows a contact or audience record. */
+export const commsTestEmailInputSchema = z.object({
+  recipient: z.string().trim().email(),
+});
+
+/** The truthful outcome of one test send. `failed` may carry a safe provider message, never a key. */
+export const commsTestEmailResultSchema = z.object({
+  status: z.enum(["sent", "queued", "failed"]),
+  provider: commsProviderSchema.optional(),
+  messageId: z.string().optional(),
+  error: z.string().optional(),
+  lastVerifiedAt: z.string().optional(),
+  lastVerifiedResult: z.enum(["sent", "queued"]).optional(),
 });
 
 export const oauthConnectionSchema = z.object({
@@ -43,6 +61,11 @@ export const oauthConnectSessionSchema = z.object({
 export const integrationsRouteTable = {
   comms: { method: "GET", path: "/api/integrations/:orgId/comms" },
   updateComms: { method: "PUT", path: "/api/integrations/:orgId/comms" },
+  testCommsEmail: {
+    method: "POST",
+    path: "/api/integrations/:orgId/comms/test-email",
+    response: commsTestEmailResultSchema,
+  },
   oauthConnections: {
     method: "GET",
     path: "/api/integrations/:orgId/nango/connections",

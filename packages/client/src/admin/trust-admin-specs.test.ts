@@ -1,0 +1,223 @@
+import fs from "node:fs";
+import path from "node:path";
+import { ACTION_PERMISSIONS, PERMISSIONS } from "@noname/auth";
+import { adminActionSchemas, adminComponentSchemas, validateCatalogElement } from "@noname/catalog";
+import { adminIntegrationsSpec, adminReplaySpec } from "@noname/layout-defaults/specs";
+import { describe, expect, it } from "vitest";
+
+/**
+ * UX-REPLAY-02 / UX-INT-03 spec-driven guard: the seed, catalog schema, component source and
+ * fr-CA pack stay in lockstep, and neither catalog component fetches on its own.
+ */
+type SpecElement = {
+  id: string;
+  type?: string;
+  props?: Record<string, unknown>;
+};
+
+function specElements(spec: unknown): SpecElement[] {
+  const elements = (spec as { elements?: Record<string, Omit<SpecElement, "id">> }).elements;
+  return Object.entries(elements ?? {}).map(([id, element]) => ({ id, ...element }));
+}
+
+function specElement(spec: unknown, type: string): SpecElement | undefined {
+  return specElements(spec).find((element) => element.type === type);
+}
+
+function schemaKeys(component: keyof typeof adminComponentSchemas): string[] {
+  const schema = adminComponentSchemas[component] as unknown as {
+    props: { shape: Record<string, unknown> };
+  };
+  return Object.keys(schema.props.shape).sort();
+}
+
+function panelKeys(component: string): string[] {
+  const spec = component === "SessionReplayAdmin" ? adminReplaySpec : adminIntegrationsSpec;
+  return Object.keys(specElement(spec, component)?.props ?? {}).sort();
+}
+
+const REPLAY_PRIVACY_KEYS = [
+  "privacyTitle",
+  "privacyDescription",
+  "privacyLoadingLabel",
+  "privacyStatusOnLabel",
+  "privacyStatusOffLabel",
+  "privacySampleTemplate",
+  "privacyNoRecordingMessage",
+  "privacyMaskingTitle",
+  "privacyMaskAllInputsOnLabel",
+  "privacyMaskAllInputsOffLabel",
+  "privacyPasswordAlwaysLabel",
+  "privacyTextMaskingTemplate",
+  "privacyCaptureTitle",
+  "privacyCaptureDescription",
+  "privacyConsentTitle",
+  "privacyConsentDescription",
+  "privacyRetentionLinkLabel",
+] as const;
+
+const COMMS_TEST_KEYS = [
+  "testEmailTitle",
+  "testEmailHint",
+  "testEmailRecipientLabel",
+  "testEmailRecipientPlaceholder",
+  "testEmailRecipientRequiredLabel",
+  "testEmailRecipientInvalidLabel",
+  "testEmailSendLabel",
+  "testEmailSendingLabel",
+  "testEmailSentMessage",
+  "testEmailQueuedMessage",
+  "testEmailFailedTemplate",
+  "testEmailFailedFallbackMessage",
+  "notVerifiedMessage",
+  "lastVerifiedTemplate",
+  "lastVerifiedResultSentLabel",
+  "lastVerifiedResultQueuedLabel",
+] as const;
+
+describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
+  it("validates both seeded panels against the catalogue", () => {
+    const failures: string[] = [];
+    for (const [key, spec] of [
+      ["admin_replay", adminReplaySpec],
+      ["admin_integrations", adminIntegrationsSpec],
+    ] as const) {
+      for (const element of specElements(spec)) {
+        if (!element.type || element.type === "StackBase" || element.type === "MountAction")
+          continue;
+        const validation = validateCatalogElement({ type: element.type, props: element.props });
+        if (!validation.ok) failures.push(`${key}.${element.id}: ${validation.reason}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("keeps the seed props and catalog schema keys equal for both panels", () => {
+    expect(panelKeys("SessionReplayAdmin")).toEqual(schemaKeys("SessionReplayAdmin"));
+    expect(panelKeys("IntegrationsCommsForm")).toEqual(schemaKeys("IntegrationsCommsForm"));
+  });
+
+  it("carries every new label in the schema, seed and component source", () => {
+    const replaySource = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
+      ),
+      "utf8",
+    );
+    const commsSource = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx",
+      ),
+      "utf8",
+    );
+    const replaySchema = schemaKeys("SessionReplayAdmin");
+    const commsSchema = schemaKeys("IntegrationsCommsForm");
+    const replayProps = panelKeys("SessionReplayAdmin");
+    const commsProps = panelKeys("IntegrationsCommsForm");
+
+    for (const key of REPLAY_PRIVACY_KEYS) {
+      expect(replaySchema, `schema ${key}`).toContain(key);
+      expect(replayProps, `seed ${key}`).toContain(key);
+      expect(new RegExp(`\\b${key}\\b`).test(replaySource), `source ${key}`).toBe(true);
+    }
+    for (const key of COMMS_TEST_KEYS) {
+      expect(commsSchema, `schema ${key}`).toContain(key);
+      expect(commsProps, `seed ${key}`).toContain(key);
+      expect(new RegExp(`\\b${key}\\b`).test(commsSource), `source ${key}`).toBe(true);
+    }
+  });
+
+  it("does not fetch from either catalog component", () => {
+    for (const file of [
+      "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
+      "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx",
+    ]) {
+      const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
+      expect(source, file).not.toMatch(/\bfetch\s*\(/);
+      expect(source, file).not.toMatch(/\bapiFetch/);
+    }
+  });
+
+  it("pins the SDK replay defaults the privacy card reports to the init source", () => {
+    const sdkIndex = fs.readFileSync(
+      path.join(process.cwd(), "packages/browser-sdk/src/index.ts"),
+      "utf8",
+    );
+    const sdkReplay = fs.readFileSync(
+      path.join(process.cwd(), "packages/browser-sdk/src/modules/replay.ts"),
+      "utf8",
+    );
+    const policy = fs.readFileSync(
+      path.join(process.cwd(), "packages/browser-sdk/src/core/replay-policy.ts"),
+      "utf8",
+    );
+    const clientPolicy = fs.readFileSync(
+      path.join(process.cwd(), "packages/client/src/platform/browser-replay-policy.ts"),
+      "utf8",
+    );
+
+    // The SDK init and recorder read the shared resolver instead of carrying literal defaults.
+    expect(sdkIndex).toContain("resolveReplayPrivacyPolicy(options.replay)");
+    expect(sdkIndex).toContain("replayPolicy.sampleRate");
+    expect(sdkIndex).toContain("replayPolicy.maskAllInputs");
+    expect(sdkIndex).toContain("replayPolicy.maxDurationMs");
+    expect(sdkIndex).not.toContain("options.replay?.sampleRate ?? 0.05");
+    expect(sdkIndex).not.toContain("options.replay?.maskAllInputs ?? true");
+    expect(sdkIndex).not.toContain("options.replay?.maxDurationMs ?? 600_000");
+    expect(sdkReplay).toContain("maskTextClass: REPLAY_MASK_TEXT_CLASS");
+    expect(sdkReplay).toContain("blockClass: REPLAY_BLOCK_CLASS");
+    expect(sdkReplay).toContain("ignoreClass: REPLAY_IGNORE_CLASS");
+    expect(sdkReplay).toContain("REPLAY_ALWAYS_MASKED_INPUTS");
+    expect(sdkReplay).not.toContain('maskTextClass: "noname-mask"');
+    expect(policy).toContain("sampleRate: 0.05");
+    expect(policy).toContain("maskAllInputs: true");
+    expect(policy).toContain("maxDurationMs: 600_000");
+    expect(policy).toContain("maskTextClass: REPLAY_MASK_TEXT_CLASS");
+    // The client sample predicate the card reports is the exact one init passes.
+    expect(clientPolicy).toContain("isLocalDevHost() ? 1 : 0");
+    expect(clientPolicy).toContain("resolveReplayPrivacyPolicy(deploymentReplayOptions())");
+  });
+
+  it("declares the actions and uses the existing comms write authority", () => {
+    expect(adminActionSchemas).toHaveProperty("loadReplayPrivacy");
+    expect(adminActionSchemas).toHaveProperty("sendCommsTestEmail");
+    expect(adminActionSchemas.sendCommsTestEmail.params.safeParse({}).success).toBe(false);
+    expect(
+      adminActionSchemas.sendCommsTestEmail.params.safeParse({ recipient: "not-an-email" }).success,
+    ).toBe(false);
+    expect(
+      adminActionSchemas.sendCommsTestEmail.params.safeParse({ recipient: "owner@example.com" })
+        .success,
+    ).toBe(true);
+    // A read action needs no mutation capability; the test send reuses integrations:manage.
+    expect(ACTION_PERMISSIONS).not.toHaveProperty("loadReplayPrivacy");
+    expect(ACTION_PERMISSIONS.sendCommsTestEmail).toEqual({
+      all: [PERMISSIONS.INTEGRATIONS_MANAGE],
+    });
+  });
+
+  it("ships the fr-CA copy for every new label", () => {
+    const pack = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          process.cwd(),
+          "packages/seeding/src/profiles/platform/admin-language-packs/fr-CA.json",
+        ),
+        "utf8",
+      ),
+    ) as {
+      panels: Record<string, Record<string, Record<string, string>>>;
+    };
+    const replay = pack.panels["admin_panel.admin_replay"]?.replayAdmin ?? {};
+    const comms = pack.panels["admin_panel.admin_integrations"]?.integrationsComms ?? {};
+
+    for (const key of REPLAY_PRIVACY_KEYS) {
+      expect(replay[key], `fr-CA replay ${key}`).toBeTruthy();
+    }
+    for (const key of COMMS_TEST_KEYS) {
+      expect(comms[key], `fr-CA comms ${key}`).toBeTruthy();
+    }
+  });
+});

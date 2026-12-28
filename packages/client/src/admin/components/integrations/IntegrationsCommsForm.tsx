@@ -1,6 +1,11 @@
-import { useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
+import type { AdminComponentProps } from "@noname/catalog";
 import type { CommsProviderName } from "@noname/contracts";
-import { COMMS_EMAIL_PROVIDERS, COMMS_SMS_PROVIDERS } from "@noname/contracts";
+import {
+  COMMS_EMAIL_PROVIDERS,
+  COMMS_SMS_PROVIDERS,
+  commsTestEmailInputSchema,
+} from "@noname/contracts";
 import { useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -14,6 +19,7 @@ import {
 } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import type { CommsTestEmailResult } from "../../../auth/integrations-settings";
 import type { IntegrationsCommsLoaded } from "../../../core/actions/integrations";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
@@ -21,25 +27,13 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 
-type IntegrationsCommsLabels = {
-  title: string;
-  description: string | null;
-  loadingLabel: string;
-  forbiddenLabel: string;
-  providerLabel: string;
-  providerLabels: Record<string, string>;
-  apiKeyLabel: string;
-  apiKeyPlaceholderNew: string;
-  apiKeyPlaceholderExisting: string;
-  configuredBadgeLabel: string;
-  fromEmailLabel: string;
-  fromNameLabel: string;
-  mailgunDomainLabel: string;
-  mailgunDomainPlaceholder: string;
-  saveLabel: string;
-  savingLabel: string;
-  successMessage: string;
-};
+type IntegrationsCommsLabels = AdminComponentProps<"IntegrationsCommsForm">;
+
+function fillTemplate(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
 
 function IntegrationsCommsFields({
   loaded,
@@ -52,115 +46,203 @@ function IntegrationsCommsFields({
 }) {
   const catalog = useCatalogSubmit();
   const { submit, pending, error, success, clearSuccess } = catalog;
+  const { execute } = useActions();
 
   const [emailProvider, setEmailProvider] = useState<CommsProviderName>(loaded.emailProvider);
   const [apiKey, setApiKey] = useState("");
   const [fromEmail, setFromEmail] = useState(loaded.fromEmail ?? "");
   const [fromName, setFromName] = useState(loaded.fromName ?? "");
   const [mailgunDomain, setMailgunDomain] = useState(loaded.mailgunDomain ?? "");
+  const [testRecipient, setTestRecipient] = useState("");
+  const [testRecipientError, setTestRecipientError] = useState<string | null>(null);
+  const testSending =
+    (useStateValue(ADMIN_STATE.integrations.comms.testSending) as boolean | undefined) ?? false;
+  const testResult = useStateValue(ADMIN_STATE.integrations.comms.testResult) as
+    CommsTestEmailResult | null | undefined;
+
+  function sendTestEmail() {
+    const parsed = commsTestEmailInputSchema.safeParse({ recipient: testRecipient.trim() });
+    if (!parsed.success) {
+      setTestRecipientError(
+        testRecipient.trim()
+          ? labels.testEmailRecipientInvalidLabel
+          : labels.testEmailRecipientRequiredLabel,
+      );
+      return;
+    }
+    setTestRecipientError(null);
+    void execute({
+      action: "sendCommsTestEmail",
+      params: { recipient: parsed.data.recipient },
+    });
+  }
 
   return (
-    <form
-      className="space-y-6"
-      onSubmit={(e) => {
-        e.preventDefault();
-        clearSuccess();
-        void submit({
-          action: "saveIntegrationsComms",
-          params: {
-            emailProvider,
-            apiKey: apiKey.trim() || undefined,
-            fromEmail: fromEmail.trim() || undefined,
-            fromName: fromName.trim() || undefined,
-            mailgunDomain: mailgunDomain.trim() || undefined,
-          },
-        });
-      }}
-    >
-      {mergeCatalogError(error, loadError) ? (
-        <Alert variant="destructive">
-          <AlertDescription>{mergeCatalogError(error, loadError)}</AlertDescription>
-        </Alert>
-      ) : null}
-      {success ? (
-        <Alert>
-          <AlertDescription>{labels.successMessage}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      <div className="space-y-2">
-        <Label htmlFor="comms-provider">{labels.providerLabel}</Label>
-        <select
-          id="comms-provider"
-          className="flex h-9 w-full max-w-xs rounded-md border border-input bg-transparent px-3 py-1 text-sm"
-          value={emailProvider}
-          onChange={(e) => setEmailProvider(e.target.value as CommsProviderName)}
-        >
-          {COMMS_EMAIL_PROVIDERS.map((provider) => (
-            <option key={provider} value={provider}>
-              {labels.providerLabels[provider] ?? provider}
-            </option>
-          ))}
-          {COMMS_SMS_PROVIDERS.map((provider) => (
-            <option key={provider} value={provider}>
-              {labels.providerLabels[provider] ?? provider}
-            </option>
-          ))}
-        </select>
-        {loaded.hasOrgKey ? (
-          <p className="text-xs text-muted-foreground">{labels.configuredBadgeLabel}</p>
+    <>
+      <form
+        className="space-y-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          clearSuccess();
+          void submit({
+            action: "saveIntegrationsComms",
+            params: {
+              emailProvider,
+              apiKey: apiKey.trim() || undefined,
+              fromEmail: fromEmail.trim() || undefined,
+              fromName: fromName.trim() || undefined,
+              mailgunDomain: mailgunDomain.trim() || undefined,
+            },
+          });
+        }}
+      >
+        {mergeCatalogError(error, loadError) ? (
+          <Alert variant="destructive">
+            <AlertDescription>{mergeCatalogError(error, loadError)}</AlertDescription>
+          </Alert>
         ) : null}
-      </div>
+        {success ? (
+          <Alert>
+            <AlertDescription>{labels.successMessage}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <div className="space-y-2">
-        <Label htmlFor="comms-api-key">{labels.apiKeyLabel}</Label>
-        <Input
-          id="comms-api-key"
-          type="password"
-          autoComplete="off"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder={
-            loaded.hasOrgKey ? labels.apiKeyPlaceholderExisting : labels.apiKeyPlaceholderNew
-          }
-        />
-      </div>
-
-      {emailProvider === "mailgun" ? (
         <div className="space-y-2">
-          <Label htmlFor="comms-mailgun-domain">{labels.mailgunDomainLabel}</Label>
+          <Label htmlFor="comms-provider">{labels.providerLabel}</Label>
+          <select
+            id="comms-provider"
+            className="flex h-9 w-full max-w-xs rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+            value={emailProvider}
+            onChange={(e) => setEmailProvider(e.target.value as CommsProviderName)}
+          >
+            {COMMS_EMAIL_PROVIDERS.map((provider) => (
+              <option key={provider} value={provider}>
+                {labels.providerLabels[provider] ?? provider}
+              </option>
+            ))}
+            {COMMS_SMS_PROVIDERS.map((provider) => (
+              <option key={provider} value={provider}>
+                {labels.providerLabels[provider] ?? provider}
+              </option>
+            ))}
+          </select>
+          {loaded.hasOrgKey ? (
+            <p className="text-xs text-muted-foreground">{labels.configuredBadgeLabel}</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="comms-api-key">{labels.apiKeyLabel}</Label>
           <Input
-            id="comms-mailgun-domain"
-            value={mailgunDomain}
-            onChange={(e) => setMailgunDomain(e.target.value)}
-            placeholder={labels.mailgunDomainPlaceholder}
+            id="comms-api-key"
+            type="password"
+            autoComplete="off"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={
+              loaded.hasOrgKey ? labels.apiKeyPlaceholderExisting : labels.apiKeyPlaceholderNew
+            }
           />
         </div>
-      ) : null}
 
-      <div className="space-y-2">
-        <Label htmlFor="comms-from-email">{labels.fromEmailLabel}</Label>
-        <Input
-          id="comms-from-email"
-          type="email"
-          value={fromEmail}
-          onChange={(e) => setFromEmail(e.target.value)}
-        />
-      </div>
+        {emailProvider === "mailgun" ? (
+          <div className="space-y-2">
+            <Label htmlFor="comms-mailgun-domain">{labels.mailgunDomainLabel}</Label>
+            <Input
+              id="comms-mailgun-domain"
+              value={mailgunDomain}
+              onChange={(e) => setMailgunDomain(e.target.value)}
+              placeholder={labels.mailgunDomainPlaceholder}
+            />
+          </div>
+        ) : null}
 
-      <div className="space-y-2">
-        <Label htmlFor="comms-from-name">{labels.fromNameLabel}</Label>
-        <Input
-          id="comms-from-name"
-          value={fromName}
-          onChange={(e) => setFromName(e.target.value)}
-        />
-      </div>
+        <div className="space-y-2">
+          <Label htmlFor="comms-from-email">{labels.fromEmailLabel}</Label>
+          <Input
+            id="comms-from-email"
+            type="email"
+            value={fromEmail}
+            onChange={(e) => setFromEmail(e.target.value)}
+          />
+        </div>
 
-      <Button type="submit" disabled={pending}>
-        {pending ? labels.savingLabel : labels.saveLabel}
-      </Button>
-    </form>
+        <div className="space-y-2">
+          <Label htmlFor="comms-from-name">{labels.fromNameLabel}</Label>
+          <Input
+            id="comms-from-name"
+            value={fromName}
+            onChange={(e) => setFromName(e.target.value)}
+          />
+        </div>
+
+        <Button type="submit" disabled={pending}>
+          {pending ? labels.savingLabel : labels.saveLabel}
+        </Button>
+      </form>
+
+      <section className="mt-6 space-y-3 border-t pt-5">
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium">{labels.testEmailTitle}</h3>
+          <p className="text-xs text-muted-foreground">{labels.testEmailHint}</p>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {loaded.lastVerifiedAt
+            ? fillTemplate(labels.lastVerifiedTemplate, {
+                when: new Date(loaded.lastVerifiedAt).toLocaleString(),
+                result:
+                  loaded.lastVerifiedResult === "queued"
+                    ? labels.lastVerifiedResultQueuedLabel
+                    : labels.lastVerifiedResultSentLabel,
+              })
+            : labels.notVerifiedMessage}
+        </p>
+        {testResult ? (
+          <Alert variant={testResult.status === "failed" ? "destructive" : "default"}>
+            <AlertDescription>
+              {testResult.status === "sent"
+                ? labels.testEmailSentMessage
+                : testResult.status === "queued"
+                  ? labels.testEmailQueuedMessage
+                  : fillTemplate(labels.testEmailFailedTemplate, {
+                      error: testResult.error ?? labels.testEmailFailedFallbackMessage,
+                    })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <form
+          className="flex flex-wrap items-end gap-2"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendTestEmail();
+          }}
+        >
+          <div className="min-w-[16rem] flex-1 space-y-1">
+            <Label htmlFor="comms-test-recipient">{labels.testEmailRecipientLabel}</Label>
+            <Input
+              id="comms-test-recipient"
+              type="email"
+              autoComplete="off"
+              value={testRecipient}
+              placeholder={labels.testEmailRecipientPlaceholder}
+              onChange={(e) => {
+                setTestRecipient(e.target.value);
+                if (testRecipientError) setTestRecipientError(null);
+              }}
+            />
+            {testRecipientError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {testRecipientError}
+              </p>
+            ) : null}
+          </div>
+          <Button type="submit" variant="outline" disabled={testSending}>
+            {testSending ? labels.testEmailSendingLabel : labels.testEmailSendLabel}
+          </Button>
+        </form>
+      </section>
+    </>
   );
 }
 

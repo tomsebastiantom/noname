@@ -12,6 +12,7 @@ import {
   agentPageAddressSchema,
   BULK_SUBMISSION_MAX,
   commsProviderSchema,
+  commsTestEmailInputSchema,
   FORM_PASSWORD_MAX_LENGTH,
   FORM_PASSWORD_MIN_LENGTH,
   formDefinitionSchema,
@@ -681,6 +682,10 @@ export const adminActionSchemas = {
       .optional(),
     description: "List playable session replay recordings for this org (admin only)",
   },
+  loadReplayPrivacy: {
+    description:
+      "Read the deployment's effective replay sampling and masking policy from the browser SDK configuration",
+  },
   nextReplayPage: {
     description: "Load the next keyset page of replay sessions",
   },
@@ -1109,6 +1114,11 @@ export const adminActionSchemas = {
       mailgunDomain: z.string().trim().min(1).optional(),
     }),
     description: "Save email provider and optional BYOK API key to Vault",
+  },
+  sendCommsTestEmail: {
+    params: commsTestEmailInputSchema,
+    description:
+      "Send a diagnostic email to an explicit recipient through the saved provider and record verification only when it is accepted",
   },
   loadIntegrationsOAuth: {
     description: "Load OAuth connection status (connectionId pointers only)",

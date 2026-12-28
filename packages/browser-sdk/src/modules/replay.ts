@@ -1,5 +1,11 @@
 import { gzipSync } from "fflate";
 import { onUnload } from "../core/lifecycle";
+import {
+  REPLAY_ALWAYS_MASKED_INPUTS,
+  REPLAY_BLOCK_CLASS,
+  REPLAY_IGNORE_CLASS,
+  REPLAY_MASK_TEXT_CLASS,
+} from "../core/replay-policy";
 import { gzipReplayPayload } from "../core/replay-compress";
 import type { ReplayModule } from "../types";
 
@@ -363,10 +369,10 @@ export async function createReplayModule(
         },
 
         maskAllInputs,
-        maskInputOptions: maskAllInputs ? { password: true } : undefined,
-        blockClass: "noname-block",
-        ignoreClass: "noname-ignore",
-        maskTextClass: "noname-mask",
+        maskInputOptions: { ...REPLAY_ALWAYS_MASKED_INPUTS },
+        blockClass: REPLAY_BLOCK_CLASS,
+        ignoreClass: REPLAY_IGNORE_CLASS,
+        maskTextClass: REPLAY_MASK_TEXT_CLASS,
       });
     } catch (cause) {
       recording = false;

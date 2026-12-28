@@ -222,6 +222,45 @@
         "webhooksTabDescription": "Abonnements HTTPS sortants et journal des livraisons.",
         "oauthTabLabel": "OAuth externe",
         "oauthTabDescription": "Connexions tierces via Nango (si activé sur le serveur)."
+      },
+      "integrationsComms": {
+        "testEmailTitle": "Envoyer un courriel de test",
+        "testEmailHint": "Envoie un message de diagnostic unique avec le fournisseur et la clé API enregistrés. Aucun contact ni enregistrement de consentement n'est créé.",
+        "testEmailRecipientLabel": "Destinataire du test",
+        "testEmailRecipientPlaceholder": "vous@exemple.com",
+        "testEmailRecipientRequiredLabel": "Saisissez une adresse courriel pour envoyer le test.",
+        "testEmailRecipientInvalidLabel": "Saisissez une adresse courriel valide.",
+        "testEmailSendLabel": "Envoyer le courriel de test",
+        "testEmailSendingLabel": "Envoi du courriel de test…",
+        "testEmailSentMessage": "Courriel de test envoyé — le fournisseur l'a accepté.",
+        "testEmailQueuedMessage": "Courriel de test mis en file pour livraison.",
+        "testEmailFailedTemplate": "Échec du courriel de test : {error}",
+        "testEmailFailedFallbackMessage": "Le fournisseur a refusé le courriel de test.",
+        "notVerifiedMessage": "Non vérifié pour le moment — envoyez un courriel de test pour vérifier le fournisseur enregistré.",
+        "lastVerifiedTemplate": "Dernière vérification : {when} · {result}",
+        "lastVerifiedResultSentLabel": "Envoyé",
+        "lastVerifiedResultQueuedLabel": "En file"
+      }
+    },
+    "admin_panel.admin_replay": {
+      "replayAdmin": {
+        "privacyTitle": "Enregistrement et confidentialité",
+        "privacyDescription": "Ce que la relecture enregistre, ce qui est masqué et où cela se configure dans ce déploiement.",
+        "privacyLoadingLabel": "Chargement de la politique d'enregistrement…",
+        "privacyStatusOnLabel": "Enregistrement activé",
+        "privacyStatusOffLabel": "Enregistrement désactivé",
+        "privacySampleTemplate": "{percent} % des sessions de navigateur admissibles sont échantillonnées pour la relecture.",
+        "privacyNoRecordingMessage": "Ce déploiement échantillonne 0 % des sessions de navigateur, donc aucune nouvelle session n'est capturée. Le SDK du navigateur n'enregistre la relecture que sur les hôtes de développement locaux.",
+        "privacyMaskingTitle": "Masquage",
+        "privacyMaskAllInputsOnLabel": "Toutes les valeurs des champs de formulaire sont masquées par défaut.",
+        "privacyMaskAllInputsOffLabel": "Le masquage de tous les champs de formulaire est désactivé dans ce déploiement ; seuls les champs de mot de passe sont masqués.",
+        "privacyPasswordAlwaysLabel": "Les champs de mot de passe sont toujours masqués.",
+        "privacyTextMaskingTemplate": "Le texte de la page est capturé sauf si un élément est marqué : {maskTextClass} masque son texte, {blockClass} le bloque et {ignoreClass} l'ignore.",
+        "privacyCaptureTitle": "Ce qui est capturé",
+        "privacyCaptureDescription": "La structure de la page (instantanés du DOM) et les événements d'interaction — clics, saisies, défilement, mouvement de la souris et navigation — enregistrés avec rrweb. Les valeurs des champs sont masquées comme indiqué ci-dessus ; le texte de la page est enregistré sauf si un élément est marqué pour le masquage.",
+        "privacyConsentTitle": "Consentement et configuration",
+        "privacyConsentDescription": "L'enregistrement est configuré par déploiement dans le SDK du navigateur ; cette administration n'offre aucun réglage d'enregistrement ni de consentement par locataire. Les visiteurs ne sont pas enregistrés lorsque leur navigateur envoie Do Not Track ou Global Privacy Control, et les navigateurs automatisés sont ignorés.",
+        "privacyRetentionLinkLabel": "Voir la politique de conservation"
       }
     },
     "admin_panel.admin_home": {

@@ -13,8 +13,8 @@ import {
   sessionUserId,
 } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
-import { isLocalDevHost } from "../lib/dev-host";
 import { buildPageUrl } from "../lib/pagination";
+import { deploymentReplayOptions } from "./browser-replay-policy";
 
 let sdk: BrowserSDK | null = null;
 let flagsSnapshot: Record<string, unknown> = {};
@@ -110,7 +110,7 @@ export function initBrowserObservability(): Promise<void> {
         // analytics transport itself used to feed another event back into it. Keep web vitals/navigation timing;
         // resource timing stays available to SDK consumers that opt in.
         performance: { captureResourceTiming: false },
-        replay: { sampleRate: isLocalDevHost() ? 1 : 0 },
+        replay: deploymentReplayOptions(),
         trace: { propagateFetch: true },
       });
       if (!sdk.enabled) return;

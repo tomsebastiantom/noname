@@ -709,6 +709,23 @@ export const integrationsCommsLabels = {
   saveLabel: "Save comms settings",
   savingLabel: "Saving…",
   successMessage: "Comms settings saved.",
+  testEmailTitle: "Send a test email",
+  testEmailHint:
+    "Sends a one-off diagnostic through the saved provider and API key. It does not create a contact or consent record.",
+  testEmailRecipientLabel: "Test recipient",
+  testEmailRecipientPlaceholder: "you@example.com",
+  testEmailRecipientRequiredLabel: "Enter an email address to send the test to.",
+  testEmailRecipientInvalidLabel: "Enter a valid email address.",
+  testEmailSendLabel: "Send test email",
+  testEmailSendingLabel: "Sending test email…",
+  testEmailSentMessage: "Test email sent — the provider accepted it.",
+  testEmailQueuedMessage: "Test email queued for delivery.",
+  testEmailFailedTemplate: "Test email failed: {error}",
+  testEmailFailedFallbackMessage: "The provider rejected the test email.",
+  notVerifiedMessage: "Not verified yet — send a test email to verify the saved provider.",
+  lastVerifiedTemplate: "Last verified {when} · {result}",
+  lastVerifiedResultSentLabel: "Sent",
+  lastVerifiedResultQueuedLabel: "Queued",
 };
 
 /** Copy for the tenant `AI & LLM` console (`LlmSettingsAdmin`, LLM RFC §6.4/§8/§10). */
@@ -1519,6 +1536,29 @@ export const sessionReplayAdminLabels = {
     "Removed {rows} rows / {blobs} blobs / {bytes} · expired {expired} sessions · evicted {evicted} over the cap.",
   retentionAppliedFailedBlobsTemplate:
     "{count} blob(s) could not be deleted, so their rows were kept for the next run.",
+  privacyTitle: "Recording & privacy",
+  privacyDescription:
+    "What replay records, what is masked, and where it is controlled in this deployment.",
+  privacyLoadingLabel: "Loading recording policy…",
+  privacyStatusOnLabel: "Recording on",
+  privacyStatusOffLabel: "Recording off",
+  privacySampleTemplate: "{percent}% of eligible browser sessions are sampled for replay.",
+  privacyNoRecordingMessage:
+    "This deployment samples 0% of browser sessions, so no new recordings are captured. The browser SDK records replay only on local development hosts.",
+  privacyMaskingTitle: "Masking",
+  privacyMaskAllInputsOnLabel: "All form input values are masked by default.",
+  privacyMaskAllInputsOffLabel:
+    "Masking all form inputs is off in this deployment; only password inputs are masked.",
+  privacyPasswordAlwaysLabel: "Password inputs are always masked.",
+  privacyTextMaskingTemplate:
+    "Page text is captured unless an element is marked: {maskTextClass} masks its text, {blockClass} blocks it and {ignoreClass} ignores it.",
+  privacyCaptureTitle: "What is captured",
+  privacyCaptureDescription:
+    "Page structure (DOM snapshots) and interaction events — clicks, input, scrolling, mouse movement and navigation — recorded with rrweb. Input values are masked as described above; page text is recorded unless an element is marked for masking.",
+  privacyConsentTitle: "Consent & configuration",
+  privacyConsentDescription:
+    "Recording is configured per deployment by the browser SDK; this admin has no per-tenant recording or consent setting. Visitors are not recorded when their browser sends Do Not Track or Global Privacy Control, and automated browsers are skipped.",
+  privacyRetentionLinkLabel: "View retention policy",
   forbiddenLabel: "Session replay requires the replay viewer or store admin role.",
   noChunksLabel: "No stored chunks for this session.",
 };
