@@ -146,6 +146,15 @@
 > V-AI verification in parallel, then L145/L146; the only disjoint second code slot is L156 Orders.
 > Stack is running at `d44dea80` gen 7; leases held by `lead`; no active worktrees reserved.
 >
+> **Progress 2026-12-28 16:05:** RFC Phase 1 closure evidence is on main (`b70f24de`); the remaining
+> row plan is in `.dsh/scratch/2026-12-26-admin-ux-rollout/remaining-lanes.md` (122 rows: 3 P1 +
+> 119 P2/P3; candidate lanes L134 + L145–L168, V-AI/V-URL verify-only, three owner decisions).
+> **L134 is building** on worktree L61 (`lane/L134-agents-review-entry`, base `b70f24de`) for
+> UX-GEN-18/UX-AGENT-01/UX-AGENT-02 (+ AGENT-06 if provenance is available); no other code lane runs
+> beside it. After L134 the recommended sequence is L145, L146, with L156 (Orders) the only disjoint
+> second code slot. RFC Phase 2 (navigation editor) and Phase 3 (tenant/site menus) are explicitly
+> deferred follow-ups, not part of this run unless the owner directs.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
