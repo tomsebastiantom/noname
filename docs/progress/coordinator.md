@@ -21,6 +21,19 @@
 > Next: L132 authoring in flight on `lane/L132-admin-ux-authoring`; then L133/L135 concurrently,
 > then L134; remaining P2/P3 groups after P1.
 >
+> **Progress 2026-12-28 07:35:** L132 merged `9038f216` (tag `l132-merged`; code `6a6b48d3`) after
+> Standards + Spec/UX review and delta recheck (all findings closed except accepted P3s). Reseeded
+> admin registry (3 panels updated) and language packs (fr-CA updated); seeded on main current
+> `92385470`. `bun run build` exit 0. `bun run verify` on `92385470` failed only 3 scanner tests by
+> 15 s timeout during load; those 3 files passed 16/16 in isolation; clean full re-run still owed
+> on the final head. Playwright walk (DSH tab was concurrently driven by another session) at
+> [WALK-ADMIN-UX-WAVE1.md](../2026-12-28/WALK-ADMIN-UX-WAVE1.md): Forms preview/test submit passes
+> with zero saved responses; layout used-by/visual-editor/read-only Advanced/picker and route
+> shared picker pass. Default Node upgraded 18.16.0 → 26.15.1 via Scoop; remote infra had a
+> temporary network outage earlier (1-2 s RTT, all services DOWN) which recovered.
+> **In flight:** L133 flags (UX-FLAG-01/03) and L135 trust (UX-REPLAY-02, UX-INT-03, UX-ACCESS-02
+> verify recipe) concurrently; L134 agents/shell after them.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

@@ -441,3 +441,20 @@ Rows for [WALK-ADMIN-UX-WAVE0](../2026-12-27/WALK-ADMIN-UX-WAVE0.md); evidence i
 | **L131 — UX-ORDER-01** | **BUILT (walk owed)** — one consequence dialog for cancel/fulfill/refund with amount/items/currency, final state, required cancel reason, zero/invalid refund guard, draft reset and accessible modal; Orders page empty in fresh demo, so the dialog could not be opened live. Lane tests + standards/spec delta review cover it | docs/progress/L131.md; orders-admin.test.tsx |
 | **L136 — Bun build** | **PASS** — `bun run build` exit 0 after keeping CLI dependencies external (fixes bundled playwright-core/chromium-bidi resolution) | build output; packages/cli/package.json |
 | **Residuals** | UX-ORDER-01 live dialog owed until an order exists; full/admin notifications route and notification action URL remain out of scope; fresh reset+seed is a release precondition for old admin_account/admin_integrations panels; Wrangler required `XDG_CONFIG_HOME` in this environment; 600 px DSH walk did not capture browser console | walk doc |
+
+### Results — admin UX wave 1: authoring (L132, 2026-12-28)
+
+Rows for [WALK-ADMIN-UX-WAVE1](../2026-12-28/WALK-ADMIN-UX-WAVE1.md); evidence in
+[walk-evidence](../2026-12-28/walk-evidence/). L132 merged `9038f216` (tag `l132-merged`);
+walked on main `92385470`. Bun build exit 0; full `bun run verify` on `92385470` failed 3 scanner
+tests by 15 s timeout under load, and those 3 files passed 16/16 in isolation with a 60 s ceiling
+(clean full verify re-run owed on final head). Playwright isolated context because the shared DSH
+tab was concurrently navigated by another session. Default Node upgraded 18.16.0 → 26.15.1
+(Scoop nodejs-lts) so Wrangler needs no nvm workaround.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **L132 — UX-FORM-01** | **PASS** — Preview draft shows Draft preview / Test — nothing saved with unsaved-draft notice; Test submit reaches the success ending with zero form_submissions (DB 0 before/after) and no submit/4xx network call | l132-forms-preview.png, l132-forms-preview-result.png; FormsAdmin.preview.test.tsx |
+| **L132 — UX-LAYOUT-01** | **PASS (live, route-bound layout)** — home detail shows Used by routes and Open visual editor; button opens `/?edit=true` and the editor loads with template home; Advanced is collapsed/read-only until Edit raw JSON opt-in. No-route and variant states not present in fresh demo; covered by tests and accepted follow-ups | l132-layout-detail.png, l132-layout-advanced.png, l132-layout-visual-editor.png |
+| **L132 — UX-LAYOUT-02** | **PASS** — shared searchable/paginated picker with None, human `Blue Sneakers · product` labels and en-US scope; route detail uses the same shared picker (No content entry, Clear content). Raw ids remain in list summaries outside the picker | l132-layout-content-picker.png, l132-routes-picker.png; ContentEntryPicker.test.tsx |
+| **Residuals** | Full verify clean re-run owed; no-route layout/variant and missing-locale states only test-covered; pre-existing direct data calls in LayoutEntryAdmin/PageEntryAdmin; PageEntryAdmin “unavailable” flash before resolve; preview file fields labelled not-validated; shared DSH browser contention; remote network/Postgres temporary outage earlier in the day | walk doc |
