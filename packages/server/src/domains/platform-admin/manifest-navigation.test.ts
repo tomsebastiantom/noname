@@ -5,6 +5,7 @@ import {
   type MenuNode,
 } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
+import { registerVerticalPermissions } from "../../composition/vertical-permissions";
 import { createCursorCodec } from "../../kernel/http/pagination";
 import { createAdminLanguageService } from "./admin-language";
 import { createMemoryAdminLanguageStore } from "./admin-language-memory";
@@ -17,6 +18,7 @@ const TENANT = "tenant-org";
 const ACTOR: WriteAudit = { actorType: "human", actorId: "operator-1" };
 const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "n".repeat(32) }] });
 const GHOST_ROUTE = "99999999-9999-4999-8999-999999999999";
+registerVerticalPermissions();
 const SITE_DOMAIN_PROPS = {
   title: "Site domain",
   description: "Base site domain description",
@@ -159,6 +161,7 @@ async function seedManifestFixtures(service: PlatformAdminService) {
     path: "/admin/orders",
     panelRef: basic.id,
     title: "Orders",
+    requiredPermissions: ["commerce:orders_view"],
     requiredExtension: "commerce",
   });
   const gatedRoute = await publishRoute(service, {
@@ -281,7 +284,11 @@ describe("manifest.navigation from the platform-org navigation entries", () => {
     const tenant = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: TENANT,
-      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.TENANT_MANAGE],
+      permissions: [
+        PERMISSIONS.CONTENT_DRAFT_WRITE,
+        PERMISSIONS.TENANT_MANAGE,
+        "commerce:orders_view",
+      ],
     });
     expect(tenant.orgType).toBe("tenant");
     // The server read the platform org's entries for a tenant caller (never tenant content HTTP).
@@ -324,7 +331,7 @@ describe("manifest.navigation from the platform-org navigation entries", () => {
     const noContent = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: TENANT,
-      permissions: [PERMISSIONS.TENANT_MANAGE],
+      permissions: [PERMISSIONS.TENANT_MANAGE, "commerce:orders_view"],
     });
     const noContentSidebar = noContent.navigation?.menus.find(
       (menu) => menu.id === "admin.sidebar",
@@ -333,6 +340,23 @@ describe("manifest.navigation from the platform-org navigation entries", () => {
     expect(
       noContentSidebar?.nodes[0]?.kind === "group" ? ids(noContentSidebar.nodes[0].children) : [],
     ).toEqual(["home", "orders"]);
+
+    // Route permission: with the extension installed but `commerce:orders_view` absent, the
+    // Orders route is filtered before projection and its link disappears from the sidebar.
+    const noOrdersPermission = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.TENANT_MANAGE],
+    });
+    expect(noOrdersPermission.routes.some((route) => route.id === fixture.routes.orders.id)).toBe(
+      false,
+    );
+    const noOrdersSidebar = noOrdersPermission.navigation?.menus.find(
+      (menu) => menu.id === "admin.sidebar",
+    );
+    expect(
+      noOrdersSidebar?.nodes[0]?.kind === "group" ? ids(noOrdersSidebar.nodes[0].children) : [],
+    ).toEqual(["home", "content"]);
 
     // Extension filtering: orders link disappears when commerce is not installed.
     setEnabledExtensions([]);
@@ -356,7 +380,7 @@ describe("manifest.navigation from the platform-org navigation entries", () => {
     const noTenantManage = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: TENANT,
-      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
+      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE, "commerce:orders_view"],
     });
     expect(noTenantManage.routes.map((route) => route.title).sort()).toEqual([
       "Content",
@@ -441,7 +465,11 @@ describe("manifest.navigation from the platform-org navigation entries", () => {
     const tenant = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: TENANT,
-      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.TENANT_MANAGE],
+      permissions: [
+        PERMISSIONS.CONTENT_DRAFT_WRITE,
+        PERMISSIONS.TENANT_MANAGE,
+        "commerce:orders_view",
+      ],
       userId: "u-fr",
     });
     const sidebar = requireMenu(tenant.navigation, "admin.sidebar");
@@ -523,5 +551,20 @@ describe("manifest.navigation from the platform-org navigation entries", () => {
         permissions: [],
       }),
     ).rejects.toMatchObject({ code: "INVALID_NAVIGATION" });
+  });
+
+  it("emits present-but-empty navigation when the platform org has no published entries (L140 precondition)", async () => {
+    const { service, setMenus } = setup();
+    const fixture = await seedManifestFixtures(service);
+    setMenus([]);
+    const manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
+    });
+    // Representation: no safe distinction exists between "not seeded" and a caller whose menu
+    // legitimately pruned to empty, so the field is present with an empty menu list.
+    expect(manifest.navigation).toEqual({ menus: [] });
+    expect(manifest.routes.some((route) => route.id === fixture.routes.home.id)).toBe(true);
   });
 });

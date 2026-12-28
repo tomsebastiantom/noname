@@ -16,6 +16,8 @@ import {
   RESERVED_CONTENT_TYPE_NAMES,
 } from "../../../../server/src/domains/documents/validation/document-type-rules";
 import { isRegisteredAdminPanelCapability } from "../../../../server/src/domains/platform-admin/panel-capabilities";
+import { projectAdminNavigation } from "../../../../server/src/domains/platform-admin/navigation";
+import type { PlatformAdminNavigationReader } from "../../../../server/src/domains/platform-admin/ports";
 import { createPlatformAdminService } from "../../../../server/src/domains/platform-admin/service";
 import { createMemoryPlatformAdminStore } from "../../../../server/src/domains/platform-admin/test-store";
 import { createCursorCodec } from "../../../../server/src/kernel/http/pagination";
@@ -29,6 +31,7 @@ import {
   seedAdminNavigationMenus,
 } from "./navigation-menu-seed";
 import {
+  materializeAdminNavigationMenus,
   navigationMenuSeedDefinitions,
   type NavigationMenuSeedDefinition,
 } from "./navigation-menu-seed-data";
@@ -153,14 +156,21 @@ function createMemoryContent() {
     },
     listDocuments: async (
       orgId: string,
-      filters: { type?: string; limit?: number; offset?: number; status?: string } = {},
+      filters: {
+        type?: string;
+        limit?: number;
+        offset?: number;
+        status?: string;
+        environment?: "live" | "preview";
+      } = {},
     ) =>
       [...rows.values()]
         .filter(
           (row) =>
             row.orgId === orgId &&
             (!filters.type || row.type === filters.type) &&
-            (!filters.status || row.status === filters.status),
+            (!filters.status || row.status === filters.status) &&
+            (!filters.environment || row.environment === filters.environment),
         )
         .slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 200))
         .map(clone),
@@ -229,6 +239,25 @@ function createMemoryContent() {
     findDocumentsWithDataMentioning: async () => [],
   };
 
+  // Same published-shared authority as the Postgres reader: live, published rows only, joined to
+  // their `document_publications` shared slice (never the mutable draft in `documents.data`).
+  const navigationReader: PlatformAdminNavigationReader = {
+    async listPublishedNavigationMenus(orgId) {
+      return [...rows.values()]
+        .filter(
+          (row) =>
+            row.orgId === orgId &&
+            row.type === ADMIN_NAVIGATION_CONTENT_TYPE &&
+            row.status === "published" &&
+            row.environment === "live",
+        )
+        .map((row) => {
+          const shared = (publications.get(row.id) ?? []).find((slice) => slice.scope === "shared");
+          return { documentId: row.id, data: clone(shared?.data ?? {}) };
+        });
+    },
+  };
+
   return {
     storage,
     types,
@@ -236,6 +265,7 @@ function createMemoryContent() {
     publications,
     contentTypes: createContentTypesService(storage as never),
     content: createContentService(storage as never),
+    navigationReader,
   };
 }
 
@@ -243,7 +273,11 @@ function setup() {
   const memory = createMemoryContent();
   return {
     ...memory,
-    services: { contentTypes: memory.contentTypes, content: memory.content },
+    services: {
+      contentTypes: memory.contentTypes,
+      content: memory.content,
+      navigation: memory.navigationReader,
+    },
   };
 }
 
@@ -510,7 +544,7 @@ describe("platform navigation_menu seed", () => {
   });
 
   it("projects the seeded navigation through the admin registry manifest with deterministic route ids", async () => {
-    const { services, content } = setup();
+    const { services, navigationReader } = setup();
     await seedAdminNavigationMenus(services, ORG);
     const platformMemory = createMemoryPlatformAdminStore();
     const platformService = createPlatformAdminService({
@@ -519,12 +553,7 @@ describe("platform navigation_menu seed", () => {
       isKnownPanelKey: (key) =>
         key === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY || isRegisteredAdminPanelCapability(key),
       extensionInstalls: { enabledNames: async () => ["commerce"] },
-      navigation: {
-        async listPublishedNavigationMenus(orgId) {
-          const entries = await content.findByType(orgId, ADMIN_NAVIGATION_CONTENT_TYPE);
-          return entries.map((entry) => ({ documentId: entry.id, data: entry.data }));
-        },
-      },
+      navigation: navigationReader,
     });
     await seedAdminRegistry(platformService, ORG);
 
@@ -574,5 +603,383 @@ describe("platform navigation_menu seed", () => {
     );
     expect(linkTargets.length).toBeGreaterThan(10);
     for (const target of linkTargets) expect(routeIds.has(target)).toBe(true);
+
+    // The Orders link needs both the installed extension AND its route permission; without
+    // `commerce:orders_view` the seeded router permission removes the route and its link.
+    const withoutOrdersPermission = await platformService.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: expandPermissions(["admin"]),
+      userId: null,
+    });
+    const limitedPrimary = withoutOrdersPermission.navigation?.menus
+      .find((menu) => menu.id === "admin.sidebar")
+      ?.nodes.find((node) => node.id === "primary");
+    expect(
+      limitedPrimary?.kind === "group" ? limitedPrimary.children.map((node) => node.id) : [],
+    ).not.toContain("orders");
+  });
+
+  it("finds an entry by its published shared menu when only the draft menu was mutated, and never creates a second document", async () => {
+    const { services, content, navigationReader, publications } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const initialLive = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = initialLive.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const canonical = clone(sidebar.data);
+    const initialShared = (publications.get(sidebar.id) ?? []).find(
+      (slice) => slice.scope === "shared",
+    )!;
+    // Mutate only the draft menu id; the published shared slice still carries admin.sidebar.
+    await content.updateById(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.id, {
+      ...canonical,
+      menu: "admin.moved",
+      nodes: [],
+    });
+    const publishedBefore = await navigationReader.listPublishedNavigationMenus(ORG);
+    expect(publishedBefore.filter((entry) => entry.data.menu === "admin.sidebar")).toHaveLength(1);
+    expect(publishedBefore.find((entry) => entry.documentId === sidebar.id)?.data).toEqual(
+      canonical,
+    );
+
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    const sidebarOutcome = summary.menus.find((menu) => menu.menu === "admin.sidebar");
+    expect(sidebarOutcome?.outcome).toBe("updated");
+    // No second document: the existing document was found via its published shared menu claim.
+    const afterLive = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    expect(afterLive).toHaveLength(2);
+    expect(afterLive.map((entry) => entry.id).sort()).toEqual(
+      initialLive.map((entry) => entry.id).sort(),
+    );
+    const restored = afterLive.find((entry) => entry.id === sidebar.id)!;
+    expect(restored.data).toEqual(canonical);
+    expect(restored.status).toBe("published");
+    expect(restored.publication?.shared.hasDraftChanges).toBe(false);
+    // Draft-only drift was republished: the shared slice now comes from the canonical revision.
+    const sharedAfter = (publications.get(sidebar.id) ?? []).find(
+      (slice) => slice.scope === "shared",
+    )!;
+    expect(sharedAfter.data).toEqual(canonical);
+    expect(sharedAfter.sourceVersion).toBe(restored.revision);
+    expect(sharedAfter.sourceVersion).toBeGreaterThan(initialShared.sourceVersion);
+    const publishedAfter = await navigationReader.listPublishedNavigationMenus(ORG);
+    expect(publishedAfter.filter((entry) => entry.data.menu === "admin.sidebar")).toHaveLength(1);
+    expect(publishedAfter.find((entry) => entry.documentId === sidebar.id)?.data).toEqual(
+      canonical,
+    );
+
+    // The manifest projection still succeeds from the repaired published shared entries.
+    const projected = projectAdminNavigation({
+      entries: publishedAfter,
+      routes: ADMIN_ROUTE_SEEDS.map((seed) => ({
+        id: adminSeedUuid(ORG, seed.seedKey),
+        title: seed.title,
+      })),
+    });
+    expect(projected.menus.find((menu) => menu.id === "admin.sidebar")).toBeDefined();
+  });
+
+  it("republishes canonical shared data when a stale published shared slice is reverted-only in the draft (publish+revert)", async () => {
+    const { services, content, navigationReader, publications } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const live = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = live.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const canonical = clone(sidebar.data);
+    const canonicalNodes = canonical.nodes as MenuNode[];
+    const mutatedNodes = clone(canonicalNodes);
+    const primary = mutatedNodes[0];
+    if (primary?.kind === "group") {
+      const first = primary.children[0];
+      if (first?.kind === "link") primary.children[0] = { ...first, label: "Mutated" };
+    }
+    const mutated = { title: "Mutated", menu: "admin.sidebar", nodes: mutatedNodes };
+    const updated = await content.updateById(
+      ORG,
+      ADMIN_NAVIGATION_CONTENT_TYPE,
+      sidebar.id,
+      mutated,
+    );
+    await content.publish(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.id, {
+      shared: true,
+      expectedRevision: updated.revision ?? 1,
+      audit: { actorType: "service", actorId: "test" },
+    });
+    const publishedMutated = (await navigationReader.listPublishedNavigationMenus(ORG)).find(
+      (entry) => entry.documentId === sidebar.id,
+    );
+    expect(publishedMutated?.data).toEqual(mutated);
+    // Revert the draft to canonical without publishing: the shared slice stays stale.
+    await content.updateById(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.id, canonical);
+    const beforeRerun = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const draftBefore = beforeRerun.find((entry) => entry.id === sidebar.id)!;
+    expect(draftBefore.data).toEqual(canonical);
+    expect(draftBefore.publication?.shared.hasDraftChanges).toBe(true);
+
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    expect(summary.menus.find((menu) => menu.menu === "admin.sidebar")?.outcome).toBe("updated");
+    const publishedAfter = await navigationReader.listPublishedNavigationMenus(ORG);
+    const publishedSidebar = publishedAfter.filter((entry) => entry.data.menu === "admin.sidebar");
+    expect(publishedSidebar).toHaveLength(1);
+    expect(publishedSidebar[0]?.data).toEqual(canonical);
+    const sharedAfter = (publications.get(sidebar.id) ?? []).find(
+      (slice) => slice.scope === "shared",
+    )!;
+    expect(sharedAfter.data).toEqual(canonical);
+    const liveAfter = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    expect(liveAfter).toHaveLength(2);
+    const rowAfter = liveAfter.find((entry) => entry.id === sidebar.id)!;
+    expect(rowAfter.data).toEqual(canonical);
+    expect(rowAfter.publication?.shared.hasDraftChanges).toBe(false);
+    expect(rowAfter.publication?.shared.published).toBe(true);
+  });
+
+  it("recovers after an interrupted update/publish by publishing canonical data on the next run", async () => {
+    const { services, content, navigationReader, publications } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const live = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = live.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const canonical = clone(sidebar.data);
+    const canonicalNodes = canonical.nodes as MenuNode[];
+    const mutatedNodes = clone(canonicalNodes);
+    const primary = mutatedNodes[0];
+    if (primary?.kind === "group") {
+      const first = primary.children[0];
+      if (first?.kind === "link") primary.children[0] = { ...first, label: "Mutated" };
+    }
+    const mutated = { title: "Mutated", menu: "admin.sidebar", nodes: mutatedNodes };
+    const updated = await content.updateById(
+      ORG,
+      ADMIN_NAVIGATION_CONTENT_TYPE,
+      sidebar.id,
+      mutated,
+    );
+    await content.publish(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.id, {
+      shared: true,
+      expectedRevision: updated.revision ?? 1,
+    });
+    expect(
+      (publications.get(sidebar.id) ?? []).find((slice) => slice.scope === "shared")?.data,
+    ).toEqual(mutated);
+    // The seed updates the draft to canonical, then the publish is interrupted.
+    let failNextPublish = true;
+    const interruptedPublish: typeof content.publish = async (...args) => {
+      if (failNextPublish) {
+        failNextPublish = false;
+        throw new Error("simulated interrupted publish");
+      }
+      return content.publish(...args);
+    };
+    const interruptedServices = {
+      ...services,
+      content: { ...content, publish: interruptedPublish },
+    };
+    await expect(seedAdminNavigationMenus(interruptedServices, ORG)).rejects.toThrow(
+      /simulated interrupted publish/,
+    );
+    const draftAfterInterruption = (
+      await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, { environment: "live" })
+    ).find((entry) => entry.id === sidebar.id)!;
+    expect(draftAfterInterruption.data).toEqual(canonical);
+    expect(
+      (await navigationReader.listPublishedNavigationMenus(ORG)).find(
+        (entry) => entry.documentId === sidebar.id,
+      )?.data,
+    ).toEqual(mutated);
+
+    const retry = await seedAdminNavigationMenus(services, ORG);
+    expect(retry.menus.find((menu) => menu.menu === "admin.sidebar")?.outcome).toBe("updated");
+    const sharedAfterRetry = (publications.get(sidebar.id) ?? []).find(
+      (slice) => slice.scope === "shared",
+    )!;
+    expect(sharedAfterRetry.data).toEqual(canonical);
+    expect(
+      (await navigationReader.listPublishedNavigationMenus(ORG)).find(
+        (entry) => entry.documentId === sidebar.id,
+      )?.data,
+    ).toEqual(canonical);
+  });
+
+  it("republishes the shared slice when a published navigation document has lost it", async () => {
+    const { services, content, navigationReader, publications } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const live = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = live.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const canonical = clone(sidebar.data);
+    // Remove the shared slice while the row remains published (the reader's left join yields {}).
+    publications.set(
+      sidebar.id,
+      (publications.get(sidebar.id) ?? []).filter((slice) => slice.scope !== "shared"),
+    );
+    const missing = await navigationReader.listPublishedNavigationMenus(ORG);
+    expect(missing.find((entry) => entry.documentId === sidebar.id)?.data).toEqual({});
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    expect(summary.menus.find((menu) => menu.menu === "admin.sidebar")?.outcome).toBe("updated");
+    const repaired = await navigationReader.listPublishedNavigationMenus(ORG);
+    expect(repaired.find((entry) => entry.documentId === sidebar.id)?.data).toEqual(canonical);
+    const sharedAfter = (publications.get(sidebar.id) ?? []).find(
+      (slice) => slice.scope === "shared",
+    );
+    expect(sharedAfter?.data).toEqual(canonical);
+  });
+
+  it("ignores preview and archived duplicate rows when matching and verifying the seed", async () => {
+    const { services, content, navigationReader, rows } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const live = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = live.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const previewRow: DocumentDTO = {
+      ...clone(sidebar),
+      id: "preview-duplicate",
+      key: "preview-duplicate",
+      environment: "preview",
+      status: "published",
+    };
+    rows.set(previewRow.id, previewRow);
+    const archivedRow: DocumentDTO = {
+      ...clone(sidebar),
+      id: "archived-duplicate",
+      key: "archived-duplicate",
+      environment: "live",
+      status: "archived",
+    };
+    rows.set(archivedRow.id, archivedRow);
+
+    const published = await navigationReader.listPublishedNavigationMenus(ORG);
+    expect(published).toHaveLength(2);
+    expect(published.map((entry) => entry.documentId)).not.toContain("preview-duplicate");
+    expect(published.map((entry) => entry.documentId)).not.toContain("archived-duplicate");
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    expect(summary.menus.map((menu) => menu.outcome)).toEqual(["unchanged", "unchanged"]);
+    const liveAfter = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    expect(liveAfter).toHaveLength(3); // preview row is not live; archived row remains ignored
+    expect(liveAfter.some((entry) => entry.id === previewRow.id)).toBe(false);
+    expect(liveAfter.filter((entry) => entry.status !== "archived")).toHaveLength(2);
+  });
+
+  it("the published reader exposes only published live shared slices, never draft, preview or unpublished rows", async () => {
+    const { services, content, navigationReader, rows } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const live = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = live.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const canonical = clone(sidebar.data);
+    // Draft-only title edit on the seeded entry.
+    await content.updateById(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.id, {
+      ...canonical,
+      title: "Draft title",
+    });
+    // Unpublished additional entry: live draft with no shared publication.
+    await content.create(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      title: "Unpublished menu",
+      menu: "admin.unpublished",
+      nodes: [],
+    });
+    // Published preview row: not `live`, so never in the published reader.
+    const previewRow: DocumentDTO = {
+      ...clone(sidebar),
+      id: "preview-only",
+      key: "preview-only",
+      environment: "preview",
+      status: "published",
+    };
+    rows.set(previewRow.id, previewRow);
+
+    const published = await navigationReader.listPublishedNavigationMenus(ORG);
+    expect(published).toHaveLength(2);
+    expect(published.map((entry) => entry.data.menu).sort()).toEqual([
+      "admin.profile",
+      "admin.sidebar",
+    ]);
+    expect(published.find((entry) => entry.documentId === sidebar.id)?.data).toEqual(canonical);
+    expect(published.map((entry) => entry.documentId)).not.toContain(previewRow.id);
+  });
+
+  it("rejects extension menu contributions that name an unknown menu or group", () => {
+    expect(() =>
+      navigationMenuSeedDefinitions([
+        {
+          panel: { adminRouteId: "orders" },
+          menu: {
+            menuId: "admin.missing",
+            groupId: "primary",
+            nodeId: "orders",
+            label: "Orders",
+            icon: "order",
+            order: 70,
+          },
+        },
+      ]),
+    ).toThrow(/unknown menu 'admin\.missing'/);
+    expect(() =>
+      navigationMenuSeedDefinitions([
+        {
+          panel: { adminRouteId: "orders" },
+          menu: {
+            menuId: "admin.sidebar",
+            groupId: "missing",
+            nodeId: "orders",
+            label: "Orders",
+            icon: "order",
+            order: 70,
+          },
+        },
+      ]),
+    ).toThrow(/unknown group 'missing'/);
+  });
+
+  it("converts every legacy sidebar/profile nav link exactly once (23 sidebar + 2 profile = 25)", () => {
+    const materialized = materializeAdminNavigationMenus(ORG);
+    const seedKeyByRouteId = new Map(
+      ADMIN_ROUTE_SEEDS.map((route) => [adminSeedUuid(ORG, route.seedKey), route.seedKey]),
+    );
+    const linksOf = (menuId: string): string[] => {
+      const menu = materialized.find((candidate) => candidate.menu === menuId);
+      if (!menu) throw new Error(`missing seeded menu ${menuId}`);
+      return allNodes(menu.nodes)
+        .filter((node) => node.kind === "link")
+        .map((node) => {
+          if (node.kind !== "link" || node.target.kind !== "adminRoute") {
+            throw new Error(`non-adminRoute link in ${menuId}`);
+          }
+          const seedKey = seedKeyByRouteId.get(node.target.routeId);
+          if (!seedKey) throw new Error(`unknown route target ${node.target.routeId}`);
+          return seedKey;
+        });
+    };
+    const sidebarLinks = linksOf("admin.sidebar");
+    const profileLinks = linksOf("admin.profile");
+    const legacySidebar = ADMIN_ROUTE_SEEDS.filter(
+      (route) => route.nav !== false && route.profileMenu !== true && !route.path.includes(":"),
+    ).map((route) => route.seedKey);
+    const legacyProfile = ADMIN_ROUTE_SEEDS.filter((route) => route.profileMenu === true).map(
+      (route) => route.seedKey,
+    );
+    expect(sidebarLinks.filter((key) => !legacySidebar.includes(key))).toEqual([]);
+    expect(legacySidebar.filter((key) => !sidebarLinks.includes(key))).toEqual([]);
+    expect(profileLinks.filter((key) => !legacyProfile.includes(key))).toEqual([]);
+    expect(legacyProfile.filter((key) => !profileLinks.includes(key))).toEqual([]);
+    expect(new Set(sidebarLinks).size).toBe(sidebarLinks.length);
+    expect(new Set(profileLinks).size).toBe(profileLinks.length);
+    expect(sidebarLinks).toHaveLength(23);
+    expect(profileLinks).toHaveLength(2);
+    expect(sidebarLinks.length + profileLinks.length).toBe(25);
   });
 });
