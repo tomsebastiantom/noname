@@ -830,7 +830,7 @@ stop/reset). No real walk requests were created in the live host queue.
 
 ## Resume
 
-Nothing pending from the live-walk implementation. Next action: the active coordinator can `bun run env walk list`
+Implemented and pushed as `acffd14f`. Nothing pending from the live-walk implementation. Next action: the active coordinator can `bun run env walk list`
 at any point; lane/lead requests go through `bun run env walk request ... --owner <agent> --run <run>`, and the
-environment lease holder claims/completes from a healthy merged-main stack. Start from `864ef8dc` plus this walk
-queue commit. Do not reset unless requested/needed.
+environment lease holder claims/completes from a healthy merged-main stack. Start from `acffd14f`. Do not reset
+unless requested/needed.
