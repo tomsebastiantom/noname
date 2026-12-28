@@ -19,6 +19,7 @@ import { canonicalLocale, canonicalLocaleList } from "../shared/content-publicat
 import { resolveTenantLocales } from "../shared/locale";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { documentTypeRuleFor } from "../validation/document-type-rules";
+import { validateNavigationMenuFields } from "./navigation-field";
 
 /**
  * Document ids are UUIDs (`documents.id`). A reference or media field reaches the store as a
@@ -270,5 +271,5 @@ export async function prepareContentWrite(
   ]);
   if (!v.valid) throw new ValidationError(type, v.errors?.join("; ") || "invalid");
 
-  return { data: built.data! };
+  return { data: validateNavigationMenuFields(schemaRow.schema, built.data!) };
 }

@@ -39,6 +39,22 @@ export class ValidationError extends DomainError {
   }
 }
 
+/**
+ * A navigation menu tree failed the shared navigation contract (RFC — Admin navigation menus as
+ * content, 2026-12-28). Distinct from `VALIDATION_ERROR` so every writer and reader can identify
+ * the fail-closed navigation failure.
+ */
+export class InvalidNavigationError extends DomainError {
+  constructor(field: string, errors: string[]) {
+    super(
+      `Invalid navigation menu in '${field}': ${errors.join("; ") || "invalid navigation menu"}`,
+      "INVALID_NAVIGATION",
+      400,
+      { field, errors },
+    );
+  }
+}
+
 export class UnauthorizedError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) {
     super(message, "UNAUTHORIZED", 401, details);

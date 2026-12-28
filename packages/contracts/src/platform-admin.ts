@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { adminManifestLanguageSchema, adminManifestShellSchema } from "./admin-language";
+import { adminManifestNavigationSchema } from "./navigation";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
@@ -481,6 +482,11 @@ export const adminManifestSchema = z.strictObject({
   effectiveAdminLocale: z.string().min(2).max(64).optional(),
   adminLanguage: adminManifestLanguageSchema.optional(),
   shell: adminManifestShellSchema.optional(),
+  /**
+   * Shared navigation menus projected for this caller (RFC — Admin navigation menus as content,
+   * 2026-12-28). Optional until the manifest cutover makes every producer emit it.
+   */
+  navigation: adminManifestNavigationSchema.optional(),
   routes: z.array(adminManifestRouteSchema),
   panels: z.array(adminManifestPanelSchema),
 });
