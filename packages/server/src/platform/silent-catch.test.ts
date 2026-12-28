@@ -21,7 +21,9 @@ const ROOTS = [
   path.resolve(__dirname, "../../../contracts/src"),
 ] as const;
 const CEILING = 0;
-const REPORTS = /logRaw|logger\.|console\.|noteSwallowed|metrics\.|\.inc\(|throw /;
+// `countSwallowed` records a failure in the metric without logging it, for attempts the caller
+// reports as a state (for example a test-email result). It is reporting, not a silent catch.
+const REPORTS = /logRaw|logger\.|console\.|noteSwallowed|countSwallowed|metrics\.|\.inc\(|throw /;
 
 function files(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
