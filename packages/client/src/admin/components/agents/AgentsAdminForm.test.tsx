@@ -185,6 +185,23 @@ describe("AgentsAdminForm session read", () => {
     ).toBe(true);
   });
 
+  it("keeps the route-available landing link at zero even though the top bar hides at zero", async () => {
+    hoisted.state[ADMIN_STATE.agentReview.counts] = {
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 0,
+    };
+    await renderPanel();
+    await settleAll(DRAFTER);
+
+    const reviewLink = [...container.querySelectorAll("a")].find((link) =>
+      link.textContent?.includes("Needs review"),
+    );
+    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
+    expect(reviewLink?.textContent).toContain("0");
+  });
+
   it("hides the review and policy links when the caller's manifest does not project those routes", async () => {
     hoisted.routes = [{ path: "/admin/settings/agents" }];
     await renderPanel();

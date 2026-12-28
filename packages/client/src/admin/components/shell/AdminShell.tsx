@@ -1,8 +1,10 @@
-import { useActions } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
+import type { AgentReviewQueueCounts } from "@noname/contracts";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdminSession } from "../../../auth/admin-access";
 import { isLoggedIn, sessionStoredDisplayName, sessionStoredEmail } from "../../../auth/session";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useAdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
 import { useAdminWorkQueueCounts } from "../../../core/hooks/useAdminWorkQueueCounts";
@@ -53,7 +55,14 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   const sidebarLinks = flattenAdminNavLinks(navigation.sidebar);
   const sessionRead = useAdminSession();
   const notifications = useAdminShellNotifications();
-  const queueCounts = useAdminWorkQueueCounts(sidebarLinks, activeNav, reviewHref ?? null);
+  const sharedReviewCounts = useStateValue(ADMIN_STATE.agentReview.counts) as
+    AgentReviewQueueCounts | undefined;
+  const queueCounts = useAdminWorkQueueCounts(
+    sidebarLinks,
+    activeNav,
+    reviewHref ?? null,
+    sharedReviewCounts?.actionable,
+  );
   const signedIn = isLoggedIn();
   const profile = {
     displayName: sessionRead.session?.displayName ?? (signedIn ? sessionStoredDisplayName() : null),

@@ -1,9 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import type {
-  AgentApprovalDecisionInput,
-  AgentAuthoritySummaryDto,
-  AgentReviewQueueEntry,
-} from "@noname/contracts";
+import type { AgentApprovalDecisionInput, AgentAuthoritySummaryDto } from "@noname/contracts";
 import { agentPageAddressSchema } from "@noname/contracts";
 import {
   applyAgentDraft,
@@ -372,21 +368,6 @@ async function waitUntilPageLive(runId: string, attempts: number): Promise<boole
   return false;
 }
 
-function reviewCount(reviews: readonly AgentReviewQueueEntry[]): number {
-  const ids = new Set<string>();
-  for (const review of reviews) {
-    for (const draft of review.drafts) {
-      if (
-        (draft.canApprove || draft.canApply) &&
-        (draft.status === "draft" || draft.status === "approved")
-      ) {
-        ids.add(draft.id);
-      }
-    }
-  }
-  return ids.size;
-}
-
 export const agentWorkspaceActions = {
   loadAgentLauncher: (async (_params, setState) => {
     setState(ADMIN_STATE.agentLaunch.loading, true);
@@ -407,7 +388,9 @@ export const agentWorkspaceActions = {
       if (start.error) setState(ADMIN_STATE.agentLaunch.error, start.error);
       if (reviewsResult.ok) {
         setState(ADMIN_STATE.agentLaunch.reviewsAvailable, true);
-        setState(ADMIN_STATE.agentLaunch.reviewsCount, reviewCount(reviewsResult.queue.reviews));
+        // The launcher and top bar share the server's explicit actionable count; deriving it
+        // from rows here produced a different number than the queue projection.
+        setState(ADMIN_STATE.agentLaunch.reviewsCount, reviewsResult.queue.counts.actionable);
       } else {
         setState(ADMIN_STATE.agentLaunch.reviewsAvailable, false);
         setState(ADMIN_STATE.agentLaunch.reviewsCount, 0);

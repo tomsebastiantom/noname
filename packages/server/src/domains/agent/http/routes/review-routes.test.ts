@@ -1176,6 +1176,33 @@ describe("AR-AA1 review queue sections and provenance", () => {
     expect(entry.drafts.find((item) => item.id === CONTENT_DRAFT)?.appliedBy).toBeNull();
   });
 
+  it("resolves the agent name from the same effective id the preview shows when the task link is absent", async () => {
+    const { routes } = app({
+      task: task({ registeredAgentId: null }),
+      drafts: [
+        draft({ id: LAYOUT_DRAFT, kind: "layout", registeredAgentId: AGENT_ID }),
+        draft({ id: CONTENT_DRAFT, kind: "content", registeredAgentId: AGENT_ID }),
+      ],
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const body = (await (await routes.request("/reviews")).json()) as {
+      data: {
+        reviews: Array<{
+          provenance: {
+            agentId: string | null;
+            agentName: string | null;
+            agentType: string | null;
+          };
+        }>;
+      };
+    };
+    expect(body.data.reviews[0]?.provenance).toMatchObject({
+      agentId: AGENT_ID,
+      agentName: "Site builder",
+      agentType: "site_builder",
+    });
+  });
+
   it("reads every queue row for the caller's own org only", async () => {
     const { routes, draftService, storage, serviceGet } = app({
       orgId: "org-2",

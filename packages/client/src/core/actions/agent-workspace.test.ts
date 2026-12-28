@@ -311,6 +311,23 @@ describe("Create with AI launcher", () => {
     expect(mocks.fetchAgentAuthority).toHaveBeenCalledWith("site_builder");
   });
 
+  it("uses the queue's explicit actionable count for the launcher instead of deriving one from drafts", async () => {
+    mocks.fetchAgentReviewQueue.mockResolvedValue({
+      reviews: [],
+      counts: {
+        needsMyReview: 2,
+        waitingOnSomeoneElse: 0,
+        readyToApply: 1,
+        actionable: 3,
+      },
+    });
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(3);
+  });
+
   it("blocks a user without a proposal path with the server's exact reason", async () => {
     mocks.fetchAgentAuthority.mockResolvedValue({
       ...AUTHORITY,

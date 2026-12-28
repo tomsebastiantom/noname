@@ -396,7 +396,7 @@ describe("dashboard Create with AI launcher", () => {
     expect(quick?.getAttribute("href")).toContain("/admin/agents/create?agentType=site_builder");
     expect(quick?.getAttribute("href")).toContain("yoga%20studio");
     const reviewLink = Array.from(container.querySelectorAll("a")).find((link) =>
-      link.textContent?.includes("Drafts to review"),
+      link.textContent?.includes("Needs review"),
     );
     expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
     expect(reviewLink?.textContent).toContain("2");
@@ -439,7 +439,7 @@ describe("dashboard Create with AI launcher", () => {
 
     expect(button("Build a landing page").disabled).toBe(true);
     const reviewLink = Array.from(container.querySelectorAll("a")).find((link) =>
-      link.textContent?.includes("Drafts to review"),
+      link.textContent?.includes("Needs review"),
     );
     expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
   });
@@ -1513,5 +1513,74 @@ describe("reviewer queue", () => {
         reason: "Tighten the opening paragraph.",
       },
     });
+  });
+
+  it("defaults the preview to Needs my review even when a newer waiting row sorts first", () => {
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          id: "review-waiting",
+          runId: "run-waiting",
+          section: "waiting_on_someone_else",
+          canReview: false,
+          canApplyAll: false,
+          drafts: [
+            draft({
+              id: "draft-waiting",
+              title: "Waiting copy",
+              canApprove: false,
+              canApply: false,
+            }),
+          ],
+        }),
+        queueEntry({
+          id: "review-ready",
+          runId: "run-ready",
+          section: "ready_to_apply",
+          drafts: [draft({ id: "draft-ready", title: "Ready copy", status: "approved" })],
+        }),
+        queueEntry({
+          id: "review-needs",
+          runId: "run-needs",
+          section: "needs_my_review",
+          drafts: [draft({ id: "draft-needs", title: "Needs copy" })],
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.querySelector('nav button[aria-current="true"]')?.textContent).toContain(
+      "Needs copy",
+    );
+    expect(
+      container.querySelector('section[aria-label="Selected review request"]')?.textContent,
+    ).toContain("Needs copy");
+  });
+
+  it("shows neutral agent copy instead of the raw agent id when no name resolves", () => {
+    const rawAgentId = "99999999-9999-4999-8999-999999999999";
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          provenance: {
+            agentId: rawAgentId,
+            agentName: null,
+            agentType: null,
+            model: "gpt-a",
+            sources: null,
+          },
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Not recorded");
+    expect(container.textContent).not.toContain(rawAgentId);
   });
 });

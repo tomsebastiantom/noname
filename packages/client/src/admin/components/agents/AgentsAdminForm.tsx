@@ -183,6 +183,8 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
         </Alert>
       ) : null}
 
+      {/* The route-available landing entry stays visible at 0; the top-bar entry is the
+          actionable-only surface (deliberate decision recorded in L134). */}
       {reviewRoute || policyRoute ? (
         <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
           {reviewRoute ? (

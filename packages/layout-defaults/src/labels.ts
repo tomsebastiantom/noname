@@ -3197,7 +3197,7 @@ export const agentLauncherLabels = {
   loadingLabel: "Checking what you can run…",
   errorLabel: "Could not check your agent authority.",
   retryLabel: "Try again",
-  reviewQueueLabel: "Drafts to review",
+  reviewQueueLabel: "Needs review",
   manageAgentsLabel: "Agent settings",
   createHref: "/admin/agents/create",
   reviewQueueHref: "/admin/settings/agents/review",

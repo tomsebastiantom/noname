@@ -45,11 +45,18 @@ export function useAdminWorkQueueCounts(
   links: NavLinks,
   refreshKey: string,
   reviewHref: string | null = null,
+  /**
+   * The shared `agentReview.counts.actionable` value while the review queue is loaded. Queue
+   * actions update that state, so observing it keeps the top-bar entry and Agents badge in step
+   * without waiting for a focus or route change.
+   */
+  sharedReviewCount?: number,
 ): AdminWorkQueueCounts {
   const { agentsHref, integrationsHref } = adminWorkQueueHrefs(links);
   const [badges, setBadges] = useState<Record<string, number>>({});
   const [reviewCount, setReviewCount] = useState(0);
   const requestRef = useRef(0);
+  const sharedGenerationRef = useRef(0);
   const lastRefreshKeyRef = useRef(refreshKey);
 
   const load = useCallback(() => {
@@ -59,6 +66,7 @@ export function useAdminWorkQueueCounts(
       return;
     }
     const request = ++requestRef.current;
+    const sharedGeneration = sharedGenerationRef.current;
     void (async () => {
       type Outcome = { count: number | null };
       const read = async (loadCount: () => Promise<number>): Promise<Outcome> => {
@@ -82,6 +90,7 @@ export function useAdminWorkQueueCounts(
         : Promise.resolve(null);
       const [queueOutcome, integrationsOutcome] = await Promise.all([queueRead, integrationsRead]);
       if (request !== requestRef.current) return;
+      const sharedChanged = sharedGenerationRef.current !== sharedGeneration;
       const active = new Set(
         [agentsHref, integrationsHref].filter((href): href is string => href !== null),
       );
@@ -90,7 +99,7 @@ export function useAdminWorkQueueCounts(
         for (const [href, count] of Object.entries(current)) {
           if (active.has(href)) next[href] = count;
         }
-        if (queueOutcome && queueOutcome.count !== null && agentsHref) {
+        if (!sharedChanged && queueOutcome && queueOutcome.count !== null && agentsHref) {
           if (queueOutcome.count > 0) next[agentsHref] = queueOutcome.count;
           else delete next[agentsHref];
         }
@@ -101,7 +110,7 @@ export function useAdminWorkQueueCounts(
         return next;
       });
       if (!reviewHref) setReviewCount(0);
-      else if (queueOutcome && queueOutcome.count !== null) {
+      else if (!sharedChanged && queueOutcome && queueOutcome.count !== null) {
         setReviewCount(queueOutcome.count);
       }
     })();
@@ -120,6 +129,21 @@ export function useAdminWorkQueueCounts(
     lastRefreshKeyRef.current = refreshKey;
     load();
   }, [load, refreshKey]);
+
+  useEffect(() => {
+    if (sharedReviewCount === undefined) return;
+    // A queue action just changed the shared projection. Bumping this generation makes any
+    // in-flight read skip its now-stale queue count while still applying the integrations count.
+    sharedGenerationRef.current += 1;
+    setReviewCount(sharedReviewCount);
+    setBadges((current) => {
+      if (!agentsHref || current[agentsHref] === sharedReviewCount) return current;
+      const next = { ...current };
+      if (sharedReviewCount > 0) next[agentsHref] = sharedReviewCount;
+      else delete next[agentsHref];
+      return next;
+    });
+  }, [sharedReviewCount, agentsHref]);
 
   useEffect(
     () => () => {

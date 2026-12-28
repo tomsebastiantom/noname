@@ -58,12 +58,15 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesNote, setChangesNote] = useState("");
 
-  const selected = reviews.find((review) => review.id === selectedId) ?? reviews[0] ?? null;
   const sections = SECTION_ORDER.map((section) => ({
     section,
     label: sectionLabel(section, props),
     items: reviews.filter((review) => review.section === section),
   }));
+  // The initial preview follows the workflow order (needs my review first), not whichever section
+  // has the newest request; an explicit selection is always kept until that request disappears.
+  const firstInSectionOrder = sections.flatMap((section) => section.items)[0] ?? null;
+  const selected = reviews.find((review) => review.id === selectedId) ?? firstInSectionOrder;
   const runRoute =
     manifest.manifest?.routes.find((route) => route.path === ADMIN_AGENT_RUN_ROUTE_PATH) ?? null;
   const runHref =
@@ -75,9 +78,7 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
   const canRequestChanges = (selected?.canReview ?? false) && openDraftIds.length > 0;
   const anyApplyable = actionableDrafts.some((draft) => draft.canApply);
   const agentLabel = selected
-    ? selected.provenance.agentName?.trim() ||
-      selected.provenance.agentId?.trim() ||
-      props.provenanceNotRecordedLabel
+    ? selected.provenance.agentName?.trim() || props.provenanceNotRecordedLabel
     : props.provenanceNotRecordedLabel;
   const sourcesLabel = selected?.provenance.sources?.length
     ? selected.provenance.sources.join(", ")

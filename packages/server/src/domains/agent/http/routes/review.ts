@@ -683,21 +683,24 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
           ? "ready_to_apply"
           : "waiting_on_someone_else";
       const applyable = openDrafts;
+      const firstDraft = selected[0];
+      // Resolve the id the row actually presents: a run may predate the task-level link while its
+      // drafts still carry the registered agent. The name must resolve from that same id.
+      const effectiveAgentId = task.registeredAgentId ?? firstDraft?.registeredAgentId ?? null;
       let agentRow: Awaited<ReturnType<typeof registryStorage.findById>> = null;
-      if (task.registeredAgentId) {
-        if (agentRows.has(task.registeredAgentId)) {
-          agentRow = agentRows.get(task.registeredAgentId) ?? null;
+      if (effectiveAgentId) {
+        if (agentRows.has(effectiveAgentId)) {
+          agentRow = agentRows.get(effectiveAgentId) ?? null;
         } else {
           try {
-            agentRow = await registryStorage.findById(orgId, task.registeredAgentId);
+            agentRow = await registryStorage.findById(orgId, effectiveAgentId);
           } catch (cause) {
             noteSwallowed("agent.review.provenance", cause);
             agentRow = null;
           }
-          agentRows.set(task.registeredAgentId, agentRow);
+          agentRows.set(effectiveAgentId, agentRow);
         }
       }
-      const firstDraft = selected[0];
       reviews.push({
         id: request.id,
         runId: request.runId,
@@ -710,7 +713,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
         canApplyAll: applyable.length > 0 && applyable.every((draft) => draft.canApply),
         section,
         provenance: {
-          agentId: task.registeredAgentId ?? firstDraft?.registeredAgentId ?? null,
+          agentId: effectiveAgentId,
           agentName: agentRow ? agentDisplayName(agentRow) : null,
           agentType: agentRow?.agentType ?? firstDraft?.agentType ?? null,
           model: task.model,

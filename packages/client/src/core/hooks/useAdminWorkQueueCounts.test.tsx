@@ -17,11 +17,18 @@ const LINKS = [{ href: "/admin/settings/agents" }, { href: "/admin/settings/inte
 function Harness({
   links = LINKS,
   reviewHref = null,
+  sharedReviewCount,
 }: {
   links?: typeof LINKS;
   reviewHref?: string | null;
+  sharedReviewCount?: number;
 }) {
-  const { badges, reviewCount } = useAdminWorkQueueCounts(links, "home", reviewHref);
+  const { badges, reviewCount } = useAdminWorkQueueCounts(
+    links,
+    "home",
+    reviewHref,
+    sharedReviewCount,
+  );
   return <output data-badges={JSON.stringify(badges)} data-review-count={String(reviewCount)} />;
 }
 
@@ -155,5 +162,33 @@ describe("useAdminWorkQueueCounts", () => {
     const output = container.querySelector("output");
     expect(mocks.reviewQueue).not.toHaveBeenCalled();
     expect(output?.getAttribute("data-review-count")).toBe("0");
+  });
+
+  it("applies the shared actionable count without a focus or route change and clears both surfaces at zero", async () => {
+    mocks.reviewQueue.mockResolvedValue(
+      queue({ needsMyReview: 5, waitingOnSomeoneElse: 0, readyToApply: 0, actionable: 5 }),
+    );
+    act(() =>
+      root.render(<Harness reviewHref="/admin/settings/agents/review" sharedReviewCount={2} />),
+    );
+    await settle();
+    let output = container.querySelector("output");
+    expect(output?.getAttribute("data-review-count")).toBe("2");
+    expect(JSON.parse(output?.getAttribute("data-badges") ?? "{}")).toEqual({
+      "/admin/settings/agents": 2,
+      "/admin/settings/integrations": 4,
+    });
+
+    act(() =>
+      root.render(<Harness reviewHref="/admin/settings/agents/review" sharedReviewCount={0} />),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output = container.querySelector("output");
+    expect(output?.getAttribute("data-review-count")).toBe("0");
+    expect(JSON.parse(output?.getAttribute("data-badges") ?? "{}")).toEqual({
+      "/admin/settings/integrations": 4,
+    });
   });
 });

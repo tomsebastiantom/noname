@@ -859,6 +859,37 @@ describe("admin registry seed", () => {
     expect(props?.cancelConfirmLabel).toBe("Cancel this order?");
   });
 
+  it("migrates the stored dashboard launcher review label to Needs review", () => {
+    const seed = ADMIN_PANEL_SEEDS.find((entry) => entry.key === "admin_home");
+    const seedSpec = seed?.spec as
+      | {
+          root: string;
+          elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+        }
+      | undefined;
+    if (!seed || !seedSpec || !seed.labelMigrations) {
+      throw new Error("admin_home seed has no label migrations");
+    }
+    const launcher = seedSpec.elements.agentLauncher;
+    if (!launcher) throw new Error("admin_home seed has no agentLauncher element");
+    const oldSpec = {
+      ...seedSpec,
+      elements: {
+        ...seedSpec.elements,
+        agentLauncher: {
+          ...launcher,
+          props: { ...launcher.props, reviewQueueLabel: "Drafts to review" },
+        },
+      },
+    };
+    const migrated = mergeMissingPanelStringProps(oldSpec, seedSpec, seed.labelMigrations);
+    expect(migrated.changed).toBe(true);
+    const props = (
+      migrated.spec.elements.agentLauncher as { props?: Record<string, unknown> } | undefined
+    )?.props;
+    expect(props?.reviewQueueLabel).toBe("Needs review");
+  });
+
   it("reports a seeded panel with an unpublished draft and migrates after that draft is published", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });

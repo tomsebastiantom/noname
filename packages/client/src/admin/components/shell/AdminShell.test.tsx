@@ -9,10 +9,19 @@ const workQueue = vi.hoisted(() => ({
   refreshKey: "",
   reviewHref: null as string | null,
   reviewCount: 0,
+  sharedReviewCounts: undefined as
+    | {
+        needsMyReview: number;
+        waitingOnSomeoneElse: number;
+        readyToApply: number;
+        actionable: number;
+      }
+    | undefined,
 }));
 
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: vi.fn(async () => undefined) }),
+  useStateValue: () => workQueue.sharedReviewCounts,
 }));
 vi.mock("../../../auth/admin-access", () => ({
   useAdminSession: () => ({
@@ -45,11 +54,23 @@ vi.mock("../../../core/hooks/useAdminShellNotifications", () => ({
   }),
 }));
 vi.mock("../../../core/hooks/useAdminWorkQueueCounts", () => ({
-  useAdminWorkQueueCounts: (links: unknown, refreshKey: string, reviewHref: string | null) => {
+  useAdminWorkQueueCounts: (
+    links: unknown,
+    refreshKey: string,
+    reviewHref: string | null,
+    sharedReviewCount?: number,
+  ) => {
     workQueue.links = links;
     workQueue.refreshKey = refreshKey;
     workQueue.reviewHref = reviewHref;
-    return { badges: {}, reviewCount: workQueue.reviewCount };
+    const reviewCount = sharedReviewCount ?? workQueue.reviewCount;
+    return {
+      badges:
+        sharedReviewCount !== undefined && sharedReviewCount > 0
+          ? { "/admin/settings/agents": sharedReviewCount }
+          : {},
+      reviewCount,
+    };
   },
 }));
 
@@ -137,6 +158,7 @@ beforeEach(() => {
   localStorage.clear();
   workQueue.reviewCount = 0;
   workQueue.reviewHref = null;
+  workQueue.sharedReviewCounts = undefined;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -461,5 +483,44 @@ describe("AdminShell responsive navigation", () => {
     const entry = container.querySelector('header a[href="/admin/settings/agents/review"]');
     expect(entry?.textContent).toContain("Needs review");
     expect(entry?.textContent).toContain("2");
+  });
+
+  it("hides the top-bar entry when the shared queue count clears, without focus or a route change", () => {
+    workQueue.sharedReviewCounts = {
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 1,
+      actionable: 2,
+    };
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      reviewHref: "/admin/settings/agents/review",
+    };
+    act(() => {
+      root.render(
+        <AdminShell props={props as never} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(
+      container.querySelector('header a[href="/admin/settings/agents/review"]'),
+    ).not.toBeNull();
+
+    // The queue action refreshes ADMIN_STATE.agentReview.counts and the shell subscribes to it.
+    workQueue.sharedReviewCounts = {
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 0,
+    };
+    act(() => {
+      root.render(
+        <AdminShell props={props as never} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(container.querySelector('header a[href="/admin/settings/agents/review"]')).toBeNull();
   });
 });
