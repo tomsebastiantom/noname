@@ -1,7 +1,7 @@
 # lead-admin-account-profile-menu — My account leaves the admin sidebar
 
-**State:** implemented; in HEAD `95bf417b` (swept into another coordinator commit) plus follow-up fixes staged; review findings addressed
-**Branch / SHA:** main, started at `624a25e5`; working tree not committed
+**State:** implemented and pushed; feature code landed in `95bf417b` (swept into another coordinator commit) and the review follow-up is `c5bc1dc3`; HEAD == origin/main
+**Branch / SHA:** main `c5bc1dc3` (started at `624a25e5`)
 **Wave:** active admin UX rollout follow-up (owner request, 2026-12-28)
 **Owns:** `packages/contracts/src/platform-admin.ts`, `packages/server/src/domains/platform-admin/service.ts`, `packages/seeding/src/profiles/platform/{admin-registry-seed-data.ts,admin-registry-seed-data.test.ts,admin-registry-seed.ts,admin-registry-seed.test.ts}`, `packages/client/src/platform/{admin-manifest.ts,admin-manifest.test.ts,use-app-page-loader.ts}`, `packages/client/src/admin/components/shell/{AdminShell.tsx,AdminShell.test.tsx,AdminTopBar.tsx,AdminTopBar.test.tsx}`, `docs/2026-12-28/ADMIN-ROUTE-PROFILE-MENU.md`, `docs/README-2026-12.md`, this ledger
 **Updated:** 2026-12-28T07:55:00-05:00
@@ -66,10 +66,11 @@ A plain `nav: false` was rejected as the complete fix: `platform.account` is a s
 
 ## In flight / open
 
-- Dual review agents running (`review-standards`, `review-spec`); address findings before commit.
-- Commit only this lane's files; unrelated untracked docs (`LOCAL-STACK-MEMORY-OPTIONS.md`, `lead-local-stack-options.md`, `gh.ps1`) and the walk screenshot are not part of the code change unless explicitly included.
-- Existing admin UX rollout state file was last written 07:35 with `mergedHead: 92385470`; HEAD advanced to `624a25e5` via another coordinator commit. Re-read before updating shared state.
+- Dual review completed: Spec PASS with docs/test follow-ups addressed; Standards FAIL then format fixed and P1/P2/P3 follow-ups handled (server tests added, stale account fixture corrected, doc re-seed wording corrected). Residual P3s: `profileMenu` is not constrained to a singleton; `AdminTopBar` still gates notification settings on the tenant account href.
+- The working tree now contains concurrent unrelated edits from another session (page-chrome/page-title removals, catalog/labels, new page-chrome test). They are NOT part of this lane; do not commit them in an account-menu change.
+- Full `bun run verify` / `bun run build` could not be isolated from the concurrent dirty tree; they remain owed at the next clean wave gate. Other agent commits also swept our staged files and L131 docs under `95bf417b`, so the feature's commit subject does not name the account change.
+- Existing admin UX rollout state file was last written 07:35 with `mergedHead: 92385470`; HEAD advanced through `95bf417b` to `c5bc1dc3`; re-read before updating shared state.
 
 ## Resume here
 
-**Next action:** collect the two review verdicts, fix any findings, run `bun run verify` (one full-tree command at a time) and `bun run build`, then commit only the lane files and push. **Command:** `git diff --check -- packages docs/2026-12-28/ADMIN-ROUTE-PROFILE-MENU.md docs/README-2026-12.md docs/progress/lead-admin-account-profile-menu.md`; **SHA to start from:** `624a25e5`.
+**Next action:** at the next clean wave gate run `bun run verify` and `bun run build` on `c5bc1dc3` (or a later clean head), and include the account profile-menu row in the wave walk if the reset/seed requires it. Then reconcile the shared admin UX state file. **Command:** `bun run verify`; **SHA to start from:** `c5bc1dc3`.
