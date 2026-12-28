@@ -242,10 +242,7 @@ describe("AccountAdminForm identity", () => {
 
 describe("AccountAdminForm abilities", () => {
   it("lists the admin areas the session's permissions open, from the shared route table", async () => {
-    hoisted.abilities = [
-      { id: "access", label: "Access", href: "/admin/settings/access" },
-      { id: "account", label: "My account", href: "/admin/settings/account" },
-    ];
+    hoisted.abilities = [{ id: "access", label: "Access", href: "/admin/settings/access" }];
     await renderPage();
     await settle(ADMIN);
 
@@ -254,10 +251,7 @@ describe("AccountAdminForm abilities", () => {
   });
 
   it("gives an editor Content but not Access", async () => {
-    hoisted.abilities = [
-      { id: "content", label: "Content", href: "/admin/content" },
-      { id: "account", label: "My account", href: "/admin/settings/account" },
-    ];
+    hoisted.abilities = [{ id: "content", label: "Content", href: "/admin/content" }];
     await renderPage();
     await settle(EDITOR);
 
@@ -266,15 +260,15 @@ describe("AccountAdminForm abilities", () => {
     expect(abilities).not.toContain("Access");
   });
 
-  it("gives a storefront-only customer only the self-service account page", async () => {
-    hoisted.abilities = [{ id: "account", label: "My account", href: "/admin/settings/account" }];
+  it("gives a storefront-only customer no admin areas because My account is the profile-menu destination", async () => {
+    hoisted.abilities = [];
     await renderPage();
     await settle(CUSTOMER);
 
-    const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
-    expect(abilities).toContain("My account");
-    expect(abilities).not.toContain("Account security");
-    expect(abilities).not.toContain("Access");
+    expect(container.querySelector("[data-account-abilities]")).toBeNull();
+    expect(container.textContent).toContain("No admin areas yet — ask a store admin for access.");
+    expect(container.textContent).not.toContain("Account security");
+    expect(container.textContent).not.toContain("Access");
   });
 });
 

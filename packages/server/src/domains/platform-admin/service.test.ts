@@ -654,6 +654,91 @@ describe("platform admin revision, publication and history", () => {
 });
 
 describe("platform admin locks and operator-visible counting", () => {
+  function editorInput(
+    data: {
+      path: string;
+      panelRef: string;
+      title: string;
+      section: string;
+      order: number;
+      icon: string | null;
+      surface: "platform" | "tenant" | "both";
+      requiredPermissions: string[];
+      requiredAnyPermissions?: string[];
+      requiredExtension?: string;
+      nav?: boolean;
+    },
+    revision: number,
+    overrides: Record<string, unknown> = {},
+  ) {
+    return {
+      path: data.path,
+      panelRef: data.panelRef,
+      title: data.title,
+      section: data.section,
+      order: data.order,
+      icon: data.icon,
+      surface: data.surface,
+      requiredPermissions: data.requiredPermissions,
+      ...(data.requiredAnyPermissions?.length
+        ? { requiredAnyPermissions: data.requiredAnyPermissions }
+        : {}),
+      ...(data.requiredExtension ? { requiredExtension: data.requiredExtension } : {}),
+      nav: data.nav !== false,
+      expectedRevision: revision,
+      ...overrides,
+    };
+  }
+
+  it("preserves profileMenu when an editor save omits it and clears it only when explicitly false", async () => {
+    const { service } = setup();
+    const p = await publishedPanel(service);
+    const account = await route(service, p.id, { profileMenu: true });
+    expect(account.data.profileMenu).toBe(true);
+
+    const renamed = await service.saveRoute({
+      orgId: ORG,
+      id: account.id,
+      input: editorInput(account.data, account.revision, { title: "My account renamed" }),
+      actor: ACTOR,
+    });
+    expect(renamed.data.profileMenu).toBe(true);
+
+    const cleared = await service.saveRoute({
+      orgId: ORG,
+      id: account.id,
+      input: editorInput(renamed.data, renamed.revision, { profileMenu: false }),
+      actor: ACTOR,
+    });
+    expect(cleared.data.profileMenu).toBeUndefined();
+  });
+
+  it("allows a system route to move to the profile menu while nav stays locked", async () => {
+    const { service } = setup();
+    const p = await publishedPanel(service);
+    const created = await systemRoute(service, p.id);
+    const publishedSystem = await service.publishRoute(ORG, created.id, created.revision, ACTOR);
+
+    const placed = await service.saveRoute({
+      orgId: ORG,
+      id: publishedSystem.id,
+      input: editorInput(publishedSystem.data, publishedSystem.revision, { profileMenu: true }),
+      actor: ACTOR,
+    });
+    expect(placed.data.profileMenu).toBe(true);
+    expect(placed.data.nav).not.toBe(false);
+
+    const navChange = await errorOf(
+      service.saveRoute({
+        orgId: ORG,
+        id: placed.id,
+        input: editorInput(placed.data, placed.revision, { nav: false }),
+        actor: ACTOR,
+      }),
+    );
+    expect(navChange.code).toBe("SYSTEM_ROUTE_LOCKED");
+  });
+
   it("refuses to archive a system route and keeps its reservation fields immutable", async () => {
     const { service } = setup();
     const p = await publishedPanel(service);

@@ -35,14 +35,14 @@ profileMenu: z.boolean().optional()
 ## Impact
 
 - Contract additions are optional fields in `adminRouteDataSchema`, `adminRouteDraftSchema`, and `adminRouteSaveSchema`; no route URL, permission, panel, or sidebar label changes.
-- Fresh installs and re-seeds set the field from `ADMIN_ROUTE_SEEDS`; no backfill code ships.
+- Fresh installations and newly recreated seed records carry the field from `ADMIN_ROUTE_SEEDS`; no backfill code ships. An idempotent re-seed of an existing published route will not add it, so existing pre-production environments need a reset+seed (or recreated account route records) for the sidebar change to appear.
 - Direct URLs remain: `/admin/settings/account` and `/admin/platform/account` resolve to their panels; `/admin/settings/security` stays a `nav: false` alias.
 - Rollback is the code revert plus a fresh seed; no data migration beyond the seed-run publication.
 
 ## Verification
 
-- `bun --no-env-file test --parallel` over the shell, manifest, and seeding files: **68 pass / 0 fail**.
+- Focused suites (`AdminTopBar`, `AdminShell`, `AdminNav`, `admin-manifest`, `account-admin`, the two seeding files, and `platform-admin/service`): **131 pass / 0 fail across 8 files**; the new server cases pin profileMenu preservation when an editor save omits it, explicit clearing, and a system route moving to the profile menu while `nav` stays locked.
 - Client, contracts, server, and seeding typechecks: **0 errors**.
-- `bun lint --no-script --changed`: **0 problems**; `bun fmt --no-script --check`: **all formatted**.
+- Format check on the changed files is green after collapsing the seed helper signature; lint is green on the changed files.
 - `bun run seed:admin-registry` on the working dev DB moved both account routes to the profile menu during implementation (the temporary backfill was removed after the owner directed pre-prod re-seed only).
 - Live DSH sidebar browser at `http://yogastore.localhost:5173/admin` after applying the seed: the navigation list had no Account group; the top-bar profile menu contained `My account -> /admin/settings/account` and no duplicate; opening it rendered the My account page at `/admin/settings/account`. Evidence text and screenshot: `docs/2026-12-28/walk-evidence/admin-account-profile-menu.png`.

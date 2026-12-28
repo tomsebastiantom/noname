@@ -1,6 +1,6 @@
 # lead-admin-account-profile-menu — My account leaves the admin sidebar
 
-**State:** implemented; focused gates green; awaiting dual review before commit/merge
+**State:** implemented; in HEAD `95bf417b` (swept into another coordinator commit) plus follow-up fixes staged; review findings addressed
 **Branch / SHA:** main, started at `624a25e5`; working tree not committed
 **Wave:** active admin UX rollout follow-up (owner request, 2026-12-28)
 **Owns:** `packages/contracts/src/platform-admin.ts`, `packages/server/src/domains/platform-admin/service.ts`, `packages/seeding/src/profiles/platform/{admin-registry-seed-data.ts,admin-registry-seed-data.test.ts,admin-registry-seed.ts,admin-registry-seed.test.ts}`, `packages/client/src/platform/{admin-manifest.ts,admin-manifest.test.ts,use-app-page-loader.ts}`, `packages/client/src/admin/components/shell/{AdminShell.tsx,AdminShell.test.tsx,AdminTopBar.tsx,AdminTopBar.test.tsx}`, `docs/2026-12-28/ADMIN-ROUTE-PROFILE-MENU.md`, `docs/README-2026-12.md`, this ledger
@@ -16,9 +16,10 @@ A plain `nav: false` was rejected as the complete fix: `platform.account` is a s
 
 - Added optional admin route contract field `profileMenu` (data, draft, save). `adminNavSections` excludes `profileMenu: true` routes; `adminAccountLink` resolves the profile-menu destination from the manifest route instead of the nav projection.
 - Page loader injects `accountLink` and `platformConsole` (from `manifest.orgType`) into the shell; `AdminShell` forwards both; `AdminTopBar` renders My account from the injected route and omits tenant actions on platform manifests without depending on sidebar items.
-- Seed marks both primary account routes `profileMenu: true`; `/admin/settings/security` remains the existing `nav: false` alias. No route backfill/migration ships: this is pre-production, so the seed data is the source and environments re-seed (owner direction). The system-route `nav` lock is untouched.
+- Seed marks both primary account routes `profileMenu: true`; `/admin/settings/security` remains the existing `nav: false` alias. No route backfill/migration ships: this is pre-production, so the seed data is the source and environments re-seed (owner direction). An idempotent re-seed of an existing published route does not add the field; pre-prod needs reset+seed. The system-route `nav` lock is untouched.
 - Server normalization/save preserves `profileMenu` when the route editor omits it, so ordinary operator edits cannot clear the placement. The route editor does not expose the field.
 - Tests: `admin-manifest.test.ts` account route out of sidebar + profile link + deep link; `AdminTopBar.test.tsx` profile menu from explicit account link; `AdminShell.test.tsx` sidebar has no account while profile menu does; seeding tests pin `profileMenu: true`.
+- Review follow-ups: added server service tests for profileMenu preservation when the route editor omits it, explicit clearing, and system-route placement with `nav` still locked; updated the stale customer abilities test; corrected the re-seed wording; fixed the seed helper formatting gate failure.
 - Decision record: `docs/2026-12-28/ADMIN-ROUTE-PROFILE-MENU.md`; README entry added.
 
 ## Decisions
@@ -32,13 +33,13 @@ A plain `nav: false` was rejected as the complete fix: `platform.account` is a s
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| Focused tests | `bun --no-env-file test --parallel packages/client/src/admin/components/shell/{AdminTopBar,AdminShell,AdminNav}.test.tsx packages/client/src/platform/admin-manifest.test.ts packages/seeding/src/profiles/platform/{admin-registry-seed-data,admin-registry-seed}.test.ts` | 0 | 68 pass / 0 fail across 6 files (final run on profile-menu field) |
+| Focused tests | shell/manifest/account/seeding tests + `packages/server/src/domains/platform-admin/service.test.ts` | 0 | 131 pass / 0 fail across 8 files |
 | Typecheck contracts | `bun check --no-script` in `packages/contracts` | 0 | 82 files |
 | Typecheck server | `bun check --no-script` in `packages/server` | 0 | 1232 files |
 | Typecheck seeding | `bun check --no-script` in `packages/seeding` | 0 | 415 files |
 | Typecheck client | `bun check --no-script` in `packages/client` | 0 | 817 files |
-| Lint changed | `bun lint --no-script --changed` | 0 | 13 files, 0 problems |
-| Format changed | `bun fmt --no-script --check <13 files>` | 0 | all 13 formatted |
+| Lint changed | `bun lint --no-script --changed` | 0 | 13 files, 0 problems (pre-follow-up run); rerun on follow-up files |
+| Format changed | `bun fmt --no-script --check` on changed files | 0 after fix | seed helper formatting fixed; rerun pending |
 | Seed applied | `bun run seed:admin-registry` | 0 | working dev DB moved both account routes to profileMenu during implementation (temporary backfill removed afterwards per owner); routes updated=2 published=2, panels unchanged=31 |
 | Health | API 3300 / edge 8787 / tenant resolve via 5173 | 200/200/200 | `{"orgId":"404294781938761764","slug":"yogastore","servable":true}` |
 | Live walk | DSH sidebar browser, `http://yogastore.localhost:5173/admin`, `admin@zitadel.localhost` | PASS | mobile-width navigation list: Dashboard..Traces, no Account group; profile menu: My account + Open site + Sign out; My account click → `/admin/settings/account`; page text rendered My account; `What you can open` list has no Account entry |
@@ -50,6 +51,9 @@ A plain `nav: false` was rejected as the complete fix: `platform.account` is a s
 - `AdminTopBar > opens the profile menu with identity, My account, Open site and sign out` — parent finds My account only via sidebar sections; the updated fixture has no Account section, so parent profile menu lacks the link.
 - `AdminShell responsive navigation > keeps the sidebar navigation-only and exposes the account route only in the profile menu` — parent profile menu loses the account link when the sidebar fixture no longer carries the Account group.
 - `account routes > keeps My account out of the sidebar on both surfaces` — parent seed has no `profileMenu` placement.
+- `AccountAdminForm abilities > gives a storefront-only customer no admin areas because My account is the profile-menu destination` — parent abilities fixture contains My account.
+- `platform admin locks and operator-visible counting > preserves profileMenu when an editor save omits it and clears it only when explicitly false` — parent contract rejects/has no profileMenu.
+- `platform admin locks and operator-visible counting > allows a system route to move to the profile menu while nav stays locked` — parent contract has no profileMenu.
 
 ## Evidence
 

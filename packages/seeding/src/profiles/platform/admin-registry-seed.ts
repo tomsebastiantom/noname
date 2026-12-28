@@ -72,11 +72,7 @@ function routeDraft(seed: AdminRouteSeed, panelRef: string): AdminRouteDraft {
   };
 }
 
-function routeSaveInput(
-  data: AdminRouteData,
-  icon: string | null,
-  expectedRevision: number,
-) {
+function routeSaveInput(data: AdminRouteData, icon: string | null, expectedRevision: number) {
   return {
     path: data.path,
     panelRef: data.panelRef,
