@@ -4,65 +4,29 @@ import { commerceAdminContribution } from "./commerce/admin-panel";
 /**
  * What an extension contributes to the admin surface.
  *
- * Before this module an extension could contribute components and actions but not a panel: its route, sidebar item,
+ * Before this module an extension could contribute components and actions but not a panel: its route,
  * layout spec, labels and permission rules all had to be edited into `@noname/layout-defaults` and `@noname/auth`.
  * The declaration is plain data (no React), so the client route table, the origin's permission projection and the
  * layout catalogue can all read the same statement.
  */
-export type ExtensionAdminNavSection = "nav" | "settings" | "observability";
-
-/**
- * An extension-owned sidebar group. Panels in the same section that name its `id` in `nav.group` render as children
- * of this collapsible group, ordered by their own `order`. A group with no visible children (for example because the
- * extension is not installed or the caller lacks every child permission) is pruned by the permission projection.
- */
-export type ExtensionAdminNavGroup = {
-  section: ExtensionAdminNavSection;
-  id: string;
-  label: string;
-  description?: string;
-  /** Lower values render first within the section; the declaration order breaks ties. */
-  order?: number;
-  /** Sidebar groups are collapsible; this controls whether they start open (default true). */
-  defaultExpanded?: boolean;
-};
-
-/** One node in a section's sidebar tree: a link, or a group of links. */
-export type ExtensionAdminNavItem = {
-  id: string;
-  href?: string;
-  defaultExpanded?: boolean;
-  children?: ExtensionAdminNavItem[];
-};
-
 export type ExtensionAdminPanel = {
   /** Layout template key, e.g. `admin_orders`. */
   key: string;
   path: string;
   prefix?: boolean;
-  /** Admin route id (also the shell nav id unless `nav.id` is given). */
+  /** Admin route id; the panel's deterministic seed route target is `admin_route.<adminRouteId>`. */
   adminRouteId: string;
   /** Catalog component type rendered by the panel's layout spec. */
   component: string;
-  /** The capability a session needs to receive the component, route and nav item. */
+  /** The capability a session needs to receive the component, route and menu link. */
   permission: PermissionRule;
   /** Full layout spec. The panel owns its labels; the platform only composes and filters it. */
   spec: Record<string, unknown>;
-  nav?: {
-    section: ExtensionAdminNavSection;
-    id: string;
-    label: string;
-    description: string;
-    /** Optional parent group id declared in the contribution's `groups`. */
-    group?: string;
-    /** Lower values render first within its group or section; declaration order breaks ties. */
-    order?: number;
-  };
   /**
    * Explicit platform-owned navigation-menu contribution (RFC admin navigation, L140). The
    * platform navigation seed writes this node into the named menu entry; the target route is the
-   * panel's deterministic seed route (`admin_route.<adminRouteId>`). `nav` stays for the legacy
-   * edge/route-derived sidebar helpers in this phase; the menu seed never reads it.
+   * panel's deterministic seed route (`admin_route.<adminRouteId>`). This is the panel's only
+   * navigation declaration.
    */
   menu?: ExtensionAdminMenuContribution;
 };
@@ -100,7 +64,6 @@ export type ExtensionOverviewProbe = {
 
 export type ExtensionAdminContribution = {
   panels: readonly ExtensionAdminPanel[];
-  groups?: readonly ExtensionAdminNavGroup[];
   overviewProbes?: readonly ExtensionOverviewProbe[];
 };
 
@@ -134,91 +97,6 @@ export function extensionAdminMenuContributions(): Array<{
   );
 }
 
-function extensionAdminNavLayout(section: ExtensionAdminNavSection): {
-  groups: Array<{ group: ExtensionAdminNavGroup; index: number }>;
-  panels: Array<{
-    panel: ExtensionAdminPanel;
-    index: number;
-  }>;
-} {
-  const groups = Object.values(extensionAdminContributions).flatMap((contribution) =>
-    (contribution.groups ?? [])
-      .filter((group) => group.section === section)
-      .map((group, index) => ({ group, index })),
-  );
-  const panels = extensionAdminPanelEntries().flatMap(({ panel }, index) =>
-    panel.nav?.section === section ? [{ panel, index }] : [],
-  );
-  const groupIds = new Set<string>();
-  for (const { group } of groups) {
-    if (groupIds.has(group.id)) {
-      throw new Error(`duplicate extension admin nav group "${group.id}" in "${section}"`);
-    }
-    groupIds.add(group.id);
-  }
-  for (const { panel } of panels) {
-    if (panel.nav?.group && !groupIds.has(panel.nav.group)) {
-      throw new Error(
-        `extension admin panel "${panel.key}" references unknown nav group "${panel.nav.group}"`,
-      );
-    }
-    if (groupIds.has(panel.nav?.id ?? "")) {
-      throw new Error(
-        `extension admin panel "${panel.key}" reuses the nav group id "${panel.nav?.id}"`,
-      );
-    }
-  }
-  return { groups, panels };
-}
-
-/**
- * Sidebar entries an extension adds to one shell section: flat links and collapsible groups, sorted by `order`
- * (declaration order on ties). A group is emitted only while it has visible panels; unknown group references fail
- * loudly at composition time.
- */
-export function extensionAdminNavItems(section: ExtensionAdminNavSection): ExtensionAdminNavItem[] {
-  const { groups, panels } = extensionAdminNavLayout(section);
-  const top: Array<{ order: number; index: number; item: ExtensionAdminNavItem }> = [];
-  let sequence = 0;
-  for (const { group } of groups) {
-    const children = panels
-      .filter(({ panel }) => panel.nav?.group === group.id)
-      .sort(
-        (left, right) =>
-          (left.panel.nav?.order ?? 0) - (right.panel.nav?.order ?? 0) || left.index - right.index,
-      )
-      .map(({ panel }) => ({ id: panel.nav!.id, href: panel.path }));
-    if (children.length === 0) continue;
-    top.push({
-      order: group.order ?? 0,
-      index: sequence++,
-      item: {
-        id: group.id,
-        ...(group.defaultExpanded !== undefined ? { defaultExpanded: group.defaultExpanded } : {}),
-        children,
-      },
-    });
-  }
-  for (const { panel } of panels) {
-    if (panel.nav?.group) continue;
-    top.push({
-      order: panel.nav?.order ?? 0,
-      index: sequence++,
-      item: { id: panel.nav!.id, href: panel.path },
-    });
-  }
-  top.sort((left, right) => left.order - right.order || left.index - right.index);
-  return top.map(({ item }) => item);
-}
-
-export function extensionAdminNavLabels(section: ExtensionAdminNavSection): Record<string, string> {
-  const { groups, panels } = extensionAdminNavLayout(section);
-  const labels: Record<string, string> = {};
-  for (const { group } of groups) labels[group.id] = group.label;
-  for (const { panel } of panels) labels[panel.nav!.id] = panel.nav!.label;
-  return labels;
-}
-
 /**
  * Component and route permission rules declared by extensions.
  *
@@ -228,7 +106,6 @@ export function extensionAdminPermissionRules(): ExtensionAdminPermissionTables 
   const tables: ExtensionAdminPermissionTables = { components: {}, routes: {} };
   for (const { panel } of extensionAdminPanelEntries()) {
     tables.components[panel.component] = panel.permission;
-    tables.routes[panel.nav?.id ?? panel.adminRouteId] = panel.permission;
     tables.routes[panel.adminRouteId] = panel.permission;
   }
   return tables;
@@ -257,14 +134,6 @@ export function assertExtensionAdminPermissionReferences(): void {
       `extension admin panels reference undeclared permission(s): ${missing.join(", ")}`,
     );
   }
-}
-
-/** Nav ids that belong to an extension the organization does not have installed. */
-export function extensionAdminNavIdsNotInstalled(enabled: Iterable<string>): string[] {
-  const installed = new Set(enabled);
-  return extensionAdminPanelEntries().flatMap(({ extension, panel }) =>
-    panel.nav && !installed.has(extension) ? [panel.nav.id] : [],
-  );
 }
 
 export function extensionOverviewProbes(): Array<ExtensionOverviewProbe & { extension: string }> {

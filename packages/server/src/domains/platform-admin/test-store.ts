@@ -285,7 +285,7 @@ export function createMemoryPlatformAdminStore() {
       }
       if (term) {
         candidates = candidates.filter((row) => {
-          const haystack = [row.data.title, row.data.path, row.data.section, row.data.description]
+          const haystack = [row.data.title, row.data.path, row.data.description]
             .filter((value): value is string => typeof value === "string")
             .join("\n")
             .toLowerCase();

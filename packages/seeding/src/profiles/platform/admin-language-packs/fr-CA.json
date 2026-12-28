@@ -73,172 +73,130 @@
   },
   "routes": {
     "admin_route.home": {
-      "title": "Tableau de bord",
-      "section": "Navigation"
+      "title": "Tableau de bord"
     },
     "admin_route.routes": {
-      "title": "Routes",
-      "section": "Navigation"
+      "title": "Routes"
     },
     "admin_route.routes.detail": {
-      "title": "Routes",
-      "section": "Navigation"
+      "title": "Routes"
     },
     "admin_route.content": {
-      "title": "Contenu",
-      "section": "Navigation"
+      "title": "Contenu"
     },
     "admin_route.content.detail": {
-      "title": "Contenu",
-      "section": "Navigation"
+      "title": "Contenu"
     },
     "admin_route.forms": {
-      "title": "Formulaires",
-      "section": "Navigation"
+      "title": "Formulaires"
     },
     "admin_route.workflows": {
-      "title": "Flux de travail",
-      "section": "Navigation"
+      "title": "Flux de travail"
     },
     "admin_route.workflows.editor": {
-      "title": "Flux de travail",
-      "section": "Navigation"
+      "title": "Flux de travail"
     },
     "admin_route.layout": {
-      "title": "Mises en page",
-      "section": "Navigation"
+      "title": "Mises en page"
     },
     "admin_route.layout.detail": {
-      "title": "Mises en page",
-      "section": "Navigation"
+      "title": "Mises en page"
     },
     "admin_route.orders": {
-      "title": "Commandes",
-      "section": "Navigation"
+      "title": "Commandes"
     },
     "admin_route.orders.detail": {
-      "title": "Commandes",
-      "section": "Navigation"
+      "title": "Commandes"
     },
     "admin_route.auth": {
-      "title": "Paramètres d'authentification",
-      "section": "Paramètres"
+      "title": "Paramètres d'authentification"
     },
     "admin_route.auth.login": {
-      "title": "Paramètres d'authentification",
-      "section": "Paramètres"
+      "title": "Paramètres d'authentification"
     },
     "admin_route.domain": {
-      "title": "Domaine du site",
-      "section": "Paramètres"
+      "title": "Domaine du site"
     },
     "admin_route.languages": {
-      "title": "Langues",
-      "section": "Paramètres"
+      "title": "Langues"
     },
     "admin_route.integrations": {
-      "title": "Intégrations",
-      "section": "Paramètres"
+      "title": "Intégrations"
     },
     "admin_route.ai": {
-      "title": "IA et LLM",
-      "section": "IA"
+      "title": "IA et LLM"
     },
     "admin_route.users": {
-      "title": "Accès",
-      "section": "Paramètres"
+      "title": "Accès"
     },
     "admin_route.scope": {
-      "title": "Accès",
-      "section": "Paramètres"
+      "title": "Accès"
     },
     "admin_route.agents": {
-      "title": "Agents",
-      "section": "IA"
+      "title": "Agents"
     },
     "admin_route.agents.review": {
-      "title": "Agents",
-      "section": "IA"
+      "title": "Agents"
     },
     "admin_route.agents.policy": {
-      "title": "Agents",
-      "section": "IA"
+      "title": "Agents"
     },
     "admin_route.agents.create": {
-      "title": "Créer avec l'IA",
-      "section": "IA"
+      "title": "Créer avec l'IA"
     },
     "admin_route.agents.run": {
-      "title": "Exécution d'agent",
-      "section": "IA"
+      "title": "Exécution d'agent"
     },
     "admin_route.audiences": {
-      "title": "Audiences",
-      "section": "Paramètres"
+      "title": "Audiences"
     },
     "admin_route.analytics": {
-      "title": "Analytique",
-      "section": "Observabilité"
+      "title": "Analytique"
     },
     "admin_route.flags": {
-      "title": "Indicateurs de fonctionnalité",
-      "section": "Observabilité"
+      "title": "Indicateurs de fonctionnalité"
     },
     "admin_route.replay": {
-      "title": "Relecture de session",
-      "section": "Observabilité"
+      "title": "Relecture de session"
     },
     "admin_route.traces": {
-      "title": "Traces",
-      "section": "Observabilité"
+      "title": "Traces"
     },
     "admin_route.account": {
-      "title": "Mon compte",
-      "section": "Compte"
+      "title": "Mon compte"
     },
     "admin_route.account.security": {
-      "title": "Mon compte",
-      "section": "Compte"
+      "title": "Mon compte"
     },
     "admin_route.platform.home": {
-      "title": "Console de la plateforme",
-      "section": "Plateforme"
+      "title": "Console de la plateforme"
     },
     "admin_route.platform.legacy": {
-      "title": "Locataires",
-      "section": "Plateforme"
+      "title": "Locataires"
     },
     "admin_route.platform.onboarding": {
-      "title": "Intégrer un locataire",
-      "section": "Plateforme"
+      "title": "Intégrer un locataire"
     },
     "admin_route.platform.admin-routes": {
-      "title": "Panneaux et routes d'administration",
-      "section": "Plateforme"
+      "title": "Panneaux et routes d'administration"
     },
     "admin_route.platform.llm": {
-      "title": "Plateforme LLM",
-      "section": "Plateforme"
+      "title": "Plateforme LLM"
     },
     "admin_route.platform.account": {
-      "title": "Mon compte",
-      "section": "Compte"
+      "title": "Mon compte"
     },
     "admin_route.platform.language-fallback": {
-      "title": "Langue de secours de l'administration",
-      "section": "Plateforme"
+      "title": "Langue de secours de l'administration"
     },
     "admin_route.access": {
-      "title": "Accès",
-      "section": "Paramètres"
+      "title": "Accès"
     },
     "admin_route.access.teams": {
-      "title": "Accès",
-      "section": "Paramètres"
+      "title": "Accès"
     },
     "admin_route.access.folder": {
-      "title": "Accès",
-      "section": "Paramètres"
+      "title": "Accès"
     }
   },
   "panels": {

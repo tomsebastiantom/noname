@@ -104,5 +104,17 @@ describe("client admin panel capability registry", () => {
       true,
     );
     expect(platformAdminManagerLabels.title.length).toBeGreaterThan(0);
+    for (const legacy of [
+      "sectionLabel",
+      "sectionPlaceholder",
+      "sectionColumnHeader",
+      "sectionOrderTemplate",
+      "orderLabel",
+      "iconLabel",
+      "iconPlaceholder",
+    ]) {
+      expect(platformAdminManagerLabelsSchema.shape, legacy).not.toHaveProperty(legacy);
+      expect(platformAdminManagerLabels, legacy).not.toHaveProperty(legacy);
+    }
   });
 });

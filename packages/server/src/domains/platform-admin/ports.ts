@@ -191,12 +191,12 @@ export interface PlatformAdminServiceDeps {
     resolveForManifest(input: { userId: string | null }): Promise<ResolvedAdminLanguage>;
   };
   /**
-   * Published-only platform-org `navigation_menu` reader (RFC admin navigation, L140). When present,
-   * `manifest()` emits the optional `navigation` payload projected from those entries. The reader is
-   * server composition over the platform org's content storage: no drafts, no tenant HTTP calls.
-   * Absent keeps the legacy manifest shape (tests/fixtures that do not seed navigation).
+   * Published-only platform-org `navigation_menu` reader (RFC admin navigation, L140/L142). Every
+   * manifest emits the `navigation` payload projected from those entries, so this dependency is
+   * required. The reader is server composition over the platform org's content storage: no drafts,
+   * no tenant HTTP calls.
    */
-  navigation?: PlatformAdminNavigationReader;
+  navigation: PlatformAdminNavigationReader;
 }
 
 /** One published platform-org `navigation_menu` entry as stored in the shared published slice. */

@@ -3,12 +3,13 @@ import { adminFlagsSpec } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 import { ADMIN_PANEL_SEEDS, ADMIN_ROUTE_SEEDS } from "./admin-registry-seed-data";
 
-describe("admin route icon seeds", () => {
-  it("gives every nav route an icon so the collapsible rail can render it", () => {
-    const missing = ADMIN_ROUTE_SEEDS.filter((seed) => seed.nav && !seed.icon).map(
-      (seed) => seed.key,
-    );
-    expect(missing).toEqual([]);
+describe("admin route seed shape", () => {
+  it("carries no navigation, ordering or presentation fields on route seeds", () => {
+    for (const seed of ADMIN_ROUTE_SEEDS) {
+      for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+        expect(seed, `${seed.key} ${legacy}`).not.toHaveProperty(legacy);
+      }
+    }
   });
 });
 
@@ -21,16 +22,15 @@ describe("personal notification settings route guard", () => {
 });
 
 describe("account routes", () => {
-  it("keeps My account out of the sidebar on both surfaces", () => {
+  it("keeps both My account destinations resolvable as routes", () => {
     for (const path of ["/admin/settings/account", "/admin/platform/account"]) {
       const seed = ADMIN_ROUTE_SEEDS.find((candidate) => candidate.path === path);
       expect(seed, path).toBeDefined();
-      expect(seed?.profileMenu, path).toBe(true);
     }
     const alias = ADMIN_ROUTE_SEEDS.find(
       (candidate) => candidate.path === "/admin/settings/security",
     );
-    expect(alias?.nav).toBe(false);
+    expect(alias).toBeDefined();
   });
 });
 

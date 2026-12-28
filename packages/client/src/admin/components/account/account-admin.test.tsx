@@ -84,7 +84,13 @@ vi.mock("../../../platform/admin-manifest", async (importOriginal) => {
     adminNavLinks: () => hoisted.abilities,
     useAdminManifest: () => ({
       status: "ready",
-      manifest: { orgType: "tenant", routes: [], panels: [], generatedAt: "" },
+      manifest: {
+        orgType: "tenant",
+        routes: [],
+        panels: [],
+        generatedAt: "",
+        navigation: { menus: [] },
+      },
       error: null,
     }),
   };

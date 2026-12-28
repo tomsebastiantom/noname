@@ -255,8 +255,8 @@ export interface AdminLanguageVocabulary {
   baseLocale: string;
   /** Flat base shell label keys (string-valued). */
   shellKeys: readonly string[];
-  /** Base route seed key → its base section (the sidebar grouping key). */
-  routes: Readonly<Record<string, { section: string }>>;
+  /** Base route seed key → its base title (the route copy a pack may translate). */
+  routes: Readonly<Record<string, { title: string }>>;
   /** Base panel seed key → elementId → propName → what the seed prop is. */
   panels: Readonly<
     Record<string, Readonly<Record<string, Readonly<Record<string, AdminLanguagePropKind>>>>>
@@ -304,9 +304,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *
  * Rejects: unknown shell/route/panel/element/prop keys; overrides for non-string or dynamic seed
  * props; translated `path`/`surface`/`requiredPermissions` (the strict route schema already refuses
- * them); a non-empty base pack; and an inconsistent section translation — if a pack translates one
- * route's base section, every seeded route in that base section must map to the same translated
- * section, otherwise the sidebar would split one section into two (plan §6 trap 9).
+ * them); and a non-empty base pack. Sidebar labels are translated by the `navigation` node-id map
+ * after projection; routes carry only a `title` override.
  */
 export function adminLanguagePackIssues(
   pack: AdminLanguagePack,
@@ -353,18 +352,6 @@ export function adminLanguagePackIssues(
     if (bad) issues.push({ path: `shell.${key}`, message: bad });
   }
 
-  // Section consistency needs the whole route map before judging one entry. `adminNavSections`
-  // groups by the *resulting* section string, so a pack may neither split one base section nor
-  // merge two base sections (directly, or by reusing another base section's resulting label).
-  const baseSections = new Map<string, string[]>();
-  for (const [key, base] of Object.entries(vocabulary.routes)) {
-    const list = baseSections.get(base.section) ?? [];
-    list.push(key);
-    baseSections.set(base.section, list);
-  }
-  const translatedSections = new Map<string, string>();
-  /** Translated label → the base section that claimed it (for collision diagnostics). */
-  const translationOwner = new Map<string, string>();
   for (const [key, override] of Object.entries(pack.routes ?? {})) {
     const base = vocabulary.routes[key];
     if (!base) {
@@ -374,66 +361,6 @@ export function adminLanguagePackIssues(
     if (override.title !== undefined) {
       const bad = valueIssue(override.title);
       if (bad) issues.push({ path: `routes.${key}.title`, message: bad });
-    }
-    if (override.section !== undefined) {
-      const bad = valueIssue(override.section);
-      if (bad) {
-        issues.push({ path: `routes.${key}.section`, message: bad });
-        continue;
-      }
-      if (override.section !== base.section) {
-        const already = translatedSections.get(base.section);
-        if (already !== undefined && already !== override.section) {
-          issues.push({
-            path: `routes.${key}.section`,
-            message: `base section '${base.section}' is translated to both '${already}' and '${override.section}'`,
-          });
-        } else if (already === undefined) {
-          const owner = translationOwner.get(override.section);
-          if (owner !== undefined && owner !== base.section) {
-            issues.push({
-              path: `routes.${key}.section`,
-              message: `translated section '${override.section}' is already used by base section '${owner}' (two base sections would merge into one sidebar group)`,
-            });
-          }
-          translatedSections.set(base.section, override.section);
-          if (owner === undefined) translationOwner.set(override.section, base.section);
-        }
-      }
-    }
-  }
-  for (const [baseSection, translated] of translatedSections) {
-    for (const key of baseSections.get(baseSection) ?? []) {
-      const override = pack.routes?.[key];
-      if (override?.section !== translated) {
-        issues.push({
-          path: `routes.${key}.section`,
-          message: `every route in base section '${baseSection}' must translate to section '${translated}' (sidebar grouping uses the translated section)`,
-        });
-      }
-    }
-  }
-  // A translated section label may not equal another base section's *resulting* label: e.g. moving
-  // every `Account` route to `"Platform"` while `Platform` stays `"Platform"` would merge the two
-  // sidebar groups even though only one base section was "translated". (Two translated sections
-  // sharing a label are already reported above, so skip those here to avoid duplicate issues.)
-  const resultingSections = new Map<string, string>();
-  for (const baseSection of baseSections.keys()) {
-    resultingSections.set(baseSection, translatedSections.get(baseSection) ?? baseSection);
-  }
-  for (const [baseSection, translated] of translatedSections) {
-    for (const [otherSection, otherResult] of resultingSections) {
-      if (otherSection === baseSection || otherResult !== translated) continue;
-      if (translatedSections.get(otherSection) === translated) continue;
-      const offendingKey =
-        (baseSections.get(baseSection) ?? []).find(
-          (key) => pack.routes?.[key]?.section === translated,
-        ) ?? baseSections.get(baseSection)?.[0];
-      if (!offendingKey) continue;
-      issues.push({
-        path: `routes.${offendingKey}.section`,
-        message: `translated section '${translated}' collides with base section '${otherSection}' (sidebar groups would merge)`,
-      });
     }
   }
 
@@ -533,7 +460,7 @@ export interface AdminLanguageManifestPanelInput {
  *
  * The seed keys are internal inputs and are not copied into the returned objects. Overrides are
  * applied with first-layer-wins semantics (preference pack, then fallback pack). Routes override
- * only `title`/`section`. Panels override only an existing element's prop when the projected value
+ * only `title`. Panels override only an existing element's prop when the projected value
  * is a plain string — a projected-away element/panel, a removed prop or a dynamic prop is skipped
  * with base copy, never synthesized or resurrected.
  */
@@ -544,25 +471,20 @@ export function applyAdminLanguageToManifest(input: {
 }): { routes: AdminManifestRoute[]; panels: AdminManifestPanel[] } {
   const { resolved } = input;
 
-  const routeOverrides = (key: string): { title?: string; section?: string } => {
+  const routeOverrides = (key: string): { title?: string } => {
     let title: string | undefined;
-    let section: string | undefined;
     for (const layer of resolved.layers) {
       const override = layer.pack.routes?.[key];
       if (!override) continue;
       if (title === undefined && override.title !== undefined) title = override.title;
-      if (section === undefined && override.section !== undefined) section = override.section;
     }
-    return {
-      ...(title === undefined ? {} : { title }),
-      ...(section === undefined ? {} : { section }),
-    };
+    return title === undefined ? {} : { title };
   };
 
   const routes = input.routes.map(({ seedKey, route }) => {
     if (!seedKey) return route;
     const override = routeOverrides(seedKey);
-    if (override.title === undefined && override.section === undefined) return route;
+    if (override.title === undefined) return route;
     return { ...route, ...override };
   });
 

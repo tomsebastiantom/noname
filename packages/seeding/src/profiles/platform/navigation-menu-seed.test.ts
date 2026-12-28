@@ -1,5 +1,5 @@
 import { ADMIN_NAVIGATION_CONTENT_TYPE, type MenuNode } from "@noname/contracts";
-import { expandPermissions } from "@noname/auth";
+import { expandPermissions, permissionsForServiceRoles } from "@noname/auth";
 import { describe, expect, it } from "vitest";
 import { registerVerticalPermissions } from "../../../../server/src/composition/vertical-permissions";
 import { NotFoundError, ValidationError } from "../../../../server/src/kernel/errors/domain-error";
@@ -365,7 +365,7 @@ describe("platform navigation_menu seed", () => {
     const sidebarIds = allNodes(sidebar).map((node) => node.id);
     expect(sidebarIds).not.toContain("account");
     expect(sidebarIds).not.toContain("platform.account");
-    // nav:false detail/alias routes have no link.
+    // Detail/alias routes have no link in the canonical menus.
     for (const absent of [
       "routes.detail",
       "content.detail",
@@ -618,6 +618,33 @@ describe("platform navigation_menu seed", () => {
     expect(
       limitedPrimary?.kind === "group" ? limitedPrimary.children.map((node) => node.id) : [],
     ).not.toContain("orders");
+
+    // Phase-1 anti-lockout seed guarantee: the platform sidebar includes the routes-manager entry
+    // for a platform operator, so the manager is always reachable from the platform console.
+    const platformManifest = await platformService.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: permissionsForServiceRoles(["platform_operator"]),
+      userId: null,
+    });
+    const platformSidebar = platformManifest.navigation.menus.find(
+      (menu) => menu.id === "admin.sidebar",
+    );
+    if (!platformSidebar) throw new Error("platform admin.sidebar menu is missing");
+    const platformGroup = platformSidebar.nodes.find((node) => node.id === "platform");
+    const managerLink =
+      platformGroup?.kind === "group"
+        ? platformGroup.children.find((node) => node.id === "platform.admin-routes")
+        : undefined;
+    expect(managerLink).toMatchObject({
+      id: "platform.admin-routes",
+      kind: "link",
+      label: "Admin panels & routes",
+      target: {
+        kind: "adminRoute",
+        routeId: adminSeedUuid(ORG, "admin_route.platform.admin-routes"),
+      },
+    });
   });
 
   it("finds an entry by its published shared menu when only the draft menu was mutated, and never creates a second document", async () => {
@@ -945,7 +972,7 @@ describe("platform navigation_menu seed", () => {
     ).toThrow(/unknown group 'missing'/);
   });
 
-  it("converts every legacy sidebar/profile nav link exactly once (23 sidebar + 2 profile = 25)", () => {
+  it("maps every canonical sidebar/profile link to a seeded route exactly once (23 sidebar + 2 profile = 25)", () => {
     const materialized = materializeAdminNavigationMenus(ORG);
     const seedKeyByRouteId = new Map(
       ADMIN_ROUTE_SEEDS.map((route) => [adminSeedUuid(ORG, route.seedKey), route.seedKey]),
@@ -966,16 +993,50 @@ describe("platform navigation_menu seed", () => {
     };
     const sidebarLinks = linksOf("admin.sidebar");
     const profileLinks = linksOf("admin.profile");
-    const legacySidebar = ADMIN_ROUTE_SEEDS.filter(
-      (route) => route.nav !== false && route.profileMenu !== true && !route.path.includes(":"),
-    ).map((route) => route.seedKey);
-    const legacyProfile = ADMIN_ROUTE_SEEDS.filter((route) => route.profileMenu === true).map(
-      (route) => route.seedKey,
-    );
-    expect(sidebarLinks.filter((key) => !legacySidebar.includes(key))).toEqual([]);
-    expect(legacySidebar.filter((key) => !sidebarLinks.includes(key))).toEqual([]);
-    expect(profileLinks.filter((key) => !legacyProfile.includes(key))).toEqual([]);
-    expect(legacyProfile.filter((key) => !profileLinks.includes(key))).toEqual([]);
+    // The canonical seeds are the authority for menu membership; every link resolves to a real
+    // route seed key above and the exact target sets below pin the Phase-1 IA.
+    const expectedSidebar = [
+      "admin_route.ai",
+      "admin_route.access",
+      "admin_route.agents",
+      "admin_route.analytics",
+      "admin_route.audiences",
+      "admin_route.auth",
+      "admin_route.content",
+      "admin_route.domain",
+      "admin_route.flags",
+      "admin_route.forms",
+      "admin_route.home",
+      "admin_route.integrations",
+      "admin_route.languages",
+      "admin_route.layout",
+      "admin_route.orders",
+      "admin_route.platform.admin-routes",
+      "admin_route.platform.home",
+      "admin_route.platform.language-fallback",
+      "admin_route.platform.llm",
+      "admin_route.replay",
+      "admin_route.routes",
+      "admin_route.traces",
+      "admin_route.workflows",
+    ];
+    expect(sidebarLinks.slice().sort()).toEqual(expectedSidebar.slice().sort());
+    expect(profileLinks.slice().sort()).toEqual([
+      "admin_route.account",
+      "admin_route.platform.account",
+    ]);
+    // Detail/alias and account routes never appear in the sidebar.
+    for (const absent of [
+      "admin_route.routes.detail",
+      "admin_route.content.detail",
+      "admin_route.workflows.editor",
+      "admin_route.orders.detail",
+      "admin_route.account",
+      "admin_route.account.security",
+      "admin_route.platform.account",
+    ]) {
+      expect(sidebarLinks).not.toContain(absent);
+    }
     expect(new Set(sidebarLinks).size).toBe(sidebarLinks.length);
     expect(new Set(profileLinks).size).toBe(profileLinks.length);
     expect(sidebarLinks).toHaveLength(23);

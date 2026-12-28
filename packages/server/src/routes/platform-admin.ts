@@ -36,7 +36,7 @@ export function mountPlatformAdminRoutes(
     database?: Database;
     /** Pre-built admin-language service (tests/composition); takes precedence over `database`. */
     adminLanguage?: AdminLanguageService;
-    /** Pre-built navigation reader (tests/composition); otherwise built from `database` when present. */
+    /** Pre-built navigation reader (tests/composition); otherwise built from `database`. */
     navigation?: PlatformAdminNavigationReader;
   } & Omit<PlatformAdminServiceDeps, "store" | "adminLanguage" | "navigation">,
 ): PlatformAdminService {
@@ -48,6 +48,11 @@ export function mountPlatformAdminRoutes(
   const navigation =
     options.navigation ??
     (options.database ? createPostgresNavigationMenuReader(options.database) : undefined);
+  if (!navigation) {
+    throw new Error(
+      "mountPlatformAdminRoutes requires a navigation reader (or a database to build one).",
+    );
+  }
   const service = createPlatformAdminService({
     store: options.storage,
     ...(adminLanguage
@@ -61,7 +66,7 @@ export function mountPlatformAdminRoutes(
     ...(options.isKnownPanelKey ? { isKnownPanelKey: options.isKnownPanelKey } : {}),
     ...(options.isKnownPermission ? { isKnownPermission: options.isKnownPermission } : {}),
     ...(options.extensionInstalls ? { extensionInstalls: options.extensionInstalls } : {}),
-    ...(navigation ? { navigation } : {}),
+    navigation,
   });
   app.route(
     "/api/platform/admin",

@@ -39,7 +39,11 @@ type Manifest = {
 
 function createApp(callerOrgId: string, edgeUserId?: string) {
   const memory = createMemoryPlatformAdminStore();
-  const service = createPlatformAdminService({ store: memory.store, cursorCodec });
+  const service = createPlatformAdminService({
+    store: memory.store,
+    cursorCodec,
+    navigation: { listPublishedNavigationMenus: async () => [] },
+  });
   const root = new Hono();
   root.use("*", async (c, next) => {
     c.set("orgId", callerOrgId);
@@ -76,8 +80,6 @@ async function seedPlatformManifest(service: ReturnType<typeof createPlatformAdm
       path: "/admin/platform",
       panelRef: publishedPanel.id,
       title: "Platform",
-      section: "platform",
-      order: 1,
       surface: "platform",
       requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
     },

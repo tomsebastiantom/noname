@@ -245,7 +245,7 @@ function normalizePanel(input: AdminPanelDraft): AdminPanelData {
 function normalizeRoute(
   input: AdminRouteDraft,
   system: boolean,
-  options: { nav?: boolean; profileMenu?: boolean; requiredExtension?: string } = {},
+  options: { requiredExtension?: string } = {},
 ): AdminRouteData {
   const requiredAny = input.requiredAnyPermissions
     ? [...new Set(input.requiredAnyPermissions)]
@@ -254,14 +254,9 @@ function normalizeRoute(
     path: input.path.trim(),
     panelRef: input.panelRef,
     title: input.title.trim(),
-    section: input.section.trim(),
-    order: input.order,
-    icon: input.icon ?? null,
     surface: input.surface,
     requiredPermissions: [...new Set(input.requiredPermissions)],
     ...(requiredAny && requiredAny.length > 0 ? { requiredAnyPermissions: requiredAny } : {}),
-    ...(options.nav === false ? { nav: false } : {}),
-    ...(options.profileMenu === true ? { profileMenu: true } : {}),
     system,
     ...(options.requiredExtension ? { requiredExtension: options.requiredExtension } : {}),
   };
@@ -511,8 +506,6 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
   function isOperatorVisible(data: AdminRouteData, panelIds: ReadonlySet<string>): boolean {
     return (
       isPlatformVisible(data.surface) &&
-      // Anti-lockout is about operator navigation: a hidden route does not render a nav item.
-      data.nav !== false &&
       satisfiesRoutePermissions(data, operatorPermissions) &&
       panelIds.has(data.panelRef)
     );
@@ -814,11 +807,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           "requiredPermissions",
           "requiredAnyPermissions",
           "requiredExtension",
-          "nav",
         ] as const) {
           if (stringifyAnnotation(previous[field]) !== stringifyAnnotation(input.data[field])) {
             throw new DomainError(
-              `System route field '${field}' is reserved and cannot be changed; only its presentation may be edited.`,
+              `System route field '${field}' is reserved and cannot be changed; only its title may be edited.`,
               "SYSTEM_ROUTE_LOCKED",
               409,
               { routeId: input.id, field },
@@ -862,8 +854,6 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     const parsed = adminRouteDraftSchema.safeParse(rawInput);
     if (!parsed.success) throw issueFromZod(parsed.error, "route");
     const data = normalizeRoute(parsed.data, system, {
-      nav: parsed.data.nav,
-      profileMenu: parsed.data.profileMenu,
       requiredExtension: parsed.data.requiredExtension,
     });
     return store.withPlatformAdminTransaction(orgId, async (tx) => {
@@ -1103,8 +1093,6 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       if (!existing) throw new NotFoundError("AdminRoute", id);
       const previousData = storedRouteData(existing);
       const data = normalizeRoute(parsed.data, previousData.system, {
-        nav: parsed.data.nav ?? previousData.nav,
-        profileMenu: parsed.data.profileMenu ?? previousData.profileMenu,
         requiredExtension: parsed.data.requiredExtension ?? previousData.requiredExtension,
       });
       if (parsed.data.requiredAnyPermissions === undefined && previousData.requiredAnyPermissions) {
@@ -1352,9 +1340,8 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         };
       }
       routes.sort((a, b) => {
-        if (a.section !== b.section) return a.section < b.section ? -1 : 1;
-        if (a.order !== b.order) return a.order - b.order;
         if (a.path !== b.path) return a.path < b.path ? -1 : 1;
+        if (a.title !== b.title) return a.title < b.title ? -1 : 1;
         return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
       });
       const panelList = [...panels.values()].sort((a, b) =>
@@ -1363,24 +1350,17 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       // Explicit platform-org navigation (RFC admin navigation, L140): projected AFTER the route
       // projection above using the localized route titles, then label-pack node overrides are
       // applied to the surviving nodes only (a pack cannot resurrect a pruned link/group/menu).
-      let navigation: AdminManifestNavigation | undefined;
-      if (deps.navigation) {
-        const entries = await deps.navigation.listPublishedNavigationMenus(input.platformOrgId);
-        let projectedNavigation = projectAdminNavigation({ entries, routes });
-        if (resolvedLanguage) {
-          projectedNavigation = applyAdminLanguageToNavigation(
-            projectedNavigation,
-            resolvedLanguage,
-          );
-        }
-        navigation = projectedNavigation;
+      const entries = await deps.navigation.listPublishedNavigationMenus(input.platformOrgId);
+      let navigation: AdminManifestNavigation = projectAdminNavigation({ entries, routes });
+      if (resolvedLanguage) {
+        navigation = applyAdminLanguageToNavigation(navigation, resolvedLanguage);
       }
       return {
         generatedAt: new Date().toISOString(),
         orgType,
         permissions: [...granted].sort(),
         ...languageFields,
-        ...(navigation === undefined ? {} : { navigation }),
+        navigation,
         routes,
         panels: panelList,
       };

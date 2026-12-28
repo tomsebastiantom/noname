@@ -43,6 +43,7 @@ function setup() {
   const service = createPlatformAdminService({
     store: memory.store,
     cursorCodec,
+    navigation: { listPublishedNavigationMenus: async () => [] },
     isKnownPanelKey: (key) =>
       key === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY || isRegisteredAdminPanelCapability(key),
     extensionInstalls: { enabledNames: async () => enabledExtensions },
@@ -93,21 +94,16 @@ function saveInput(data: AdminRouteData, overrides: Record<string, unknown> = {}
     path: data.path,
     panelRef: data.panelRef,
     title: data.title,
-    section: data.section,
-    order: data.order,
-    icon: data.icon,
     surface: data.surface,
     requiredPermissions: data.requiredPermissions,
     requiredAnyPermissions: data.requiredAnyPermissions ?? [],
     ...(data.requiredExtension ? { requiredExtension: data.requiredExtension } : {}),
-    nav: data.nav !== false,
-    profileMenu: data.profileMenu,
     ...overrides,
   };
 }
 
 describe("admin registry seed", () => {
-  it("seeds every legacy admin panel and route with deterministic ids, validation, publish and no internal seedKey leak", async () => {
+  it("seeds every admin panel and route with deterministic ids, validation, publish and no internal seedKey leak", async () => {
     const { service } = setup();
     const summary = await seedAdminRegistry(service, ORG, { actor: ACTOR });
     expect(summary.panels.created).toBe(ADMIN_PANEL_SEEDS.length);
@@ -128,6 +124,9 @@ describe("admin registry seed", () => {
       expect(route.publishedRevision).toBe(route.revision);
       expect("seedKey" in route.data).toBe(false);
       expect(panels.some((panel) => panel.id === route.data.panelRef)).toBe(true);
+      for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+        expect(route.data, `${route.data.path} ${legacy}`).not.toHaveProperty(legacy);
+      }
     }
     // Deterministic ids are derived from the seed key + org; the row key stores the seed identity
     // internally and is never part of the public DTO.
@@ -151,9 +150,7 @@ describe("admin registry seed", () => {
       status: "published",
       data: {
         title: "Admin panels & routes",
-        section: "Platform",
         surface: "platform",
-        order: 20,
         system: true,
         requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
       },
@@ -197,9 +194,8 @@ describe("admin registry seed", () => {
     ]) {
       expect(paths.has(path), path).toBe(true);
     }
-    // One Access nav item owns the workspace; its tab routes and both legacy URLs are aliases to
-    // the same panel with the same manager rule. A second nav row on this panel would duplicate
-    // the sidebar entry the cutover deliberately removed.
+    // The Access workspace owns aliases for its tab routes and both legacy URLs on the same panel
+    // with the same manager rule; menu membership lives only in the navigation seed.
     const accessPaths = new Set([
       "/admin/settings/access",
       "/admin/settings/access/teams",
@@ -218,43 +214,34 @@ describe("admin registry seed", () => {
         [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE].sort(),
       );
     }
-    expect(
-      accessRoutes.filter((route) => route.data.nav !== false).map((route) => route.data.path),
-    ).toEqual(["/admin/settings/access"]);
     // Workflow list/editor use the server's definition-reader rule: workflows:draft or runtime:read. The seed must
     // not reintroduce the P1 role widening (no tenant:manage/runtime:define-only gate) and the detail alias matches.
     const workflowRoute = routes.find((route) => route.data.path === "/admin/workflows");
     const workflowAny = [...(workflowRoute?.data.requiredAnyPermissions ?? [])].sort();
     expect(workflowRoute?.data.requiredPermissions).toEqual([]);
     expect(workflowAny).toEqual([PERMISSIONS.RUNTIME_READ, PERMISSIONS.WORKFLOWS_DRAFT].sort());
-    expect(workflowRoute?.data.nav).not.toBe(false);
     const detail = routes.find((route) => route.data.path === "/admin/workflows/:workflowId");
-    expect(detail?.data.nav).toBe(false);
     expect([...(detail?.data.requiredAnyPermissions ?? [])].sort()).toEqual(workflowAny);
     expect([...(detail?.data.requiredPermissions ?? [])]).toEqual([]);
-    expect(detail?.data.section).toBe("Navigation");
     const orders = routes.find((route) => route.data.path === "/admin/orders");
     expect(orders?.data.requiredExtension).toBe("commerce");
-    // AI is its own sidebar section: the LLM console + Agents; Integrations keeps a titled tab strip
-    // and no longer borrows the first AI section's title for its page chrome.
+    // The AI sidebar group owns the LLM console + Agents; Integrations keeps a titled tab strip and
+    // no longer borrows the first AI group's title for its page chrome.
     const aiRoute = routes.find((route) => route.data.path === "/admin/settings/ai");
     expect(aiRoute?.data).toMatchObject({
       title: "AI & LLM",
-      section: "AI",
-      order: 170,
       surface: "tenant",
       requiredPermissions: [PERMISSIONS.INTEGRATIONS_MANAGE],
     });
     expect(aiRoute?.data.panelRef).toBe(adminSeedUuid(ORG, "admin_panel.admin_ai"));
     const agentsRoute = routes.find((route) => route.data.path === "/admin/settings/agents");
-    expect(agentsRoute?.data.section).toBe("AI");
+    expect(agentsRoute?.data.title).toBe("Agents");
     const integrationsPanel = panels.find(
       (panel) => panel.id === adminSeedUuid(ORG, "admin_panel.admin_integrations"),
     );
     expect(integrationsPanel?.data.title).toBe("Integrations");
     expect(integrationsPanel?.data.description).toContain("AI providers");
     const review = routes.find((route) => route.data.path === "/admin/settings/agents/review");
-    expect(review?.data.nav).toBe(false);
     expect(review?.data.requiredAnyPermissions).toEqual(
       expect.arrayContaining([PERMISSIONS.CONTENT_DRAFT_WRITE]),
     );
@@ -262,7 +249,6 @@ describe("admin registry seed", () => {
     for (const path of ["/admin/agents/create", "/admin/agents/runs/:runId"]) {
       const route = routes.find((candidate) => candidate.data.path === path);
       expect(route, path).toBeDefined();
-      expect(route?.data.nav).toBe(false);
       expect(route?.data.surface).toBe("tenant");
     }
     const create = routes.find((route) => route.data.path === "/admin/agents/create");
@@ -295,7 +281,6 @@ describe("admin registry seed", () => {
     const llmRoute = operator.routes.find((route) => route.path === PLATFORM_LLM_PATH);
     expect(llmRoute).toBeDefined();
     expect(llmRoute?.requiredPermissions).toEqual([PERMISSIONS.PLATFORM_LLM_MANAGE]);
-    expect(llmRoute?.section).toBe("Platform");
     expect(llmRoute?.surface).toBe("platform");
     const llmPanel = operator.panels.find((panel) => panel.id === llmRoute?.panelRef);
     expect(llmPanel?.title).toBe("Platform LLM");
@@ -307,16 +292,14 @@ describe("admin registry seed", () => {
     );
     expect(JSON.stringify(operator)).not.toContain("seedKey");
 
-    // Onboarding is the only platform create path: platform write, off the nav, and seeded.
+    // Onboarding is the only platform create path: platform write and seeded.
     const onboardingRoute = operator.routes.find(
       (route) => route.path === PLATFORM_ONBOARDING_PATH,
     );
     expect(onboardingRoute).toBeDefined();
     expect(onboardingRoute).toMatchObject({
       title: "Onboard a tenant",
-      section: "Platform",
       surface: "platform",
-      nav: false,
       requiredPermissions: [PERMISSIONS.RELEASES_PLATFORM_WRITE],
     });
     const onboardingPanel = operator.panels.find((panel) => panel.id === onboardingRoute?.panelRef);
@@ -402,7 +385,6 @@ describe("admin registry seed", () => {
     });
     expect(second.routes).toEqual({
       created: 0,
-      updated: 0,
       published: 0,
       unchanged: ADMIN_ROUTE_SEEDS.length,
     });
@@ -424,7 +406,7 @@ describe("admin registry seed", () => {
     expect(versions.items).toHaveLength(1);
   });
 
-  it("never overwrites operator edits on re-seed and locks nav on system routes", async () => {
+  it("never overwrites operator edits on re-seed and keeps system-route reservation fields locked", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });
     const routes = await allRoutes(service);
@@ -452,7 +434,6 @@ describe("admin registry seed", () => {
     const third = await seedAdminRegistry(service, ORG, { actor: ACTOR });
     expect(third.routes).toEqual({
       created: 0,
-      updated: 0,
       published: 0,
       unchanged: ADMIN_ROUTE_SEEDS.length,
     });
@@ -476,19 +457,6 @@ describe("admin registry seed", () => {
     ).rejects.toMatchObject({
       code: "SYSTEM_ROUTE_LOCKED",
     });
-    // System routes also freeze nav membership, so the manager cannot be hidden from the sidebar.
-    await expect(
-      service.saveRoute({
-        orgId: ORG,
-        id: manager.id,
-        actor: ACTOR,
-        input: {
-          ...saveInput(managerAfter.data),
-          nav: false,
-          expectedRevision: managerAfter.revision,
-        },
-      }),
-    ).rejects.toMatchObject({ code: "SYSTEM_ROUTE_LOCKED" });
     await expect(
       service.saveRoute({
         orgId: ORG,
@@ -621,47 +589,25 @@ describe("admin registry seed", () => {
     expect(preserved.spec).toBe(customized);
   });
 
-  it("backfills missing route icons on an already-published seed route", async () => {
+  it("does not backfill or rewrite route presentation fields on an already-published seed route", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });
     const home = (await allRoutes(service)).find(
       (route) => route.data.path === "/admin" && route.data.surface === "tenant",
     )!;
-    const cleared = await service.saveRoute({
-      orgId: ORG,
-      id: home.id,
-      actor: ACTOR,
-      input: { ...saveInput(home.data), icon: null, expectedRevision: home.revision },
-    });
-    await service.publishRoute(ORG, home.id, cleared.revision, ACTOR);
 
     const next = await seedAdminRegistry(service, ORG, { actor: ACTOR });
-    expect(next.routes.updated).toBe(1);
-    expect(next.routes.published).toBe(1);
-    const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
-    expect(restored.data.icon).toBe("home");
-    expect(restored.revision).toBe(restored.publishedRevision);
-  });
-
-  it("does not overwrite a custom icon on an operator-edited published route", async () => {
-    const { service } = setup();
-    await seedAdminRegistry(service, ORG, { actor: ACTOR });
-    const home = (await allRoutes(service)).find(
-      (route) => route.data.path === "/admin" && route.data.surface === "tenant",
-    )!;
-    const customized = await service.saveRoute({
-      orgId: ORG,
-      id: home.id,
-      actor: ACTOR,
-      input: { ...saveInput(home.data), icon: "workflow", expectedRevision: home.revision },
+    expect(next.routes).toEqual({
+      created: 0,
+      published: 0,
+      unchanged: ADMIN_ROUTE_SEEDS.length,
     });
-    await service.publishRoute(ORG, home.id, customized.revision, ACTOR);
-
-    const next = await seedAdminRegistry(service, ORG, { actor: ACTOR });
-    expect(next.routes.updated).toBe(0);
-    expect(next.routes.published).toBe(0);
     const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
-    expect(restored.data.icon).toBe("workflow");
+    expect(restored.revision).toBe(home.revision);
+    expect(restored.publishedRevision).toBe(home.publishedRevision);
+    for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+      expect(restored.data, legacy).not.toHaveProperty(legacy);
+    }
   });
 
   it("re-seeds the old policy column and adds the new layout/content labels to published panels", async () => {
@@ -1077,11 +1023,8 @@ describe("admin registry seed", () => {
         path: "/admin/projection-probe",
         panelRef: publishedPanel.id,
         title: "Projection probe",
-        section: "Platform",
-        order: 90,
         surface: "platform",
         requiredPermissions: [],
-        nav: false,
       },
       ACTOR,
     );
@@ -1120,11 +1063,8 @@ describe("admin registry seed", () => {
         path: "/admin/projection-platform",
         panelRef: platformPanelRoute.data.panelRef,
         title: "Platform projection",
-        section: "Platform",
-        order: 91,
         surface: "platform",
         requiredPermissions: [],
-        nav: false,
       },
       ACTOR,
     );
@@ -1188,29 +1128,6 @@ describe("admin registry seed", () => {
     expect(new Set(routes.map((route) => route.id)).size).toBe(routes.length);
   });
 
-  it("recovers when two seed runs backfill the same legacy route icon", async () => {
-    const { service } = setup();
-    await seedAdminRegistry(service, ORG, { actor: ACTOR });
-    const home = (await allRoutes(service)).find(
-      (route) => route.data.path === "/admin" && route.data.surface === "tenant",
-    )!;
-    const cleared = await service.saveRoute({
-      orgId: ORG,
-      id: home.id,
-      actor: ACTOR,
-      input: { ...saveInput(home.data), icon: null, expectedRevision: home.revision },
-    });
-    await service.publishRoute(ORG, home.id, cleared.revision, ACTOR);
-
-    const results = await Promise.allSettled([
-      seedAdminRegistry(service, ORG, { actor: ACTOR }),
-      seedAdminRegistry(service, ORG, { actor: ACTOR }),
-    ]);
-    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
-    const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
-    expect(restored.data.icon).toBe("home");
-  });
-
   it("puts display language inside My account on both surfaces and keeps the fallback operator-only", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });
@@ -1226,13 +1143,13 @@ describe("admin registry seed", () => {
       status: "published",
       data: {
         title: "My account",
-        section: "Account",
-        order: 300,
         surface: "tenant",
         requiredPermissions: [],
-        profileMenu: true,
       },
     });
+    for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+      expect(account?.data, legacy).not.toHaveProperty(legacy);
+    }
     const accountPanel = panelFor(account);
     expect(accountPanel?.data.title).toBe("My account");
     expect(
@@ -1248,12 +1165,9 @@ describe("admin registry seed", () => {
       status: "published",
       data: {
         title: "My account",
-        section: "Account",
-        order: 60,
         surface: "platform",
         system: true,
         requiredPermissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
-        profileMenu: true,
       },
     });
     expect(
@@ -1274,14 +1188,11 @@ describe("admin registry seed", () => {
       status: "published",
       data: {
         title: "Admin fallback language",
-        section: "Platform",
-        order: 50,
         surface: "platform",
         system: true,
         requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE],
       },
     });
-    expect(fallback?.data.nav).not.toBe(false);
     const fallbackPanel = panelFor(fallback);
     expect(fallbackPanel?.data.title).toBe("Admin fallback language");
     expect(

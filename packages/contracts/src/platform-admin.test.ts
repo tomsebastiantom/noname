@@ -42,9 +42,6 @@ const validRoute = {
   path: "/admin/workflows/:workflowId",
   panelRef: PANEL_ID,
   title: "Workflow editor",
-  section: "workflow",
-  order: 10,
-  icon: "workflow",
   surface: "platform" as const,
   requiredPermissions: ["runtime:define", "platform:admin_routes_manage"],
 };
@@ -170,22 +167,51 @@ describe("admin route contract", () => {
     ).toBe(false);
   });
 
-  it("normalized stored data requires the system flag and nullable icon", () => {
-    expect(adminRouteDataSchema.safeParse({ ...validStoredRoute, icon: null }).success).toBe(true);
+  it("normalized stored data requires the system flag and detail routes stay resolvable without navigation metadata", () => {
+    expect(adminRouteDataSchema.safeParse(validStoredRoute).success).toBe(true);
+    expect(adminRouteDraftSchema.safeParse(validRoute).success).toBe(true);
+    expect(adminRouteSaveSchema.safeParse({ ...validRoute, expectedRevision: 1 }).success).toBe(
+      true,
+    );
     const withoutSystem = { ...validStoredRoute } as Record<string, unknown>;
     delete withoutSystem.system;
     expect(adminRouteDataSchema.safeParse(withoutSystem).success).toBe(false);
   });
 
-  it("supports optional OR requirements and nav visibility without opening them to HTTP callers", () => {
+  it("rejects removed route navigation fields on data, draft and save schemas", () => {
+    expect(adminRouteDataSchema.safeParse(validStoredRoute).success).toBe(true);
+    expect(adminRouteDraftSchema.safeParse(validRoute).success).toBe(true);
+    const legacy = {
+      nav: false,
+      profileMenu: true,
+      section: "Navigation",
+      order: 10,
+      icon: "home",
+    } as const;
+    for (const [key, value] of Object.entries(legacy)) {
+      expect(
+        adminRouteDataSchema.safeParse({ ...validStoredRoute, [key]: value }).success,
+        `data.${key}`,
+      ).toBe(false);
+      expect(
+        adminRouteDraftSchema.safeParse({ ...validRoute, [key]: value }).success,
+        `draft.${key}`,
+      ).toBe(false);
+      expect(
+        adminRouteSaveSchema.safeParse({ ...validRoute, [key]: value, expectedRevision: 1 })
+          .success,
+        `save.${key}`,
+      ).toBe(false);
+    }
+  });
+
+  it("supports optional OR requirements and extension predicates without opening removed fields", () => {
     const draft = adminRouteDraftSchema.parse({
       ...validRoute,
       requiredPermissions: [],
       requiredAnyPermissions: ["content:draft_write", "agent:manage"],
-      nav: false,
     });
     expect(draft.requiredAnyPermissions).toEqual(["content:draft_write", "agent:manage"]);
-    expect(draft.nav).toBe(false);
     // Duplicate/unknown OR permissions are rejected like the AND list.
     expect(
       adminRouteDraftSchema.safeParse({
@@ -258,6 +284,7 @@ describe("admin wire shapes", () => {
       adminManifestSchema.safeParse({
         generatedAt: "2026-12-17T00:00:00.000Z",
         orgType: "platform",
+        navigation: { menus: [] },
         routes: [{ id: PANEL_ID, revision: 2, ...validStoredRoute }],
         panels: [
           {
@@ -271,14 +298,17 @@ describe("admin wire shapes", () => {
     ).toBe(true);
   });
 
-  it("accepts an optional navigation payload while older manifests stay valid", () => {
+  it("requires the navigation payload and rejects legacy route navigation fields in the manifest", () => {
     const baseManifest = {
       generatedAt: "2026-12-28T00:00:00.000Z",
       orgType: "platform",
+      navigation: { menus: [] },
       routes: [],
       panels: [],
     };
     expect(adminManifestSchema.safeParse(baseManifest).success).toBe(true);
+    const { navigation: _navigation, ...withoutNavigation } = baseManifest;
+    expect(adminManifestSchema.safeParse(withoutNavigation).success).toBe(false);
 
     const navigation = {
       menus: [
@@ -298,6 +328,21 @@ describe("admin wire shapes", () => {
     const parsed = adminManifestSchema.safeParse({ ...baseManifest, navigation });
     expect(parsed.success).toBe(true);
     if (parsed.success) expect(parsed.data.navigation).toEqual(navigation);
+
+    for (const legacy of [
+      { nav: false },
+      { profileMenu: true },
+      { section: "Navigation" },
+      { order: 10 },
+      { icon: "home" },
+    ]) {
+      expect(
+        adminManifestSchema.safeParse({
+          ...baseManifest,
+          routes: [{ id: PANEL_ID, revision: 2, ...validStoredRoute, ...legacy }],
+        }).success,
+      ).toBe(false);
+    }
 
     expect(
       adminManifestSchema.safeParse({

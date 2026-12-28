@@ -20,10 +20,15 @@ const ORG = "platform-org";
 const TENANT = "tenant-org";
 const ACTOR: WriteAudit = { actorType: "human", actorId: "operator-1" };
 const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "p".repeat(32) }] });
+const navigationReader = { listPublishedNavigationMenus: async () => [] };
 
 function setup() {
   const memory = createMemoryPlatformAdminStore();
-  const service = createPlatformAdminService({ store: memory.store, cursorCodec });
+  const service = createPlatformAdminService({
+    store: memory.store,
+    cursorCodec,
+    navigation: navigationReader,
+  });
   return { ...memory, service };
 }
 
@@ -68,8 +73,6 @@ async function route(
       path: "/admin/home",
       panelRef,
       title: "Admin home",
-      section: "home",
-      order: 1,
       surface: "platform" as const,
       requiredPermissions: [],
       ...overrides,
@@ -89,8 +92,6 @@ async function systemRoute(
       path: "/admin/platform",
       panelRef,
       title: "Platform registry",
-      section: "platform",
-      order: 1,
       surface: "platform" as const,
       requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
       ...overrides,
@@ -157,6 +158,7 @@ describe("platform admin model validation", () => {
       store: memory.store,
       cursorCodec,
       isKnownPanelKey: () => true,
+      navigation: navigationReader,
     });
     const injectedPanel = await errorOf(
       injected.createPanel(
@@ -371,8 +373,6 @@ describe("platform admin revision, publication and history", () => {
         path: "/admin/home",
         panelRef: p.id,
         title: "Edited draft",
-        section: "home",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
         expectedRevision: published.revision,
@@ -659,14 +659,10 @@ describe("platform admin locks and operator-visible counting", () => {
       path: string;
       panelRef: string;
       title: string;
-      section: string;
-      order: number;
-      icon: string | null;
       surface: "platform" | "tenant" | "both";
       requiredPermissions: string[];
       requiredAnyPermissions?: string[];
       requiredExtension?: string;
-      nav?: boolean;
     },
     revision: number,
     overrides: Record<string, unknown> = {},
@@ -675,68 +671,41 @@ describe("platform admin locks and operator-visible counting", () => {
       path: data.path,
       panelRef: data.panelRef,
       title: data.title,
-      section: data.section,
-      order: data.order,
-      icon: data.icon,
       surface: data.surface,
       requiredPermissions: data.requiredPermissions,
       ...(data.requiredAnyPermissions?.length
         ? { requiredAnyPermissions: data.requiredAnyPermissions }
         : {}),
       ...(data.requiredExtension ? { requiredExtension: data.requiredExtension } : {}),
-      nav: data.nav !== false,
       expectedRevision: revision,
       ...overrides,
     };
   }
 
-  it("preserves profileMenu when an editor save omits it and clears it only when explicitly false", async () => {
+  it("rejects removed route navigation fields on editor saves instead of preserving them", async () => {
     const { service } = setup();
     const p = await publishedPanel(service);
-    const account = await route(service, p.id, { profileMenu: true });
-    expect(account.data.profileMenu).toBe(true);
-
-    const renamed = await service.saveRoute({
-      orgId: ORG,
-      id: account.id,
-      input: editorInput(account.data, account.revision, { title: "My account renamed" }),
-      actor: ACTOR,
-    });
-    expect(renamed.data.profileMenu).toBe(true);
-
-    const cleared = await service.saveRoute({
-      orgId: ORG,
-      id: account.id,
-      input: editorInput(renamed.data, renamed.revision, { profileMenu: false }),
-      actor: ACTOR,
-    });
-    expect(cleared.data.profileMenu).toBeUndefined();
-  });
-
-  it("allows a system route to move to the profile menu while nav stays locked", async () => {
-    const { service } = setup();
-    const p = await publishedPanel(service);
-    const created = await systemRoute(service, p.id);
-    const publishedSystem = await service.publishRoute(ORG, created.id, created.revision, ACTOR);
-
-    const placed = await service.saveRoute({
-      orgId: ORG,
-      id: publishedSystem.id,
-      input: editorInput(publishedSystem.data, publishedSystem.revision, { profileMenu: true }),
-      actor: ACTOR,
-    });
-    expect(placed.data.profileMenu).toBe(true);
-    expect(placed.data.nav).not.toBe(false);
-
-    const navChange = await errorOf(
-      service.saveRoute({
-        orgId: ORG,
-        id: placed.id,
-        input: editorInput(placed.data, placed.revision, { nav: false }),
-        actor: ACTOR,
-      }),
-    );
-    expect(navChange.code).toBe("SYSTEM_ROUTE_LOCKED");
+    const created = await publishedRoute(service, p.id);
+    for (const legacy of [
+      { nav: false },
+      { profileMenu: true },
+      { section: "Navigation" },
+      { order: 10 },
+      { icon: "home" },
+    ]) {
+      const rejected = await errorOf(
+        service.saveRoute({
+          orgId: ORG,
+          id: created.id,
+          input: {
+            ...editorInput(created.data, created.revision),
+            ...legacy,
+          },
+          actor: ACTOR,
+        }),
+      );
+      expect(rejected).toBeInstanceOf(ValidationError);
+    }
   });
 
   it("refuses to archive a system route and keeps its reservation fields immutable", async () => {
@@ -759,8 +728,6 @@ describe("platform admin locks and operator-visible counting", () => {
           path: "/admin/other",
           panelRef: p.id,
           title: "Platform registry",
-          section: "platform",
-          order: 1,
           surface: "platform",
           requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
           expectedRevision: publishedSystem.revision,
@@ -770,6 +737,24 @@ describe("platform admin locks and operator-visible counting", () => {
     );
     expect(changePath.code).toBe("SYSTEM_ROUTE_LOCKED");
 
+    for (const overrides of [
+      { panelRef: "99999999-9999-4999-8999-999999999999" },
+      { surface: "tenant" },
+      { requiredPermissions: [] },
+      { requiredAnyPermissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+      { requiredExtension: "commerce" },
+    ]) {
+      const locked = await errorOf(
+        service.saveRoute({
+          orgId: ORG,
+          id: publishedSystem.id,
+          input: editorInput(publishedSystem.data, publishedSystem.revision, overrides),
+          actor: ACTOR,
+        }),
+      );
+      expect(locked.code).toBe("SYSTEM_ROUTE_LOCKED");
+    }
+
     // Presentation may be edited as a draft; the published snapshot stays live until publish.
     const renamedDraft = await service.saveRoute({
       orgId: ORG,
@@ -778,8 +763,6 @@ describe("platform admin locks and operator-visible counting", () => {
         path: "/admin/platform",
         panelRef: p.id,
         title: "Platform registry draft",
-        section: "platform",
-        order: 1,
         surface: "platform",
         requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
         expectedRevision: publishedSystem.revision,
@@ -873,8 +856,6 @@ describe("platform admin locks and operator-visible counting", () => {
         path: "/admin/platform",
         panelRef: p.id,
         title: "Manager no longer",
-        section: "platform",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
         expectedRevision: manager.revision,
@@ -923,7 +904,10 @@ describe("platform admin list paging", () => {
     vi.stubEnv(PAGE_CURSOR_KEYS_ENV, "");
     try {
       const memory = createMemoryPlatformAdminStore();
-      const service = createPlatformAdminService({ store: memory.store });
+      const service = createPlatformAdminService({
+        store: memory.store,
+        navigation: navigationReader,
+      });
       const listFilter = { status: null, q: null, surface: null };
 
       const p = await panel(service, "Keyless panel");
@@ -950,7 +934,10 @@ describe("platform admin list paging", () => {
     vi.stubEnv(PAGE_CURSOR_KEYS_ENV, "");
     try {
       const memory = createMemoryPlatformAdminStore();
-      const service = createPlatformAdminService({ store: memory.store });
+      const service = createPlatformAdminService({
+        store: memory.store,
+        navigation: navigationReader,
+      });
       await panel(service, "First");
       await panel(service, "Second");
       await expect(
@@ -1131,5 +1118,26 @@ describe("admin manifest projection", () => {
     await service.archiveRoute(ORG, published.id, published.revision, ACTOR);
     manifest = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
     expect(manifest.routes.map((item) => item.id)).toEqual([spare.id]);
+  });
+
+  it("sorts manifest routes by path and always emits the required navigation menus", async () => {
+    const { service } = setup();
+    const p = await publishedSpecPanel(service, "Sort panel");
+    await publishedRoute(service, p.id, { path: "/admin/z", title: "Alpha" });
+    await publishedRoute(service, p.id, { path: "/admin/a", title: "Omega" });
+    await publishedRoute(service, p.id, { path: "/admin/m", title: "Middle" });
+
+    const manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+    });
+    expect(manifest.routes.map((item) => item.path)).toEqual(["/admin/a", "/admin/m", "/admin/z"]);
+    expect(manifest.navigation).toEqual({ menus: [] });
+    for (const route of manifest.routes) {
+      for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+        expect(route, `${route.path} ${legacy}`).not.toHaveProperty(legacy);
+      }
+    }
   });
 });
