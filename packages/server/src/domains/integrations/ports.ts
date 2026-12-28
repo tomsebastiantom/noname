@@ -1,4 +1,5 @@
-import type { CommsProviderName } from "@noname/contracts";
+import type { CommsProviderName, CommsTestEmailReason } from "@noname/contracts";
+import type { CommsCredentials } from "../secrets/ports";
 
 /** External integration unique key — any id enabled in the platform OAuth catalog. */
 export type IntegrationId = string;
@@ -59,6 +60,11 @@ export interface CommsIntegrationPublic {
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
+  /** Set only after a successful test send, never by saving settings. */
+  lastVerifiedAt?: string;
+  lastVerifiedResult?: "sent" | "queued";
+  /** Verified only while the stored fingerprint matches the current sending config. */
+  verificationState?: "none" | "verified" | "stale";
 }
 
 export interface CommsIntegrationUpdate {
@@ -67,6 +73,33 @@ export interface CommsIntegrationUpdate {
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
+}
+
+export interface CommsTestEmailResult {
+  status: "sent" | "queued" | "failed" | "unconfirmed";
+  provider?: CommsProviderName;
+  messageId?: string;
+  error?: string;
+  reason?: CommsTestEmailReason;
+  lastVerifiedAt?: string;
+  lastVerifiedResult?: "sent" | "queued";
+}
+
+export interface CommsTestEmailInput {
+  recipient: string;
+  subject: string;
+  body: string;
+}
+
+/**
+ * The existing email transport, injected from the composition root so a credential test uses
+ * exactly the adapter path real deliveries use.
+ */
+export interface CommsTestEmailSender {
+  send(
+    credentials: CommsCredentials,
+    input: { to: string; subject: string; html: string; text?: string },
+  ): Promise<{ provider: string; messageId: string }>;
 }
 
 import type { CursorPage } from "@noname/contracts";
@@ -83,6 +116,7 @@ export interface IntegrationsService {
     actorId: string,
     patch: CommsIntegrationUpdate,
   ): Promise<CommsIntegrationPublic>;
+  sendTestEmail(orgId: string, input: CommsTestEmailInput): Promise<CommsTestEmailResult>;
   getOAuthConnections(
     orgId: string,
     page: { limit: number; position: OAuthConnectionsCursorPosition | null },

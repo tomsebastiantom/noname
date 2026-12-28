@@ -28,6 +28,7 @@ function mockSecrets(overrides: Partial<SecretsService> = {}): SecretsService {
   return {
     resolveCommsCredentials: vi.fn(async () => null),
     putOrgSecret: vi.fn(),
+    invalidateCommsCache: vi.fn(),
     hasOrgSecret: vi.fn(async () => false),
     getOrgSecret: vi.fn(async () => null),
     ...overrides,

@@ -1,10 +1,12 @@
 import type { CommsProviderName } from "@noname/contracts";
 import {
   type CommsIntegrationState,
+  type CommsTestEmailResult,
   loadCommsIntegration,
   loadOAuthConnections,
   type OAuthConnectionsState,
   saveCommsIntegration,
+  sendCommsTestEmail,
   startOAuthConnect,
 } from "../../auth/integrations-settings";
 import {
@@ -29,6 +31,7 @@ import {
   type WebhookOutboundDeliveryRow,
   type WebhookSubscriptionRow,
 } from "../../auth/webhooks-settings";
+import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
   ActionPager,
@@ -184,6 +187,8 @@ export const integrationsActions = {
   loadIntegrationsComms: (async (_params, setState) => {
     setState(ADMIN_STATE.integrations.comms.loading, true);
     setState(ADMIN_STATE.integrations.comms.error, null);
+    setState(ADMIN_STATE.integrations.comms.testSending, false);
+    setState(ADMIN_STATE.integrations.comms.testResult, null);
     try {
       const loaded = await loadCommsIntegration();
       setState(ADMIN_STATE.integrations.comms.loaded, { ...loaded, loadedAt: Date.now() });
@@ -214,6 +219,57 @@ export const integrationsActions = {
       mailgunDomain,
     });
     setState(ADMIN_STATE.integrations.comms.loaded, { ...loaded, loadedAt: Date.now() });
+    // A saved provider has not been tested; do not leave the previous configuration's result on screen.
+    setState(ADMIN_STATE.integrations.comms.testResult, null);
+  }) satisfies CatalogActionHandler,
+
+  sendCommsTestEmail: (async (params, setState, state) => {
+    const input = (params ?? {}) as { recipient?: unknown; subject?: unknown; body?: unknown };
+    const to = typeof input.recipient === "string" ? input.recipient.trim() : "";
+    if (!to) {
+      setState(ADMIN_STATE.integrations.comms.testResult, {
+        status: "failed",
+        reason: "recipient_required",
+      } satisfies CommsTestEmailResult);
+      return;
+    }
+    const subject = typeof input.subject === "string" ? input.subject.trim() : "";
+    const body = typeof input.body === "string" ? input.body.trim() : "";
+    if (!subject || !body) {
+      setState(ADMIN_STATE.integrations.comms.testResult, {
+        status: "failed",
+        reason: "request_rejected",
+      } satisfies CommsTestEmailResult);
+      return;
+    }
+    setState(ADMIN_STATE.integrations.comms.testSending, true);
+    setState(ADMIN_STATE.integrations.comms.testResult, null);
+    try {
+      const result = await sendCommsTestEmail({ recipient: to, subject, body });
+      setState(ADMIN_STATE.integrations.comms.testResult, result);
+      if (result.lastVerifiedAt) {
+        const current = state[ADMIN_STATE.integrations.comms.loaded] as
+          IntegrationsCommsLoaded | null | undefined;
+        if (current) {
+          setState(ADMIN_STATE.integrations.comms.loaded, {
+            ...current,
+            lastVerifiedAt: result.lastVerifiedAt,
+            lastVerifiedResult: result.lastVerifiedResult ?? "sent",
+            verificationState: "verified",
+          });
+        }
+      }
+    } catch (error) {
+      const status = error instanceof ApiFailureError ? error.status : null;
+      const rejectedBeforeSend = status !== null && status >= 400 && status < 500;
+      setState(ADMIN_STATE.integrations.comms.testResult, {
+        ...(rejectedBeforeSend
+          ? { status: "failed", reason: "request_rejected" }
+          : { status: "unconfirmed", reason: "transport" }),
+      } satisfies CommsTestEmailResult);
+    } finally {
+      setState(ADMIN_STATE.integrations.comms.testSending, false);
+    }
   }) satisfies CatalogActionHandler,
 
   loadIntegrationsOAuth: (async (_params, setState) => {

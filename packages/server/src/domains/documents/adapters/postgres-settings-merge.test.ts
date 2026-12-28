@@ -214,4 +214,37 @@ describe("tenant settings merge (single slug writer)", () => {
     });
     expect(replaced.integrations).toEqual({ nango: {} });
   });
+
+  it("keeps the targeted comms verification separate from the comms-settings save", () => {
+    const verification = {
+      verifiedAt: "2026-12-27T12:00:00.000Z",
+      result: "sent" as const,
+      fingerprint: "a".repeat(64),
+    };
+    const stored = {
+      integrations: { comms: { emailProvider: "resend", fromEmail: "old@example.com" } },
+      commsVerification: verification,
+    };
+
+    // A comms save omits commsVerification; the store preserves the verification record.
+    const saved = mergeTenantSettingsData(stored, {
+      integrations: { comms: { emailProvider: "postmark", fromEmail: "new@example.com" } },
+    });
+    expect(saved.commsVerification).toEqual(verification);
+    expect(saved.integrations).toEqual({
+      comms: { emailProvider: "postmark", fromEmail: "new@example.com" },
+    });
+
+    // A verification write omits integrations; the store preserves the comms settings.
+    const verified = mergeTenantSettingsData(stored, {
+      commsVerification: { ...verification, verifiedAt: "2026-12-28T12:00:00.000Z" },
+    });
+    expect(verified.integrations).toEqual({
+      comms: { emailProvider: "resend", fromEmail: "old@example.com" },
+    });
+    expect(verified.commsVerification).toMatchObject({
+      verifiedAt: "2026-12-28T12:00:00.000Z",
+      fingerprint: "a".repeat(64),
+    });
+  });
 });

@@ -1,10 +1,20 @@
-import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
+import {
+  commsEmailProviderSchema,
+  type CommsProviderName,
+  isCommsProviderName,
+} from "@noname/contracts";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
-import { NotFoundError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import {
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import { type CursorCodec, cursorCodecFromEnv, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
-import { noteSwallowed } from "../../platform/swallowed";
-import type { SecretsService } from "../secrets/ports";
+import { countSwallowed, noteSwallowed } from "../../platform/swallowed";
+import { canonicalizeJson, sha256Hex } from "../../platform/utils/canonical-json";
+import { isProviderSendError } from "../../kernel/errors/provider-send-error";
+import type { CommsCredentials, SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";
 import { mergeOAuthConnections, readOAuthConnectionMap } from "./oauth-connections";
 import { callOperation } from "./operations/call";
@@ -12,6 +22,8 @@ import { OAUTH_CONNECTIONS_CURSOR_KIND, oauthConnectionsFingerprint } from "./pa
 import type {
   CommsIntegrationPublic,
   CommsIntegrationUpdate,
+  CommsTestEmailSender,
+  CommsTestEmailResult,
   ConnectSessionResult,
   IntegrationOAuthPort,
   IntegrationsService,
@@ -29,6 +41,57 @@ function normalizeCommsProvider(value: string | undefined): CommsProviderName {
     return value;
   }
   return "resend";
+}
+
+/**
+ * Bind a verification record to the effective sending configuration without storing a secret.
+ *
+ * Provider/from fields plus one-way hashes of the effective keys: any rotation or sender change
+ * makes the old verification stale until a new test succeeds.
+ */
+function commsTestEmailFingerprint(credentials: CommsCredentials): string {
+  return sha256Hex(
+    canonicalizeJson({
+      provider: credentials.provider,
+      fromEmail: credentials.fromEmail ?? null,
+      fromName: credentials.fromName ?? null,
+      mailgunDomain: credentials.domain ?? null,
+      region: credentials.region ?? null,
+      apiKeyHash: sha256Hex(credentials.apiKey),
+      secretKeyHash: credentials.secretKey ? sha256Hex(credentials.secretKey) : null,
+    }),
+  );
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
+/** A provider error can echo its request body; never let the configured credential leave it. */
+function safeTestEmailError(
+  error: unknown,
+  credentials: { apiKey: string; secretKey?: string },
+): string {
+  let message = error instanceof Error ? error.message : String(error ?? "");
+  message = message.trim();
+  if (!message) return "";
+  for (const secret of [credentials.apiKey, credentials.secretKey]) {
+    if (secret) message = message.split(secret).join("[redacted]");
+  }
+  return message.length > 300 ? `${message.slice(0, 297)}…` : message;
 }
 
 interface OAuthConnectionRow {
@@ -81,6 +144,8 @@ function buildOAuthConnectionsPage(
 export function createIntegrationsService(deps: {
   secrets: SecretsService;
   tenantSettings: TenantSettingsService;
+  /** The existing email adapter path; absent only in unit tests that never send a test message. */
+  emailSender?: CommsTestEmailSender;
   oauth?: IntegrationOAuthPort | null;
   providerEventMappings?: ProviderEventMapping[];
   enqueueProviderEvent?: (event: ProviderForwardedEvent, jobId: string) => Promise<void>;
@@ -126,6 +191,26 @@ export function createIntegrationsService(deps: {
     const comms = settings.integrations.comms;
     const emailProvider = normalizeCommsProvider(comms?.emailProvider);
     const hasOrgKey = await secrets.hasOrgSecret(orgId, "comms", emailProvider);
+    const verification = settings.commsVerification;
+    let verificationState: "none" | "verified" | "stale" = "none";
+    let lastVerifiedAt: string | undefined;
+    let lastVerifiedResult: "sent" | "queued" | undefined;
+
+    if (verification) {
+      const credentials = await secrets.resolveCommsCredentials(orgId);
+      const matches = Boolean(
+        credentials &&
+        verification.fingerprint &&
+        verification.fingerprint === commsTestEmailFingerprint(credentials),
+      );
+      if (matches) {
+        verificationState = "verified";
+        lastVerifiedAt = verification.verifiedAt;
+        lastVerifiedResult = verification.result;
+      } else {
+        verificationState = "stale";
+      }
+    }
 
     return {
       emailProvider,
@@ -133,6 +218,13 @@ export function createIntegrationsService(deps: {
       fromEmail: comms?.fromEmail,
       fromName: comms?.fromName,
       mailgunDomain: comms?.mailgunDomain,
+      verificationState,
+      ...(lastVerifiedAt
+        ? {
+            lastVerifiedAt,
+            ...(lastVerifiedResult ? { lastVerifiedResult } : {}),
+          }
+        : {}),
     };
   }
 
@@ -162,6 +254,7 @@ export function createIntegrationsService(deps: {
       }
 
       const current = await tenantSettings.get(orgId);
+      const currentComms = current.integrations.comms;
       await tenantSettings.upsert(orgId, {
         // Locale fields are owned by the locale service; omitted, the store preserves the stored values.
         seo: current.seo,
@@ -169,15 +262,144 @@ export function createIntegrationsService(deps: {
         integrations: {
           ...current.integrations,
           comms: {
+            ...currentComms,
             emailProvider,
-            fromEmail: patch.fromEmail ?? current.integrations.comms?.fromEmail,
-            fromName: patch.fromName ?? current.integrations.comms?.fromName,
-            mailgunDomain: patch.mailgunDomain ?? current.integrations.comms?.mailgunDomain,
+            fromEmail: patch.fromEmail ?? currentComms?.fromEmail,
+            fromName: patch.fromName ?? currentComms?.fromName,
+            mailgunDomain: patch.mailgunDomain ?? currentComms?.mailgunDomain,
           },
         },
       });
+      // Sender/from fields are part of the cached credential resolution too; a save without a new
+      // API key must not leave the old effective config in the cache for verification checks.
+      secrets.invalidateCommsCache(orgId);
 
       return getCommsConfig(orgId);
+    },
+
+    async sendTestEmail(orgId, input): Promise<CommsTestEmailResult> {
+      let credentials: CommsCredentials | null;
+      try {
+        credentials = await secrets.resolveCommsCredentials(orgId);
+      } catch {
+        countSwallowed("integrations.test-email.credentials");
+        return { status: "failed", reason: "credentials_unavailable" };
+      }
+      if (!credentials) {
+        return { status: "failed", reason: "no_credentials" };
+      }
+      if (!commsEmailProviderSchema.safeParse(credentials.provider).success) {
+        return { status: "failed", provider: credentials.provider, reason: "sms_provider" };
+      }
+      const emailSender = deps.emailSender;
+      if (!emailSender) {
+        return {
+          status: "failed",
+          provider: credentials.provider,
+          reason: "test_sender_unavailable",
+        };
+      }
+      if (!credentials.fromEmail) {
+        return { status: "failed", provider: credentials.provider, reason: "missing_from_address" };
+      }
+
+      let sent: { provider: string; messageId: string };
+      try {
+        // The same resolved credentials and adapter send real delivery email; this is a direct,
+        // unthrottled diagnostic, not a campaign, so no contact/consent record is involved.
+        sent = await emailSender.send(credentials, {
+          to: input.recipient,
+          subject: input.subject,
+          html: `<p>${escapeHtml(input.body)}</p>`,
+          text: input.body,
+        });
+      } catch (error) {
+        if (isProviderSendError(error)) {
+          if (error.status === null) {
+            return {
+              status: "unconfirmed",
+              provider: credentials.provider,
+              reason: "provider_no_response",
+            };
+          }
+          const safe = safeTestEmailError(error, credentials);
+          return safe
+            ? {
+                status: "failed",
+                provider: credentials.provider,
+                error: safe,
+              }
+            : {
+                status: "failed",
+                provider: credentials.provider,
+                reason: "provider_rejected",
+              };
+        }
+        if (error instanceof ValidationError) {
+          if (error.details?.field === "from") {
+            return {
+              status: "failed",
+              provider: credentials.provider,
+              reason: "missing_from_address",
+            };
+          }
+          if (error.details?.field === "secretKey") {
+            return {
+              status: "failed",
+              provider: credentials.provider,
+              reason: "sender_secret_missing",
+            };
+          }
+          return {
+            status: "failed",
+            provider: credentials.provider,
+            reason: "sender_validation",
+          };
+        }
+        if (error instanceof ServiceUnavailableError) {
+          return {
+            status: "failed",
+            provider: credentials.provider,
+            reason: "provider_unavailable",
+          };
+        }
+        // Unknown failures may have happened after the provider accepted the request; do not
+        // claim a rejection the operator cannot rely on.
+        return {
+          status: "unconfirmed",
+          provider: credentials.provider,
+          reason: "provider_no_response",
+        };
+      }
+
+      // The verification write is targeted (only `commsVerification`), so it cannot carry a stale
+      // `integrations` object over a concurrent save. If the write still fails, the provider's
+      // acceptance is not reported as a provider failure.
+      const verifiedAt = new Date().toISOString();
+      try {
+        await tenantSettings.upsert(orgId, {
+          commsVerification: {
+            verifiedAt,
+            result: "sent",
+            fingerprint: commsTestEmailFingerprint(credentials),
+          },
+        });
+      } catch {
+        countSwallowed("integrations.test-email.verification");
+        return {
+          status: "unconfirmed",
+          provider: credentials.provider,
+          messageId: sent.messageId,
+          reason: "verification_not_saved",
+        };
+      }
+      return {
+        status: "sent",
+        provider: credentials.provider,
+        messageId: sent.messageId,
+        lastVerifiedAt: verifiedAt,
+        lastVerifiedResult: "sent",
+      };
     },
 
     async getOAuthConnections(orgId, page): Promise<OAuthConnectionsPublic> {

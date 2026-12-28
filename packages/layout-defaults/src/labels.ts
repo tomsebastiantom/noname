@@ -709,6 +709,51 @@ export const integrationsCommsLabels = {
   saveLabel: "Save comms settings",
   savingLabel: "Saving…",
   successMessage: "Comms settings saved.",
+  testEmailTitle: "Send a test email",
+  testEmailHint:
+    "Sends a one-off diagnostic through the saved provider and API key. It does not create a contact or consent record.",
+  testEmailRecipientLabel: "Test recipient",
+  testEmailRecipientPlaceholder: "you@example.com",
+  testEmailRecipientRequiredLabel: "Enter an email address to send the test to.",
+  testEmailRecipientInvalidLabel: "Enter a valid email address.",
+  testEmailSendLabel: "Send test email",
+  testEmailSendingLabel: "Sending test email…",
+  testEmailSubject: "Test email from your site",
+  testEmailBody:
+    "This is a test message from your site's email settings. If you received it, the saved provider and credentials can send email.",
+  testEmailSentMessage: "Test email sent — the provider accepted it.",
+  testEmailQueuedMessage: "Test email queued for delivery.",
+  testEmailFailedTemplate: "Test email failed: {error}",
+  testEmailFailedFallbackMessage: "The provider rejected the test email.",
+  testEmailFailedNoCredentialsMessage:
+    "No email credentials are saved. Save a provider and API key first.",
+  testEmailFailedSmsProviderTemplate:
+    "The saved provider ({provider}) is for SMS and cannot send email. Choose an email provider.",
+  testEmailFailedMissingFromMessage:
+    "Add a From email in the provider settings before sending a test.",
+  testEmailFailedSenderUnavailableMessage:
+    "This server has no email transport configured to send the test.",
+  testEmailFailedCredentialsUnavailableMessage:
+    "Could not read the saved email credentials. Try again.",
+  testEmailFailedSenderValidationMessage:
+    "The saved provider settings are incomplete. Check the provider fields.",
+  testEmailFailedSenderSecretMessage:
+    "The saved provider credentials are incomplete: this provider requires a secret key.",
+  testEmailFailedProviderUnavailableMessage:
+    "The saved email provider is not available on this server.",
+  testEmailRequestRejectedMessage:
+    "The test request was rejected before the provider was called. Check your access and the recipient address.",
+  testEmailUnconfirmedMessage:
+    "We could not confirm whether the test email was sent. Check the provider dashboard or the recipient's inbox before retrying.",
+  testEmailProviderNoResponseMessage:
+    "The email provider did not confirm the test message. Check the provider dashboard or the recipient's inbox before retrying.",
+  testEmailUnconfirmedVerificationMessage:
+    "The provider accepted the test email, but the verification could not be recorded; last verified was not updated.",
+  notVerifiedMessage: "Not verified yet — send a test email to verify the saved provider.",
+  lastVerifiedStaleMessage: "Credentials changed since last verification — retest.",
+  lastVerifiedTemplate: "Last verified {when} · {result}",
+  lastVerifiedResultSentLabel: "Sent",
+  lastVerifiedResultQueuedLabel: "Queued",
 };
 
 /** Copy for the tenant `AI & LLM` console (`LlmSettingsAdmin`, LLM RFC §6.4/§8/§10). */
@@ -1519,6 +1564,42 @@ export const sessionReplayAdminLabels = {
     "Removed {rows} rows / {blobs} blobs / {bytes} · expired {expired} sessions · evicted {evicted} over the cap.",
   retentionAppliedFailedBlobsTemplate:
     "{count} blob(s) could not be deleted, so their rows were kept for the next run.",
+  privacyTitle: "Recording & privacy",
+  privacyDescription:
+    "What replay records, what is masked, and where it is controlled in this deployment.",
+  privacyLoadingLabel: "Loading recording policy…",
+  privacyStatusOnLabel: "Recording on",
+  privacyStatusOffLabel: "Recording off",
+  privacySampleTemplate: "{percent}% of eligible browser sessions are sampled for replay.",
+  privacyDisabledMessage: "Replay is disabled in this deployment.",
+  privacyZeroSamplingLocalDevOnlyLabel:
+    "This deployment samples replay only on local development hosts, so no new recordings are captured here.",
+  privacyZeroSamplingSampleRateLabel:
+    "The deployment replay sample rate is 0%, so no new recordings are captured.",
+  privacyMaskingTitle: "Masking",
+  privacyMaskAllInputsOnLabel: "Input masking is on for this deployment.",
+  privacyMaskAllInputsOffLabel:
+    "Input masking is off for this deployment; only password inputs are masked.",
+  privacyPasswordAlwaysLabel: "Password inputs are always masked.",
+  privacyMaskedInputTypesTemplate: "Masked input types: {types}.",
+  privacyUnmaskedInputsNote:
+    "Input types not listed above and checkbox/radio state are recorded as-is.",
+  privacyTextMaskingTemplate:
+    "Page text is captured by default. {maskTextClass} masks the text and {blockClass} blocks the element. {ignoreClass} only suppresses input events; text and DOM changes inside it are still recorded.",
+  privacyCaptureTitle: "What is captured",
+  privacyCaptureDescription:
+    "Page structure (DOM snapshots), the page URL including its query string, and interaction events — clicks, input, scrolling, mouse movement and navigation — recorded with rrweb. Input values are masked as described above; page text is recorded unless an element is marked for masking.",
+  privacyConsentTitle: "Consent & configuration",
+  privacyConfigurationDescription:
+    "Recording is configured per deployment by the browser SDK; this admin has no per-tenant recording or consent setting.",
+  privacyDntRespectedLabel: "Do Not Track is respected: visitors who send it are not recorded.",
+  privacyDntNotRespectedLabel: "Do Not Track is not respected by this deployment.",
+  privacyGpcRespectedLabel:
+    "Global Privacy Control is respected: visitors who send it are not recorded.",
+  privacyGpcNotRespectedLabel: "Global Privacy Control is not respected by this deployment.",
+  privacyBotsExcludedLabel: "Automated browsers are skipped.",
+  privacyBotsNotExcludedLabel: "Automated browsers are not skipped by this deployment.",
+  privacyRetentionLinkLabel: "View retention policy",
   forbiddenLabel: "Session replay requires the replay viewer or store admin role.",
   noChunksLabel: "No stored chunks for this session.",
 };

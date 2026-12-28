@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommsCredentials } from "../../../secrets/ports";
-import { ProviderSendError } from "../provider-error";
+import { ProviderSendError } from "../../../../kernel/errors/provider-send-error";
 import { createResendEmailSender } from "./resend";
 
 const credentials: CommsCredentials = {

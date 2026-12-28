@@ -1,5 +1,11 @@
 import { gzipSync } from "fflate";
 import { onUnload } from "../core/lifecycle";
+import {
+  REPLAY_BLOCK_CLASS,
+  REPLAY_IGNORE_CLASS,
+  REPLAY_MASK_TEXT_CLASS,
+  resolveReplayMaskInputOptions,
+} from "../core/replay-policy";
 import { gzipReplayPayload } from "../core/replay-compress";
 import type { ReplayModule } from "../types";
 
@@ -362,11 +368,13 @@ export async function createReplayModule(
           }
         },
 
-        maskAllInputs,
-        maskInputOptions: maskAllInputs ? { password: true } : undefined,
-        blockClass: "noname-block",
-        ignoreClass: "noname-ignore",
-        maskTextClass: "noname-mask",
+        // rrweb's maskAllInputs:true ignores maskInputOptions; pass the explicit map so
+        // hidden/file values are masked with the rest of the list.
+        maskAllInputs: false,
+        maskInputOptions: resolveReplayMaskInputOptions(maskAllInputs),
+        blockClass: REPLAY_BLOCK_CLASS,
+        ignoreClass: REPLAY_IGNORE_CLASS,
+        maskTextClass: REPLAY_MASK_TEXT_CLASS,
       });
     } catch (cause) {
       recording = false;

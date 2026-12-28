@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import type { ReplayPrivacyPolicy } from "@noname/browser-sdk";
 import type { AdminComponentProps } from "@noname/catalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteSession } from "../../../auth/admin-access";
@@ -185,6 +186,107 @@ function RetentionControls({
   );
 }
 
+function RecordingPrivacyCard({
+  labels,
+  policy,
+  onOpenRetention,
+}: {
+  labels: SessionReplayLabels;
+  policy: ReplayPrivacyPolicy | undefined;
+  onOpenRetention: () => void;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{labels.privacyTitle}</CardTitle>
+        <CardDescription>{labels.privacyDescription}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {policy ? (
+          <>
+            <div className="space-y-1">
+              <p className="font-medium">
+                {policy.enabled && policy.sampleRate > 0
+                  ? labels.privacyStatusOnLabel
+                  : labels.privacyStatusOffLabel}
+                {policy.enabled ? (
+                  <>
+                    {" · "}
+                    {fillTemplate(labels.privacySampleTemplate, {
+                      percent: Math.round(policy.sampleRate * 100),
+                    })}
+                  </>
+                ) : null}
+              </p>
+              {!policy.enabled ? (
+                <p className="text-muted-foreground">{labels.privacyDisabledMessage}</p>
+              ) : policy.sampleRate === 0 ? (
+                <p className="text-muted-foreground">
+                  {policy.zeroSamplingReason === "local-dev-host-only"
+                    ? labels.privacyZeroSamplingLocalDevOnlyLabel
+                    : labels.privacyZeroSamplingSampleRateLabel}
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-1">
+              <p className="font-medium">{labels.privacyMaskingTitle}</p>
+              <p>
+                {policy.maskAllInputs
+                  ? labels.privacyMaskAllInputsOnLabel
+                  : labels.privacyMaskAllInputsOffLabel}
+              </p>
+              {policy.alwaysMaskedInputTypes.includes("password") ? (
+                <p>{labels.privacyPasswordAlwaysLabel}</p>
+              ) : null}
+              <p>
+                {fillTemplate(labels.privacyMaskedInputTypesTemplate, {
+                  types: policy.maskedInputTypes.join(", "),
+                })}
+              </p>
+              <p>{labels.privacyUnmaskedInputsNote}</p>
+              <p>
+                {fillTemplate(labels.privacyTextMaskingTemplate, {
+                  maskTextClass: policy.maskTextClass,
+                  blockClass: policy.blockClass,
+                  ignoreClass: policy.ignoreClass,
+                })}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="font-medium">{labels.privacyCaptureTitle}</p>
+              <p>{labels.privacyCaptureDescription}</p>
+            </div>
+            <div className="space-y-1">
+              <p className="font-medium">{labels.privacyConsentTitle}</p>
+              <p>{labels.privacyConfigurationDescription}</p>
+              <p>
+                {policy.privacy.respectDoNotTrack
+                  ? labels.privacyDntRespectedLabel
+                  : labels.privacyDntNotRespectedLabel}
+              </p>
+              <p>
+                {policy.privacy.respectGlobalPrivacyControl
+                  ? labels.privacyGpcRespectedLabel
+                  : labels.privacyGpcNotRespectedLabel}
+              </p>
+              <p>
+                {policy.privacy.excludeBots
+                  ? labels.privacyBotsExcludedLabel
+                  : labels.privacyBotsNotExcludedLabel}
+              </p>
+            </div>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{labels.privacyLoadingLabel}</p>
+        )}
+        <Button type="button" size="sm" variant="outline" onClick={onOpenRetention}>
+          {labels.privacyRetentionLinkLabel}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>) {
   const labels = props;
   const { loading: sessionLoading, session } = useAdminRouteSession("replay");
@@ -193,6 +295,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const { execute } = useActions();
   useMountAction("listReplaySessions");
   useMountAction("loadReplayRetention");
+  useMountAction("loadReplayPrivacy");
 
   const sessionsValue = useStateValue(ADMIN_STATE.replay.sessions) as
     ReplaySessionSummary[] | undefined;
@@ -221,6 +324,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     string | null | undefined;
   const retentionApplied = useStateValue(ADMIN_STATE.replay.retentionApplied) as
     ReplayRetentionApply | null | undefined;
+  const privacy = useStateValue(ADMIN_STATE.replay.privacy) as ReplayPrivacyPolicy | undefined;
 
   const [tab, setTab] = useState<"sessions" | "retention">("sessions");
   const [searchQuery, setSearchQuery] = useState("");
@@ -404,6 +508,11 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
 
       {tab === "sessions" ? (
         <>
+          <RecordingPrivacyCard
+            labels={labels}
+            policy={privacy}
+            onOpenRetention={() => setTab("retention")}
+          />
           {requestedMissing ? (
             <Alert>
               <AlertDescription>{labels.sessionNoLongerAvailableMessage}</AlertDescription>

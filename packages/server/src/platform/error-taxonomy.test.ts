@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ProviderSendError } from "../domains/notifications/adapters/provider-error";
+import { ProviderSendError } from "../kernel/errors/provider-send-error";
 import { ZitadelTokenError } from "../kernel/auth/zitadel-token";
 import { DomainError } from "../kernel/errors/domain-error";
 

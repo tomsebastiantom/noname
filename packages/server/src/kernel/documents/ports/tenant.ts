@@ -13,6 +13,14 @@ export interface TenantSeoConfig {
 /** Comms gate rollout mode (RFC-COMMS-001 §6.5): observe records what would be blocked, enforce blocks. */
 export type CommsGateMode = "observe" | "enforce";
 
+/** Recorded only after a test email was accepted by the saved provider. */
+export interface TenantCommsVerification {
+  verifiedAt: string;
+  result: "sent" | "queued";
+  /** Non-secret hash of the effective sending configuration that was tested. */
+  fingerprint?: string;
+}
+
 export interface TenantCommsIntegration {
   emailProvider?: CommsProviderName;
   fromEmail?: string;
@@ -101,6 +109,11 @@ export interface TenantSettingsDTO {
   missingLocalePolicy?: MissingLocalePolicy;
   seo: TenantSeoConfig;
   integrations: TenantIntegrations;
+  /**
+   * Last successful test-email verification, written through its own targeted upsert (not the
+   * comms-settings save) so a concurrent save/test cannot overwrite each other's fields.
+   */
+  commsVerification?: TenantCommsVerification | null;
   auth: TenantAuthConfig;
   branding: TenantBrandingConfig;
   /**

@@ -4,7 +4,7 @@ import type { SecretsService } from "../secrets/ports";
 import { nangoAdapterFromEnv } from "./adapters/nango";
 import { registerExtensionDispatcher, startExtensionDeliveryWorker } from "./extension-dispatcher";
 import { createIntegrationsRoutes } from "./http/api";
-import type { IntegrationOAuthPort, IntegrationsService } from "./ports";
+import type { CommsTestEmailSender, IntegrationOAuthPort, IntegrationsService } from "./ports";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import { startProviderEventWorker } from "./provider-event-worker";
 import type { ProviderEventMapping } from "./provider-events";
@@ -35,6 +35,8 @@ export interface IntegrationsDomainDeps {
   isExtensionInstalled: (orgId: string, extension: string) => Promise<boolean>;
   secrets: SecretsService;
   tenantSettings: TenantSettingsService;
+  /** Injected by composition from the notifications email adapter registry. */
+  emailSender?: CommsTestEmailSender;
   oauth?: IntegrationOAuthPort | null;
   service?: IntegrationsService;
   providerEventMappings?: ProviderEventMapping[];
@@ -52,6 +54,7 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
     createIntegrationsService({
       secrets: deps.secrets,
       tenantSettings: deps.tenantSettings,
+      emailSender: deps.emailSender,
       oauth,
       providerEventMappings: deps.providerEventMappings,
       providerEventReceipts: deps.providerEventReceipts,
