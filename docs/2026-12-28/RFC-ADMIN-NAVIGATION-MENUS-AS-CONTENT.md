@@ -1,9 +1,11 @@
 # RFC — Shared navigation menus as a platform-org content type
 
-**Status:** accepted for implementation by the owner on 2026-12-28; Phase 1 is in progress under run
-`2026-12-26-admin-ux-rollout` (L139 merged `ef37f261`, L140 merged `0e612749`, L141 merged
-`21b63d79`, L144 gate fix `814f4499`; L142 building; lane split in
-`ADMIN-NAVIGATION-RFC-LANES.md` / the rollout plan). Phase 2/3 remain follow-ups.
+**Status:** accepted and **Phase 1 implemented and live-walked** on 2026-12-28 under run
+`2026-12-26-admin-ux-rollout`: L139 merged `ef37f261`, L140 merged `0e612749`, L141 merged
+`21b63d79`, L144 gate fix `814f4499`, L142 final cutover merged `d44dea80`; walk
+`W-20261228-001` / `WS-20261228-001` passed on the fresh-reset generation-7 stack — see
+`WALK-L142-NAVIGATION-RFC.md`. Phase 2 (navigation editor / guarded menu writes) and Phase 3
+(tenant/site menu content types) remain follow-ups.
 Owner direction 2026-12-28:
 menu membership is explicit content data, not a route flag; admin menus are owned once by the platform
 org and projected to every tenant; a normal content type is preferred over a new “system” kind or an

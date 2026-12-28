@@ -504,3 +504,18 @@ created for the walk; flags were removed and `show_summer_sale` restored.
 | **L135 UX-INT-03** | **PASS (failed path)** — saved Resend + dummy key, sent test to walk@example.test, provider 401 shown as failed, dummy key absent from DOM and response bodies, Not verified yet persisted after reload. Provider-success/last-verified/stale/unconfirmed not live (no real credentials; test-covered) | l135-integrations-email.png, l135-integrations-test-email.png |
 | **L135 UX-ACCESS-02 (verify-only)** | **PASS with documented key fallback** — Teams/Folders/Direct-Documents section and exact hint; Marketing team; Marketing folder listed, temporary edit-only folder absent for publisher-only member; no-grant user shows the empty message; direct share appears under Documents (label is the document key for localized product title, per L101/L108; title path test-covered). Direct-only-user and pagination checks not walked | l135-access-publisher-summary.png, l135-access-no-grant-summary.png, l135-access-edit-only-bound.png |
 | **Observed follow-up** | L133 reason label/raw code render adjacent without separator (`Targeting rule 1targeting_rule_0`); small display polish, not a truthfulness failure | walk doc |
+
+### Results — admin navigation RFC Phase 1 final cutover (L139-L142, 2026-12-28)
+
+Rows for [WALK-L142-NAVIGATION-RFC](../2026-12-28/WALK-L142-NAVIGATION-RFC.md); live-walk queue
+`W-20261228-001` → `WS-20261228-001` passed, fresh reset actual true, stack `d44dea80` gen 7, DSH
+sidebar browser. L139 merged `ef37f261`, L140 `0e612749`, L141 `21b63d79`, L144 gate fix `814f4499`,
+L142 final cutover `d44dea80` (tags `l139-merged` … `l142-merged`, `l144-merged`). Full verify at
+`d44dea80`: **9,477 pass / 159 skip / 0 fail**, all typechecks 0, lint/format clean; build 0.
+`env reset --yes` recreated the `navigation_menu` content type + both published entries; no Account
+group; manifest-driven tenant/flags/platform navigation.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **RFC Phase 1 / L142 cutover** | **PASS** — fresh reset+seed creates navigation content type + admin.sidebar/admin.profile; sidebar/profile render from manifest.navigation; no Account group; My account once profile; both account URLs resolve; platform console omits tenant actions; Orders present for admin and pruned for flags user without commerce permission (extension-uninstalled test-covered); fr-CA node labels live and pruned Orders not resurrected; route manager no nav fields; malformed shared menu returns 400 INVALID_NAVIGATION then restores | rfc-nav-sidebar.png, rfc-nav-profile-menu.png, rfc-nav-fr-ca.png, rfc-nav-flags-user-no-orders.png, rfc-nav-flags-fr-ca.png, rfc-nav-route-manager.png, rfc-nav-platform-console.png, rfc-nav-platform-account.png |
+| **Residuals** | Extension-uninstalled state not toggled live (tests); Phase 2 navigation editor/anti-lockout write guard and Phase 3 tenant/site menus remain; route sort title/id tie-breakers test-only | walk doc |

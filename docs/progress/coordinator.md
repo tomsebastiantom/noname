@@ -127,6 +127,25 @@
 > walk. Post-merge residual: `navigation-menu-seed.ts` doc comment still says no second document is ever
 > created for one menu id, while archived rows are intentionally excluded (comment-only; accepted P3).
 >
+> **Progress 2026-12-28 15:55 — RFC Phase 1 complete:** L142 merged `d44dea80` (tag
+> `l142-merged`) after dual review; a comment-only P3 cleanup was folded before merge. Full verify at
+> `d44dea80` from main: **9,477 pass / 159 skip / 0 fail**, lint/format clean, all typechecks exit 0;
+> `bun run build` all exit 0. `bun run env reset --yes` on `d44dea80` then created the
+> `navigation_menu` content type + both published entries and left stack generation 7 at
+> `d44dea80`. Live walk **W-20261228-001 / WS-20261228-001 passed**, freshReset actual true, DSH
+> sidebar browser: manifest navigation on tenant/flags/platform callers, no Account group, one
+> profile My account, both account URLs, platform console tenant-free, Orders present/present-gated
+> away by permission, fr-CA node labels + pruned Orders not resurrected, route manager has no
+> section/order/icon/nav/profile-menu fields, malformed shared menu produced 400
+> `INVALID_NAVIGATION` then restored (manifest 200). Evidence:
+> [WALK-L142-NAVIGATION-RFC.md](../2026-12-28/WALK-L142-NAVIGATION-RFC.md); queue row
+> `docs/progress/LIVE-WALKS.md`. Residuals: extension-uninstalled Orders not toggled live
+> (test-covered), Phase 2 navigation editor/anti-lockout write guard and Phase 3 tenant/site menus
+> remain. **Next wave plan:** `.dsh/scratch/2026-12-26-admin-ux-rollout/remaining-lanes.md` maps the
+> 122 remaining rows (L134 + 119 P2/P3 + 3 owner decisions); recommended next is L134 (core) with
+> V-AI verification in parallel, then L145/L146; the only disjoint second code slot is L156 Orders.
+> Stack is running at `d44dea80` gen 7; leases held by `lead`; no active worktrees reserved.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
