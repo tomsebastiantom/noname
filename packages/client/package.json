@@ -5,8 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run --filter @noname/browser-sdk build && rspack serve",
-    "build": "bun run --filter @noname/browser-sdk build && rspack build --node-env=production && bun scripts/copy-oidc.mjs",
+    "dev": "bun run --filter @noname/browser-sdk build && bunx --bun rspack serve",
+    "build": "bun run --filter @noname/browser-sdk build && bunx --bun rspack build --node-env=production && bun scripts/copy-oidc.mjs",
     "typecheck": "bun run --filter @noname/browser-sdk build && bun check --no-script"
   },
   "dependencies": {

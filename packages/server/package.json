@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "dev:worker": "bun --watch src/worker.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "bunx --bun tsc -p tsconfig.build.json",
     "typecheck": "bun check --no-script",
     "typecheck:test": "bun check --no-script -p tsconfig.test.json",
     "start": "bun src/index.ts",

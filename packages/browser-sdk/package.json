@@ -14,7 +14,7 @@
     }
   },
   "scripts": {
-    "build": "vite build && tsc --emitDeclarationOnly",
+    "build": "bunx --bun vite build && bunx --bun tsc --emitDeclarationOnly",
     "typecheck": "bun check --no-script"
   },
   "devDependencies": {

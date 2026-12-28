@@ -43,8 +43,11 @@ published).
 
 ## Residual notes
 
-- `@noname/cli` production build failure due Bun-installed `playwright-core@1.64.1` requiring `chromium-bidi`; solve as
-  a separate Bun tooling/dependency task. `bun run verify` is green.
+- `@noname/cli` production build failure due Bun-installed `playwright-core@1.64.1` requiring `chromium-bidi`.
+  **Resolved 2026-12-28 in two parts:** L136 kept CLI dependencies external in the Bun build, and
+  `docs/2026-12-28/BUN-BUILD-AND-FRCA-PLATFORM-PACK.md` moved the remaining node-shebang build CLIs
+  (`tsc`, Vite, Rspack) onto the Bun runtime; `bun run build` is now exit 0.
 - Stack start on the default wrangler config was blocked by its registry file; alternate `XDG_CONFIG_HOME` worked.
   Old backup registry file remains under `.wrangler/registry/noname-edge.bak-20261227`.
-- fr-CA platform pack remains partial outside the new wizard keys (pre-existing named residual).
+- **Resolved 2026-12-28:** the fr-CA `admin_platform_llm` pack is complete (273/273 keys) and parity-tested;
+  see `docs/2026-12-28/BUN-BUILD-AND-FRCA-PLATFORM-PACK.md`.

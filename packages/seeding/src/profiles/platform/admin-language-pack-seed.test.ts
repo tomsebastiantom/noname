@@ -7,6 +7,7 @@ import {
   adminShellLabels,
   displayLanguageLabels,
   llmSettingsLabels,
+  platformLlmAdminLabels,
   siteLocalesLabels,
 } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
@@ -423,6 +424,25 @@ describe("shipped admin language packs", () => {
       "usageScopeOwnLabel",
     ]) {
       expect(String(llmSettings[scalar] ?? ""), `${panelKey}.llmSettings.${scalar}`).not.toBe("");
+    }
+  });
+
+  it("keeps the platform LLM pack in exact parity with its base label table", () => {
+    const pilot = frCA();
+    const platformLlm = pilot.panels?.["admin_panel.admin_platform_llm"]?.platformLlm ?? {};
+    // The platform console is a platform-owned surface: every flat label prop must be translated,
+    // with no stale keys left behind (the same parity D-040 required for the tenant admin_ai pack).
+    expect(Object.keys(platformLlm).sort()).toEqual(Object.keys(platformLlmAdminLabels).sort());
+    for (const [key, value] of Object.entries(platformLlm)) {
+      expect(String(value).trim(), `admin_platform_llm.platformLlm.${key}`).not.toBe("");
+    }
+    for (const [key, baseValue] of Object.entries(platformLlmAdminLabels)) {
+      const placeholder = (set: string) =>
+        [...set.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+      expect(
+        placeholder(String(platformLlm[key] ?? "")),
+        `admin_platform_llm.platformLlm.${key} placeholders`,
+      ).toEqual(placeholder(String(baseValue)));
     }
   });
 

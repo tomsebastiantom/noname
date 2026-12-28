@@ -59,5 +59,9 @@ inject a fixed clock, and the temp-dir language-pack test gets a 60 s load allow
 
 - Historical docs and the separate docs site (`apps/docs/pnpm-lock.yaml` and its pnpm examples) still
   contain old package-manager text; they are documentation, not agent instructions.
-- Removing `tsc` entirely from build emit would require migrating the server/CLI builds and browser-sdk
-  declarations to `bun build` (including worker/MF behavior) and re-verifying runtime output.
+- Build emit still uses `tsc`, Vite and Rspack rather than `bun build`, but as of 2026-12-28 every
+  workspace build/dev script launches those node-shebang CLIs with `bunx --bun`, so `bun run build`
+  depends on Bun 1.5 and not on the host's `node` version. That closing change is recorded in
+  `docs/2026-12-28/BUN-BUILD-AND-FRCA-PLATFORM-PACK.md` and guarded by `scripts/build-tooling.test.ts`.
+- Removing `tsc`, Vite and Rspack entirely (for example migrating server/CLI build emit and browser-sdk
+  declarations to `bun build`, including worker/MF behavior) remains a separate tooling migration.
