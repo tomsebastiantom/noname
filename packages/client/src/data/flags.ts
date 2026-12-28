@@ -1,5 +1,12 @@
-import { type CursorPage, type FlagDto, flagsRoutes, flagsRouteTable } from "@noname/contracts";
-import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import {
+  type CursorPage,
+  type EvaluationRecord,
+  type EvaluationResult,
+  type FlagDto,
+  flagsRoutes,
+  flagsRouteTable,
+} from "@noname/contracts";
+import { apiFetchDataParsed } from "../lib/api";
 import { buildPageUrl, type PageRequestParams } from "../lib/pagination";
 
 /**
@@ -17,13 +24,65 @@ export async function listFlags(request: PageRequestParams = {}): Promise<Cursor
   );
 }
 
-export async function setBooleanFlagValue(flagId: string, next: boolean): Promise<void> {
-  await apiFetchVoid(flagsRoutes.byId(flagId), {
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+/** The fields the admin editor may change. `type` and `key` are immutable after creation. */
+export type FlagUpdateInput = {
+  description?: string;
+  defaultValue?: unknown;
+  targeting?: FlagRow["targeting"];
+  schemaId?: string | null;
+  variantId?: string | null;
+};
+
+/** One flag by id; the detail editor always reads the current row, never a stale list copy. */
+export async function getFlag(flagId: string): Promise<FlagRow> {
+  return apiFetchDataParsed(flagsRoutes.byId(flagId), flagsRouteTable.byId.response);
+}
+
+/**
+ * Replace the requested fields of one flag.
+ *
+ * The caller sends the complete intended targeting array it wants stored. Nothing here ever
+ * synthesises a single `always` rule or replaces targeting implicitly.
+ */
+export async function updateFlag(flagId: string, input: FlagUpdateInput): Promise<FlagRow> {
+  return apiFetchDataParsed(flagsRoutes.byId(flagId), flagsRouteTable.update.response, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      defaultValue: next,
-      targeting: [{ priority: 0, condition: { type: "always" }, value: next }],
-    }),
+    headers: JSON_HEADERS,
+    body: JSON.stringify(input),
   });
+}
+
+/** Archive (soft-delete) one flag; the resource remains and its status becomes `archived`. */
+export async function archiveFlag(flagId: string): Promise<FlagRow> {
+  return apiFetchDataParsed(flagsRoutes.byId(flagId), flagsRouteTable.archive.response, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Ask the real evaluation endpoint for one flag.
+ *
+ * The endpoint owns the evaluation result (`value`, `matchedRule`, `reason`); this client never
+ * computes a flag value from the definition.
+ */
+export async function evaluateFlagKey(flagKey: string): Promise<EvaluationResult[]> {
+  const data = await apiFetchDataParsed(flagsRoutes.evaluate, flagsRouteTable.evaluate.response, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ flagKeys: [flagKey] }),
+  });
+  return data.evaluations;
+}
+
+/** One cursor page of one flag's stored evaluation history, newest first. */
+export async function listFlagEvaluations(
+  flagId: string,
+  request: PageRequestParams = {},
+): Promise<CursorPage<EvaluationRecord>> {
+  return apiFetchDataParsed(
+    buildPageUrl(flagsRoutes.evaluations(flagId), request),
+    flagsRouteTable.evaluations.response,
+  );
 }

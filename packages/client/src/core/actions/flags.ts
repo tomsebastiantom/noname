@@ -1,13 +1,27 @@
-import { listFlags, setBooleanFlagValue } from "../../data/flags";
+import type { EvaluationRecord, EvaluationResult } from "@noname/contracts";
+import {
+  archiveFlag as archiveFlagApi,
+  evaluateFlagKey,
+  getFlag,
+  listFlagEvaluations,
+  listFlags,
+  updateFlag as updateFlagApi,
+  type FlagRow,
+  type FlagUpdateInput,
+} from "../../data/flags";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
-type FlagRow = Awaited<ReturnType<typeof listFlags>>["items"][number];
-
 let flagsPager: CursorPager<FlagRow, Record<string, never>> | null = null;
 let flagsSink: ((path: string, value: unknown) => void) | null = null;
 let flagsUnsubscribe: (() => void) | null = null;
+let detailRequestToken = 0;
+let evaluationRequestToken = 0;
+let historyPager: CursorPager<EvaluationRecord, Record<string, never>> | null = null;
+let historyFlagId: string | null = null;
+let historySink: ((path: string, value: unknown) => void) | null = null;
+let historyUnsubscribe: (() => void) | null = null;
 
 function mirrorFlagsState(): void {
   if (!flagsPager || !flagsSink) return;
@@ -46,12 +60,73 @@ function attachFlagsPager(setState: (path: string, value: unknown) => void) {
   return flagsPager;
 }
 
+function mirrorHistoryState(): void {
+  if (!historyPager || !historySink) return;
+  const state = historyPager.getState();
+  historySink(ADMIN_STATE.flags.history, [...state.items]);
+  historySink(ADMIN_STATE.flags.historyNextCursor, state.nextCursor);
+  historySink(
+    ADMIN_STATE.flags.historyPageCursors,
+    state.currentCursor === null && state.previousCursors.length === 0
+      ? [null]
+      : [...state.previousCursors, ...(state.currentCursor === null ? [] : [state.currentCursor])],
+  );
+  historySink(ADMIN_STATE.flags.historyLoading, state.loading);
+  historySink(
+    ADMIN_STATE.flags.historyError,
+    state.error ? (state.error instanceof Error ? state.error.message : String(state.error)) : null,
+  );
+}
+
+function attachHistoryPager(
+  setState: (path: string, value: unknown) => void,
+  flagId: string,
+): CursorPager<EvaluationRecord, Record<string, never>> {
+  historySink = setState;
+  if (historyPager && historyFlagId !== flagId) {
+    historyPager.dispose();
+    historyPager = null;
+    historyUnsubscribe = null;
+  }
+  if (!historyPager) {
+    historyPager = new CursorPager<EvaluationRecord, Record<string, never>>({
+      query: {},
+      fetchPage: async ({ cursor, limit }) =>
+        listFlagEvaluations(flagId, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== null ? { cursor } : {}),
+        }),
+    });
+    historyFlagId = flagId;
+  }
+  if (!historyUnsubscribe) {
+    const pager = historyPager;
+    historyUnsubscribe = pager.subscribe(() => mirrorHistoryState());
+  }
+  return historyPager;
+}
+
+function clearHistoryPager(): void {
+  historyPager?.dispose();
+  historyPager = null;
+  historyFlagId = null;
+  historySink = null;
+  historyUnsubscribe = null;
+}
+
 /** Test-only reset of the module-scoped pager between action tests. */
 export function resetFlagsPagerForTests(): void {
   flagsPager?.dispose();
   flagsPager = null;
   flagsSink = null;
   flagsUnsubscribe = null;
+}
+
+/** Test-only reset of the detail request guard and the history pager between action tests. */
+export function resetFlagDetailForTests(): void {
+  detailRequestToken += 1;
+  evaluationRequestToken += 1;
+  clearHistoryPager();
 }
 
 export const flagActions = {
@@ -70,11 +145,117 @@ export const flagActions = {
     await pager.previous();
   }) satisfies CatalogActionHandler,
 
-  toggleBooleanFlag: (async (params, setState) => {
-    const { flagId, value } = params as { flagId: string; value: boolean };
+  loadFlagDetail: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    detailRequestToken += 1;
+    evaluationRequestToken += 1;
+    const token = detailRequestToken;
+    setState(ADMIN_STATE.flags.selectedId, flagId);
+    setState(ADMIN_STATE.flags.selected, null);
+    setState(ADMIN_STATE.flags.selectedLoading, true);
+    setState(ADMIN_STATE.flags.selectedError, null);
+    setState(ADMIN_STATE.flags.evaluation, null);
+    setState(ADMIN_STATE.flags.evaluationLoading, false);
+    setState(ADMIN_STATE.flags.evaluationError, null);
+    try {
+      const flag = await getFlag(flagId);
+      if (token !== detailRequestToken) return;
+      setState(ADMIN_STATE.flags.selected, flag);
+    } catch (err) {
+      if (token !== detailRequestToken) return;
+      setState(ADMIN_STATE.flags.selectedError, err instanceof Error ? err.message : String(err));
+    } finally {
+      if (token === detailRequestToken) {
+        setState(ADMIN_STATE.flags.selectedLoading, false);
+      }
+    }
+  }) satisfies CatalogActionHandler,
+
+  clearFlagDetail: (async (_params, setState) => {
+    detailRequestToken += 1;
+    evaluationRequestToken += 1;
+    clearHistoryPager();
+    setState(ADMIN_STATE.flags.selectedId, null);
+    setState(ADMIN_STATE.flags.selected, null);
+    setState(ADMIN_STATE.flags.selectedLoading, false);
+    setState(ADMIN_STATE.flags.selectedError, null);
+    setState(ADMIN_STATE.flags.history, []);
+    setState(ADMIN_STATE.flags.historyNextCursor, null);
+    setState(ADMIN_STATE.flags.historyPageCursors, [null]);
+    setState(ADMIN_STATE.flags.historyLoading, false);
+    setState(ADMIN_STATE.flags.historyError, null);
+    setState(ADMIN_STATE.flags.evaluation, null);
+    setState(ADMIN_STATE.flags.evaluationLoading, false);
+    setState(ADMIN_STATE.flags.evaluationError, null);
+  }) satisfies CatalogActionHandler,
+
+  loadFlagHistory: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    const pager = attachHistoryPager(setState, flagId);
+    await pager.loadFirst();
+  }) satisfies CatalogActionHandler,
+
+  nextFlagHistoryPage: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    const pager = attachHistoryPager(setState, flagId);
+    await pager.next();
+  }) satisfies CatalogActionHandler,
+
+  previousFlagHistoryPage: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    const pager = attachHistoryPager(setState, flagId);
+    await pager.previous();
+  }) satisfies CatalogActionHandler,
+
+  evaluateFlag: (async (params, setState) => {
+    const { flagKey } = params as { flagKey: string };
+    evaluationRequestToken += 1;
+    const token = evaluationRequestToken;
+    setState(ADMIN_STATE.flags.evaluation, null);
+    setState(ADMIN_STATE.flags.evaluationLoading, true);
+    setState(ADMIN_STATE.flags.evaluationError, null);
+    try {
+      const evaluations: EvaluationResult[] = await evaluateFlagKey(flagKey);
+      if (token !== evaluationRequestToken) return;
+      setState(ADMIN_STATE.flags.evaluation, evaluations);
+    } catch (err) {
+      if (token !== evaluationRequestToken) return;
+      setState(ADMIN_STATE.flags.evaluationError, err instanceof Error ? err.message : String(err));
+    } finally {
+      if (token === evaluationRequestToken) {
+        setState(ADMIN_STATE.flags.evaluationLoading, false);
+      }
+    }
+  }) satisfies CatalogActionHandler,
+
+  updateFlag: (async (params, setState) => {
+    const { flagId, ...input } = params as { flagId: string } & FlagUpdateInput;
     setState(ADMIN_STATE.flags.error, null);
     try {
-      await setBooleanFlagValue(flagId, value);
+      const updated = await updateFlagApi(flagId, input);
+      setState(ADMIN_STATE.flags.selectedId, updated.id);
+      setState(ADMIN_STATE.flags.selected, updated);
+      setState(ADMIN_STATE.flags.selectedError, null);
+      setState(ADMIN_STATE.flags.evaluation, null);
+      setState(ADMIN_STATE.flags.evaluationError, null);
+      const pager = attachFlagsPager(setState);
+      await pager.reload();
+    } catch (err) {
+      setState(ADMIN_STATE.flags.error, err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  }) satisfies CatalogActionHandler,
+
+  archiveFlag: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    setState(ADMIN_STATE.flags.error, null);
+    try {
+      const archived = await archiveFlagApi(flagId);
+      setState(ADMIN_STATE.flags.selectedId, archived.id);
+      setState(ADMIN_STATE.flags.selected, archived);
+      setState(ADMIN_STATE.flags.selectedError, null);
+      setState(ADMIN_STATE.flags.evaluation, null);
+      setState(ADMIN_STATE.flags.evaluationError, null);
       const pager = attachFlagsPager(setState);
       await pager.reload();
     } catch (err) {

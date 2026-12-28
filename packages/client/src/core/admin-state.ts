@@ -174,6 +174,22 @@ export const ADMIN_STATE = {
     pageCursors: "/admin/flags/pageCursors",
     loading: "/admin/flags/loading",
     error: "/admin/flags/error",
+    /** The flag whose detail editor is open (null when the list-only view is showing). */
+    selectedId: "/admin/flags/selectedId",
+    /** The fresh byId read for the selected flag; the list rows are never edited in place. */
+    selected: "/admin/flags/selected",
+    selectedLoading: "/admin/flags/selectedLoading",
+    selectedError: "/admin/flags/selectedError",
+    /** One page of the selected flag's evaluation records (newest first). */
+    history: "/admin/flags/history",
+    historyNextCursor: "/admin/flags/historyNextCursor",
+    historyPageCursors: "/admin/flags/historyPageCursors",
+    historyLoading: "/admin/flags/historyLoading",
+    historyError: "/admin/flags/historyError",
+    /** The evaluation endpoint answer for the selected flag: null before an attempt, [] when none returned. */
+    evaluation: "/admin/flags/evaluation",
+    evaluationLoading: "/admin/flags/evaluationLoading",
+    evaluationError: "/admin/flags/evaluationError",
   },
   audiences: {
     definitions: "/admin/audiences/definitions",

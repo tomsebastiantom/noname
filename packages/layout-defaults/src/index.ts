@@ -49,6 +49,7 @@ export {
   displayLanguageLabels,
   editorComponentOverrideLabels,
   editorGateLabels,
+  featureFlagsAdminLabels,
   formAiLabels,
   formPageLabels,
   formPasswordGateLabels,
