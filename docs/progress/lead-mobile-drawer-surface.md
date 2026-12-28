@@ -1,11 +1,11 @@
 # lead-mobile-drawer-surface — opaque mobile admin navigation drawer
 
-**State:** fixing — code, test and live check done; dual review pending
-**Branch / SHA:** `main` @ `928028ad` (edge fix forked in the working tree)
+**State:** complete — fix committed; dual review PASS with P2/P3 fixes recorded; push pending
+**Branch / SHA:** `main` @ `df0c8fcd` (parent `928028ad`; not yet pushed)
 **Wave:** direct owner defect report (admin shell mobile chrome)
 **Owns:** `packages/client/src/admin/components/shell/AdminShell.tsx`,
 `packages/client/src/admin/components/shell/AdminShell.test.tsx`, this ledger
-**Updated:** 2026-12-28T07:45:00-05:00
+**Updated:** 2026-12-28T07:50:00-05:00
 
 ## Root cause
 
@@ -44,19 +44,24 @@ cannot show through*. On the parent (`928028ad` + test only) it failed at
 - Gates: `bun test packages/client/src/admin/components/shell/AdminShell.test.tsx` 9/9; workspace
   `bun run typecheck` exit 0; `bun run check:contracts` exit 0 (447 routes / 424 responders / 353
   validated); `bun run lint` exit 0 (3078 files); `bun run format:check` exit 0 (3148 files).
+- Committed as `df0c8fcd` (`fix(admin-shell): make the mobile navigation drawer opaque`), containing
+  exactly the one-line wrapper class, the new test and this ledger. The shared `main` working tree
+  still carries the concurrent writer's `accountLink`/manifest/seeding edits unstaged; this commit
+  staged only its own three files.
+- Dual review pinned to `df0c8fcd`: Standards — code/CSS/scope clean, P2 stale ledger and two P3s
+  (token-level test, overwritten pre-fix screenshot); Spec/UX — **PASS** (the hamburger already opens
+  the drawer below 1024 px; docked tint, focus trap, Escape, backdrop and width unchanged).
 
 ## In flight
 
-- Dual review (Standards + Spec) of the commit; then push.
-- The shared `main` working tree concurrently contains another writer's `accountLink` changes in
-  `AdminShell.tsx`, `AdminTopBar.tsx`, `admin-manifest.ts`, `use-app-page-loader.ts` and seeding.
-  They are not ours; stage only this round's test, one-line wrapper change and ledger blob.
+- Push `df0c8fcd` to `origin/main` and verify `HEAD == origin/main`.
 
 ## Next
 
-1. Commit the staged code/test/ledger, run the two reviews pinned to that commit, fix findings if any.
-2. Push to `origin/main`, verify `HEAD == origin/main`.
-3. Re-run the live 375 px check on the merged SHA if the pushed history changed.
+1. `git push origin main` (local `main` was ahead of `origin/main` by this one commit at review time).
+2. Verify `git rev-parse HEAD` equals `git rev-parse origin/main`.
+3. If the push is rejected because another writer merged first, rebase this single commit onto the new
+   `origin/main` and rerun the focused test; the change is one class plus one test.
 
 ## Decisions
 
@@ -74,13 +79,21 @@ cannot show through*. On the parent (`928028ad` + test only) it failed at
 | Contracts | `bun run check:contracts` | 0 | 447 routes / 424 responders / 353 validated |
 | Lint | `bun run lint` | 0 | 3078 files, no problems |
 | Format | `bun run format:check` | 0 | 3148 files formatted |
-| Live 375 px | Playwright context, `admin@zitadel.localhost`, `/admin` | 0 | drawer 288x812, opaque background, screenshot |
+| Live 375 px | Playwright context, `admin@zitadel.localhost`, `/admin` | 0 | drawer 288x812; dialog `backgroundColor: rgb(255, 255, 255)`, parent-equivalent (class removed) `rgba(0, 0, 0, 0)`; screenshot |
 
 ## Evidence
 
-- Before: `.dsh/scratch/mobile-admin-drawer.png` (pre-fix screenshot) showed page text through the
-  navigation; after: `.dsh/scratch/mobile-admin-drawer.png` (post-fix) shows an opaque drawer.
-- Script: `.dsh/scratch/mobile-sidebar-probe.mjs` (375x812, signs in, opens `Open navigation`).
+- Live computed-style check at 375 px (`admin@zitadel.localhost`, `/admin`, drawer open): the fixed
+  dialog reports `rgb(255, 255, 255)` (opaque) over the child `AdminNav` tint
+  `oklab(0.968429 -0.00252065 -0.00629514 / 0.3)`; removing `bg-background` in the DOM (the parent
+  state) makes the dialog `rgba(0, 0, 0, 0)`. Script:
+  `.dsh/scratch/mobile-drawer-evidence.mjs` (375x812, signs in, opens `Open navigation`).
+- Pre-fix screenshot was scratch and overwritten by the post-fix capture; only the red-on-parent unit
+  result and the computed-style comparison remain as pre-fix evidence. The post-fix image is
+  `.dsh/scratch/mobile-admin-drawer.png` (scratch, not committed).
+- P3 test-depth note accepted: the unit test pins the mechanism (`bg-background` token, matching the
+  repo's class-token test convention), while the live computed-style check above proves the rendered
+  opacity. A future token rename would need both the test and the live check to be revisited.
 - `docs/2026-12-26/WALK-ADMIN-SHELL-UX.md` proves the drawer's links/icons/width but never asserted
   its surface opacity; this round adds that assertion.
 
