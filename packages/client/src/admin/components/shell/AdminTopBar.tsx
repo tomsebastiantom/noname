@@ -11,25 +11,27 @@ import {
 } from "react";
 import { Button } from "../../../components/ui/button";
 import type { AdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
-import type { AdminNavLink, AdminNavSection } from "../../../platform/admin-manifest";
+import { ADMIN_PROFILE_ACCOUNT_NODE_ID, type AdminNavLink } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { initialsFromIdentity, initialsTone } from "../account/initials";
 import { AdminIcon } from "./AdminIcon";
-import { adminRouteIcon } from "./admin-nav-icons";
+import { adminNavIcon } from "./admin-nav-icons";
 
 type AdminShellLabels = AdminComponentProps<"AdminShell">;
 
 type AdminTopBarProps = {
   labels: AdminShellLabels;
   productName: string;
-  sections: AdminNavSection[];
+  /** Flattened sidebar menu links: command-palette page results. */
+  pageLinks: AdminNavLink[];
+  /** Resolved `admin.profile` links rendered after the identity block. */
+  profileLinks: AdminNavLink[];
   storefrontHref: string;
   onOpenNavigation: () => void;
   onToggleSidebar: () => void;
   navigationOpen: boolean;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   notifications: AdminShellNotifications;
-  accountLink: AdminNavLink | null;
   platformConsole: boolean;
   profile: {
     displayName: string | null;
@@ -66,14 +68,14 @@ function AdminTopBarChevron({ open }: Readonly<{ open: boolean }>) {
 export function AdminTopBar({
   labels,
   productName,
-  sections,
+  pageLinks,
+  profileLinks,
   storefrontHref,
   onOpenNavigation,
   onToggleSidebar,
   navigationOpen,
   menuButtonRef,
   notifications,
-  accountLink,
   platformConsole,
   profile,
   signedIn,
@@ -97,31 +99,29 @@ export function AdminTopBar({
       ? replaceCount(labels.notificationsUnreadAriaLabel, notifications.unread)
       : labels.notificationsLabel;
 
-  const account = accountLink;
-  // Personal notification preferences live in the tenant admin My account page. The platform
-  // account page has no notification preferences, so a platform manifest gets no settings link
-  // rather than one that points at a page without them.
-  const notificationSettings =
-    signedIn && account?.href === "/admin/settings/account" ? account : null;
+  // Personal notification preferences live in the tenant admin My account page, identified by its
+  // stable profile menu node id. The platform account node is `platform.account`, so a platform
+  // manifest gets no tenant settings link regardless of its path.
+  const notificationSettings = signedIn
+    ? (profileLinks.find((link) => link.id === ADMIN_PROFILE_ACCOUNT_NODE_ID) ?? null)
+    : null;
   const displayName =
     profile.displayName?.trim() || profile.email?.trim() || labels.profileNameFallbackLabel;
   const avatarSeed = profile.email ?? profile.displayName ?? labels.profileNameFallbackLabel;
 
   const pageResults = useMemo<SearchResult[]>(
     () =>
-      sections.flatMap((section) =>
-        section.items.map((item) => ({
-          key: `route:${item.id}`,
-          label: item.label,
-          detail: section.label,
-          icon: adminRouteIcon(item.icon, item.href),
-          run: () => {
-            setSearchOpen(false);
-            navigateApp(item.href);
-          },
-        })),
-      ),
-    [sections],
+      pageLinks.map((item) => ({
+        key: `route:${item.id}`,
+        label: item.label,
+        detail: item.sectionLabel,
+        icon: adminNavIcon(item.icon),
+        run: () => {
+          setSearchOpen(false);
+          navigateApp(item.href);
+        },
+      })),
+    [pageLinks],
   );
 
   const actionResults = useMemo<SearchResult[]>(() => {
@@ -509,20 +509,21 @@ export function AdminTopBar({
                 ) : null}
               </div>
               <div className="p-1">
-                {account ? (
+                {profileLinks.map((link) => (
                   <a
-                    href={account.href}
+                    key={link.id}
+                    href={link.href}
                     className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted/50"
                     onClick={(event) => {
                       event.preventDefault();
                       setProfileOpen(false);
-                      navigateApp(account.href);
+                      navigateApp(link.href);
                     }}
                   >
-                    <AdminIcon name="account" />
-                    {account.label}
+                    <AdminIcon name={adminNavIcon(link.icon)} />
+                    {link.label}
                   </a>
-                ) : null}
+                ))}
                 {platformConsole ? null : (
                   <a
                     href={storefrontHref}

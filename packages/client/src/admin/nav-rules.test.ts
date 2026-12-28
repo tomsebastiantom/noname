@@ -3,8 +3,9 @@ import { layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 
 /**
- * Navigation membership is now derived from the seeded admin manifest (`adminNavSections`), not
- * from shell props. These remaining checks pin the capability table the seed data copies its
+ * Navigation membership is now derived from the admin manifest's explicit menus
+ * (`manifest.navigation`), not from route flags or shell props. These remaining checks pin the
+ * capability table the seed data copies its
  * `requiredPermissions` from: the account page stays self-service, and authoring surfaces stay
  * staff-only. Seed route records are validated and permission-filtered by the registry service.
  */

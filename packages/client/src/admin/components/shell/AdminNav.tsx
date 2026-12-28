@@ -2,14 +2,18 @@ import { storeSlugFromHost } from "@noname/shared";
 import { type MouseEvent, useState } from "react";
 import { isLoggedIn } from "../../../auth/session";
 import { Separator } from "../../../components/ui/separator";
-import type { AdminNavSection as ManifestNavSection } from "../../../platform/admin-manifest";
+import type { AdminNavGroup, AdminNavLink, AdminNavNode } from "../../../platform/admin-manifest";
 import { prefetchAdminPanel } from "../../../platform/admin-panel-prefetch";
 import { navigateApp } from "../../../platform/app-navigation";
 import { isPlatformPath } from "../../../platform-routes";
 import { AdminIcon } from "./AdminIcon";
-import { adminRouteIcon } from "./admin-nav-icons";
+import { adminNavIcon } from "./admin-nav-icons";
 import { readClosedSections, writeClosedSections } from "./admin-shell-storage";
 
+/**
+ * Legacy static shell nav item shape consumed by `nav-utils`. Manifest navigation renders
+ * `AdminNavNode` trees; the inert static shell spec props are outside this RFC's scope.
+ */
 export type AdminNavItem = {
   id: string;
   label: string;
@@ -20,35 +24,27 @@ export type AdminNavItem = {
 };
 
 export type AdminNavProps = {
+  /** Target route id of the resolved page; link highlighting matches the link's target route id. */
   activeNav: string;
   sidebarTitle: string;
   productName: string;
   navigationLabel?: string;
-  /** Manifest-derived sidebar sections. There is no static nav prop/fallback. */
-  sections: ManifestNavSection[];
-  accountSectionLabel?: string;
+  /** Resolved `admin.sidebar` menu tree. There is no static nav prop/fallback. */
+  tree: AdminNavNode[];
   collapseNavigationLabel: string;
   expandNavigationLabel: string;
   workQueueCountAriaLabel: string;
   /** Positive actionable counts keyed by sidebar href. */
   badges?: Readonly<Record<string, number>>;
-  /** Shared closed-section keys from the shell; a local preference is used when omitted. */
+  /** Closed group node ids from the shell; a local preference is used when omitted. */
   closedSections?: ReadonlySet<string>;
-  onToggleSection?: (sectionKey: string) => void;
+  onToggleSection?: (groupKey: string) => void;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   className?: string;
   /** Called after an in-app link is activated, so a mobile drawer can close. */
   onNavigate?: () => void;
 };
-
-/** A section's item ids are stable across label/localization changes. */
-function sectionStateKey(section: ManifestNavSection): string {
-  return section.items
-    .map((item) => item.id)
-    .sort()
-    .join("|");
-}
 
 function navLinkClass(active: boolean, collapsed: boolean): string {
   if (collapsed) {
@@ -78,7 +74,7 @@ function useSpaNav(href: string): { onClick?: (e: MouseEvent) => void } {
   };
 }
 
-function AdminNavLink({
+function AdminNavAnchor({
   href,
   label,
   active,
@@ -139,8 +135,8 @@ function AdminNavLink({
   );
 }
 
-function AdminNavNode({
-  item,
+function AdminNavLinkNode({
+  link,
   activeNav,
   prefetch,
   onNavigate,
@@ -148,7 +144,7 @@ function AdminNavNode({
   badge,
   workQueueCountAriaLabel,
 }: {
-  item: AdminNavItem;
+  link: AdminNavLink;
   activeNav: string;
   prefetch: (href: string) => void;
   onNavigate?: () => void;
@@ -156,47 +152,47 @@ function AdminNavNode({
   badge?: number;
   workQueueCountAriaLabel: string;
 }) {
-  const href = item.href;
-  if (!href) return null;
   return (
-    <AdminNavLink
-      href={href}
-      label={item.label}
-      active={activeNav === item.id}
-      icon={adminRouteIcon(item.icon, href)}
+    <AdminNavAnchor
+      href={link.href}
+      label={link.label}
+      active={activeNav === link.routeId}
+      icon={adminNavIcon(link.icon)}
       collapsed={collapsed}
       badge={badge}
       workQueueCountAriaLabel={workQueueCountAriaLabel}
-      onPrefetch={() => prefetch(href)}
+      onPrefetch={() => prefetch(link.href)}
       onNavigate={onNavigate}
     />
   );
 }
 
-function AdminNavSectionBlock({
-  label,
-  items,
+function AdminNavGroupBlock({
+  group,
   activeNav,
   prefetch,
   onNavigate,
   collapsed,
-  open,
-  onToggle,
+  closedSections,
+  onToggleGroup,
   badges,
   workQueueCountAriaLabel,
 }: {
-  label?: string;
-  items: AdminNavItem[];
+  group: AdminNavGroup;
   activeNav: string;
   prefetch: (href: string) => void;
   onNavigate?: () => void;
   collapsed: boolean;
-  open: boolean;
-  onToggle: () => void;
+  closedSections: ReadonlySet<string>;
+  onToggleGroup: (groupKey: string) => void;
   badges: Readonly<Record<string, number>>;
   workQueueCountAriaLabel: string;
 }) {
-  if (items.length === 0) return null;
+  if (group.children.length === 0) return null;
+  const label = group.label;
+  const open = !closedSections.has(group.id);
+  // An unlabelled group has no header and therefore no collapse control; it always shows its
+  // children. Labelled groups collapse by their stable node id.
   const showItems = !label || collapsed || open;
   return (
     <>
@@ -204,7 +200,7 @@ function AdminNavSectionBlock({
         <button
           type="button"
           aria-expanded={open}
-          onClick={onToggle}
+          onClick={() => onToggleGroup(group.id)}
           className="mb-1 mt-4 flex w-full items-center justify-between px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground"
         >
           <span>{label}</span>
@@ -217,18 +213,33 @@ function AdminNavSectionBlock({
         </button>
       ) : null}
       {showItems
-        ? items.map((item) => (
-            <AdminNavNode
-              key={item.id}
-              item={item}
-              activeNav={activeNav}
-              prefetch={prefetch}
-              onNavigate={onNavigate}
-              collapsed={collapsed}
-              badge={item.href ? badges[item.href] : undefined}
-              workQueueCountAriaLabel={workQueueCountAriaLabel}
-            />
-          ))
+        ? group.children.map((child) =>
+            child.kind === "group" ? (
+              <AdminNavGroupBlock
+                key={child.id}
+                group={child}
+                activeNav={activeNav}
+                prefetch={prefetch}
+                onNavigate={onNavigate}
+                collapsed={collapsed}
+                closedSections={closedSections}
+                onToggleGroup={onToggleGroup}
+                badges={badges}
+                workQueueCountAriaLabel={workQueueCountAriaLabel}
+              />
+            ) : (
+              <AdminNavLinkNode
+                key={child.id}
+                link={child}
+                activeNav={activeNav}
+                prefetch={prefetch}
+                onNavigate={onNavigate}
+                collapsed={collapsed}
+                badge={badges[child.href]}
+                workQueueCountAriaLabel={workQueueCountAriaLabel}
+              />
+            ),
+          )
         : null}
     </>
   );
@@ -250,15 +261,15 @@ export function AdminNav(props: AdminNavProps) {
     prefetchAdminPanel(storeSlug, href);
   };
 
-  const toggleSection = (sectionKey: string) => {
+  const toggleGroup = (groupKey: string) => {
     if (props.onToggleSection) {
-      props.onToggleSection(sectionKey);
+      props.onToggleSection(groupKey);
       return;
     }
     setLocalClosedSections((current) => {
       const next = new Set(current);
-      if (next.has(sectionKey)) next.delete(sectionKey);
-      else next.add(sectionKey);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
       writeClosedSections(next);
       return next;
     });
@@ -310,24 +321,33 @@ export function AdminNav(props: AdminNavProps) {
         aria-label={props.navigationLabel}
         className={`flex flex-1 flex-col gap-1 ${collapsed ? "items-center p-2" : "p-3"}`}
       >
-        {props.sections.map((section, index) => {
-          const stateKey = sectionStateKey(section);
-          return (
-            <AdminNavSectionBlock
-              key={section.label}
-              label={index === 0 ? undefined : section.label}
-              items={section.items}
+        {props.tree.map((node) =>
+          node.kind === "group" ? (
+            <AdminNavGroupBlock
+              key={node.id}
+              group={node}
               activeNav={props.activeNav}
               prefetch={prefetch}
               onNavigate={props.onNavigate}
               collapsed={collapsed}
-              open={!closedSections.has(stateKey)}
-              onToggle={() => toggleSection(stateKey)}
+              closedSections={closedSections}
+              onToggleGroup={toggleGroup}
               badges={badges}
               workQueueCountAriaLabel={props.workQueueCountAriaLabel}
             />
-          );
-        })}
+          ) : (
+            <AdminNavLinkNode
+              key={node.id}
+              link={node}
+              activeNav={props.activeNav}
+              prefetch={prefetch}
+              onNavigate={props.onNavigate}
+              collapsed={collapsed}
+              badge={badges[node.href]}
+              workQueueCountAriaLabel={props.workQueueCountAriaLabel}
+            />
+          ),
+        )}
       </nav>
     </aside>
   );

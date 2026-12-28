@@ -4,6 +4,7 @@ import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
+import type { AdminNavLink } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AdminTopBar } from "./AdminTopBar";
 
@@ -22,38 +23,69 @@ const LABELS = {
   accountSecurity: "",
 } as never;
 
-const SECTIONS = [
+const PAGE_LINKS: AdminNavLink[] = [
   {
-    label: "Navigation",
-    items: [
-      { id: "home", label: "Overview", href: "/admin", icon: "home" },
-      { id: "content", label: "Content", href: "/admin/content", icon: "content" },
-    ],
+    kind: "link",
+    id: "home",
+    label: "Overview",
+    href: "/admin",
+    icon: "home",
+    routeId: "route-home",
+  },
+  {
+    kind: "link",
+    id: "content",
+    label: "Content",
+    href: "/admin/content",
+    icon: "content",
+    routeId: "route-content",
+    sectionLabel: "Content",
   },
 ];
 
-const ACCOUNT = {
-  id: "account",
-  label: "My account",
-  href: "/admin/settings/account",
-  icon: "account",
-};
-
-const PLATFORM_SECTIONS = [
+const PROFILE_LINKS: AdminNavLink[] = [
   {
-    label: "Platform",
-    items: [
-      { id: "platform.home", label: "Admin platform console", href: "/admin", icon: "platform" },
-    ],
+    kind: "link",
+    id: "account",
+    label: "My account",
+    href: "/admin/settings/account",
+    icon: "account",
+    routeId: "route-account",
   },
 ];
 
-const PLATFORM_ACCOUNT = {
-  id: "platform.account",
-  label: "My account",
-  href: "/admin/platform/account",
-  icon: "account",
-};
+const PLATFORM_PAGE_LINKS: AdminNavLink[] = [
+  {
+    kind: "link",
+    id: "platform.home",
+    label: "Admin platform console",
+    href: "/admin",
+    icon: "platform",
+    routeId: "route-platform-home",
+  },
+];
+
+const PLATFORM_PROFILE_LINKS: AdminNavLink[] = [
+  {
+    kind: "link",
+    id: "platform.account",
+    label: "My account",
+    href: "/admin/platform/account",
+    icon: "account",
+    routeId: "route-platform-account",
+  },
+];
+
+const PLATFORM_ACCOUNT_WITH_TENANT_PATH: AdminNavLink[] = [
+  {
+    kind: "link",
+    id: "platform.account",
+    label: "My account",
+    href: "/admin/settings/account",
+    icon: "account",
+    routeId: "route-platform-account",
+  },
+];
 
 const NOTIFICATIONS: AdminShellNotifications = {
   unread: 2,
@@ -93,14 +125,14 @@ const NOTIFICATIONS: AdminShellNotifications = {
 const BASE = {
   labels: LABELS,
   productName: "Noname",
-  sections: SECTIONS,
+  pageLinks: PAGE_LINKS,
+  profileLinks: PROFILE_LINKS,
   storefrontHref: "/",
   onOpenNavigation: vi.fn(),
   onToggleSidebar: vi.fn(),
   navigationOpen: false,
   menuButtonRef: createRef<HTMLButtonElement>(),
   notifications: NOTIFICATIONS,
-  accountLink: ACCOUNT,
   platformConsole: false,
   profile: { displayName: "Ada Lovelace", email: "ada@example.com", role: "admin" },
   signedIn: true,
@@ -242,8 +274,8 @@ describe("AdminTopBar", () => {
 
   it("omits Notification settings and Open site on the platform account but keeps My account and sign-out", () => {
     render({
-      sections: PLATFORM_SECTIONS,
-      accountLink: PLATFORM_ACCOUNT,
+      pageLinks: PLATFORM_PAGE_LINKS,
+      profileLinks: PLATFORM_PROFILE_LINKS,
       platformConsole: true,
     });
     act(() => buttonByLabel("Notifications, 2 unread").click());
@@ -269,6 +301,22 @@ describe("AdminTopBar", () => {
     );
     act(() => signOut?.click());
     expect(BASE.onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves notification settings by the tenant profile node id, not by the account path", () => {
+    // A platform profile link that happens to share the tenant account path is still the platform
+    // account node, so it must not be used as the tenant notification-settings destination.
+    render({
+      pageLinks: PLATFORM_PAGE_LINKS,
+      profileLinks: PLATFORM_ACCOUNT_WITH_TENANT_PATH,
+      platformConsole: true,
+    });
+    act(() => buttonByLabel("Notifications, 2 unread").click());
+    const panel = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Notifications",
+    );
+    expect(panel?.querySelector('a[href="/admin/settings/account"]')).toBeNull();
+    expect(panel?.textContent).not.toContain("Notification settings");
   });
 
   it("keeps sign-in in the profile menu for a signed-out visitor", () => {

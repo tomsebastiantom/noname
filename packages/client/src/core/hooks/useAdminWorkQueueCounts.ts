@@ -6,9 +6,7 @@ import { apiFetchDataParsed } from "../../lib/api";
 const AGENTS_PATH = "/admin/settings/agents";
 const INTEGRATIONS_PATH = "/admin/settings/integrations";
 
-type NavSections = ReadonlyArray<{
-  items: ReadonlyArray<{ href: string }>;
-}>;
+type NavLinks = ReadonlyArray<{ href: string }>;
 
 export interface AdminWorkQueueCounts {
   /** Positive counts keyed by their sidebar href; absent when there is no actionable work. */
@@ -21,26 +19,21 @@ export interface AdminWorkQueueCounts {
  * (permission-projected) and the read itself succeeded; background failures never invent a zero or
  * a badge. The values come from real queue endpoints, not from unread notifications.
  */
-export function adminWorkQueueHrefs(sections: NavSections): {
+export function adminWorkQueueHrefs(links: NavLinks): {
   agentsHref: string | null;
   integrationsHref: string | null;
 } {
   let agentsHref: string | null = null;
   let integrationsHref: string | null = null;
-  for (const section of sections) {
-    for (const item of section.items) {
-      if (item.href === AGENTS_PATH) agentsHref = item.href;
-      if (item.href === INTEGRATIONS_PATH) integrationsHref = item.href;
-    }
+  for (const link of links) {
+    if (link.href === AGENTS_PATH) agentsHref = link.href;
+    if (link.href === INTEGRATIONS_PATH) integrationsHref = link.href;
   }
   return { agentsHref, integrationsHref };
 }
 
-export function useAdminWorkQueueCounts(
-  sections: NavSections,
-  refreshKey: string,
-): AdminWorkQueueCounts {
-  const { agentsHref, integrationsHref } = adminWorkQueueHrefs(sections);
+export function useAdminWorkQueueCounts(links: NavLinks, refreshKey: string): AdminWorkQueueCounts {
+  const { agentsHref, integrationsHref } = adminWorkQueueHrefs(links);
   const [badges, setBadges] = useState<Record<string, number>>({});
   const requestRef = useRef(0);
   const lastRefreshKeyRef = useRef(refreshKey);

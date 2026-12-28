@@ -6,7 +6,7 @@ import { isLoggedIn, sessionStoredDisplayName, sessionStoredEmail } from "../../
 import type { ComponentCtx } from "../../../core/components/types";
 import { useAdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
 import { useAdminWorkQueueCounts } from "../../../core/hooks/useAdminWorkQueueCounts";
-import type { AdminNavLink, AdminNavSection } from "../../../platform/admin-manifest";
+import { type AdminNavigationView, flattenAdminNavLinks } from "../../../platform/admin-manifest";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { AdminTopBar } from "./AdminTopBar";
@@ -18,12 +18,10 @@ import {
 } from "./admin-shell-storage";
 
 type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell"> & {
-  /** Derived at render, not carried by the spec. */
+  /** Target route id of the resolved page; derived at render, not carried by the spec. */
   activeNav: string;
-  /** Manifest-derived sections injected by AdminPlatformView. No static nav props are rendered. */
-  sections?: AdminNavSection[];
-  /** Manifest-derived personal account destination injected by the page loader. */
-  accountLink?: AdminNavLink | null;
+  /** Resolved manifest.navigation injected by the page loader. No static nav props are rendered. */
+  navigation: AdminNavigationView;
   /** True for the platform-console manifest; the top bar then omits tenant/site actions. */
   platformConsole?: boolean;
   storefrontHref: string;
@@ -33,15 +31,13 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   const { execute } = useActions();
   const {
     activeNav,
-    sections,
-    accountLink,
+    navigation,
     platformConsole,
     storefrontHref,
     title,
     description,
     sidebarTitle,
     productName,
-    accountSectionLabel,
     navigationLabel,
     closeNavigationLabel,
     skipToContentLabel,
@@ -51,10 +47,10 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   const [closedSections, setClosedSections] = useState(() => readClosedSections());
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
-  const sectionList = sections ?? [];
+  const sidebarLinks = flattenAdminNavLinks(navigation.sidebar);
   const sessionRead = useAdminSession();
   const notifications = useAdminShellNotifications();
-  const queueCounts = useAdminWorkQueueCounts(sectionList, activeNav);
+  const queueCounts = useAdminWorkQueueCounts(sidebarLinks, activeNav);
   const signedIn = isLoggedIn();
   const profile = {
     displayName: sessionRead.session?.displayName ?? (signedIn ? sessionStoredDisplayName() : null),
@@ -132,8 +128,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           sidebarTitle={sidebarTitle}
           productName={productName}
           navigationLabel={navigationLabel}
-          sections={sectionList}
-          accountSectionLabel={accountSectionLabel}
+          tree={navigation.sidebar}
           collapseNavigationLabel={props.collapseNavigationLabel}
           expandNavigationLabel={props.expandNavigationLabel}
           workQueueCountAriaLabel={props.workQueueCountAriaLabel}
@@ -165,8 +160,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
               sidebarTitle={sidebarTitle}
               productName={productName}
               navigationLabel={navigationLabel}
-              sections={sectionList}
-              accountSectionLabel={accountSectionLabel}
+              tree={navigation.sidebar}
               collapseNavigationLabel={props.collapseNavigationLabel}
               expandNavigationLabel={props.expandNavigationLabel}
               workQueueCountAriaLabel={props.workQueueCountAriaLabel}
@@ -188,7 +182,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
         <AdminTopBar
           labels={props}
           productName={productName}
-          sections={sectionList}
+          pageLinks={sidebarLinks}
+          profileLinks={navigation.profile}
           storefrontHref={storefrontHref}
           onOpenNavigation={() => setNavigationOpen(true)}
           onToggleSidebar={toggleSidebar}
@@ -196,7 +191,6 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           menuButtonRef={menuButtonRef}
           notifications={notifications}
           profile={profile}
-          accountLink={accountLink ?? null}
           platformConsole={platformConsole === true}
           signedIn={signedIn}
           onSignOut={handleSignOut}

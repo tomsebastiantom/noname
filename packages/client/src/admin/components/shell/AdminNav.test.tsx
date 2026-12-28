@@ -2,35 +2,53 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdminNavNode } from "../../../platform/admin-manifest";
 import { AdminNav, type AdminNavProps } from "./AdminNav";
 
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: vi.fn(async () => undefined) }),
 }));
 
+const TREE: AdminNavNode[] = [
+  {
+    kind: "group",
+    id: "primary",
+    label: null,
+    children: [
+      {
+        kind: "link",
+        id: "home",
+        label: "Overview",
+        href: "/admin",
+        icon: "home",
+        routeId: "route-home",
+      },
+    ],
+  },
+  {
+    kind: "group",
+    id: "settings",
+    label: "Settings",
+    children: [
+      {
+        kind: "link",
+        id: "users",
+        label: "Team members",
+        href: "/admin/settings/users",
+        icon: "access",
+        routeId: "route-users",
+        sectionLabel: "Settings",
+      },
+    ],
+  },
+];
+
 const BASE: AdminNavProps = {
-  activeNav: "home",
+  activeNav: "route-home",
   sidebarTitle: "Admin",
   productName: "Noname",
   navigationLabel: "Admin navigation",
-  sections: [
-    {
-      label: "Navigation",
-      items: [{ id: "home", label: "Overview", href: "/admin", icon: "home" }],
-    },
-    {
-      label: "Settings",
-      items: [
-        {
-          id: "users",
-          label: "Team members",
-          href: "/admin/settings/users",
-          icon: "access",
-        },
-      ],
-    },
-  ],
-  accountSectionLabel: "Account",
+  tree: TREE,
   collapseNavigationLabel: "Collapse navigation",
   expandNavigationLabel: "Expand navigation",
   workQueueCountAriaLabel: "{label}, {count} needing attention",
@@ -60,8 +78,8 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-describe("AdminNav manifest sections", () => {
-  it("renders the manifest-derived links and hides the first section label", () => {
+describe("AdminNav manifest navigation tree", () => {
+  it("renders the sidebar menu links and keeps an unlabelled group headerless", () => {
     render();
     expect(container.querySelector('a[href="/admin"]')?.textContent).toBe("Overview");
     expect(container.querySelector('a[href="/admin/settings/users"]')?.textContent).toBe(
@@ -70,12 +88,82 @@ describe("AdminNav manifest sections", () => {
     expect(container.textContent).not.toContain("Navigation");
     expect(container.textContent).toContain("Settings");
     expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("Admin navigation");
+    expect(
+      [...container.querySelectorAll("button")].filter((button) => button.textContent?.trim()),
+    ).toHaveLength(1);
   });
 
-  it("renders no link for a route absent from the manifest", () => {
-    render({ sections: [{ label: "Navigation", items: [] }] });
+  it("renders no link or header for an empty group", () => {
+    render({ tree: [{ kind: "group", id: "primary", label: null, children: [] }] });
     expect(container.querySelector('a[href="/admin/settings/security"]')).toBeNull();
     expect(container.textContent).not.toContain("Team members");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("renders nested groups and links recursively in menu order", () => {
+    render({
+      tree: [
+        {
+          kind: "group",
+          id: "primary",
+          label: null,
+          children: [
+            {
+              kind: "link",
+              id: "home",
+              label: "Overview",
+              href: "/admin",
+              icon: "home",
+              routeId: "route-home",
+            },
+            {
+              kind: "group",
+              id: "settings",
+              label: "Settings",
+              children: [
+                {
+                  kind: "link",
+                  id: "users",
+                  label: "Team members",
+                  href: "/admin/settings/users",
+                  icon: "access",
+                  routeId: "route-users",
+                  sectionLabel: "Settings",
+                },
+                {
+                  kind: "group",
+                  id: "settings.more",
+                  label: "More",
+                  children: [
+                    {
+                      kind: "link",
+                      id: "auth",
+                      label: "Auth settings",
+                      href: "/admin/settings/auth",
+                      icon: null,
+                      routeId: "route-auth",
+                      sectionLabel: "More",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const links = [...container.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(links).toEqual(["/admin", "/admin/settings/users", "/admin/settings/auth"]);
+    expect(container.textContent).toContain("Settings");
+    expect(container.textContent).toContain("More");
+  });
+
+  it("highlights the link whose target route id is the active route", () => {
+    render();
+    const active = container.querySelector<HTMLAnchorElement>('a[href="/admin"]');
+    const inactive = container.querySelector<HTMLAnchorElement>('a[href="/admin/settings/users"]');
+    expect(active?.className).toContain("shadow-sm");
+    expect(inactive?.className).not.toContain("shadow-sm");
   });
 
   it("is navigation-only: no storefront link, sign-out action or sign-in affordance", () => {
@@ -85,11 +173,11 @@ describe("AdminNav manifest sections", () => {
     expect(sidebar?.querySelector('a[href="/login"]')).toBeNull();
     expect(sidebar?.textContent).not.toContain("Sign out");
     expect(sidebar?.querySelector('a[aria-label="Sign out"]')).toBeNull();
-    // Only the section toggle remains as a button; the account actions left the sidebar.
+    // Only the labelled group toggle remains as a button; the account actions left the sidebar.
     expect(sidebar?.querySelectorAll("button")).toHaveLength(1);
   });
 
-  it("expands and collapses a labelled manifest section", () => {
+  it("expands and collapses a labelled manifest group", () => {
     render();
     const toggle = [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Settings",
@@ -117,7 +205,7 @@ describe("AdminNav manifest sections", () => {
     expect(link?.textContent).toBe("Team members");
   });
 
-  it("supports the collapsed rail: icons only, labelled links, no section headings, and the toggle", () => {
+  it("supports the collapsed rail: icons only, labelled links, no group headings, and the toggle", () => {
     const onToggleCollapse = vi.fn();
     render({
       collapsed: true,
@@ -141,13 +229,16 @@ describe("AdminNav manifest sections", () => {
     expect(onToggleCollapse).toHaveBeenCalledTimes(1);
   });
 
-  it("persists a collapsed section across a remount", () => {
+  it("persists a collapsed group by its stable node id across a remount", () => {
     render();
     const toggle = [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Settings",
     );
     act(() => toggle?.click());
     expect(container.querySelector('a[href="/admin/settings/users"]')).toBeNull();
+    expect(localStorage.getItem("noname:admin-shell:closed-sections")).toBe(
+      JSON.stringify(["settings"]),
+    );
 
     act(() => root.unmount());
     root = createRoot(container);
@@ -159,7 +250,7 @@ describe("AdminNav manifest sections", () => {
     expect(reopened?.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("keys persisted section collapse by route identity rather than the localized label", () => {
+  it("keeps a collapsed group closed after its localized label changes", () => {
     render();
     const toggle = [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Settings",
@@ -168,19 +259,21 @@ describe("AdminNav manifest sections", () => {
     act(() => root.unmount());
     root = createRoot(container);
     render({
-      sections: [
+      tree: [
+        TREE[0] as AdminNavNode,
         {
-          label: "Navigation",
-          items: [{ id: "home", label: "Overview", href: "/admin", icon: "home" }],
-        },
-        {
+          kind: "group",
+          id: "settings",
           label: "Réglages",
-          items: [
+          children: [
             {
+              kind: "link",
               id: "users",
               label: "Membres",
               href: "/admin/settings/users",
               icon: "access",
+              routeId: "route-users",
+              sectionLabel: "Réglages",
             },
           ],
         },

@@ -1,10 +1,17 @@
 import type { Spec } from "@json-render/core";
 import {
+  ADMIN_PROFILE_MENU_ID,
+  ADMIN_SIDEBAR_MENU_ID,
   ADMIN_MANIFEST_PATH,
   type AdminManifest,
+  type AdminManifestNavigation,
   type AdminManifestPanel,
   type AdminManifestRoute,
+  type AdminNavigationMenu,
+  type MenuLink,
+  type MenuNode,
   adminManifestSchema,
+  resolveMenuLinkLabel,
 } from "@noname/contracts";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { useSyncExternalStore } from "react";
@@ -16,9 +23,10 @@ import {
 } from "./admin-panel-capabilities";
 
 /**
- * The signed-in caller's admin manifest — the only source of admin paths, nav entries and panel
- * definitions. There is deliberately no static route/nav fallback: a missing, empty or invalid
- * manifest is an explicit error state, and an unmatched `/admin/...` path is "not available".
+ * The signed-in caller's admin manifest — the only source of admin paths, navigation menus and
+ * panel definitions. There is deliberately no static route/nav fallback: a missing, empty or
+ * invalid manifest is an explicit error state, and an unmatched `/admin/...` path is "not
+ * available".
  */
 export type AdminManifestErrorCode =
   "unauthorized" | "forbidden" | "http" | "invalid" | "empty" | "stale";
@@ -136,6 +144,12 @@ export async function loadAdminManifest(options: { fresh?: boolean } = {}): Prom
         "No admin routes are published for this account yet. Ask a platform operator to publish the admin manifest.",
       );
     }
+    // The contract field stays optional until L142 so older producers can still parse, but this
+    // client must not silently render an empty sidebar: navigation menus are required here.
+    requireAdminNavigation(parsed.data);
+    // Resolve every menu target before publishing a ready manifest; a dangling link must not be
+    // cached as ready and then fail later in the loader (and on every retry).
+    adminNavigationView(parsed.data);
     return parsed.data;
   })();
   const request = raw.then(
@@ -325,125 +339,202 @@ export function resolveAdminRoute(manifest: AdminManifest, pathname: string): Ad
   return { route: winner.route, panel, params: winner.params, pathname: concrete };
 }
 
+/**
+ * Resolved admin navigation view: stable node ids are kept for collapse state and label packs,
+ * while link targets resolve to the caller's projected routes. `profile` is the flattened
+ * `admin.profile` link list. There is no route-derived fallback: the loader rejects a manifest
+ * without navigation.
+ */
 export interface AdminNavLink {
+  kind: "link";
+  /** Stable menu node id (label-pack key); never a route id. */
   id: string;
+  /** Authored override, else the target route title. */
   label: string;
   href: string;
-  /** Route icon metadata; absent/null falls back to the client's generic nav icon. */
-  icon?: string | null;
+  icon: string | null;
+  /** Target route id; active highlighting and work-queue badge lookups key off this. */
+  routeId: string;
+  /** Nearest labelled ancestor group, used as the command-palette description. */
+  sectionLabel?: string;
 }
 
-export interface AdminNavSection {
-  label: string;
-  items: AdminNavLink[];
+export interface AdminNavGroup {
+  kind: "group";
+  /** Stable menu group node id; the sidebar collapse-state key. */
+  id: string;
+  /** `null` renders the group unlabelled (the primary sidebar list). */
+  label: string | null;
+  children: AdminNavNode[];
 }
 
-function isNavRoute(route: AdminManifestRoute): boolean {
-  return route.nav !== false && route.profileMenu !== true && !route.path.includes(":");
+export type AdminNavNode = AdminNavGroup | AdminNavLink;
+
+export interface AdminNavigationView {
+  /** The resolved `admin.sidebar` tree in manifest projection order. */
+  sidebar: AdminNavNode[];
+  /** The resolved `admin.profile` links in manifest projection order. */
+  profile: AdminNavLink[];
 }
 
-/**
- * Sidebar sections derived from manifest routes. Section order is the minimum route order in that
- * section, then label; route order is `order` then title/path. `nav:false` routes (detail pages and
- * aliases) stay resolvable but are not links. The first section is rendered unlabeled by AdminNav.
- */
-export function adminNavSections(manifest: AdminManifest): AdminNavSection[] {
-  const groups = new Map<
-    string,
-    { minOrder: number; items: Array<AdminNavLink & { order: number }> }
-  >();
-  for (const route of manifest.routes) {
-    if (!isNavRoute(route)) continue;
-    const group = groups.get(route.section) ?? { minOrder: Number.POSITIVE_INFINITY, items: [] };
-    group.minOrder = Math.min(group.minOrder, route.order);
-    group.items.push({
-      id: route.id,
-      label: route.title,
-      href: route.path,
-      icon: route.icon,
-      order: route.order,
-    });
-    groups.set(route.section, group);
+/** Stable tenant profile-menu node id from RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT §5. */
+export const ADMIN_PROFILE_ACCOUNT_NODE_ID = "account";
+
+/** The navigation payload or an explicit invalid-manifest error; never an empty-sidebar fallback. */
+export function requireAdminNavigation(
+  manifest: Pick<AdminManifest, "navigation">,
+): AdminManifestNavigation {
+  const navigation = manifest.navigation;
+  if (!navigation) {
+    throw new AdminManifestError(
+      "invalid",
+      "The admin manifest is invalid (navigation): navigation menus are missing.",
+    );
   }
-  return [...groups.entries()]
-    .sort(([leftLabel, left], [rightLabel, right]) =>
-      left.minOrder !== right.minOrder
-        ? left.minOrder - right.minOrder
-        : leftLabel < rightLabel
-          ? -1
-          : leftLabel > rightLabel
-            ? 1
-            : 0,
-    )
-    .map(([label, group]) => ({
-      label,
-      items: group.items
-        .sort((left, right) =>
-          left.order !== right.order
-            ? left.order - right.order
-            : left.label !== right.label
-              ? left.label < right.label
-                ? -1
-                : 1
-              : left.href < right.href
-                ? -1
-                : left.href > right.href
-                  ? 1
-                  : 0,
-        )
-        .map(({ id, label: itemLabel, href, icon }) => ({
-          id,
-          label: itemLabel,
-          href,
-          icon,
-        })),
-    }))
-    .filter((section) => section.items.length > 0);
+  return navigation;
 }
 
-/** Flat "what you can open" entries for the account page, straight from the manifest nav. */
-export function adminNavLinks(manifest: AdminManifest): AdminNavLink[] {
-  return adminNavSections(manifest).flatMap((section) => section.items);
+export function findAdminNavigationMenu(
+  navigation: AdminManifestNavigation,
+  menuId: string,
+): AdminNavigationMenu | undefined {
+  return navigation.menus.find((menu) => menu.id === menuId);
+}
+
+function resolveAdminNavRoute(manifest: AdminManifest, link: MenuLink): AdminManifestRoute {
+  const target = link.target;
+  if (target.kind !== "adminRoute") {
+    throw new AdminManifestError(
+      "invalid",
+      `The admin manifest navigation link '${link.id}' uses an unsupported target.`,
+    );
+  }
+  const route = manifest.routes.find((candidate) => candidate.id === target.routeId);
+  if (!route) {
+    throw new AdminManifestError(
+      "invalid",
+      `The admin manifest navigation link '${link.id}' targets route '${target.routeId}', which is not in the manifest.`,
+    );
+  }
+  return route;
+}
+
+function resolveAdminNavLink(
+  manifest: AdminManifest,
+  link: MenuLink,
+  sectionLabel: string | undefined,
+): AdminNavLink {
+  const route = resolveAdminNavRoute(manifest, link);
+  return {
+    kind: "link",
+    id: link.id,
+    label: resolveMenuLinkLabel(link, route.title) ?? route.title,
+    href: route.path,
+    icon: link.icon ?? null,
+    routeId: route.id,
+    ...(sectionLabel ? { sectionLabel } : {}),
+  };
+}
+
+function resolveAdminNavNode(
+  manifest: AdminManifest,
+  node: MenuNode,
+  sectionLabel: string | undefined,
+): AdminNavNode | null {
+  if (node.kind === "group") {
+    const label = node.label ?? null;
+    const childSectionLabel = label ?? sectionLabel;
+    const children: AdminNavNode[] = [];
+    for (const child of node.children) {
+      const resolved = resolveAdminNavNode(manifest, child, childSectionLabel);
+      if (resolved) children.push(resolved);
+    }
+    // Server projection already prunes groups with no remaining visible child; stay defensive so
+    // a stale/empty group can never render an empty header.
+    if (children.length === 0) return null;
+    return { kind: "group", id: node.id, label, children };
+  }
+  return resolveAdminNavLink(manifest, node, sectionLabel);
+}
+
+export function flattenAdminNavLinks(nodes: readonly AdminNavNode[]): AdminNavLink[] {
+  const links: AdminNavLink[] = [];
+  const visit = (node: AdminNavNode): void => {
+    if (node.kind === "link") {
+      links.push(node);
+      return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const node of nodes) visit(node);
+  return links;
 }
 
 /**
- * The caller's personal-account destination for the top-bar profile menu. Account is a profile-menu
- * entry, not a sidebar section, so it is resolved from the manifest route (which stays deep-linkable)
- * rather than from the sidebar navigation projection. A caller without that route has no My account.
+ * Resolve `manifest.navigation` against this caller's projected routes. A menu omitted by
+ * projection renders nothing for that surface; a manifest without navigation is an explicit error.
  */
-export function adminAccountLink(manifest: AdminManifest): AdminNavLink | null {
-  const route = manifest.routes.find((candidate) => candidate.profileMenu === true);
-  if (!route) return null;
-  return { id: route.id, label: route.title, href: route.path, icon: route.icon };
+export function adminNavigationView(manifest: AdminManifest): AdminNavigationView {
+  const navigation = requireAdminNavigation(manifest);
+  const sidebarMenu = findAdminNavigationMenu(navigation, ADMIN_SIDEBAR_MENU_ID);
+  const profileMenu = findAdminNavigationMenu(navigation, ADMIN_PROFILE_MENU_ID);
+  const sidebar: AdminNavNode[] = [];
+  for (const node of sidebarMenu?.nodes ?? []) {
+    const resolved = resolveAdminNavNode(manifest, node, undefined);
+    if (resolved) sidebar.push(resolved);
+  }
+  const profile: AdminNavLink[] = [];
+  for (const node of profileMenu?.nodes ?? []) {
+    const resolved = resolveAdminNavNode(manifest, node, undefined);
+    if (!resolved) continue;
+    if (resolved.kind === "link") profile.push(resolved);
+    else profile.push(...flattenAdminNavLinks([resolved]));
+  }
+  return { sidebar, profile };
+}
+
+/** Flat "what you can open" entries for the account page, straight from the sidebar menu. */
+export function adminNavLinks(manifest: AdminManifest): AdminNavLink[] {
+  return flattenAdminNavLinks(adminNavigationView(manifest).sidebar);
 }
 
 /**
- * Which sidebar entry lights up for a resolved route? A nav route is itself. A hidden detail/alias
- * route highlights the nav route with the same panel, else the longest literal nav path that is a
- * segment prefix of the concrete URL. Purely manifest-derived — no hardcoded nav map.
+ * Which sidebar link lights up for a resolved route? The link whose target route id is the route
+ * itself, else the link targeting a route with the same panel, else the longest literal link path
+ * that is a segment prefix of the concrete URL. Purely manifest-menu-derived — no route nav flags.
  */
 export function activeAdminNavId(
   manifest: AdminManifest,
   match: Pick<AdminRouteMatch, "route" | "pathname">,
 ): string | null {
-  if (match.route.nav !== false && !match.route.path.includes(":")) return match.route.id;
-  const navRoutes = manifest.routes.filter(isNavRoute);
-  const samePanel = navRoutes
-    .filter((route) => route.panelRef === match.route.panelRef)
-    .sort((left, right) =>
-      left.order !== right.order ? left.order - right.order : left.path.length - right.path.length,
-    )[0];
-  if (samePanel) return samePanel.id;
+  const navigation = adminNavigationView(manifest);
+  const sidebarLinks = flattenAdminNavLinks(navigation.sidebar);
+  const routeById = new Map(manifest.routes.map((route) => [route.id, route]));
+  const direct = sidebarLinks.find((link) => link.routeId === match.route.id);
+  if (direct) return direct.routeId;
+  // A route that lives only in another menu (for example the profile-only account page) is not a
+  // sidebar destination and never highlights a sidebar link.
+  if (navigation.profile.some((link) => link.routeId === match.route.id)) return null;
+  const samePanel = sidebarLinks.find(
+    (link) => routeById.get(link.routeId)?.panelRef === match.route.panelRef,
+  );
+  if (samePanel) return samePanel.routeId;
   const concreteSegments = pathSegments(match.pathname);
-  const prefix = navRoutes
-    .filter((route) => {
-      const segments = pathSegments(route.path);
-      return (
-        segments.length > 0 &&
-        segments.length < concreteSegments.length &&
-        segments.every((segment, index) => segment === concreteSegments[index])
-      );
-    })
-    .sort((left, right) => right.path.length - left.path.length)[0];
-  return prefix?.id ?? null;
+  let best: { routeId: string; pathLength: number } | null = null;
+  for (const link of sidebarLinks) {
+    const route = routeById.get(link.routeId);
+    if (!route || route.path.includes(":")) continue;
+    const segments = pathSegments(route.path);
+    if (
+      segments.length === 0 ||
+      segments.length >= concreteSegments.length ||
+      !segments.every((segment, index) => segment === concreteSegments[index])
+    ) {
+      continue;
+    }
+    if (!best || route.path.length > best.pathLength) {
+      best = { routeId: link.routeId, pathLength: route.path.length };
+    }
+  }
+  return best?.routeId ?? null;
 }

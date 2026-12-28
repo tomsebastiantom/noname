@@ -4,6 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminShell } from "./AdminShell";
 
+const workQueue = vi.hoisted(() => ({
+  links: [] as unknown,
+  refreshKey: "",
+}));
+
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: vi.fn(async () => undefined) }),
 }));
@@ -38,17 +43,43 @@ vi.mock("../../../core/hooks/useAdminShellNotifications", () => ({
   }),
 }));
 vi.mock("../../../core/hooks/useAdminWorkQueueCounts", () => ({
-  useAdminWorkQueueCounts: () => ({ badges: {} }),
+  useAdminWorkQueueCounts: (links: unknown, refreshKey: string) => {
+    workQueue.links = links;
+    workQueue.refreshKey = refreshKey;
+    return { badges: {} };
+  },
 }));
 
 const PROPS = {
-  activeNav: "home",
-  sections: [{ label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] }],
-  accountLink: {
-    id: "account",
-    label: "My account",
-    href: "/admin/settings/account",
-    icon: "account",
+  activeNav: "route-home",
+  navigation: {
+    sidebar: [
+      {
+        kind: "group",
+        id: "primary",
+        label: null,
+        children: [
+          {
+            kind: "link",
+            id: "home",
+            label: "Overview",
+            href: "/admin",
+            icon: null,
+            routeId: "route-home",
+          },
+        ],
+      },
+    ],
+    profile: [
+      {
+        kind: "link",
+        id: "account",
+        label: "My account",
+        href: "/admin/settings/account",
+        icon: "account",
+        routeId: "route-account",
+      },
+    ],
   },
   platformConsole: false,
   storefrontHref: "/",
@@ -140,9 +171,35 @@ describe("AdminShell responsive navigation", () => {
   it("keeps the sidebar navigation-only and exposes the account route only in the profile menu", () => {
     const props = {
       ...(PROPS as unknown as Record<string, unknown>),
-      sections: [
-        { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
-      ],
+      navigation: {
+        sidebar: [
+          {
+            kind: "group",
+            id: "primary",
+            label: null,
+            children: [
+              {
+                kind: "link",
+                id: "home",
+                label: "Overview",
+                href: "/admin",
+                icon: null,
+                routeId: "route-home",
+              },
+            ],
+          },
+        ],
+        profile: [
+          {
+            kind: "link",
+            id: "account",
+            label: "My account",
+            href: "/admin/settings/account",
+            icon: "account",
+            routeId: "route-account",
+          },
+        ],
+      },
     } as never;
     act(() => {
       root.render(
@@ -212,19 +269,41 @@ describe("AdminShell responsive navigation", () => {
   it("shares a closed section from desktop navigation with the mobile drawer", () => {
     const props = {
       ...(PROPS as unknown as Record<string, unknown>),
-      sections: [
-        { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
-        {
-          label: "Settings",
-          items: [
-            {
-              id: "account",
-              label: "My account",
-              href: "/admin/settings/account",
-            },
-          ],
-        },
-      ],
+      navigation: {
+        sidebar: [
+          {
+            kind: "group",
+            id: "primary",
+            label: null,
+            children: [
+              {
+                kind: "link",
+                id: "home",
+                label: "Overview",
+                href: "/admin",
+                icon: null,
+                routeId: "route-home",
+              },
+            ],
+          },
+          {
+            kind: "group",
+            id: "settings",
+            label: "Settings",
+            children: [
+              {
+                kind: "link",
+                id: "account",
+                label: "My account",
+                href: "/admin/settings/account",
+                icon: null,
+                routeId: "route-account",
+              },
+            ],
+          },
+        ],
+        profile: [],
+      },
     } as never;
     act(() => {
       root.render(
@@ -258,6 +337,27 @@ describe("AdminShell responsive navigation", () => {
     const skip = container.querySelector<HTMLAnchorElement>('a[href="#admin-main"]');
     expect(skip?.textContent).toBe("Skip to content");
     expect(container.querySelector("main")?.id).toBe("admin-main");
+  });
+
+  it("hands the flattened sidebar links and active route id to work-queue badge matching", () => {
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(workQueue.refreshKey).toBe("route-home");
+    expect(workQueue.links).toEqual([
+      {
+        kind: "link",
+        id: "home",
+        label: "Overview",
+        href: "/admin",
+        icon: null,
+        routeId: "route-home",
+      },
+    ]);
   });
 
   it("gives the mobile navigation drawer an opaque surface so page content cannot show through", () => {

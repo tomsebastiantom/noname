@@ -149,6 +149,85 @@ function panelBody(label: string, templateName: string) {
   };
 }
 
+const PLATFORM_PANEL_ID = "11111111-1111-4111-8111-111111111111";
+const PLATFORM_ROUTE_ID = "22222222-2222-4222-8222-222222222222";
+
+/** The platform-org projected menus: the sidebar group and an empty profile menu (no tenant link). */
+function platformNavigation(routeId: string = PLATFORM_ROUTE_ID) {
+  return {
+    menus: [
+      {
+        id: "admin.sidebar",
+        nodes: [
+          {
+            id: "platform",
+            kind: "group" as const,
+            label: null,
+            children: [
+              {
+                id: "tenants",
+                kind: "link" as const,
+                target: { kind: "adminRoute" as const, routeId },
+              },
+            ],
+          },
+        ],
+      },
+      { id: "admin.profile", nodes: [] },
+    ],
+  };
+}
+
+function platformManifest(
+  overrides: {
+    shellTitle?: string;
+    routeTitle?: string;
+    content?: string;
+    effectiveAdminLocale?: string;
+    shell?: Record<string, string>;
+  } = {},
+) {
+  const shellTitle = overrides.shellTitle ?? "Admin";
+  const routeTitle = overrides.routeTitle ?? "Tenants";
+  const content = overrides.content ?? "Tenants";
+  return {
+    generatedAt: "2026-12-17T00:00:00.000Z",
+    orgType: "platform",
+    effectiveAdminLocale: overrides.effectiveAdminLocale ?? "en-US",
+    shell: overrides.shell ?? { title: shellTitle },
+    routes: [
+      {
+        id: PLATFORM_ROUTE_ID,
+        revision: 2,
+        path: "/admin/platform",
+        panelRef: PLATFORM_PANEL_ID,
+        title: routeTitle,
+        section: "Platform",
+        order: 10,
+        icon: null,
+        surface: "platform",
+        requiredPermissions: [],
+        system: true,
+      },
+    ],
+    panels: [
+      {
+        id: PLATFORM_PANEL_ID,
+        revision: 2,
+        title: routeTitle,
+        description: null,
+        renderMode: "spec",
+        spec: {
+          root: "panel",
+          elements: { panel: { type: "TextBase", props: { content } } },
+        },
+        contentRefs: [],
+      },
+    ],
+    navigation: platformNavigation(),
+  };
+}
+
 let container: HTMLDivElement;
 let root: Root;
 let latest: AppPageLoader | null = null;
@@ -295,40 +374,7 @@ describe("useAppPageLoader platform-operator boot", () => {
   });
 
   it("renders the operator panel from the server manifest without an edge schema request or telemetry wait", async () => {
-    const panelId = "11111111-1111-4111-8111-111111111111";
-    hoisted.manifestPayload = {
-      generatedAt: "2026-12-17T00:00:00.000Z",
-      orgType: "platform",
-      routes: [
-        {
-          id: "22222222-2222-4222-8222-222222222222",
-          revision: 2,
-          path: "/admin/platform",
-          panelRef: panelId,
-          title: "Tenants",
-          section: "Platform",
-          order: 10,
-          icon: null,
-          surface: "platform",
-          requiredPermissions: [],
-          system: true,
-        },
-      ],
-      panels: [
-        {
-          id: panelId,
-          revision: 2,
-          title: "Tenants",
-          description: null,
-          renderMode: "spec",
-          spec: {
-            root: "panel",
-            elements: { panel: { type: "TextBase", props: { content: "Tenants" } } },
-          },
-          contentRefs: [],
-        },
-      ],
-    };
+    hoisted.manifestPayload = platformManifest();
     await renderProbe("/admin/platform", "storefront", true);
 
     // The cross-cutting boot invariants still hold on the manifest path: telemetry is started but
@@ -359,44 +405,61 @@ describe("useAppPageLoader platform-operator boot", () => {
     expect(latest?.spec).toBeNull();
   });
 
-  it("re-fetches the manifest and overlays resolved shell labels when an admin language change is announced", async () => {
-    const panelId = "11111111-1111-4111-8111-111111111111";
-    const manifest = (shellTitle: string, routeTitle: string, content: string) => ({
-      generatedAt: "2026-12-24T00:00:00.000Z",
-      orgType: "platform",
-      effectiveAdminLocale: shellTitle === "Admin" ? "en-US" : "fr-CA",
-      shell: { title: shellTitle },
-      routes: [
-        {
-          id: "22222222-2222-4222-8222-222222222222",
-          revision: 2,
-          path: "/admin/platform",
-          panelRef: panelId,
-          title: routeTitle,
-          section: "Platform",
-          order: 10,
-          icon: null,
-          surface: "platform",
-          requiredPermissions: [],
-          system: true,
-        },
-      ],
-      panels: [
-        {
-          id: panelId,
-          revision: 2,
-          title: routeTitle,
-          description: null,
-          renderMode: "spec",
-          spec: {
-            root: "panel",
-            elements: { panel: { type: "TextBase", props: { content } } },
-          },
-          contentRefs: [],
-        },
-      ],
+  it("injects the resolved manifest navigation view instead of route-derived sections and accountLink", async () => {
+    hoisted.manifestPayload = platformManifest();
+    await renderProbe("/admin/platform", "storefront", true);
+    await resolveSession(0, PLATFORM_OPERATOR_SESSION);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
     });
-    hoisted.manifestPayload = manifest("Admin", "Tenants", "Tenants");
+
+    expect(latest?.error).toBeNull();
+    expect(latest?.adminBaseShellProps?.activeNav).toBe(PLATFORM_ROUTE_ID);
+    expect(latest?.adminBaseShellProps?.platformConsole).toBe(true);
+    expect(latest?.adminBaseShellProps?.navigation).toEqual({
+      sidebar: [
+        {
+          kind: "group",
+          id: "platform",
+          label: null,
+          children: [
+            {
+              kind: "link",
+              id: "tenants",
+              label: "Tenants",
+              href: "/admin/platform",
+              icon: null,
+              routeId: PLATFORM_ROUTE_ID,
+            },
+          ],
+        },
+      ],
+      profile: [],
+    });
+    expect(latest?.adminBaseShellProps).not.toHaveProperty("sections");
+    expect(latest?.adminBaseShellProps).not.toHaveProperty("accountLink");
+  });
+
+  it("rejects a manifest without navigation menus instead of rendering an empty sidebar", async () => {
+    const payload = platformManifest();
+    delete (payload as { navigation?: unknown }).navigation;
+    hoisted.manifestPayload = payload;
+    await renderProbe("/admin/platform", "storefront", true);
+    await resolveSession(0, PLATFORM_OPERATOR_SESSION);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
+    });
+
+    expect(latest?.error).toMatch(/navigation/i);
+    expect(latest?.adminBaseShellProps).toBeNull();
+    expect(latest?.adminPanelSpec).toBeNull();
+    expect(latest?.spec).toBeNull();
+  });
+
+  it("re-fetches the manifest and overlays resolved shell labels when an admin language change is announced", async () => {
+    hoisted.manifestPayload = platformManifest();
     await renderProbe("/admin/platform", "storefront", true);
     await resolveSession(0, PLATFORM_OPERATOR_SESSION);
     await act(async () => {
@@ -410,7 +473,12 @@ describe("useAppPageLoader platform-operator boot", () => {
 
     // A preference/fallback save emits the refresh event: the loader forgets the session snapshot,
     // drops the shell/panel/manifest caches and reloads the current page with the new labels.
-    hoisted.manifestPayload = manifest("Administration", "Locataires", "Locataires");
+    hoisted.manifestPayload = platformManifest({
+      shellTitle: "Administration",
+      routeTitle: "Locataires",
+      content: "Locataires",
+      effectiveAdminLocale: "fr-CA",
+    });
     await act(async () => {
       notifyAdminLabelsChanged();
       await flush();
