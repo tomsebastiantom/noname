@@ -13,13 +13,13 @@ whenToUse: >-
 
 # Noname Test Skill — verify in a real browser
 
-> **Coordinated multi-agent runs:** this is a final-gate/coordinator activity, not a lane check. Only the coordinator/lead starts browser sessions or runs final acceptance walks, after other writers have stopped and the stack is stable from the merged revision. Lanes do not run their own browser/dev stack or treat shared-stack live output during edits as evidence. The configured API port is `.env PORT` (currently 3300; legacy 3100 notes are stale).
+> **Coordinated multi-agent runs:** this is a final-gate activity of the **environment lease holder**, not a lane check. Check `bun run env status --json`; if another owner holds the environment lease, do not drive the browser or treat shared-stack live output as evidence. Only the lease holder runs final acceptance walks, after other writers have stopped and the stack is stable from the merged revision. Lanes do not run their own browser/dev stack. The configured API port is `.env PORT` (currently 3300; legacy 3100 notes are stale).
 
 Verifies the stack **without restarting it**. Two paths, in this order of preference.
 
 ## Prerequisites
 
-- The coordinator has run the stack: API at configured `.env PORT` (currently **3300**; old `:3100` notes are stale), edge **:8787**, client **:5173**.
+- The environment lease holder has run the stack (`bun run env start` / `ensure` with explicit `--owner`/`--run`, or `NONAME_OWNER`/`NONAME_RUN_ID` set): API at configured `.env PORT` (currently **3300**; old `:3100` notes are stale), edge **:8787**, client **:5173**. Record the stack generation and SHA from `bun run env status --json`.
 - `hosts` has `127.0.0.1 yogastore.localhost`.
 - Demo admin (from `noname-dev`): **`admin@zitadel.localhost` / `NonameAdmin1!`**.
 - The DSH window must **not be minimised** — a minimised Electron window suspends the webview, so page reads fail and `screenshot` answers `error=minimized`. Restore it first.
@@ -85,8 +85,14 @@ If `/api/tenants/resolve/...` returns a non-2xx while `/health` is 200, the prob
 
 ## Step 2 — acceptance paths
 
-Start the stack with `bun run dev:stack` (see `noname-dev`): it frees the ports by port, waits for real readiness, and
-prints one ready line. A TCP-open port is not readiness — the client binds `:5173` before its first bundle exists.
+Start the stack with `bun run env start` or `bun run env ensure` (explicit `--owner`/`--run` or env identity; see `noname-dev`): it frees the ports by port, waits
+for real readiness, and returns with the stack running. A TCP-open port is not readiness — the client binds `:5173`
+before its first bundle exists. `bun run env status --json` gives generation, SHA and readiness.
+
+Fresh reset+seed is not part of every walk: use `bun run env reset --yes` only for schema/seed/from-scratch claims,
+wave closure or an owner request (supply `--owner <agent-id> --run <run-id>` or set `NONAME_OWNER`/`NONAME_RUN_ID`);
+otherwise record `freshReset: false` with the generation/SHA. `--dry-run` is read-only; the reset allowlists the
+dev database name (`app`).
 
 **Verify cheaply, in this order — do not run the full suite to check one change:**
 

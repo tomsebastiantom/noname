@@ -16,6 +16,22 @@ whenToUse: >-
 
 One coordinator, many fresh workers, sequential merges, zero unverified claims.
 
+## 0. Host lease preflight — run before dispatching
+
+One host has one **environment lease** and one **integration lease** (machine-local, untracked). They are the live
+fences; run state is evidence. Before touching shared resources:
+
+- Check the host registry; if **another** owner holds either lease, you are a worker/requester/analysis-only agent,
+  not the coordinator. Own your lane worktree/branch, send `GATE REQUEST`, do not start the stack, reset data, run
+  full gates, drive the browser or merge/push.
+- If the leases are free or yours, acquire/renew **both** and record the owner/run/generation in the coordinator
+  ledger. Only the integration holder merges/pushes `main`; only the environment holder operates stack/DB/browser.
+- Modes are explicit: **analysis-only** (read-only, no lease), **solo run** (one active agent, no lane workers, same
+  leases/gates/evidence; **reviews remain mandatory and uncapped**), **single-lead + lanes**, or **multi-lead**
+  (several leads may prepare branches, one lease holder writes shared resources at a time).
+- Worktrees are a **3-slot pool** enforced by reservation (Git itself has no hard limit). One worktree = one active
+  lane/branch; release on merge/abandon; never share a worktree between concurrent agents.
+
 ## 1. Pin the inputs before the first command
 
 Fill these in and write them at the top of the coordinator's state file. Everything below refers to them by name:
@@ -24,12 +40,13 @@ Fill these in and write them at the top of the coordinator's state file. Everyth
 |---|---|---|
 | `BACKLOG` | the file that lists the work items and their status | `docs/<date>/RFC-BACKLOG-VERIFIED.md` |
 | `CONTRACT` | the binding operating rules for agents | `docs/AGENT-OPERATING-CONTRACT.md` |
-| `STATE` | the coordinator's durable state + lease | `<state-dir>/runs/<run-id>/state.json` + `<state-dir>/current-run` (run-scoped; never committed) |
+| `STATE` | the coordinator's durable evidence (not a lock) | `<state-dir>/runs/<run-id>/state.json` + `<state-dir>/current-run` (run-scoped; never committed) |
 | `LEDGER_DIR` | one progress file per lane | `docs/progress/<lane>.md` |
 | `PLAN` | lane plan / grouping doc | `docs/<date>/LANE-PLAN.md` |
 | `GATE_CMD` | the project's full acceptance gate | `bun run verify` |
 | `UI_CMD` | the project's accepted end-to-end UI/browser gate (a script if it exists, otherwise the documented live walk) | project-specific; never cite a removed gate |
 | `WALK_DIR` | where walk evidence is written | `docs/<date>/WALK-<row>.md` |
+| `HOST_LEASES` | machine-local environment + integration leases | `<state-dir>/control/leases.json` (schema is project-specific) |
 
 Rules that make the run honest:
 
@@ -130,25 +147,27 @@ Before dispatching anything, prove the state file belongs to a live run. A previ
 7. **On closure**: mark `coordinator.state = complete`, clear lanes/locks, snapshot as `<date>-close.json`, commit the
    snapshot. Never leave a `building` lane behind — a future run reads that as active work.
 
-Never copy a snapshot back over the live file: it resurrects a stale lease and can fence off the real coordinator.
+Never copy a snapshot back over the live file: it resurrects stale claims and can mislead the real coordinator.
 
 ## 3. Lane model
 
 - **Reuse worktrees before creating** — a fresh checkout costs a full install and is hard to delete on Windows.
   Retarget a finished one instead of making a folder:
   git fetch && git checkout -B lane/<id> origin/main && git reset --hard origin/main.
-  Rules: keep at most **3** lane dirs; never reuse a worktree whose branch has **unmerged** work (it must already be
-  merged / tagged); delete a used-up dir only when no lane is running in it — never delete an active worktree.
+  Rules: keep at most **3** lane dirs and reserve a slot through the host control before use; never reuse a worktree
+  whose branch has **unmerged** work (it must already be merged / tagged); one worktree = one active lane/branch;
+  release the slot on merge/abandon; delete a used-up dir only when no lane is running in it — never delete an active
+  worktree.
 - **Push the integrator's main before basing a new lane.** An unpushed merge is invisible to the lane and it
   silently starts from stale code.
 - Fresh worker agent per lane, `cwd` = the lane worktree; it owns `LEDGER_DIR/<lane>.md` exclusively.
 - One declared extra path is acceptable; an undeclared one is scope creep.
 
-### Coordinator-only compute and shared-resource budget
+### Environment-lease compute and shared-resource budget
 
-Agents share one machine's CPU and RAM; an agent slot is not a compute budget. The coordinator/lead is the **only** role allowed to operate shared infrastructure or start CPU-heavy whole-repo work:
+Agents share one machine's CPU and RAM; an agent slot is not a compute budget. The **environment lease holder** is the only role allowed to operate shared infrastructure or start CPU-heavy whole-repo work:
 
-- The coordinator alone starts, restarts or stops the shared API/edge/client services and databases, runs migrations/reset/seed, launches browser/devtools sessions, runs the full suite/full typecheck/full lint/full production build, runs the scale benchmark, and records final live walks. Lanes never start their own servers, watchers, databases or browsers to make a check pass.
+- The environment lease holder starts, restarts or stops the shared API/edge/client services and databases, runs migrations/reset/seed, launches browser/devtools sessions, runs the full suite/full typecheck/full lint/full production build, runs the scale benchmark, and records final live walks. Lanes never start their own servers, watchers, databases or browsers to make a check pass.
 - Lanes run only the scoped tests/lint/typecheck named in their brief. Treat CPU-heavy commands as capacity-limited: cap concurrent heavy commands across all lanes to a small explicit number in run state (default at most two on a 4-core/16 GB host), and let a full-tree command, benchmark or browser walk require an **exclusive** heavy slot. Agent count must never be used as the concurrency allowance for CPU work.
 - Know which shared process is expensive. In a repo with `dev:stack`/watch mode, identify the process(es) that combine API + workers + scheduler and the port actually configured by the environment (do not assume an old port from docs). Do not duplicate that process per lane. A source watcher may restart on edits: never treat the shared stack as stable for live evidence while writers are active. Pause unnecessary watchers/browsers before final full gates/benchmark; restart once from the merged revision, then walk with writers stopped.
 - Track heavy-job ownership in run state (lane, command, start/end, exit). If the API or another shared service becomes slow/unavailable, check infrastructure contention first using fresh observations. Never kill another writer's processes or edit another lane's files to free capacity. Retry only after readiness is confirmed.
@@ -180,6 +199,9 @@ Demand **evidence, not adjectives**: commands, exit codes, counts, IDs, `file:li
 
 ## 6. Merge protocol (one integrator)
 
+The integration lease holder is the only merger. Stage explicit paths (never `git add -A`, which can sweep another
+writer's staged work); verify the tree and the lease generation before merging.
+
 ```bash
 git -C <lane> log --oneline -1 && git -C <lane> status --porcelain=v1   # clean + expected revision
 git merge --no-ff lane/<id> -m "merge(<lane>): <what and why>"
@@ -192,13 +214,15 @@ comment; never silently drop a lane's registration.
 
 ## 7. Live verification (never skipped)
 
-These steps are **coordinator-only**, run after implementation agents have stopped writing shared files:
+These steps are the **environment lease holder's**, run after implementation agents have stopped writing shared files:
 
-1. Apply migrations on the merged revision.
-2. Restart the stack from that revision with one owner; verify every port/forward the product needs.
-3. Run `UI_CMD` — must be fully green (e.g. 6/6), not "mostly".
+1. Apply migrations on the merged revision when the change touches schema/seed from scratch; reset+seed is
+   explicit, not part of every walk.
+2. Restart the stack from that revision with the **environment lease holder**; verify every port/forward the
+   product needs and record the stack generation + SHA.
+3. Run `UI_CMD` — the accepted browser walk, not "mostly".
 4. Run the **change's own walk** and write `WALK_DIR/<row>.md`: commands/URLs, observed values, IDs, DB rows, and
-   what is **not** proved (name environment limits individually).
+   what is **not** proved (name environment limits individually). Record `freshReset` and the stack generation.
 5. Update the walk index and only then flip the row to VERIFIED.
 
 ## 8. Defect loop
@@ -208,7 +232,8 @@ lane with the reproduction in its brief → merge → **re-run the same walk** �
 
 ## 9. Truth-up every round
 
-`STATE` (round, lanes+revisions, walks, lease) · `LEDGER_DIR` (state, next action, decisions, gates, evidence) ·
+`STATE` (round, lanes+revisions, walks, evidence) · host leases (environment/integration owner, run, generation,
+expiry) · `LEDGER_DIR` (state, next action, decisions, gates, evidence) ·
 walk index · issue log (`E-…` mechanism + symptom + fix evidence) · closure doc (gates, walks, owner-only rows,
 honest residuals).
 
@@ -236,7 +261,7 @@ Copy-Item <state-dir>/runs/<run-id>/state.json docs/progress/run-state-snapshots
 ```
 
 The live file is `<state-dir>/runs/<run-id>/state.json`; `<state-dir>/current-run` is the pointer. A legacy
-single-file state is migrated once, never copied back.
+single-file state is migrated once, never copied back. The live host fence is `HOST_LEASES`, not `STATE`.
 
 Label it close / wave-N / handoff; add a README.md beside it stating that the live file is the input and a
 snapshot is evidence only (never copy a snapshot over the live state — that resurrects stale leases).
@@ -249,6 +274,8 @@ snapshot is evidence only (never copy a snapshot over the live state — that re
 - [ ] Owner-only rows named with the exact owner action; skip/defer/suspend decisions recorded in the rows.
 - [ ] Closure doc lists honest residuals, environment-blocked cases named individually.
 - [ ] Scratch databases dropped, lanes/disk cleaned, stack healthy, worktrees pruned, state files untracked.
+- [ ] Host integration/environment leases released (or explicitly handed off with generation recorded); worktree
+      reservations released.
 - [ ] Live `STATE` marked `complete` with no `building` lanes, and a `<date>-close.json` snapshot **committed**.
 - [ ] Run directory deleted from the working area after archiving; state dir holds no live state or dead run dirs.
 - [ ] Scratch deleted at close and `git status` reviewed: every remaining untracked entry is intentional

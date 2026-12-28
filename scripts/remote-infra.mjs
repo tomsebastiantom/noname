@@ -214,7 +214,7 @@ function nangoInit() {
     },
   });
   console.log(
-    "Nango initialized. Restart bun run dev:stack so the API loads the new NANGO_* env values.",
+    "Nango initialized. Restart the local stack (bun run env restart --owner <agent> --run <run>) so the API loads the new NANGO_* env values.",
   );
 }
 
@@ -339,15 +339,34 @@ async function localStackPortsOpen() {
 }
 
 function startDevStack() {
-  const viaShell = IS_WIN;
-  const result = spawnSync(
-    viaShell ? (process.env.ComSpec ?? "cmd.exe") : "bun",
-    viaShell ? ["/d", "/s", "/c", "bun", "dev:stack"] : ["dev:stack"],
+  const owner = process.env.NONAME_OWNER?.trim();
+  const run = process.env.NONAME_RUN_ID?.trim();
+  if (!owner || !run) {
+    throw new Error(
+      "infra wait cannot start the stack without an explicit owner/run; set NONAME_OWNER and NONAME_RUN_ID " +
+        "and acquire the host leases first (bun run env lease acquire both --owner ... --run ...)",
+    );
+  }
+  const bun = process.versions.bun ? process.execPath : "bun";
+  const checked = spawnSync(
+    bun,
+    ["run", "env", "lease", "check", "both", "--owner", owner, "--run", run],
     { cwd: ROOT, stdio: "inherit" },
   );
+  if (checked.error) throw checked.error;
+  if (checked.status !== 0) {
+    throw new Error(
+      "infra wait refuses to start the stack because the host leases are not held by " +
+        `${owner}/${run}; acquire them or hand them off explicitly`,
+    );
+  }
+  const result = spawnSync(bun, ["run", "env", "start", "--owner", owner, "--run", run], {
+    cwd: ROOT,
+    stdio: "inherit",
+  });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`bun run dev:stack exited with ${result.status ?? "no status"}`);
+    throw new Error(`bun run env start exited with ${result.status ?? "no status"}`);
   }
 }
 
@@ -382,15 +401,15 @@ async function waitForInfrastructure({ timeoutSeconds, startStack }) {
           console.log("Local stack is already running; leaving it alone.");
         } else if (await localStackPortsOpen()) {
           console.log(
-            "Local app ports are occupied but the local stack is not fully healthy; not starting another stack. Run `bun run dev:stack` to repair it.",
+            "Local app ports are occupied but the local stack is not fully healthy; not starting another stack. Run `bun run env start` (or `bun run dev:stack`) to repair it.",
           );
         } else {
-          console.log("Starting the local stack with the existing bun run dev:stack...");
+          console.log("Starting the local stack with bun run env start...");
           startDevStack();
         }
       } else {
         console.log(
-          "Local app processes are not managed here. Use `bun run dev:stack` if they are not running.",
+          "Local app processes are not managed here. Use `bun run env start` if they are not running.",
         );
       }
       return;
@@ -498,7 +517,9 @@ function rewriteEnv(host) {
   // cluster and therefore fails the login route's email validation) differs.
   upsertEnv("ZITADEL_DEMO_ADMIN_EMAIL", "admin@zitadel.localhost");
   syncEdgeVars();
-  console.log(`.env now targets ${host}. Restart the local stack with bun run dev:stack.`);
+  console.log(
+    `.env now targets ${host}. Restart the local stack with bun run env restart --owner <agent> --run <run>.`,
+  );
 }
 
 function scaleAppsToZero() {

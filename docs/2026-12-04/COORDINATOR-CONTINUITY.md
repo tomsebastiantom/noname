@@ -4,6 +4,11 @@
 context without losing the goal?" **Binds:** [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) ·
 [AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md) · [LANE-PLAN](LANE-PLAN.md).
 
+> **Live control updated 2026-12-28:** the active fences are the environment and integration leases in
+> `.dsh/control/leases.json` (`bun run env lease ...`), not `.dsh/run-state.json`. Run-scoped state is evidence;
+> a successor takes over by explicit lease release/acquire or a recorded `--force` handoff. See
+> [COORDINATION-AND-ENVIRONMENT-CONTROL](../2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md).
+
 ---
 
 ## 1. The question, split in two
@@ -18,8 +23,9 @@ mattering.
 ## 2. Decision
 
 - **Lead-as-coordinator**, not a separate agent. One queue, one lock table, one authority.
-- **The role is portable**, because it lives in files, not in the agent: `docs/progress/coordinator.md`,
-  `.dsh/run-state.json` (lease + generation), and the contract.
+- **The role is portable**, because it lives in files, not in the agent: `docs/progress/coordinator.md`, the
+  environment/integration leases in `.dsh/control/leases.json` (owner + generation), the handoff, and the contract.
+  Run-scoped `.dsh/runs/<run-id>/state.json` is evidence, not the live fence.
 - **Workers are always fresh subagents** — one per lane, their own context, returning a handoff. That is where
   most context cleaning happens.
 - **Coordinator rotation is a planned fork**, not an accident: every ~20 rounds or earlier on context pressure,
@@ -80,17 +86,18 @@ The old coordinator stops only after every line below is true.
 
 1. **Write the handoff** in `docs/progress/coordinator.md`: state, next three actions, current SHAs, held locks,
    stack generation, open decisions, and the literal resume command.
-2. **Fence.** Increment `coordinator.generation` in `.dsh/run-state.json` and set
-   `lease = { owner: "successor-pending", generation: n+1, expiresAt: now+30m }`. From this moment the old
-   coordinator **writes no shared state** (it may still answer questions).
+2. **Stop shared writes.** From this moment the old coordinator **writes no shared state** (it may still answer
+   questions). It does not silently hand the lease to a placeholder; the successor's explicit takeover is the
+   fence.
 3. **Start the successor** (fork the session / new clean process). It reads the contract and the handoff, then:
    - `git status` + `git rev-parse HEAD` — record the base;
-   - renew the lease with its own owner id and generation `n+1`;
+   - take both leases explicitly with its own owner/run:
+     `bun run env lease acquire both --force --owner <successor> --run <run>`;
    - write its first entry in `docs/progress/coordinator.md`;
    - run at least one real command or gate (not a claim);
    - write `successor verified at <sha>` with a heartbeat timestamp.
-4. **Demote the old one.** It sees the heartbeat and stops. If no heartbeat arrives before `expiresAt`, it may
-   reclaim with generation `n+2` — never both active, because a write with a lower generation is rejected.
+4. **Demote the old one.** It sees the handoff/lease generation change and stops. A stale `expiresAt` alone is
+   **not** permission to reclaim; only a recorded explicit `--force` handoff (generation increases) does that.
 5. **Re-arm the goal.** A session fork disarms it; the handoff names the exact phrase for the human ("continue").
    The successor does not pretend the goal is armed until that happens.
 
@@ -117,6 +124,6 @@ The old coordinator stops only after every line below is true.
 |---|---|---|---|---|
 | Lead-as-coordinator | separate central agent; no coordinator | lead, portable role | one source of truth; no RPC; already owns `main` | multi-machine/team coordination, or gate volume > one agent |
 | Workers are fresh subagents | persistent workers; shared worktree | fresh per lane | clean context; disjoint paths; no drift | if a lane needs long-lived interactive state |
-| Fenced lease + generation | "be careful"; file lock only; no fencing | lease + generation in `run-state.json` | stale writer cannot corrupt after handoff (Raft/etcd precedent) | if a real lock daemon is added |
+| Fenced lease + generation | "be careful"; file lock only; no fencing | lease + generation in `.dsh/control/leases.json` | stale stack supervisor cannot keep serving after handoff (Raft/etcd precedent); CLI lock + generation store | if a real lock daemon is added |
 | Coordinator fork needs a human re-arm | autonomous self-fork | manual re-arm | a fork disarms the goal; self-re-arming is unbounded | if the harness supports autonomous re-arm |
 | 10,000-round budget | 200; unlimited | 10,000 | long enough for the backlog, bounded enough to notice a runaway | at 80% consumption, review |

@@ -128,8 +128,8 @@ The coordinator owns the stack, the full suite, the browser and the live gate
   end), sized in [LANE-PLAN](2026-12-04/LANE-PLAN.md). Do not split a feature into five "safe" commits that each
   leave the system inconsistent; build the slice, then verify it.
 - **Verify in batches, thoroughly.** Scoped gates per lane; **per-merge regression plus a live browser walk** on
-  `main`, and **full gates plus the live matrix** per wave. The regression script's core `6/6` is a floor, not the
-  live check: walk every surface the wave touched, plus the adjacent surfaces it could break
+  `main`, and **full gates plus the live matrix** per wave. A green regression script is not the live check:
+  walk every surface the wave touched, plus the adjacent surfaces it could break
   ([LIVE-VERIFICATION-MATRIX](2026-12-04/LIVE-VERIFICATION-MATRIX.md)).
 - **Size is not an exemption.** A one-line change to a shared surface gets the full gate if it can break shared
   behaviour; a large isolated change still gets the matrix for its own surface.
@@ -140,6 +140,10 @@ The coordinator owns the stack, the full suite, the browser and the live gate
 - **Verification economy — reduce cost, never coverage.** One stack, one browser session reused across walks,
   parallel read-only gates, deterministic seed/reset, evidence templates, risk tiers for what must run now versus
   at the wave boundary. Do not duplicate a suite "to be sure", and do not trade a gate for time.
+- **Reset only when the claim needs it.** A per-merge live walk uses the current stack when the change touches
+  neither schema nor seed; DB reset+seed is explicit (`bun run env reset --yes`) for schema/seed/from-scratch
+  claims, wave closure, or an owner request. Record `freshReset: true|false` plus the stack generation and SHA on
+  every walk. Resetting infrastructure volumes is not part of this command.
 - **Flakes are defects.** A flaky test or walk is root-caused or quarantined with a named issue and a deadline;
   it is never ignored and never retried until green.
 
@@ -171,15 +175,43 @@ Rules:
 
 ## 7. Coordination
 
-- One coordinator (the lead/integrator) owns `main`, the shared stack, the full suite, the browser, the register,
-  hot files and merge order.
-- The coordinator role is **portable**: it is a lease in `.dsh/run-state.json` plus a handoff in
-  `docs/progress/coordinator.md`, so a successor can take over without a second source of truth. A lower lease
-  generation must not write shared state.
+The operational model and command reference are in
+[COORDINATION-AND-ENVIRONMENT-CONTROL](2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md).
+
+- **One active environment lease and one active integration lease per host.** They live in
+  `.dsh/control/leases.json`; acquire both with
+  `bun run env lease acquire both --owner <agent> --run <run-id>` and check with `bun run env status`.
+  Mutating commands require explicit `--owner`/`--run` (or `NONAME_OWNER`/`NONAME_RUN_ID`); there is no shared
+  implicit identity. The CLI machine-fences stack lifecycle and reset against the environment lease, stores its
+  generation in `stack.json`, and enforces the worktree cap through its reservation registry; the integration
+  lease, full gates, browser walks and `main` merges/pushes are protocol-fenced and checked with
+  `bun run env lease check integration --owner <agent> --run <run>` before acting. The integration lease owns
+  `main`, merges, pushes, hot
+  files and merge order; the environment lease owns
+  the dev stack, DB reset/migrate/seed, the browser, full gates and live walks. The same lead holds both; a
+  single-resource takeover is refused. Leases remain held until explicit release or a recorded `--force` handoff;
+  expiry is a freshness marker, not automatic authority.
+- **A second lead is not a second coordinator.** Until a recorded handoff it may only run analysis-only work,
+  own its own lane worktree/branch, or send a `GATE REQUEST`; it must not start/stop/restart the stack, reset
+  the database, run a live walk, or push/main-merge.
+- **Modes are explicit.** Analysis-only = read-only, no lease needed. Solo run = one active agent executing a
+  coherent slice sequentially, no lane workers, same leases/gates/evidence; **reviews stay mandatory and have
+  no cap** — spawn as many review agents as the change needs. Single-lead + lanes = one lease holder with fresh
+  lane workers. Multi-lead = several leads may prepare/analyse/build branches, but only the lease holder writes
+  shared resources.
+- **Worktree cap is 3, enforced by reservation.** Git has no hard limit; this repository does. Use
+  `bun run env worktree acquire <lane> --path <dir> --branch <branch> --owner <agent> --run <run>` and release on
+  merge/abandon. The lane's owner reserves/releases its own slot; the environment lease is not required. One
+  worktree = one active lane/branch; never share a worktree between concurrent agents; never delete an active
+  or unmerged lane. Retarget only a merged/released slot. Reservations do not expire silently.
+- The coordinator role is **portable**: run-scoped state in `.dsh/runs/<run-id>/state.json` is evidence; the
+  live fences are the two leases plus the handoff in `docs/progress/coordinator.md`. A successor takes over by
+  explicit release/acquire (or a recorded `--force` handoff), never by copying a snapshot or assuming a stale
+  heartbeat.
 - Lanes own disjoint paths; they never start a shared resource, never push, never merge.
 - If another writer is active on `main`, reconcile before dispatching: no two integrators, no commit that sweeps
-  another agent's worktree. Detect, record, wait or isolate.
-- Every round ends with the progress ledger, the state file and the commit consistent with each other.
+  another agent's worktree. Stage explicit paths, never `git add -A`; the lease holder is the only merger.
+- Every round ends with the progress ledger, the run state, the leases and the commit consistent with each other.
 
 ## 8. Definition of done for any round
 
@@ -188,9 +220,9 @@ Rules:
 - [ ] tests fail on the parent (named individually)
 - [ ] scoped gates green → full gates green
 - [ ] dual review (and DDD where relevant) clean
-- [ ] live `6/6` + the change's walk, from the merged SHA
+- [ ] live walk from the merged SHA with writers stopped; record stack generation, SHA and `freshReset`
 - [ ] decision recorded (architecture + OSS precedent + alternatives)
-- [ ] `docs/progress/<id>.md` and `.dsh/run-state.json` current
+- [ ] `docs/progress/<id>.md`, `.dsh/runs/<run-id>/state.json` and `.dsh/control/leases.json` current
 - [ ] one conventional commit naming the workstream; merged; pushed; `HEAD == origin/main` verified
 
 A round missing any line is **unverified**, and an unverified round does not merge.
@@ -202,5 +234,6 @@ A round missing any line is **unverified**, and an unverified round does not mer
 - postponing a code-fixable item; silently skipping a gate or a walk
 - claiming a test/live result that was not run on that SHA
 - editing another lane's owned paths or another lane's progress file
+- holding or using a shared resource without its lease; sharing one worktree between concurrent lanes
 - reopening a closed audit finding or working from a `CLOSED AUDIT` document
 - asking a human for permission for in-scope work

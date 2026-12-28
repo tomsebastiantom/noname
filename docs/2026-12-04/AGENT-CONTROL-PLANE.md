@@ -1,10 +1,17 @@
 # Agent control plane — one coordinator owns the environment, gates and live proof
 
 **Status:** decided 2026-12-04. **Scope:** how parallel Noname agents share one machine, one stack and one
-browser. **Companions:** [LANE-PLAN](LANE-PLAN.md) · [rfc-lanes.json](rfc-lanes.json) · `.dsh/run-state.json` ·
+  browser. **Companions:** [LANE-PLAN](LANE-PLAN.md) · [rfc-lanes.json](rfc-lanes.json) · `.dsh/control/leases.json` ·
 [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) · [progress ledger](../progress/README.md) ·
 [COORDINATOR-CONTINUITY](COORDINATOR-CONTINUITY.md)
 **Skill:** `noname-issue-loop` §3 (gate parallelism).
+
+> **Live control updated 2026-12-28:** the current fences are the environment and integration leases in
+> `.dsh/control/leases.json`, managed by `bun run env status|lease|start|stop|restart|reset` through
+> `scripts/dev.mjs`, plus `scripts/dev-control.mjs`. The run-scoped `.dsh/runs/<run-id>/state.json` and
+> `.dsh/current-run` are evidence/pointers, not locks. Read
+> [COORDINATION-AND-ENVIRONMENT-CONTROL](../2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md) for the binding
+> rules; this page still explains the single-owner roles and the gate-request protocol behind them.
 
 ---
 
@@ -50,7 +57,8 @@ while keeping the lock and the verdict.
 
 ## 3. Shared resources and their locks
 
-One holder at a time. Locks are recorded in `.dsh/run-state.json` with `owner`, `since` and `reason`.
+One holder at a time. The live fences are the environment and integration leases in
+`.dsh/control/leases.json`; run state is evidence, not a lock.
 
 | Resource | Key | Default holder | Lane-safe alternative |
 |---|---|---|---|
@@ -63,9 +71,9 @@ One holder at a time. Locks are recorded in `.dsh/run-state.json` with `owner`, 
 | `git push main`, merge order | `main` | coordinator | none |
 | `kubectl apply`, kustomize | `cluster` | coordinator | render locally (`kubectl kustomize`) without applying |
 
-**Lease rule.** A lock is not indefinite: it records `since`. If its owner is inactive for more than 30 minutes,
-the coordinator may break it, record `{broken: true, reason}` and tell the lane. No lock survives a coordinator
-restart without being re-acquired.
+**Lease rule.** A lease remains held until its owner releases it or explicitly takes it over with `--force`
+(recorded in the coordinator ledger). `expiresAt` is a renewal freshness marker, not automatic authority. The
+environment lease holder's generation is stored in `stack.json`; a stale supervisor stops when its lease is lost.
 
 **What a lane may still do in parallel.** Scoped `bun check --no-script` in its package, its own `bun --no-env-file test <path>`, `bun run lint` on its
 files, `grep`/`read`. These are read-only, worktree-local and do not touch a port, the browser or the register.
@@ -115,8 +123,8 @@ The stack is a coordinator-managed resource, started once per wave:
 1. port-forwards (postgres `5432`, dragonfly `6379`, s3 `30900`, ZITADEL `8080`) → health.
 2. API `:3100` (`PORT=3100`, never `3000`), then edge `:8787`, then client `:5173`.
 3. `/health` 200 and `/ready` all true, then record
-   `{generation, sha, startedAt, api, edge, client}` in `.dsh/run-state.json`.
-4. **Invalidate** the generation after any merge that touches boot, composition, edge/worker or env. Restart
+   `{generation, sha, startedAt, api, edge, client, lease}` in `.dsh/run/stack.json`.
+4. **Invalidate** the stack generation after any merge that touches boot, composition, edge/worker or env. Restart
    before the live gate; a stale stack makes every check a lie.
 5. Exactly **one** `wrangler dev`. Kill duplicates before starting; a `SQLITE_BUSY` crash is two instances, not
    a code defect.
@@ -141,32 +149,22 @@ coordinator and waits for the lock.
 **Every wave** gets the **matrix** ([LIVE-VERIFICATION-MATRIX](LIVE-VERIFICATION-MATRIX.md)): the core paths plus
 every surface the wave touched and its neighbours, walked in the DSH browser.
 
-3. Evidence recorded in `.dsh/run-state.json` and the lane handoff.
+3. Evidence recorded in `.dsh/run/stack.json` (generation/SHA), the run-scoped state and the lane handoff.
 
 A lane may write the *expected* walk in its handoff. It may not perform it. "I verified it in the browser" from a
 lane is treated as not run — the same rule the repo already applies to a skipped browser check.
 
 ---
 
-## 7. State file
+## 7. State files
 
-`.dsh/run-state.json` is the shared, coordinator-written view. It is **local working state** — the `.dsh/` tree is
-gitignored, so it never appears in a commit; a lane in a separate worktree reads the main checkout's absolute path.
+The live fences are `.dsh/control/leases.json` (environment + integration leases) and `.dsh/run/stack.json`
+(stack generation, SHA, lease, pids, health), managed by `bun run env ...`. Run-scoped
+`.dsh/runs/<run-id>/state.json` is evidence of lanes, gates, walks and queue history; `.dsh/current-run` is a
+pointer. None of these are committed; commands run from a lane resolve the primary checkout's same host files.
 
-```json
-{
-  "updatedAt": "...", "base": "<sha>",
-  "stack": { "generation": 0, "sha": null, "api": 3100, "edge": 8787, "client": 5173, "healthy": false },
-  "locks": { "<resource>": { "owner": "coordinator", "since": "...", "reason": "..." } },
-  "queue": [ { "id": 1, "lane": "L1", "wanted": "full-suite", "sha": "...", "state": "queued" } ],
-  "lanes": {
-    "L1": { "state": "planned", "branch": "lane/L1", "sha": null, "gates": {}, "evidence": [] }
-  }
-}
-```
-
-Rules: coordinator writes after every state change; a lane **reads** it before starting and never edits it; a
-gate claim in a chat message that is not in this file does not exist.
+Rules: only the environment/integration lease holders mutate shared state; a lane **reads** run state before
+starting and never edits it; a gate claim in a chat message that is not in the run state does not exist.
 
 ---
 
@@ -188,7 +186,7 @@ gate claim in a chat message that is not in this file does not exist.
 | Separate coordinator agent | deferred, not rejected: it needs its own queue/state copy and adds a hop. It becomes the better shape on a named trigger (multi-machine coordination, gate volume beyond one agent, or autonomous session re-arm); the lease/state protocol is already portable |
 | No coordinator, rely on written rules | rejected: this is exactly the "everyone runs in parallel and does manual things" failure |
 | Dedicated test agent + browser agent | deferred: useful only if gate volume blocks the coordinator; the gate-runner subagent pattern covers output volume without giving up the lock |
-| A lock CLI/daemon | deferred: role separation + state file first. Tool it only after a real collision, and then as a coordinator-only command |
+| A lock CLI/daemon | **implemented 2026-12-28** as the repo control CLI and lease registry after a real collision |
 
 ---
 
@@ -199,5 +197,5 @@ Add these two lines to every dispatch (they are in [LANE-PLAN](LANE-PLAN.md) §1
 > Never start a server, the edge, the client, the browser, the full suite or live verification. Return a
 > `GATE REQUEST`; the coordinator runs it. A lane that starts a shared resource has voided its round.
 
-The coordinator checks before each request: `.dsh/run-state.json` lock owner, stack generation versus the SHA being
-verified, and whether a live walk already exists for that generation.
+The coordinator checks before each request: the lease owner/generation (`bun run env lease check ...`), stack
+generation/SHA versus the revision being verified, and whether a live walk already exists for that generation.

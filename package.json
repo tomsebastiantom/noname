@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "bun --filter @noname/server dev",
     "dev:stack": "bun scripts/dev.mjs",
+    "env": "bun scripts/dev.mjs",
     "build": "bun run --if-present --filter=\"@noname/*\" build",
     "lint": "bun lint --no-script packages scripts",
     "format": "bun fmt --no-script packages scripts",

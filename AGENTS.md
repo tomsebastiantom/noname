@@ -32,13 +32,17 @@ verification never skipped.
   unreachable, wake the Debian host first.
 - Runbook, host layout, ports, re-bootstrap and fallback rules:
   [docs/2026-12-17/REMOTE-K3S-INFRA.md](docs/2026-12-17/REMOTE-K3S-INFRA.md).
-- After a host reboot, `bun run infra wait` waits for the remote node/services/pods and starts the existing
-  `bun run dev:stack` only if the local stack is not already running.
+- After a host reboot, `bun run infra wait` waits for the remote node/services/pods and starts the local stack
+  via `bun run env start` only if it is not already running.
 - On the Debian host never disable VMD (Windows stops booting) and never touch `nvme0n1` (Windows) or
   `sda1` (owner's DATA volume).
 
 ## Worktrees — reuse before creating (owner instruction, 2026-12-08)
 
+- **One host lease holder at a time (2026-12-28).** Run `bun run env status --json` before touching the stack,
+  database, browser or `main`. Acquire both leases with `bun run env lease acquire both --owner <agent> --run <run>`;
+  a second lead is a worker/requester/analysis-only until an explicit handoff. Worktree reservations are capped at
+  3 (`bun run env worktree ...`); one worktree = one active lane/branch.
 - **Reuse an existing merged-lane worktree instead of creating another folder.** A new worktree costs a full
   `node_modules` install, and each abandoned folder is slow and awkward to delete on Windows. Retarget a reused one:
   ```powershell

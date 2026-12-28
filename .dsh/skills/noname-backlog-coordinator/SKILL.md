@@ -28,9 +28,37 @@ recipes and traps.
 | `WALK_DIR` | `docs/2026-12-08/WALK-<row>.md`, indexed in `docs/progress/WALKS.md` |
 | state snapshots | docs/progress/run-state-snapshots/<date>-close.json at each milestone (live file stays untracked) |
 | closure | `docs/2026-12-08/FINAL-CLOSURE.md` |
+| `HOST_LEASES` | `.dsh/control/leases.json` — environment + integration leases; live fences, not run state |
+| control CLI | `bun run env status\|start\|ensure\|stop\|restart\|reset\|lease\|worktree` (`scripts/dev.mjs`; foreground `bun run dev:stack`) |
 
 Lane worktrees: `C:\Workspace\noname-lane-L<N>`; reuse before creating (≤3); retarget with
 `git fetch && git checkout -B lane/L<M> origin/main && git reset --hard origin/main`.
+
+### Host preflight (2026-12-28)
+
+```bash
+bun run env status --json
+bun run env lease acquire both --owner <agent-id> --run <run-id>
+bun run env lease check integration --owner <agent-id> --run <run-id> --generation <N>
+bun run env worktree acquire L<N> --path C:\Workspace\noname-lane-L<M> --branch lane/L<N> --owner <agent-id> --run <run-id>
+```
+
+- Mutating commands require explicit `--owner`/`--run` (or `NONAME_OWNER`/`NONAME_RUN_ID`); there is no implicit shared
+  identity. The host registry lives under the primary checkout, so the same lease is visible from every lane worktree.
+- One environment lease and one integration lease per laptop. If another owner holds either, do not act as
+  coordinator: own your worktree/branch, send `GATE REQUEST`, or run analysis-only. A second lead is not a second
+  environment owner.
+- **Solo run**: one active agent, no lanes, same leases/gates/walks. Reviews are mandatory and uncapped; analysis-only
+  runs are read-only and need no lease.
+- A worktree has one active lane/branch; the reservation pool is hard-capped at 3 and does not expire silently. The
+  path must already exist and be checked out on the named branch. The lane's own owner/run reserves and releases its
+  slot (no environment lease needed); release at merge or closure; never delete an unmerged or active lane.
+- The stack/DB/browser/full gates belong to the environment lease holder. `bun run env reset --yes` is explicit and
+  destructive (drops `public`+`drizzle` only): use it for schema/seed/from-scratch claims, wave closure or an owner
+  request, **not for every live walk**. Record `freshReset`. `--dry-run` is read-only; `--yes` needs the lease and
+  allowlists the database name (`app`).
+- `env lease check integration` is the pre-merge/pre-gate/pre-browser check; the CLI machine-fences stack lifecycle
+  and reset, enforces the worktree reservation cap, while integration/gates/browser/`main` remain protocol-fenced.
 
 ### Stale state on this repo (2026-12-09 case)
 
@@ -58,7 +86,7 @@ then start once. Browser: one shared tab, ≤3, hand back at `/login`; React inp
 ### Coordinator-only compute and stack budget
 
 - `scripts/dev.mjs` runs three app services: the **API** (`bun --filter @noname/server dev`, `bun --watch src/index.ts`) with `RUN_WORKERS=true`, the **edge** (`wrangler dev`, :8787), and the **client** (`rspack serve`, :5173). API routes, background workers and the scheduler share the single API process. That API process plus the client are the main CPU/RAM consumers and the API watcher restarts on source edits.
-- **Only the coordinator/lead** starts/restarts/stops the API, edge, client, browsers/devtools or databases; runs migrations/reset/seed; runs `bun run verify`, full typecheck/lint/build, the scale benchmark, or final live walks. A lane must not start its own stack/browser, spawn a second API/worker process, or run a full-tree gate.
+- **Only the environment lease holder** starts/restarts/stops the API, edge, client, browsers/devtools or databases; runs migrations/reset/seed; runs `bun run verify`, full typecheck/lint/build, the scale benchmark, or final live walks. Use `bun run env` (or foreground `bun run dev:stack`); the CLI refuses stack lifecycle/reset without the lease. Check `env lease check both` before gates/merge/browser. A lane must not start its own stack/browser, spawn a second API/worker process, or run a full-tree gate.
 - On this 4-core/16 GB host, allow at most **two scoped CPU-heavy commands globally** across lanes, tracked by the coordinator as slots/locks in run state. Full-tree commands, final builds, benchmark and browser walk are **exclusive** (one heavy process, no lane tests alongside). Light reads are fine; "we have eight agents" is not a compute budget.
 - Do not treat the dev watcher as a stable acceptance environment while other agents edit shared source. Before final gates/benchmark, pause unnecessary watchers/browsers; restart once from merged head and run live walks after writers stop. If the API returns 503 or slows, check contention/restart first using fresh health—not a product verdict. Never kill another lane's process or modify another lane's files to free capacity.
 - Code review and live e2e are mandatory gates: every lane gets standards + spec/DDD review; the final merged revision gets review sign-off, full gates and actual real-browser walks. Findings block completion until fixed and rechecked; skipping for speed is not allowed.
@@ -97,7 +125,9 @@ untracked files (the two 2026-12-05 concurrent-writer docs are the known excepti
 
 Copy `.dsh/runs/<run-id>/state.json` to `docs/progress/run-state-snapshots/<date>-close.json`, **commit it**, then
 delete `.dsh/runs/<run-id>` (and any legacy `.dsh/run-state.json`) and clear `.dsh/current-run`. `.dsh` keeps only
-`skills/`, `scratch/`, `tmp/` afterwards.
+`skills/`, `scratch/`, `tmp/` afterwards. Release the environment/integration leases with
+`bun run env lease release --owner <agent-id> --run <run-id>` and release any worktree reservations (by their
+owner/run); do not leave an active run claiming the host.
 
 ## Finish line
 

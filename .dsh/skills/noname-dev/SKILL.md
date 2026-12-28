@@ -13,8 +13,8 @@ whenToUse: >-
 ## Remote k3s infra is the default (2026-12-17)
 
 Infrastructure lives on the **Debian k3s host** (`192.168.2.16`, SSH user `tom`, `sudo` passwordless).
-Only the API, edge worker and client run on this laptop. The root `.env` points at the remote host. The unchanged
-`bun run dev:stack` launcher reads worker Zitadel settings from the gitignored `packages/workers/.dev.vars`;
+Only the API, edge worker and client run on this laptop. The root `.env` points at the remote host. The
+`scripts/dev.mjs` controller reads worker Zitadel settings from the gitignored `packages/workers/.dev.vars`;
 `bun run infra sync-edge` keeps those values in step with `.env`.
 
 - Check first: `bun run infra status` (or `bun run infra status --brief`).
@@ -59,7 +59,7 @@ kubectl -n noname port-forward svc/s3 30900:9000
 
 # Noname Dev Skill — Restart + Verify
 
-> **Coordinated multi-agent runs:** the coordinator/lead alone starts, restarts or stops the API/edge/client stack, runs migrations/reset/seed, starts browser sessions, or runs full tests. Lanes must not start their own stack. The API port is `.env PORT` (currently **3300**, not the legacy 3100 in older notes); API routes, workers and scheduler share one Node process with `RUN_WORKERS=true`. Follow the master plan's §3.1 heavy-work budget.
+> **Coordinated multi-agent runs:** the **environment lease holder** alone starts, restarts or stops the API/edge/client stack, runs migrations/reset/seed, starts browser sessions, or runs full tests. Others check `bun run env status --json`; if another owner holds the environment lease, stay off the stack and state. Lanes must not start their own stack. The API port is `.env PORT` (currently **3300**, not the legacy 3100 in older notes); API routes, workers and scheduler share one Node process with `RUN_WORKERS=true`. Follow the master plan's §3.1 heavy-work budget.
 
 ## Step 0 — local Rancher fallback (explicit request only)
 
@@ -108,12 +108,22 @@ One command — it frees the ports **by port** (so a stale listener cannot fake 
 API first, then edge and client, and prints exactly one ready line:
 
 ```powershell
-bun run dev:stack                  # API first, then edge + client  (measured fastest)
-bun run dev:stack --parallel       # all three at once (loses to contention on 4 cores: 64 s vs 44 s)
-bun run dev:stack --only api       # one service
-bun run dev:stack --only client   # compile check only: with no edge running the first /api call kills the dev server
-bun run dev:stack --no-kill        # refuse to touch an existing listener instead of replacing it
+# set once per session (or pass --owner/--run on every mutating command):
+$env:NONAME_OWNER="<agent-id>"; $env:NONAME_RUN_ID="<run-id>"
+bun run env start                  # detached; returns when ready, stack keeps running
+bun run env ensure                 # start only if not already healthy
+bun run env status [--json]        # lease, generation, SHA, pids, readiness
+bun run env restart                # stop + start (environment lease required)
+bun run env stop                   # stop the launcher tree (environment lease required)
+bun run env start --only api       # one service
+bun run env start --only client    # compile check only: with no edge running the first /api call kills the dev server
+bun run env start --no-kill        # refuse to touch an existing listener instead of replacing it
+bun run dev:stack                  # foreground launcher with attached logs (same readiness logic)
 ```
+
+The controller checks `.dsh/control/leases.json`; acquire the host with
+`bun run env lease acquire both --owner <agent-id> --run <run-id>` and release it at closure. Stack logs are in
+`.dsh/run/dev-stack.log`; state is `.dsh/run/stack.json`.
 
 Measured on this machine (4 cores / 16 GB, 2026-11-27): **API ~24–30 s**, **client ~16 s**, **edge ~29 s**;
 staggered total **44 s**, parallel **64 s**. The API goes first because it is the long pole and CPU contention
@@ -178,6 +188,19 @@ bun run seed:demo
 ```
 
 This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localhost` / `NonameAdmin1!`).
+
+**Fresh reset+seed is explicit, not part of every walk.** Use it for schema/seed/from-scratch claims, wave closure,
+or an owner request:
+
+```bash
+bun run env reset --dry-run                                  # read-only; no lease needed
+bun run env reset --yes --owner <agent-id> --run <run-id>
+```
+
+It stops the stack, drops only `public`+`drizzle` in one transaction, migrates, runs platform accounts, starts the
+stack for the API-backed full demo seed, then runs admin registry + admin language, and leaves the stack running.
+It never resets ClickHouse or infrastructure volumes. A normal per-merge walk on a current stack records
+`freshReset: false`.
 
 ## Fifth step: verify in a browser
 

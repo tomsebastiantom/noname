@@ -741,3 +741,62 @@ Base HEAD `624a25e5`.
 Nothing pending from this update. Next action: agents follow the updated §3 at their next change.
 Start from this docs commit on `main`; earlier queued owner decisions (production env contract,
 hardcoded-copy ratchet, spec-authoring syntax, admin People & access IA) remain unchanged.
+
+---
+
+## 2026-12-28 (later) — host leases and deterministic dev control CLI (owner approved)
+
+Owner approved the coordination design: one environment lease + one integration lease per host, solo runs keep
+review gates mandatory and uncapped, worktree cap 3, no DSH plugin, reset+seed only when the claim needs it.
+Implemented:
+
+- [`scripts/dev-control.mjs`](../../scripts/dev-control.mjs) — pure lease/worktree/reset helpers: explicit-release leases, monotonic
+  generations, 3-slot worktree cap, token-owned registry lock with stale recovery, schema-reset SQL, host
+  worktree parsing.
+- [`scripts/dev.mjs`](../../scripts/dev.mjs) — single control entry point: `bun run env status|start|ensure|stop|restart|reset|lease|worktree`,
+  `--json` stdout-clean output, explicit `--owner`/`--run` identity, primary-checkout host state, lease generation in
+  `stack.json`, heartbeat/loss handling, `ensure` SHA+lease verification, safe process/port handling, reset
+  dry-run/allowlist/stop verification and stack start for API-backed seeds. Root `env` script added; `dev:stack`
+  remains the foreground launcher.
+- [`scripts/dev-cli.test.mjs`](../../scripts/dev-cli.test.mjs) and [`scripts/dev-control.test.mjs`](../../scripts/dev-control.test.mjs) — 17 tests covering lease fencing,
+  generation monotonicity, lock recovery, worktree cap, reset SQL, CLI identity/options/refusal/no-kill state safety.
+- [`docs/2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md`](../2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md),
+  contract §7/§8, AGENT-CONTROL-PLANE, COORDINATOR-CONTINUITY, AGENTS.md and the four Noname/backlog skills.
+- `scripts/README.md` local commands now use Bun (no pnpm); `dev.cmd` removed (Bun is the entry point);
+  `remote-infra wait` now requires explicit identity/held leases and starts via `bun run env start`.
+- Stale duplicate `skills/noname-dev/SKILL.md` removed (`.dsh/skills` is canonical).
+
+**Root cause found during verification:** an exploratory `env start --no-kill --only api` failed after
+`startForeground` had already written the PID/state files, clobbering the live stack's PID file and state. Fixed
+by moving the port preflight before claiming PID/state; added the no-kill regression test that proves existing
+state is untouched. The accidental lease was released, the live PID file restored, and the bogus state removed
+without stopping the healthy stack.
+
+**Evidence (run on this tree):**
+
+- `bun test scripts/dev-control.test.mjs scripts/dev-cli.test.mjs` — **17 pass / 0 fail**, exit 0.
+- `bun lint --no-script` on the five changed scripts — clean; `bun fmt --no-script --check`/format clean;
+  `node --check` on `dev.mjs`, `dev-control.mjs`, `remote-infra.mjs`.
+- `bun run docs:check` — **60 pages, 0 errors**, 49 pre-existing staleness warnings.
+- `bun run env status --json` — read-only, exit 0; live stack healthy, leases `lead/2026-12-26-admin-ux-rollout`
+  active, worktree reservations active; existing stack state still lacks a lease generation because it was started
+  before this change.
+- `bun run env lease check both --owner lead --run 2026-12-26-admin-ux-rollout --json` — exit 0.
+- Dual review by fresh standards + spec subagents; findings fixed (host-root state, explicit identity, option
+  validation, lock ownership/stale recovery, non-expiring reservations, lease generation/heartbeat/ensure,
+  primary-checkout worktree validation, JSON stdout, reset guards, tests). Remaining limits: launcher kill uses
+  process image + recorded PID checks, not command-line/start-time identity; a failed start auto-releases only a
+  lease this invocation newly acquired (an already-held lease remains for retry/release).
+
+**Not run:** full `bun run verify` / `bun run build` and a live walk (the dev stack is in active use by another
+coordinator; no destructive stop/reset was performed). The existing stack state will be upgraded by the next
+`env ensure/restart` after writers stop.
+
+## Resume
+
+Nothing pending from this session's implementation. Next action: the active coordinator should inspect
+`bun run env status --json` and, when writers stop, adopt the tracked generation with
+`bun run env ensure --owner lead --run 2026-12-26-admin-ux-rollout` (it will restart the stack because the old
+state has no lease generation/SHA match). Release worktree reservations when their lanes merge; keep the host
+leases until handoff/closure. Start from base HEAD `ab08b7c4` plus the commit carrying these changes. Do not run
+`bun run env reset --yes` unless a schema/seed/from-scratch claim or the owner asks for it.
