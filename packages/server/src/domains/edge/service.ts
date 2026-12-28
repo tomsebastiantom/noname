@@ -289,8 +289,8 @@ export function createEdgeService(
       // service caches, but the request should not depend on that cache for its shape.
       let settingsPromise: Promise<TenantSettingsView> | null = null;
       const settings = () => (settingsPromise ??= tenantSettings.get(siteId));
-      // Extension installs are read only for surfaces that can carry an extension panel or its nav item; a
-      // storefront page must not pay for an extra query.
+      // Extension installs are read only for surfaces that can carry an extension panel; a storefront
+      // page must not pay for an extra query.
       let enabledExtensionsPromise: Promise<string[]> | null = null;
       const enabledExtensions = () => {
         if (enabledExtensionsPromise) return enabledExtensionsPromise;

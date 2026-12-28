@@ -27,7 +27,7 @@ export interface EdgeDomainDeps {
   authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">;
   /** Public-site readiness authority; required (fail-closed) — no unwired public serving path. */
   publicReadiness: PublicSiteReadiness;
-  /** Installed extensions per org — gates extension-owned admin panels and nav items. */
+  /** Installed extensions per org — gates extension-owned admin panels. */
   extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> };
 }
 
