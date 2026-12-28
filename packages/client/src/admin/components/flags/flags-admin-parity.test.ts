@@ -9,6 +9,7 @@ import { flagActions } from "../../../core/actions/flags";
 
 const FLAGS_DIR = path.join(process.cwd(), "packages/client/src/admin/components/flags");
 
+/** `flags-labels.ts` is only the TypeScript mirror of the bundle, so it cannot prove label usage. */
 const SOURCE_FILES = [
   "FeatureFlagsAdmin.tsx",
   "FlagDetail.tsx",
@@ -16,7 +17,6 @@ const SOURCE_FILES = [
   "FlagArchiveDialog.tsx",
   "flag-display.ts",
   "flags-model.ts",
-  "flags-labels.ts",
 ] as const;
 
 const SPEC_ELEMENT = (() => {

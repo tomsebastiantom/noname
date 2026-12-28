@@ -22,12 +22,16 @@ export type FeatureFlagsAdminLabels = {
   setDefaultOnLabel: string;
   setDefaultOffLabel: string;
   noQuickToggleHint: string;
+  statusNoQuickToggleHint: string;
   targetedLabel: string;
   statusActiveLabel: string;
   statusInactiveLabel: string;
   statusArchivedLabel: string;
   descriptionLabel: string;
   typeLabel: string;
+  typeBooleanLabel: string;
+  typeMultivariateLabel: string;
+  typePercentageLabel: string;
   statusLabel: string;
   defaultValueLabel: string;
   defaultValueHint: string;
@@ -76,6 +80,7 @@ export type FeatureFlagsAdminLabels = {
   invalidPriorityMessage: string;
   invalidScopeIdMessage: string;
   invalidConditionMessage: string;
+  legacyRuleBeforeSaveMessage: string;
   archiveLabel: string;
   archivingLabel: string;
   archiveConfirmTemplate: string;
@@ -88,8 +93,13 @@ export type FeatureFlagsAdminLabels = {
   evaluatingLabel: string;
   evaluationSubjectHint: string;
   matchedRuleLabel: string;
+  matchedRuleTemplate: string;
   noMatchedRuleLabel: string;
   reasonLabel: string;
+  reasonDefaultValueLabel: string;
+  reasonFlagInactiveLabel: string;
+  reasonScopeMismatchLabel: string;
+  reasonTargetingRuleTemplate: string;
   evaluationValueLabel: string;
   evaluationEmptyLabel: string;
   historyTitle: string;

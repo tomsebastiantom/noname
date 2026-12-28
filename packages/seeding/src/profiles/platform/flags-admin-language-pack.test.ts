@@ -14,6 +14,8 @@ describe("fr-CA feature flags panel pack", () => {
       expect(String(flags?.[key] ?? "").trim(), `flagsAdmin.${key}`).not.toBe("");
     }
     expect(flags?.ruleTitleTemplate).toContain("{index}");
+    expect(flags?.matchedRuleTemplate).toContain("{index}");
+    expect(flags?.reasonTargetingRuleTemplate).toContain("{index}");
     expect(flags?.archiveConfirmTemplate).toContain("{key}");
   });
 });

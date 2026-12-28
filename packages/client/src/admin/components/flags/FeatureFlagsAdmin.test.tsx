@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { fillLabelTemplate } from "../../../lib/label-template";
 import { FeatureFlagsAdmin } from "./FeatureFlagsAdmin";
 
 /**
@@ -15,9 +16,10 @@ import { FeatureFlagsAdmin } from "./FeatureFlagsAdmin";
  * the edge had already projected in. The page must render (the server is the authority); only the write control is
  * gated, and an unverifiable session gets a retry, never a role message.
  *
- * UX-FLAG-01/03 are pinned here too: the quick toggle is only a default change for a simple always boolean flag,
+ * UX-FLAG-01/03 are pinned here too: the quick toggle is only a default change for a simple boolean flag,
  * every other flag is edited explicitly with its complete targeting, and the detail editor renders the real
- * definition, evaluation result and history.
+ * definition, evaluation result and history. The evaluation display is 1-based while the raw reason code stays
+ * visible for audit fidelity.
  */
 
 const hoisted = vi.hoisted(() => {
@@ -142,6 +144,36 @@ const DETAIL_FLAG = flag({
   schemaId: SCHEMA_SCOPE,
 });
 
+const DEFAULT_ONLY_FLAG = flag({
+  id: "flag-default",
+  key: "default_only",
+  description: "Default only",
+  targeting: [],
+});
+
+const INACTIVE_FLAG = flag({
+  id: "flag-inactive",
+  key: "inactive_flag",
+  description: "Inactive flag",
+  status: "inactive",
+  targeting: [],
+});
+
+const ARCHIVED_FLAG = flag({
+  id: "flag-archived",
+  key: "archived_flag",
+  description: "Archived flag",
+  status: "archived",
+  targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
+});
+
+const LEGACY_FLAG = flag({
+  id: "flag-legacy",
+  key: "legacy_flag",
+  description: "Legacy flag",
+  targeting: [{ priority: 0, condition: { type: "segment", hash: "opaque" }, value: true }],
+});
+
 const EVALUATION_HISTORY = [
   {
     id: "eval-1",
@@ -202,6 +234,19 @@ async function click(element: Element | null): Promise<void> {
   });
 }
 
+async function keydown(
+  target: EventTarget,
+  key: string,
+  init: KeyboardEventInit = {},
+): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+    );
+    await Promise.resolve();
+  });
+}
+
 function buttonByText(scope: ParentNode, text: string): HTMLButtonElement | null {
   return (
     [...scope.querySelectorAll("button")].find(
@@ -213,6 +258,13 @@ function buttonByText(scope: ParentNode, text: string): HTMLButtonElement | null
 function rowByKey(key: string): HTMLLIElement | null {
   return (
     [...container.querySelectorAll("li")].find((row) => (row.textContent ?? "").includes(key)) ??
+    null
+  );
+}
+
+function historyRowByReason(reason: string): HTMLLIElement | null {
+  return (
+    [...container.querySelectorAll("li")].find((row) => (row.textContent ?? "").includes(reason)) ??
     null
   );
 }
@@ -371,6 +423,90 @@ describe("UX-FLAG-01 quick-toggle scope", () => {
     });
     expect(hoisted.bindings.some((binding) => binding.action === "toggleBooleanFlag")).toBe(false);
   });
+
+  it("supports the default-only boolean quick toggle without synthesizing targeting", async () => {
+    hoisted.state = baseState({ [ADMIN_STATE.flags.flags]: [DEFAULT_ONLY_FLAG] });
+    await renderPanel();
+    await settle(GRANTED);
+
+    const row = rowByKey("default_only");
+    expect(row).not.toBeNull();
+    await click(buttonByText(row!, label("setDefaultOnLabel")));
+
+    const binding = hoisted.bindings.find((entry) => entry.action === "updateFlag");
+    expect(binding?.params).toEqual({
+      flagId: DEFAULT_ONLY_FLAG.id,
+      defaultValue: true,
+    });
+    expect(binding?.params).not.toHaveProperty("targeting");
+  });
+
+  it("uses the status hint instead of the targeting hint for inactive and archived rows", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [INACTIVE_FLAG, ARCHIVED_FLAG],
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    for (const key of ["inactive_flag", "archived_flag"]) {
+      const row = rowByKey(key);
+      expect(row).not.toBeNull();
+      expect(quickToggles(row!)).toEqual([]);
+      expect(row!.textContent).toContain(label("statusNoQuickToggleHint"));
+      expect(row!.textContent).not.toContain(label("noQuickToggleHint"));
+    }
+  });
+
+  it("toggles a row with nothing selected without opening a detail", async () => {
+    hoisted.state = baseState({ [ADMIN_STATE.flags.flags]: [SIMPLE_FLAG] });
+    await renderPanel();
+    await settle(GRANTED);
+    const row = rowByKey(SIMPLE_FLAG.key);
+    expect(row).not.toBeNull();
+
+    await click(buttonByText(row!, label("setDefaultOnLabel")));
+
+    expect(hoisted.bindings).toContainEqual({
+      action: "updateFlag",
+      params: {
+        flagId: SIMPLE_FLAG.id,
+        defaultValue: true,
+        targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
+      },
+    });
+    expect(hoisted.bindings.some((entry) => entry.action === "loadFlagDetail")).toBe(false);
+    expect(container.textContent).not.toContain(label("detailTitle"));
+  });
+
+  it("toggles another row while keeping the open flag's draft and history intact", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [DETAIL_FLAG, DEFAULT_ONLY_FLAG],
+      [ADMIN_STATE.flags.selectedId]: DETAIL_FLAG.id,
+      [ADMIN_STATE.flags.selected]: DETAIL_FLAG,
+      [ADMIN_STATE.flags.history]: EVALUATION_HISTORY,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+    await setInputValue(
+      container.querySelector<HTMLInputElement>("#flag-description")!,
+      "Unsaved A draft",
+    );
+    const otherRow = rowByKey(DEFAULT_ONLY_FLAG.key);
+    expect(otherRow).not.toBeNull();
+
+    await click(buttonByText(otherRow!, label("setDefaultOnLabel")));
+
+    expect(hoisted.bindings).toContainEqual({
+      action: "updateFlag",
+      params: { flagId: DEFAULT_ONLY_FLAG.id, defaultValue: true },
+    });
+    expect(container.querySelector<HTMLInputElement>("#flag-description")?.value).toBe(
+      "Unsaved A draft",
+    );
+    expect(historyRowByReason("targeting_rule_0")).not.toBeNull();
+    expect(container.textContent).toContain(DETAIL_FLAG.key);
+    expect(hoisted.bindings.some((entry) => entry.action === "loadFlagDetail")).toBe(false);
+  });
 });
 
 describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
@@ -395,6 +531,25 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     expect(container.textContent).toContain(label("reasonLabel"));
     expect(container.textContent).toContain("targeting_rule_0");
     expect(container.textContent).toContain(label("subjectAccountLabel"));
+    expect(container.textContent).toContain(label("typeBooleanLabel"));
+
+    const ruleLegends = [...container.querySelectorAll("fieldset > legend")].map((legend) =>
+      (legend.textContent ?? "").trim(),
+    );
+    expect(ruleLegends).toEqual(
+      expect.arrayContaining([
+        fillLabelTemplate(label("ruleTitleTemplate"), { index: 1 }),
+        fillLabelTemplate(label("ruleTitleTemplate"), { index: 2 }),
+      ]),
+    );
+    const historyRow = historyRowByReason("targeting_rule_0");
+    expect(historyRow).not.toBeNull();
+    expect(historyRow?.textContent).toContain(
+      fillLabelTemplate(label("matchedRuleTemplate"), { index: 1 }),
+    );
+    expect(historyRow?.textContent).toContain(
+      fillLabelTemplate(label("reasonTargetingRuleTemplate"), { index: 1 }),
+    );
 
     const rendered = fields();
     expect(rendered.description?.value).toBe(DETAIL_FLAG.description);
@@ -475,6 +630,15 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
       action: "evaluateFlag",
       params: { flagKey: SIMPLE_FLAG.key },
     });
+    const evaluateIndex = hoisted.bindings.findIndex((entry) => entry.action === "evaluateFlag");
+    const historyRefreshIndex = hoisted.bindings.findIndex(
+      (entry) => entry.action === "loadFlagHistory",
+    );
+    expect(historyRefreshIndex).toBeGreaterThan(evaluateIndex);
+    expect(hoisted.bindings[historyRefreshIndex]).toEqual({
+      action: "loadFlagHistory",
+      params: { flagId: SIMPLE_FLAG.id },
+    });
 
     hoisted.state = baseState({
       [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
@@ -493,9 +657,90 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     await settle(GRANTED);
 
     expect(container.textContent).toContain(label("matchedRuleLabel"));
+    expect(container.textContent).toContain(
+      fillLabelTemplate(label("matchedRuleTemplate"), { index: 2 }),
+    );
     expect(container.textContent).toContain(label("reasonLabel"));
+    expect(container.textContent).toContain(
+      fillLabelTemplate(label("reasonTargetingRuleTemplate"), { index: 2 }),
+    );
     expect(container.textContent).toContain("targeting_rule_1");
-    expect(container.textContent).toContain("1");
+  });
+
+  it("renders matchedRule as None / Rule 1 / Rule 2", async () => {
+    const noRules = flag({ id: "flag-no-rules", key: "no_rules", targeting: [] });
+    const cases = [
+      {
+        matchedRule: null,
+        expected: label("noMatchedRuleLabel"),
+        forbidden: fillLabelTemplate(label("matchedRuleTemplate"), { index: 1 }),
+      },
+      {
+        matchedRule: 0,
+        expected: fillLabelTemplate(label("matchedRuleTemplate"), { index: 1 }),
+        forbidden: fillLabelTemplate(label("matchedRuleTemplate"), { index: 2 }),
+      },
+      {
+        matchedRule: 1,
+        expected: fillLabelTemplate(label("matchedRuleTemplate"), { index: 2 }),
+        forbidden: fillLabelTemplate(label("matchedRuleTemplate"), { index: 1 }),
+      },
+    ] as const;
+
+    for (const { matchedRule, expected, forbidden } of cases) {
+      hoisted.state = baseState({
+        [ADMIN_STATE.flags.flags]: [noRules],
+        [ADMIN_STATE.flags.selectedId]: noRules.id,
+        [ADMIN_STATE.flags.selected]: noRules,
+        [ADMIN_STATE.flags.evaluation]: [
+          {
+            flagKey: noRules.key,
+            flagId: noRules.id,
+            value: false,
+            matchedRule,
+            reason: "default_value",
+          },
+        ],
+      });
+      await renderPanel();
+      await settle(GRANTED);
+      expect(container.textContent).toContain(expected);
+      expect(container.textContent).not.toContain(forbidden);
+    }
+  });
+
+  it("blocks saving an unsupported legacy rule before calling the API", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [LEGACY_FLAG],
+      [ADMIN_STATE.flags.selectedId]: LEGACY_FLAG.id,
+      [ADMIN_STATE.flags.selected]: LEGACY_FLAG,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(container.textContent).toContain(label("conditionUnsupportedLabel"));
+    expect(container.textContent).not.toContain("preserved as-is");
+    await submitFlagEditor();
+    expect(hoisted.bindings.some((entry) => entry.action === "updateFlag")).toBe(false);
+    expect(container.textContent).toContain(label("legacyRuleBeforeSaveMessage"));
+  });
+
+  it("renders an archived flag read-only with disabled fields and no save or archive actions", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [ARCHIVED_FLAG],
+      [ADMIN_STATE.flags.selectedId]: ARCHIVED_FLAG.id,
+      [ADMIN_STATE.flags.selected]: ARCHIVED_FLAG,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(container.textContent).toContain(label("archivedNotice"));
+    expect(container.textContent).toContain(label("statusArchivedLabel"));
+    const editorFieldset = container.querySelector<HTMLFieldSetElement>("form > fieldset");
+    expect(editorFieldset).not.toBeNull();
+    expect(editorFieldset?.disabled).toBe(true);
+    expect(buttonByText(container, label("saveLabel"))).toBeNull();
+    expect(buttonByText(container, label("archiveLabel"))).toBeNull();
   });
 
   it("requires confirmation before archiving and supports cancel", async () => {
@@ -524,6 +769,42 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
       action: "archiveFlag",
       params: { flagId: SIMPLE_FLAG.id },
     });
+  });
+
+  it("moves focus into the archive dialog, traps Tab, makes the background inert, and restores focus on Escape", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
+      [ADMIN_STATE.flags.selected]: SIMPLE_FLAG,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    const archiveButton = buttonByText(container, label("archiveLabel"));
+    expect(archiveButton).not.toBeNull();
+    await click(archiveButton);
+    const dialog = document.querySelector('[role="alertdialog"]');
+    expect(dialog).not.toBeNull();
+    expect(container.hasAttribute("inert")).toBe(true);
+    expect(container.getAttribute("aria-hidden")).toBe("true");
+    const cancel = buttonByText(dialog!, label("cancelLabel"));
+    const confirm = buttonByText(dialog!, label("confirmArchiveLabel"));
+    expect(cancel).not.toBeNull();
+    expect(confirm).not.toBeNull();
+    expect(document.activeElement).toBe(cancel);
+
+    confirm!.focus();
+    await keydown(confirm!, "Tab");
+    expect(document.activeElement).toBe(cancel);
+    cancel!.focus();
+    await keydown(cancel!, "Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(confirm);
+
+    await keydown(confirm!, "Escape");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(container.hasAttribute("inert")).toBe(false);
+    expect(container.getAttribute("aria-hidden")).toBeNull();
+    expect(document.activeElement).toBe(archiveButton);
+    expect(hoisted.bindings.some((entry) => entry.action === "archiveFlag")).toBe(false);
   });
 
   it("opens the detail and history through actions from Edit", async () => {

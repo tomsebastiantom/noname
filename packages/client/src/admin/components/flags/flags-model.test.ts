@@ -42,8 +42,10 @@ function draft(overrides: Partial<FlagDraft> = {}): FlagDraft {
 }
 
 describe("quick toggle safety", () => {
-  it("allows only an active always-boolean flag with one rule and no scope", () => {
+  it("allows only an active simple boolean flag with no scope (default-only or one always rule)", () => {
     expect(canQuickToggle(flag())).toBe(true);
+    expect(canQuickToggle(flag({ targeting: [] }))).toBe(true);
+    expect(canQuickToggle(flag({ targeting: [], status: "inactive" }))).toBe(false);
     expect(
       canQuickToggle(
         flag({
@@ -72,6 +74,7 @@ describe("quick toggle safety", () => {
       defaultValue: true,
       targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
     });
+    expect(quickToggleUpdate(flag({ targeting: [] }), true)).toEqual({ defaultValue: true });
   });
 });
 
@@ -114,6 +117,11 @@ describe("flag value summary", () => {
         }),
       ),
     ).toEqual({ kind: "value", value: "fallback" });
+  });
+
+  it("treats a scoped single-always flag as targeted because the evaluator may return scope_mismatch", () => {
+    expect(flagValueSummary(flag({ variantId: SCOPE_ID }))).toEqual({ kind: "targeted" });
+    expect(flagValueSummary(flag({ schemaId: SCOPE_ID }))).toEqual({ kind: "targeted" });
   });
 });
 
@@ -194,15 +202,9 @@ describe("buildFlagUpdate", () => {
     });
   });
 
-  it("keeps condition types explicit, including groups, typed properties, expressions, and legacy rules", () => {
-    const legacy = {
-      priority: 3,
-      condition: { type: "segment", hash: "opaque" },
-      value: true,
-    };
-    const source = flag({ targeting: [legacy] });
+  it("keeps condition types explicit, including groups, typed properties, and expressions", () => {
     const built = buildFlagUpdate(
-      source,
+      flag(),
       draft({
         rules: [
           {
@@ -228,7 +230,6 @@ describe("buildFlagUpdate", () => {
             condition: { type: "expression", expr: "region == 'ca'" },
             value: { mode: "boolean", input: "true" },
           },
-          ...draftFromFlag(source).rules,
         ],
       }),
     );
@@ -256,8 +257,18 @@ describe("buildFlagUpdate", () => {
         condition: { type: "expression", expr: "region == 'ca'" },
         value: true,
       },
-      { priority: 3, condition: { type: "segment", hash: "opaque" }, value: true },
     ]);
+  });
+
+  it("blocks a legacy unsupported condition before building an update", () => {
+    const legacyFlag = flag({
+      targeting: [{ priority: 0, condition: { type: "segment", hash: "opaque" }, value: true }],
+    });
+
+    expect(buildFlagUpdate(legacyFlag, draftFromFlag(legacyFlag))).toEqual({
+      ok: false,
+      error: "legacyRule",
+    });
   });
 
   it("rejects invalid JSON, percentages, priorities, conditions, and scope ids", () => {

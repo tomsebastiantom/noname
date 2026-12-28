@@ -51,7 +51,8 @@ export type FlagDraftError =
   | "invalidPercentage"
   | "invalidCondition"
   | "invalidJsonValue"
-  | "invalidScopeId";
+  | "invalidScopeId"
+  | "legacyRule";
 
 export type FlagDraftUpdate = {
   description: string;
@@ -266,11 +267,9 @@ function parseConditionDraft(
     case "expression":
       return { ok: true, condition: { type: "expression", expr: draft.expr } };
     case "unsupported": {
-      try {
-        return { ok: true, condition: JSON.parse(draft.raw) as unknown };
-      } catch {
-        return { ok: false, error: "invalidCondition" };
-      }
+      // The server rejects legacy/unknown conditions before writing. Preserve the raw rule in the
+      // editor so the operator can see it, but never send it back as a valid update.
+      return { ok: false, error: "legacyRule" };
     }
   }
 }
@@ -339,35 +338,39 @@ export function buildFlagUpdate(flag: FlagRow, draft: FlagDraft): BuildFlagUpdat
 }
 
 /**
- * A quick toggle is safe only for an active boolean flag whose entire targeting is one `always`
- * rule and which has no schema/variant scope. Anything else may only be edited explicitly.
+ * A quick toggle is safe only for an active boolean flag with no schema/variant scope whose
+ * targeting is empty (default only) or one `always` rule matching the default. Anything else may
+ * only be edited explicitly.
  */
 export function canQuickToggle(flag: FlagRow): boolean {
   if (flag.status !== "active" || flag.type !== "boolean") return false;
   if (flag.variantId !== null || flag.schemaId !== null) return false;
+  if (typeof flag.defaultValue !== "boolean") return false;
+  if (flag.targeting.length === 0) return true;
   if (flag.targeting.length !== 1) return false;
   const [rule] = flag.targeting;
-  if (!rule) return false;
-  return (
-    conditionTypeOf(rule.condition) === "always" &&
-    typeof rule.value === "boolean" &&
-    typeof flag.defaultValue === "boolean"
-  );
+  return !!rule && conditionTypeOf(rule.condition) === "always" && typeof rule.value === "boolean";
 }
 
 export function quickToggleValue(flag: FlagRow): boolean | null {
-  return canQuickToggle(flag) ? (flag.targeting[0]?.value as boolean) : null;
+  if (!canQuickToggle(flag)) return null;
+  if (flag.targeting.length === 0) return flag.defaultValue as boolean;
+  return flag.targeting[0]?.value as boolean;
 }
 
-/** A sentinel always-flag toggle changes the default and keeps its single always rule in step. */
+/**
+ * A sentinel toggle changes the default; when a single always rule exists it is kept in step. A
+ * default-only flag receives no synthesized rule.
+ */
 export function quickToggleUpdate(
   flag: FlagRow,
   next: boolean,
-): Required<Pick<FlagUpdateInput, "defaultValue" | "targeting">> {
+): Pick<FlagUpdateInput, "defaultValue" | "targeting"> {
   const [rule] = flag.targeting;
-  if (!canQuickToggle(flag) || !rule) {
+  if (!canQuickToggle(flag)) {
     throw new Error("quick toggle is unavailable for this flag");
   }
+  if (!rule) return { defaultValue: next };
   return {
     defaultValue: next,
     targeting: [{ priority: rule.priority, condition: rule.condition, value: next }],
@@ -379,6 +382,9 @@ export function flagValueSummary(flag: FlagRow): FlagValueSummary {
   // Inactive/archived flags are not evaluated; the evaluator returns the default value with the
   // `flag_inactive` reason, so the current value is that default rather than a targeted rule.
   if (flag.status !== "active") return { kind: "value", value: flag.defaultValue };
+  // A scoped flag can be scoped out for the current layout/variant, so it is not an unconditional
+  // value even when its targeting is one always rule.
+  if (flag.variantId !== null || flag.schemaId !== null) return { kind: "targeted" };
   const sorted = [...flag.targeting].sort((left, right) => left.priority - right.priority);
   if (sorted.length === 0) return { kind: "value", value: flag.defaultValue };
   if (sorted.length === 1 && sorted[0] && conditionTypeOf(sorted[0].condition) === "always") {

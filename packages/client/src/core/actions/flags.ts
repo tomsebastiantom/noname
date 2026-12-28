@@ -11,7 +11,7 @@ import {
 } from "../../data/flags";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
-import type { CatalogActionHandler } from "./types";
+import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 let flagsPager: CursorPager<FlagRow, Record<string, never>> | null = null;
 let flagsSink: ((path: string, value: unknown) => void) | null = null;
@@ -112,6 +112,24 @@ function clearHistoryPager(): void {
   historyFlagId = null;
   historySink = null;
   historyUnsubscribe = null;
+}
+
+/** Apply a successful write to the open detail only when it is the flag that was selected. */
+function applySelectedFlagUpdate(
+  setState: CatalogSetState,
+  state: Record<string, unknown>,
+  updated: FlagRow,
+): void {
+  if (state[ADMIN_STATE.flags.selectedId] !== updated.id) return;
+  detailRequestToken += 1;
+  evaluationRequestToken += 1;
+  setState(ADMIN_STATE.flags.selectedId, updated.id);
+  setState(ADMIN_STATE.flags.selected, updated);
+  setState(ADMIN_STATE.flags.selectedError, null);
+  setState(ADMIN_STATE.flags.selectedLoading, false);
+  setState(ADMIN_STATE.flags.evaluation, null);
+  setState(ADMIN_STATE.flags.evaluationLoading, false);
+  setState(ADMIN_STATE.flags.evaluationError, null);
 }
 
 /** Test-only reset of the module-scoped pager between action tests. */
@@ -228,16 +246,12 @@ export const flagActions = {
     }
   }) satisfies CatalogActionHandler,
 
-  updateFlag: (async (params, setState) => {
+  updateFlag: (async (params, setState, state) => {
     const { flagId, ...input } = params as { flagId: string } & FlagUpdateInput;
     setState(ADMIN_STATE.flags.error, null);
     try {
       const updated = await updateFlagApi(flagId, input);
-      setState(ADMIN_STATE.flags.selectedId, updated.id);
-      setState(ADMIN_STATE.flags.selected, updated);
-      setState(ADMIN_STATE.flags.selectedError, null);
-      setState(ADMIN_STATE.flags.evaluation, null);
-      setState(ADMIN_STATE.flags.evaluationError, null);
+      applySelectedFlagUpdate(setState, state, updated);
       const pager = attachFlagsPager(setState);
       await pager.reload();
     } catch (err) {
@@ -246,16 +260,12 @@ export const flagActions = {
     }
   }) satisfies CatalogActionHandler,
 
-  archiveFlag: (async (params, setState) => {
+  archiveFlag: (async (params, setState, state) => {
     const { flagId } = params as { flagId: string };
     setState(ADMIN_STATE.flags.error, null);
     try {
       const archived = await archiveFlagApi(flagId);
-      setState(ADMIN_STATE.flags.selectedId, archived.id);
-      setState(ADMIN_STATE.flags.selected, archived);
-      setState(ADMIN_STATE.flags.selectedError, null);
-      setState(ADMIN_STATE.flags.evaluation, null);
-      setState(ADMIN_STATE.flags.evaluationError, null);
+      applySelectedFlagUpdate(setState, state, archived);
       const pager = attachFlagsPager(setState);
       await pager.reload();
     } catch (err) {

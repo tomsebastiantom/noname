@@ -64,12 +64,20 @@ const HISTORY_RECORD = {
   evaluatedAt: "2026-12-28T05:00:00.000Z",
 };
 
-function captureState() {
-  const state: Record<string, unknown> = {};
+function captureState(initial: Record<string, unknown> = {}) {
+  const state: Record<string, unknown> = { ...initial };
   const setState = vi.fn((path: string, value: unknown) => {
     state[path] = value;
   });
   return { state, setState };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -154,7 +162,9 @@ describe("flag write actions", () => {
       variantId: "00000000-0000-4000-8000-000000000001",
     };
 
-    await flagActions.updateFlag(params, setState);
+    await flagActions.updateFlag(params, setState, {
+      [ADMIN_STATE.flags.selectedId]: FLAG.id,
+    });
 
     expect(hoisted.updateFlag).toHaveBeenCalledWith(FLAG.id, {
       description: "Promoted checkout",
@@ -174,7 +184,7 @@ describe("flag write actions", () => {
     const { state, setState } = captureState();
 
     await expect(
-      flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState),
+      flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, {}),
     ).rejects.toThrow("HTTP 409");
     expect(state[ADMIN_STATE.flags.error]).toBe("HTTP 409");
   });
@@ -182,7 +192,9 @@ describe("flag write actions", () => {
   it("archives through the existing delete endpoint and stores the archived row", async () => {
     const { state, setState } = captureState();
 
-    await flagActions.archiveFlag({ flagId: FLAG.id }, setState);
+    await flagActions.archiveFlag({ flagId: FLAG.id }, setState, {
+      [ADMIN_STATE.flags.selectedId]: FLAG.id,
+    });
 
     expect(hoisted.archiveFlag).toHaveBeenCalledWith(FLAG.id);
     expect(state[ADMIN_STATE.flags.selected]).toMatchObject({
@@ -190,6 +202,104 @@ describe("flag write actions", () => {
       status: "archived",
     });
     expect(hoisted.listFlags).toHaveBeenCalled();
+  });
+
+  it("does not open or alter detail for a list-row toggle when nothing is selected", async () => {
+    const { state, setState } = captureState();
+
+    await flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, {});
+
+    expect(hoisted.updateFlag).toHaveBeenCalledWith(FLAG.id, { defaultValue: true });
+    expect(state[ADMIN_STATE.flags.selectedId]).toBeUndefined();
+    expect(state[ADMIN_STATE.flags.selected]).toBeUndefined();
+    expect(setState).not.toHaveBeenCalledWith(ADMIN_STATE.flags.selectedId, expect.anything());
+    expect(setState).not.toHaveBeenCalledWith(ADMIN_STATE.flags.selected, expect.anything());
+    expect(setState).not.toHaveBeenCalledWith(ADMIN_STATE.flags.evaluation, expect.anything());
+  });
+
+  it("leaves another open flag's detail, history, and evaluation intact when toggling a different row", async () => {
+    const openFlag = { ...FLAG, id: "flag-a" };
+    const otherFlag = { ...FLAG, id: "flag-b", key: "other_flag" };
+    const historyA = [{ ...HISTORY_RECORD, flagId: openFlag.id }];
+    const evaluationA = [
+      {
+        flagKey: openFlag.key,
+        flagId: openFlag.id,
+        value: false,
+        matchedRule: null,
+        reason: "default_value",
+      },
+    ];
+    const initial = {
+      [ADMIN_STATE.flags.selectedId]: openFlag.id,
+      [ADMIN_STATE.flags.selected]: openFlag,
+      [ADMIN_STATE.flags.selectedError]: null,
+      [ADMIN_STATE.flags.selectedLoading]: false,
+      [ADMIN_STATE.flags.history]: historyA,
+      [ADMIN_STATE.flags.historyNextCursor]: null,
+      [ADMIN_STATE.flags.historyLoading]: false,
+      [ADMIN_STATE.flags.historyError]: null,
+      [ADMIN_STATE.flags.evaluation]: evaluationA,
+      [ADMIN_STATE.flags.evaluationLoading]: false,
+      [ADMIN_STATE.flags.evaluationError]: null,
+    };
+    const { state, setState } = captureState(initial);
+    hoisted.updateFlag.mockResolvedValueOnce({ ...otherFlag, defaultValue: true });
+
+    await flagActions.updateFlag({ flagId: otherFlag.id, defaultValue: true }, setState, state);
+
+    // selectedId/selected stay A, so the keyed detail and its local draft stay mounted; history and
+    // evaluation for A are untouched.
+    expect(state[ADMIN_STATE.flags.selectedId]).toBe(openFlag.id);
+    expect(state[ADMIN_STATE.flags.selected]).toBe(openFlag);
+    expect(state[ADMIN_STATE.flags.history]).toBe(historyA);
+    expect(state[ADMIN_STATE.flags.evaluation]).toBe(evaluationA);
+    for (const path of [
+      ADMIN_STATE.flags.selectedId,
+      ADMIN_STATE.flags.selected,
+      ADMIN_STATE.flags.selectedError,
+      ADMIN_STATE.flags.selectedLoading,
+      ADMIN_STATE.flags.history,
+      ADMIN_STATE.flags.historyLoading,
+      ADMIN_STATE.flags.historyError,
+      ADMIN_STATE.flags.evaluation,
+      ADMIN_STATE.flags.evaluationLoading,
+      ADMIN_STATE.flags.evaluationError,
+    ]) {
+      expect(setState).not.toHaveBeenCalledWith(path, expect.anything());
+    }
+  });
+
+  it("invalidates an in-flight getFlag and evaluate after a selected update", async () => {
+    const staleDetail = deferred<unknown>();
+    const staleEvaluation = deferred<unknown>();
+    hoisted.getFlag.mockReturnValueOnce(staleDetail.promise);
+    hoisted.evaluateFlagKey.mockReturnValueOnce(staleEvaluation.promise);
+    const { state, setState } = captureState({
+      [ADMIN_STATE.flags.selectedId]: FLAG.id,
+      [ADMIN_STATE.flags.selected]: FLAG,
+    });
+    const detailLoad = flagActions.loadFlagDetail({ flagId: FLAG.id }, setState);
+    const evaluationRun = flagActions.evaluateFlag({ flagKey: FLAG.key }, setState);
+
+    await flagActions.updateFlag({ flagId: FLAG.id, defaultValue: true }, setState, state);
+
+    staleDetail.resolve(FLAG);
+    staleEvaluation.resolve([
+      {
+        flagKey: FLAG.key,
+        flagId: FLAG.id,
+        value: false,
+        matchedRule: 0,
+        reason: "targeting_rule_0",
+      },
+    ]);
+    await Promise.all([detailLoad, evaluationRun]);
+
+    expect(state[ADMIN_STATE.flags.selected]).toEqual(UPDATED);
+    expect(state[ADMIN_STATE.flags.selectedLoading]).toBe(false);
+    expect(state[ADMIN_STATE.flags.evaluation]).toBeNull();
+    expect(state[ADMIN_STATE.flags.evaluationLoading]).toBe(false);
   });
 
   it("stores the evaluations returned by the real evaluate endpoint", async () => {

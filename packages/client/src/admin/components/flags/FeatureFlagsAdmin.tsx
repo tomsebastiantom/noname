@@ -11,7 +11,7 @@ import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-s
 import type { FlagRow } from "../../../data/flags";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { FlagDetail } from "./FlagDetail";
-import { flagStatusText, flagValueText } from "./flag-display";
+import { flagStatusText, flagTypeText, flagValueText } from "./flag-display";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
 import {
   canQuickToggle,
@@ -108,6 +108,10 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                       : flagValueText(summary.value, labels);
                   const quickToggleAvailable = canQuickToggle(flag);
                   const quickToggleCurrent = quickToggleAvailable ? quickToggleValue(flag) : null;
+                  const noQuickToggleHint =
+                    flag.status === "active"
+                      ? labels.noQuickToggleHint
+                      : labels.statusNoQuickToggleHint;
                   return (
                     <li
                       key={flag.id}
@@ -119,7 +123,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                           <p className="text-sm text-muted-foreground">{flag.description}</p>
                         ) : null}
                         <div className="mt-1 flex flex-wrap gap-2">
-                          <Badge variant="outline">{flag.type}</Badge>
+                          <Badge variant="outline">{flagTypeText(flag.type, labels)}</Badge>
                           <Badge variant={flag.status === "active" ? "default" : "secondary"}>
                             {flagStatusText(flag.status, labels)}
                           </Badge>
@@ -144,7 +148,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                           </Button>
                         ) : (
                           <p className="max-w-xs text-xs text-muted-foreground">
-                            {labels.noQuickToggleHint}
+                            {noQuickToggleHint}
                           </p>
                         )}
                         <Button type="button" variant="outline" onClick={() => openDetail(flag)}>

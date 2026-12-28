@@ -39,6 +39,8 @@ function draftErrorMessage(labels: FeatureFlagsAdminLabels, error: FlagDraftErro
       return labels.invalidJsonValueMessage;
     case "invalidScopeId":
       return labels.invalidScopeIdMessage;
+    case "legacyRule":
+      return labels.legacyRuleBeforeSaveMessage;
   }
 }
 
@@ -348,11 +350,11 @@ export function FlagDetailFields({
           ) : (
             <div className="space-y-4">
               {draft.rules.map((rule, index) => (
-                <div key={rule.key} className="space-y-3 rounded-md border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-sm font-medium">
-                      {fillLabelTemplate(labels.ruleTitleTemplate, { index: index + 1 })}
-                    </h4>
+                <fieldset key={rule.key} className="space-y-3 rounded-md border p-3">
+                  <legend className="px-1 text-sm font-medium">
+                    {fillLabelTemplate(labels.ruleTitleTemplate, { index: index + 1 })}
+                  </legend>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -420,7 +422,7 @@ export function FlagDetailFields({
                   {rule.value.mode === "json" ? (
                     <p className="text-xs text-muted-foreground">{labels.valueJsonLabel}</p>
                   ) : null}
-                </div>
+                </fieldset>
               ))}
             </div>
           )}

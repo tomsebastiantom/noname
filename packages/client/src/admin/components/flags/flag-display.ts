@@ -1,5 +1,6 @@
 import type { EvaluationRecord } from "@noname/contracts";
 import type { FlagRow } from "../../../data/flags";
+import { fillLabelTemplate } from "../../../lib/label-template";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
 
 /** Render a flag value for operators: booleans use the localized On/Off words, others use JSON. */
@@ -13,6 +14,60 @@ export function flagValueText(
   } catch {
     return "null";
   }
+}
+
+export function flagTypeText(
+  type: FlagRow["type"],
+  labels: Pick<
+    FeatureFlagsAdminLabels,
+    "typeBooleanLabel" | "typeMultivariateLabel" | "typePercentageLabel"
+  >,
+): string {
+  switch (type) {
+    case "boolean":
+      return labels.typeBooleanLabel;
+    case "multivariate":
+      return labels.typeMultivariateLabel;
+    case "percentage":
+      return labels.typePercentageLabel;
+    default:
+      return type;
+  }
+}
+
+/** The evaluation endpoint reports a zero-based index; operators count rules from 1. */
+export function flagMatchedRuleText(
+  matchedRule: number | null,
+  labels: Pick<FeatureFlagsAdminLabels, "matchedRuleTemplate" | "noMatchedRuleLabel">,
+): string {
+  if (matchedRule === null) return labels.noMatchedRuleLabel;
+  return fillLabelTemplate(labels.matchedRuleTemplate, { index: matchedRule + 1 });
+}
+
+/**
+ * Localized explanation for a server reason code. Unknown/future codes fall back to the raw code.
+ * Callers that need the real code (audit fidelity) render it separately next to this text.
+ */
+export function flagReasonText(
+  reason: string,
+  labels: Pick<
+    FeatureFlagsAdminLabels,
+    | "reasonDefaultValueLabel"
+    | "reasonFlagInactiveLabel"
+    | "reasonScopeMismatchLabel"
+    | "reasonTargetingRuleTemplate"
+  >,
+): string {
+  if (reason === "default_value") return labels.reasonDefaultValueLabel;
+  if (reason === "flag_inactive") return labels.reasonFlagInactiveLabel;
+  if (reason === "scope_mismatch") return labels.reasonScopeMismatchLabel;
+  const targetingRule = /^targeting_rule_(\d+)$/.exec(reason);
+  if (targetingRule) {
+    return fillLabelTemplate(labels.reasonTargetingRuleTemplate, {
+      index: Number(targetingRule[1]) + 1,
+    });
+  }
+  return reason;
 }
 
 export function flagStatusText(

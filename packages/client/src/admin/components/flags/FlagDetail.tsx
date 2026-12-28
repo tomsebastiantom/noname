@@ -10,13 +10,35 @@ import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import type { FlagRow } from "../../../data/flags";
 import { FlagArchiveDialog } from "./FlagArchiveDialog";
 import { FlagDetailFields } from "./FlagDetailFields";
-import { flagStatusText, flagSubjectText, flagValueText } from "./flag-display";
+import {
+  flagMatchedRuleText,
+  flagReasonText,
+  flagStatusText,
+  flagSubjectText,
+  flagTypeText,
+  flagValueText,
+} from "./flag-display";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
 import { flagValueSummary } from "./flags-model";
 
 function historyTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function ReasonDisplay({
+  reason,
+  labels,
+}: Readonly<{ reason: string; labels: FeatureFlagsAdminLabels }>) {
+  const localized = flagReasonText(reason, labels);
+  return (
+    <>
+      <span>{localized}</span>
+      {localized !== reason ? (
+        <code className="ml-2 text-xs text-muted-foreground">{reason}</code>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -114,7 +136,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <span className="flex items-center gap-2">
             <span className="text-muted-foreground">{labels.typeLabel}:</span>
-            <Badge variant="outline">{selected.type}</Badge>
+            <Badge variant="outline">{flagTypeText(selected.type, labels)}</Badge>
           </span>
           <span className="flex items-center gap-2">
             <span className="text-muted-foreground">{labels.statusLabel}:</span>
@@ -189,13 +211,13 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
                 <dd>
                   {evaluationResult.matchedRule === null
                     ? labels.noMatchedRuleLabel
-                    : String(evaluationResult.matchedRule)}
+                    : flagMatchedRuleText(evaluationResult.matchedRule, labels)}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline gap-2">
                 <dt className="text-muted-foreground">{labels.reasonLabel}</dt>
                 <dd>
-                  <code className="text-xs">{evaluationResult.reason}</code>
+                  <ReasonDisplay reason={evaluationResult.reason} labels={labels} />
                 </dd>
               </div>
             </dl>
@@ -235,13 +257,10 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <Badge variant="outline">{flagValueText(record.value, labels)}</Badge>
                     <span>
-                      {labels.matchedRuleLabel}:{" "}
-                      {record.matchedRule === null
-                        ? labels.noMatchedRuleLabel
-                        : String(record.matchedRule)}
+                      {labels.matchedRuleLabel}: {flagMatchedRuleText(record.matchedRule, labels)}
                     </span>
                     <span>
-                      {labels.reasonLabel}: <code className="text-xs">{record.reason}</code>
+                      {labels.reasonLabel}: <ReasonDisplay reason={record.reason} labels={labels} />
                     </span>
                   </div>
                 </li>
