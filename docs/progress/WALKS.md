@@ -484,3 +484,23 @@ Rows for [WALK-L138-REFUND](../2026-12-28/WALK-L138-REFUND.md). L138 merged `b17
 |---|---|---|
 | **UX-ORDER-01 refund** | **PASS** — `Request refund` now renders for a real paid order; dialog shows order ref, USD 25.00 amount/currency, Refund pending result, full-amount default, item row, provider outcome/no-cancel explanation, optional reason and explicit confirm. Entering `0` shows the positive-whole-number error and sends nothing; Escape closes. | l138-order-refund-dialog.png |
 | **Cleanup / residual** | Fixture removed; provider-successful refund not submitted (no live provider); clean full verify still owed on final head | walk doc |
+
+### Results — admin UX wave 2: feature flags + trust (2026-12-28)
+
+Rows and evidence: [WALK-ADMIN-UX-WAVE2](../2026-12-28/WALK-ADMIN-UX-WAVE2.md);
+screenshots in [walk-evidence](../2026-12-28/walk-evidence/). L133 merged `8b7e59a5` and L135 merged
+`d32a041e`; walks ran on the fresh reset stack at `d32a041e` (owner-requested `env reset --yes`,
+admin registry 31 panels/42 routes, language packs 2). Build exit 0; verify tests 9,387 pass /
+159 skip / 0 fail with all typechecks exit 0 after rebuilding the stale browser-sdk dist and
+installing missing `@types/bun` in the clean gate worktree; the silent-catch ratchet issue found on
+the merged head was fixed by L143 (`ab08b7c4`, test-only). Temporary flags and access fixtures were
+created for the walk; flags were removed and `show_summer_sale` restored.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **L133 UX-FLAG-01** | **PASS** — targeted/non-boolean rows have no quick toggle and a clear hint; quick toggle on a simple-always boolean wrote only the default while preserving its exact targeting; the default-only boolean with `targeting: []` toggled with no synthesized rule | l133-flags-list.png, l133-flags-quick-toggle.png, l133-flags-default-only-toggle.png |
+| **L133 UX-FLAG-03** | **PASS** — detail editor (type/status/current value/description/default/targeting rules with Rule N legends/scope), non-boolean JSON default saved with full targeting preserved, real Evaluate shows matched Rule 1 or None, history refreshes newest-first, archive dialog/Escape/read-only archived state. fr-CA not live-walked | l133-flag-detail.png, l133-flag-evaluate.png, l133-flag-multivariate-saved.png, l133-flag-archive-dialog.png, l133-flag-archived-readonly.png |
+| **L135 UX-REPLAY-02** | **PASS (local dev)** — Recording on · 100% on local host, exact masked input types, unmasked/checkbox note, noname-ignore input-only truth, URL+query, DNT/GPC/bots, no per-tenant toggle, Retention button. Non-local 0%/off branch test-covered; F8 unfixed | l135-replay-sessions.png |
+| **L135 UX-INT-03** | **PASS (failed path)** — saved Resend + dummy key, sent test to walk@example.test, provider 401 shown as failed, dummy key absent from DOM and response bodies, Not verified yet persisted after reload. Provider-success/last-verified/stale/unconfirmed not live (no real credentials; test-covered) | l135-integrations-email.png, l135-integrations-test-email.png |
+| **L135 UX-ACCESS-02 (verify-only)** | **PASS with documented key fallback** — Teams/Folders/Direct-Documents section and exact hint; Marketing team; Marketing folder listed, temporary edit-only folder absent for publisher-only member; no-grant user shows the empty message; direct share appears under Documents (label is the document key for localized product title, per L101/L108; title path test-covered). Direct-only-user and pagination checks not walked | l135-access-publisher-summary.png, l135-access-no-grant-summary.png, l135-access-edit-only-bound.png |
+| **Observed follow-up** | L133 reason label/raw code render adjacent without separator (`Targeting rule 1targeting_rule_0`); small display polish, not a truthfulness failure | walk doc |

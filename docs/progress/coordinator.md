@@ -75,6 +75,29 @@
 > seed:admin-registry → seed:admin-language → verify → build. It runs after L135 merges and
 > before the RFC wave; no new RFC lane starts before that reset/verify/build.
 >
+> **Progress 2026-12-28 12:45:** L135 merged `d32a041e` (tag `l135-merged`), L143 ratchet fix
+> merged `ab08b7c4` (tag `l143-merged`), both dual-reviewed. Owner-requested reset ran via
+> `bun run env reset --yes` at `d32a041e`: migrate, platform accounts, demo full, 31 panels/42
+> routes, 2 language packs. The first edge start failed on Wrangler AppData EPERM; rerun with
+> `XDG_CONFIG_HOME` under scratch succeeded. Build exit 0; on the clean gate worktree verify
+> tests passed **9,387 / 159 skip / 0 fail** and every typecheck exited 0 after rebuilding the
+> stale browser-sdk dist and installing missing `@types/bun`. One real gate finding — L135's
+> `countSwallowed` metric helper not recognised by the silent-catch ratchet — was fixed by L143
+> (test-only). L133/L135 live walks recorded in
+> [WALK-ADMIN-UX-WAVE2.md](../2026-12-28/WALK-ADMIN-UX-WAVE2.md): L133 flags PASS; L135 replay
+> card and email-failure path PASS, provider-success email state environment-owed; L135
+> UX-ACCESS-02 PASS as verify-only with the L101/L108 document-key fallback for localized titles
+> (Teams/Folders/hint/Documents direct grant/no-grant empty state walked). Observed L133 polish:
+> localized reason label and raw code render adjacent without a separator.
+> Leases environment+integration are held by `lead/2026-12-26-admin-ux-rollout` (renewed through
+> 2026-12-28T19:05Z). The control-plane commits `742f090a`/`864ef8dc`/`acffd14f` landed while the
+> run was active; the stack was adopted and restarted from `8975e2af` (generation 5), and the
+> shared live-walk queue is empty. L139 is fixing the Standards P2/P3s and the spec P3 publish
+> bypass, then rebases on current main; its dual reviews were clean on the first revision. Next:
+> merge L139, start L140 ∥ L141 per the RFC lane plan, then L142 with full reset+seed+verify+build
+> and DSH-sidebar walk. The L142 legacy removal requires the full reset; use the new walk queue
+> for that and subsequent walks.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
