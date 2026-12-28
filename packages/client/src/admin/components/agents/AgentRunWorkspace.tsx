@@ -30,7 +30,7 @@ import { savePreviewSession } from "../../../data/preview-session";
 import { formatRouteLocaleOption, routePreviewHref } from "../../../data/routing-entries";
 import { formatApiError } from "../../../lib/api";
 import { fillLabelTemplate } from "../../../lib/label-template";
-import { useAdminManifest } from "../../../platform/admin-manifest";
+import { ADMIN_AGENT_REVIEW_PATH, useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentRunWorkspaceLabels } from "./agent-run-labels";
@@ -138,7 +138,7 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
   ];
   const routes = manifest.manifest?.routes ?? null;
   const reviewRouteAvailable =
-    routes === null ? true : routes.some((route) => route.path === "/admin/settings/agents/review");
+    routes === null ? true : routes.some((route) => route.path === ADMIN_AGENT_REVIEW_PATH);
   const settingsRouteAvailable =
     routes === null ? false : routes.some((route) => route.path === "/admin/settings/agents");
 

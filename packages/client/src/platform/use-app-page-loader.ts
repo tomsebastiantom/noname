@@ -32,9 +32,11 @@ import { ApiAuthError, isAuthError } from "../lib/api";
 import { subscribeAdminLabelsChanged } from "./admin-label-refresh";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
+  ADMIN_AGENT_REVIEW_PATH,
   AdminManifestError,
   type AdminNavigationView,
   activeAdminNavId,
+  adminManifestRouteByPath,
   adminNavigationView,
   adminPanelSpecForRender,
   loadAdminManifest,
@@ -464,6 +466,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           activeNav: activeAdminNavId(manifest, match) ?? "",
           navigation: adminNavigationView(manifest),
           platformConsole: manifest.orgType === "platform",
+          // The review queue is a URL-addressable route, not a sidebar node: resolve it from the
+          // caller's projected routes and let the shell hide its entry when it is absent.
+          reviewHref: adminManifestRouteByPath(manifest, ADMIN_AGENT_REVIEW_PATH)?.path ?? null,
         };
 
         const bootstrap = await fetchTenantBootstrap(storeSlug, headers);

@@ -93,6 +93,7 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
   it("mounts the new queue and run reads instead of the old per-tool queues", () => {
     const mounts = [
       ...specBlocks(adminAgentReviewSpec),
+      ...specBlocks(adminAgentsSpec),
       ...specBlocks(adminHomeSpec),
       ...specBlocks(adminAgentCreateSpec),
       ...specBlocks(adminAgentRunSpec),
@@ -104,6 +105,11 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
     );
     expect(mounts).not.toContain("loadAgentApprovalQueue");
     expect(mounts).not.toContain("loadAgentReview");
+    expect(
+      specBlocks(adminAgentsSpec)
+        .filter((block) => block.type === "MountAction")
+        .map((block) => String(block.props.action)),
+    ).toContain("loadAgentReviewQueue");
   });
 
   it("declares every action the agent surfaces mount or execute, and removes the old per-tool actions", () => {
@@ -116,6 +122,7 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
       "loadAgentReviewQueue",
       "applyAgentRunDrafts",
       "requestAgentRunReview",
+      "requestAgentRunChanges",
       "publishAgentPage",
       "approveAgentDraft",
       "applyAgentDraft",
@@ -191,5 +198,26 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
     ]) {
       expect(adminComponentSchemas.AgentPolicyForm.props.shape, key).not.toHaveProperty(key);
     }
+  });
+
+  it("declares the reviewer queue's sections, provenance and request-changes labels flat on the component", () => {
+    const schema = adminComponentSchemas.AgentReviewQueue.props.shape;
+    for (const key of [
+      "needsMyReviewSectionLabel",
+      "waitingOnSomeoneElseSectionLabel",
+      "readyToApplySectionLabel",
+      "provenanceTitle",
+      "provenanceAgentLabel",
+      "provenanceModelLabel",
+      "provenanceSourcesLabel",
+      "requestChangesLabel",
+      "requestChangesHint",
+    ]) {
+      expect(schema, `AgentReviewQueue.${key}`).toHaveProperty(key);
+    }
+    const agentsLanding = specBlocks(adminAgentsSpec).find(
+      (block) => block.type === "AgentsAdminForm",
+    );
+    expect(agentsLanding?.props.reviewPanelLinkLabel).toBe("Needs review →");
   });
 });

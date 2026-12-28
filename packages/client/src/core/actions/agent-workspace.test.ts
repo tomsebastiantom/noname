@@ -150,6 +150,8 @@ function draft(overrides: Record<string, unknown> = {}) {
     applyPermission: "layout:draft_write",
     canApprove: true,
     canApply: true,
+    createdAt: "2026-12-21T09:00:00.000Z",
+    appliedBy: null,
     diff: null,
     ...overrides,
   };
@@ -217,6 +219,14 @@ function queueEntry(): AgentReviewQueueEntry {
     drafts: [draft() as never],
     canReview: true,
     canApplyAll: true,
+    section: "needs_my_review",
+    provenance: {
+      agentId: "agent-1",
+      agentName: "Site builder",
+      agentType: "site_builder",
+      model: "gpt-a",
+      sources: null,
+    },
   };
 }
 
@@ -233,7 +243,15 @@ function harness() {
 function useDefaultWires(): void {
   mocks.fetchAgentAuthority.mockResolvedValue(AUTHORITY);
   mocks.fetchRegisteredAgents.mockResolvedValue({ items: [AGENT], nextCursor: null });
-  mocks.fetchAgentReviewQueue.mockResolvedValue({ reviews: [queueEntry()] });
+  mocks.fetchAgentReviewQueue.mockResolvedValue({
+    reviews: [queueEntry()],
+    counts: {
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 1,
+    },
+  });
   mocks.fetchAgentTaskById.mockResolvedValue(TASK);
   mocks.fetchAgentApprovalRequests.mockResolvedValue([]);
   mocks.fetchAgentRunReview.mockResolvedValue(review());
@@ -291,6 +309,23 @@ describe("Create with AI launcher", () => {
     expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
     expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
     expect(mocks.fetchAgentAuthority).toHaveBeenCalledWith("site_builder");
+  });
+
+  it("uses the queue's explicit actionable count for the launcher instead of deriving one from drafts", async () => {
+    mocks.fetchAgentReviewQueue.mockResolvedValue({
+      reviews: [],
+      counts: {
+        needsMyReview: 2,
+        waitingOnSomeoneElse: 0,
+        readyToApply: 1,
+        actionable: 3,
+      },
+    });
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(3);
   });
 
   it("blocks a user without a proposal path with the server's exact reason", async () => {
@@ -803,6 +838,12 @@ describe("reviewer queue", () => {
     await agentWorkspaceActions.loadAgentReviewQueue({}, setState);
 
     expect(state[ADMIN_STATE.agentReview.reviews]).toEqual([queueEntry()]);
+    expect(state[ADMIN_STATE.agentReview.counts]).toEqual({
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 1,
+    });
     expect(state[ADMIN_STATE.agentReview.loading]).toBe(false);
     expect(state[ADMIN_STATE.agentReview.error]).toBeNull();
   });
@@ -814,6 +855,26 @@ describe("reviewer queue", () => {
     await agentWorkspaceActions.loadAgentReviewQueue({}, setState);
 
     expect(state[ADMIN_STATE.agentReview.error]).toBe("HTTP 403");
+    expect(state[ADMIN_STATE.agentReview.counts]).toBeUndefined();
     expect(state[ADMIN_STATE.agentReview.loading]).toBe(false);
+  });
+
+  it("rejects each selected draft with the same note and reloads the queue", async () => {
+    const { state, setState } = harness();
+    state[ADMIN_STATE.agentReview.reviews] = [];
+    await agentWorkspaceActions.requestAgentRunChanges(
+      {
+        runId: "run-1",
+        draftIds: ["draft-1", "draft-2", "draft-1"],
+        reason: "  tighten the copy  ",
+      },
+      setState,
+      state,
+    );
+    expect(mocks.rejectAgentDraft).toHaveBeenNthCalledWith(1, "draft-1", "tighten the copy");
+    expect(mocks.rejectAgentDraft).toHaveBeenNthCalledWith(2, "draft-2", "tighten the copy");
+    expect(mocks.rejectAgentDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.fetchAgentReviewQueue).toHaveBeenCalled();
+    expect(state[ADMIN_STATE.agentReview.reviews]).toEqual([queueEntry()]);
   });
 });

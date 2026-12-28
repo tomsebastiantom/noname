@@ -1,4 +1,5 @@
 import { parseComponentProps } from "@noname/catalog";
+import { adminShellLabels } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import { withParsedProps } from "./parsed-props";
 
@@ -16,39 +17,11 @@ import { withParsedProps } from "./parsed-props";
  */
 
 const SHELL_PROPS = {
-  // label props
-  title: "Admin",
+  // Spread the shipped shell labels so a newly required shell label cannot make this seam test
+  // fail silently again (the missing `needsReviewLabel` review finding).
+  ...adminShellLabels,
   description: null,
-  sidebarTitle: "Admin",
-  productName: "Noname",
-  navigationLabel: "Admin navigation",
-  openNavigationLabel: "Open navigation",
-  closeNavigationLabel: "Close navigation",
-  collapseNavigationLabel: "Collapse navigation",
-  expandNavigationLabel: "Expand navigation",
-  skipToContentLabel: "Skip to content",
-  searchLabel: "Search",
-  searchPlaceholder: "Search pages and actions…",
-  searchDialogLabel: "Search pages and actions",
-  searchCloseLabel: "Close search",
-  searchNoResultsLabel: "No matching pages or actions.",
-  searchPagesLabel: "Go to",
-  searchActionsLabel: "Actions",
-  notificationsLabel: "Notifications",
-  notificationsUnreadAriaLabel: "Notifications, {count} unread",
-  notificationsLoadingLabel: "Loading notifications…",
-  notificationsEmptyLabel: "No notifications yet.",
-  notificationsErrorLabel: "Notifications could not be loaded.",
-  notificationsWriteErrorLabel: "Notifications could not be updated.",
-  notificationsRetryLabel: "Retry",
-  notificationsMarkAllReadLabel: "Mark all read",
-  notificationsMarkReadLabel: "Mark as read",
-  notificationsSettingsLabel: "Notification settings",
-  searchOpenNotificationsLabel: "Open notifications",
-  searchToggleNavigationLabel: "Toggle navigation",
-  profileMenuLabel: "Account menu",
-  profileNameFallbackLabel: "Account",
-  workQueueCountAriaLabel: "{label}, {count} needing attention",
+  // Values the shell seam under test supplies for its nav/account config.
   settingsSectionLabel: "Settings",
   nav: { home: "Overview" },
   settings: { users: "Team members" },

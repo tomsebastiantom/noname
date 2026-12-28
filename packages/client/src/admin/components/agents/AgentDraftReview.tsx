@@ -1,4 +1,4 @@
-import type { AgentRunReviewDraftDto } from "@noname/contracts";
+import { type AgentRunReviewDraftDto, agentActorLabel } from "@noname/contracts";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -27,6 +27,8 @@ type AgentDraftReviewProps = {
   labels: AgentDraftReviewLabels;
   drafts: readonly AgentRunReviewDraftDto[];
   actions: AgentDraftReviewActions;
+  /** The queue opens the diff with the selected preview; the run workspace keeps it collapsed. */
+  defaultDiffOpen?: boolean;
 };
 
 function applyDisabledReason(
@@ -52,7 +54,12 @@ function changeVariant(change: "added" | "removed" | "changed"): "success" | "mu
  * `applyPermission`, `validated`, diff). The bulk action sends only the drafts the viewer may apply, so a partial
  * permission set can never cause the server to refuse the whole batch. No raw tool name is used as a label.
  */
-export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewProps) {
+export function AgentDraftReview({
+  labels,
+  drafts,
+  actions,
+  defaultDiffOpen = false,
+}: AgentDraftReviewProps) {
   if (drafts.length === 0) {
     return <p className="text-sm text-muted-foreground">{labels.draftsEmptyLabel}</p>;
   }
@@ -129,6 +136,16 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                   </div>
                 ) : null}
                 <div>
+                  <dt className="text-xs text-muted-foreground">{labels.draftGeneratedLabel}</dt>
+                  <dd>{new Date(draft.createdAt).toLocaleString()}</dd>
+                </div>
+                {draft.appliedBy ? (
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{labels.draftAppliedByLabel}</dt>
+                    <dd>{agentActorLabel(draft.appliedBy.actor, labels.unknownUserLabel)}</dd>
+                  </div>
+                ) : null}
+                <div>
                   <dt className="text-xs text-muted-foreground">{labels.draftOperationLabel}</dt>
                   <dd>{draft.operation}</dd>
                 </div>
@@ -144,7 +161,7 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                 </Alert>
               ) : null}
 
-              <details>
+              <details {...(defaultDiffOpen ? { open: true } : {})}>
                 <summary className="cursor-pointer text-sm text-muted-foreground">
                   {labels.draftDiffLabel}
                   {draft.diff ? ` (${counts.added} / ${counts.removed} / ${counts.changed})` : ""}

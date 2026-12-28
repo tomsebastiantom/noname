@@ -19,6 +19,7 @@ import type { AgentsAdminLabels } from "./agents-admin-labels";
 
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
+  routes: [] as Array<{ path: string }>,
   reads: [] as Array<{
     resolve: (status: AuthSessionStatus) => void;
     reject: (e: unknown) => void;
@@ -46,6 +47,14 @@ vi.mock("../../../auth/document-scope", async (importOriginal) => {
   return { ...actual, fetchScopeCollections: async () => ({ items: [], nextCursor: null }) };
 });
 
+vi.mock("../../../platform/admin-manifest", () => ({
+  useAdminManifest: () => ({
+    status: "ready",
+    manifest: { routes: hoisted.routes },
+    error: null,
+  }),
+}));
+
 const LABELS = {
   unknownUserLabel: "Unknown user",
   title: "Agents",
@@ -57,6 +66,10 @@ const LABELS = {
   tasksForbiddenLabel:
     "Run history requires store admin or ownership of the agent linked to the run.",
   emptyTasksMessage: "No agent tasks yet.",
+  reviewPanelLinkLabel: "Needs review →",
+  policyPanelLinkLabel: "Per-agent policy and kill switches →",
+  reviewPanelHref: "/admin/settings/agents/review",
+  policyPanelHref: "/admin/settings/agents/policy",
 } as unknown as AgentsAdminLabels;
 
 let container: HTMLDivElement;
@@ -100,6 +113,11 @@ beforeEach(() => {
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
   hoisted.reads = [];
+  hoisted.routes = [
+    { path: "/admin/settings/agents" },
+    { path: "/admin/settings/agents/review" },
+    { path: "/admin/settings/agents/policy" },
+  ];
   hoisted.state = {
     [ADMIN_STATE.agents.registry]: [],
     [ADMIN_STATE.agents.tasks]: [],
@@ -107,6 +125,12 @@ beforeEach(() => {
     [ADMIN_STATE.agents.error]: null,
     [ADMIN_STATE.agents.mintedToken]: null,
     [ADMIN_STATE.agents.mintedTokenExpiresAt]: null,
+    [ADMIN_STATE.agentReview.counts]: {
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 1,
+      actionable: 2,
+    },
   };
   container = document.createElement("div");
   document.body.append(container);
@@ -143,5 +167,47 @@ describe("AgentsAdminForm session read", () => {
 
     expect(container.textContent).toContain(LABELS.tasksForbiddenLabel);
     expect(container.textContent).not.toContain("We couldn't check your access.");
+  });
+
+  it("shows the Needs review landing entry with the actionable count resolved from the manifest", async () => {
+    await renderPanel();
+    await settleAll(DRAFTER);
+
+    const reviewLink = [...container.querySelectorAll("a")].find((link) =>
+      link.textContent?.includes("Needs review"),
+    );
+    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
+    expect(reviewLink?.textContent).toContain("2");
+    expect(
+      [...container.querySelectorAll("a")].some((link) =>
+        link.textContent?.includes("Per-agent policy"),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the route-available landing link at zero even though the top bar hides at zero", async () => {
+    hoisted.state[ADMIN_STATE.agentReview.counts] = {
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 0,
+    };
+    await renderPanel();
+    await settleAll(DRAFTER);
+
+    const reviewLink = [...container.querySelectorAll("a")].find((link) =>
+      link.textContent?.includes("Needs review"),
+    );
+    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
+    expect(reviewLink?.textContent).toContain("0");
+  });
+
+  it("hides the review and policy links when the caller's manifest does not project those routes", async () => {
+    hoisted.routes = [{ path: "/admin/settings/agents" }];
+    await renderPanel();
+    await settleAll(DRAFTER);
+
+    expect(container.textContent).not.toContain("Needs review");
+    expect(container.textContent).not.toContain("Per-agent policy");
   });
 });

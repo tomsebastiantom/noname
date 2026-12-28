@@ -64,11 +64,12 @@ vi.mock("../core/hooks/useAdminShellNotifications", () => ({
 }));
 
 vi.mock("../core/hooks/useAdminWorkQueueCounts", () => ({
-  useAdminWorkQueueCounts: () => ({ badges: {} }),
+  useAdminWorkQueueCounts: () => ({ badges: {}, reviewCount: 0 }),
 }));
 
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: vi.fn(async () => undefined) }),
+  useStateValue: () => undefined,
 }));
 
 vi.mock("../catalog-loader", () => ({

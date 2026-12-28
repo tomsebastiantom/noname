@@ -568,25 +568,34 @@ export const adminAccountSpec = adminPanelSpec(
   },
 );
 
-export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsAdmin"], {
-  loadAgents: {
-    type: "MountAction",
-    props: specProps({ action: "loadAgentsAdmin" }, {}),
+export const adminAgentsSpec = adminPanelSpec(
+  ["loadAgents", "loadAgentReviewQueue", "agentsAdmin"],
+  {
+    loadAgents: {
+      type: "MountAction",
+      props: specProps({ action: "loadAgentsAdmin" }, {}),
+    },
+    // The review count on this landing is the same actionable queue read the top bar uses; the
+    // review route itself stays URL-addressable and out of manifest.navigation.
+    loadAgentReviewQueue: {
+      type: "MountAction",
+      props: specProps({ action: "loadAgentReviewQueue" }, {}),
+    },
+    agentsAdmin: {
+      type: "AgentsAdminForm",
+      props: panelProps(
+        {
+          // F4 G7: the review and policy siblings are linked from this surface (they share its nav id).
+          reviewPanelHref: "/admin/settings/agents/review",
+          policyPanelHref: "/admin/settings/agents/policy",
+        },
+        "Agents",
+        "Register agents with a catalogue type and open their runs. Token, rate and model limits live in AI & LLM settings.",
+        agentsAdminLabels,
+      ),
+    },
   },
-  agentsAdmin: {
-    type: "AgentsAdminForm",
-    props: panelProps(
-      {
-        // F4 G7: the review and policy siblings are linked from this surface (they share its nav id).
-        reviewPanelHref: "/admin/settings/agents/review",
-        policyPanelHref: "/admin/settings/agents/policy",
-      },
-      "Agents",
-      "Register agents with a catalogue type and open their runs. Token, rate and model limits live in AI & LLM settings.",
-      agentsAdminLabels,
-    ),
-  },
-});
+);
 
 /**
  * RFC §9.4 — the reviewer queue. One read (`GET /api/agents/reviews`) is already filtered by the viewer's

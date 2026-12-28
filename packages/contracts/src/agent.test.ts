@@ -19,6 +19,7 @@ import {
   agentPagePublishResultSchema,
   agentPoliciesSchema,
   agentPolicySchema,
+  agentReviewQueueDtoSchema,
   agentRouteTable,
   agentTaskDtoSchema,
   agentTaskListQuerySchema,
@@ -351,5 +352,76 @@ describe("agent wire shapes", () => {
     };
     expect(agentKillSwitchDtoSchema.safeParse(row).success).toBe(true);
     expect(agentKillSwitchDtoSchema.safeParse({ ...row, scope: "global" }).success).toBe(false);
+  });
+});
+
+describe("agent review queue wire shape", () => {
+  const queuedDraft = {
+    id: "draft-1",
+    kind: "layout",
+    operation: "create",
+    status: "approved",
+    validated: true,
+    summary: "Landing page",
+    appliedRef: null,
+    title: "Home",
+    locale: "en-US",
+    target: "home",
+    applyPermission: "layout:draft_write",
+    canApprove: false,
+    canApply: true,
+    createdAt: "2026-12-05T00:30:00.000Z",
+    appliedBy: null,
+    diff: null,
+  };
+  const queue = {
+    reviews: [
+      {
+        id: "review-1",
+        runId: "run-1",
+        runStatus: "completed",
+        requestedBy: unresolvedAgentActor("user-1"),
+        requestedAt: "2026-12-05T01:00:00.000Z",
+        note: "Please review",
+        drafts: [queuedDraft],
+        canReview: true,
+        canApplyAll: true,
+        section: "ready_to_apply",
+        provenance: {
+          agentId: "agent-1",
+          agentName: "Site builder",
+          agentType: "site_builder",
+          model: "gpt-a",
+          sources: ["doc-1", "doc-2"],
+        },
+      },
+    ],
+    counts: {
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 1,
+      actionable: 1,
+    },
+  };
+
+  it("carries the section, provenance and explicit counts for a queue entry", () => {
+    const parsed = agentReviewQueueDtoSchema.safeParse(queue);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.reviews[0]?.section).toBe("ready_to_apply");
+      expect(parsed.data.reviews[0]?.provenance.sources).toEqual(["doc-1", "doc-2"]);
+      expect(parsed.data.counts.actionable).toBe(1);
+    }
+  });
+
+  it("rejects an unknown section and a queue without counts", () => {
+    expect(
+      agentReviewQueueDtoSchema.safeParse({
+        ...queue,
+        reviews: [{ ...queue.reviews[0], section: "needs_someone" }],
+      }).success,
+    ).toBe(false);
+    const { counts: _counts, ...withoutCounts } = queue;
+    expect(agentReviewQueueDtoSchema.safeParse(withoutCounts).success).toBe(false);
   });
 });

@@ -175,6 +175,13 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
 };
 
 const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
+  admin_home: [
+    {
+      elementId: "agentLauncher",
+      prop: "reviewQueueLabel",
+      from: "Drafts to review",
+    },
+  ],
   admin_layout: [
     {
       elementId: "layoutAdmin",
@@ -214,6 +221,13 @@ const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
       elementId: "agentPolicyForm",
       prop: "killSwitchUpdatedColumnHeader",
       from: "Changed",
+    },
+  ],
+  admin_agents: [
+    {
+      elementId: "agentsAdmin",
+      prop: "reviewPanelLinkLabel",
+      from: "Review queue →",
     },
   ],
   admin_orders: [

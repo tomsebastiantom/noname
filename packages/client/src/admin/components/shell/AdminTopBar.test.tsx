@@ -133,6 +133,8 @@ const BASE = {
   navigationOpen: false,
   menuButtonRef: createRef<HTMLButtonElement>(),
   notifications: NOTIFICATIONS,
+  reviewHref: null as string | null,
+  needsReviewCount: 0,
   platformConsole: false,
   profile: { displayName: "Ada Lovelace", email: "ada@example.com", role: "admin" },
   signedIn: true,
@@ -270,6 +272,26 @@ describe("AdminTopBar", () => {
     expect(links.map((link) => link.textContent?.trim())).toEqual(["My account"]);
     expect(menu?.textContent).not.toContain("Notification settings");
     expect(container.querySelector('a[href="/account/notifications"]')).toBeNull();
+  });
+
+  it("shows the Needs review entry only for actionable work and opens the projected route", () => {
+    render({ reviewHref: "/admin/settings/agents/review", needsReviewCount: 2 });
+    const link = container.querySelector('a[href="/admin/settings/agents/review"]');
+    expect(link?.textContent).toContain("Needs review");
+    expect(link?.textContent).toContain("2");
+    expect(link?.getAttribute("aria-label")).toBe("Needs review, 2 needing attention");
+    act(() => (link as HTMLAnchorElement).click());
+    expect(navigateApp).toHaveBeenCalledWith("/admin/settings/agents/review");
+    // One personal inbox: the notification bell and its unread badge are unchanged.
+    expect(buttonByLabel("Notifications, 2 unread")).toBeDefined();
+  });
+
+  it("hides the Needs review entry at zero or when the manifest omits the review route", () => {
+    render({ reviewHref: "/admin/settings/agents/review", needsReviewCount: 0 });
+    expect(container.querySelector('a[href="/admin/settings/agents/review"]')).toBeNull();
+    render({ reviewHref: null, needsReviewCount: 3 });
+    expect(container.querySelector('a[href="/admin/settings/agents/review"]')).toBeNull();
+    expect(container.querySelector('a[aria-label="Needs review, 3 needing attention"]')).toBeNull();
   });
 
   it("omits Notification settings and Open site on the platform account but keeps My account and sign-out", () => {

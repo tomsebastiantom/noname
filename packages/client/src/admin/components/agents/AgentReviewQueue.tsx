@@ -1,48 +1,112 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { type AgentReviewQueueEntry, agentActorLabel } from "@noname/contracts";
+import {
+  type AgentReviewQueueEntry,
+  type AgentReviewQueueSection,
+  agentActorLabel,
+} from "@noname/contracts";
+import { useId, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { fillLabelTemplate } from "../../../lib/label-template";
+import { ADMIN_AGENT_RUN_ROUTE_PATH, useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentReviewQueueLabels } from "./agent-review-queue-labels";
-import { runStatusLabel } from "./agent-workspace-model";
+import { isDraftActionable, runStatusLabel } from "./agent-workspace-model";
+
+const SECTION_ORDER: readonly AgentReviewQueueSection[] = [
+  "needs_my_review",
+  "waiting_on_someone_else",
+  "ready_to_apply",
+];
+
+function sectionLabel(section: AgentReviewQueueSection, labels: AgentReviewQueueLabels): string {
+  switch (section) {
+    case "needs_my_review":
+      return labels.needsMyReviewSectionLabel;
+    case "waiting_on_someone_else":
+      return labels.waitingOnSomeoneElseSectionLabel;
+    case "ready_to_apply":
+      return labels.readyToApplySectionLabel;
+  }
+}
 
 /**
- * The reviewer queue (`/admin/settings/agents/review`, RFC §9.4).
+ * The reviewer queue (`/admin/settings/agents/review`, RFC §9.4) as a two-pane workspace.
  *
- * The server's `/api/agents/reviews` read is already filtered to open requests the viewer may review; each
- * draft's `canApprove`/`canApply`/`applyPermission` is the viewer's own projection. An admin or owner without a
- * draft-kind permission sees the request and can review, but apply is disabled with the permission it needs.
+ * The server partitions each request into Needs my review / Waiting on someone else / Ready to
+ * apply from the viewer's own review and apply gates; the client never recomputes that decision.
+ * The left pane lists those sections and selects one request; the right pane previews its drafts
+ * with the diff open, the run provenance the projection actually carries, and only the actions the
+ * viewer may take. Request changes uses the existing review-gated draft rejection with a note.
  */
 export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>) {
   const { execute } = useActions();
   const catalog = useCatalogSubmit();
-  const { submit, error, success } = catalog;
+  const manifest = useAdminManifest();
+  const sectionBaseId = useId();
+  const changesFieldId = useId();
   const reviews =
     (useStateValue(ADMIN_STATE.agentReview.reviews) as AgentReviewQueueEntry[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.agentReview.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agentReview.error) as string | null | undefined;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [changesNote, setChangesNote] = useState("");
+
+  const sections = SECTION_ORDER.map((section) => ({
+    section,
+    label: sectionLabel(section, props),
+    items: reviews.filter((review) => review.section === section),
+  }));
+  // The initial preview follows the workflow order (needs my review first), not whichever section
+  // has the newest request; an explicit selection is always kept until that request disappears.
+  const firstInSectionOrder = sections.flatMap((section) => section.items)[0] ?? null;
+  const selected = reviews.find((review) => review.id === selectedId) ?? firstInSectionOrder;
+  const runRoute =
+    manifest.manifest?.routes.find((route) => route.path === ADMIN_AGENT_RUN_ROUTE_PATH) ?? null;
+  const runHref =
+    selected && runRoute
+      ? runRoute.path.replace(":runId", encodeURIComponent(selected.runId))
+      : null;
+  const actionableDrafts = selected ? selected.drafts.filter(isDraftActionable) : [];
+  const openDraftIds = actionableDrafts.map((draft) => draft.id);
+  const canRequestChanges = (selected?.canReview ?? false) && openDraftIds.length > 0;
+  const anyApplyable = actionableDrafts.some((draft) => draft.canApply);
+  const agentLabel = selected
+    ? selected.provenance.agentName?.trim() || props.provenanceNotRecordedLabel
+    : props.provenanceNotRecordedLabel;
+  const sourcesLabel = selected?.provenance.sources?.length
+    ? selected.provenance.sources.join(", ")
+    : props.provenanceNotRecordedLabel;
 
   const runAction = (
-    action: Parameters<typeof submit>[0]["action"],
+    action: Parameters<typeof catalog.submit>[0]["action"],
     params: Record<string, unknown>,
     successMessage: string,
   ) => {
     catalog.reset();
-    void submit({ action, params, successMessage });
+    void catalog.submit({ action, params, successMessage });
   };
   const refresh = () => {
     void execute({ action: "loadAgentReviewQueue" });
   };
+  const selectRequest = (reviewId: string) => {
+    setSelectedId(reviewId);
+    setChangesOpen(false);
+    setChangesNote("");
+  };
+  const requestedByLabel = (review: AgentReviewQueueEntry) =>
+    fillLabelTemplate(props.requestedByTemplate, {
+      actor: agentActorLabel(review.requestedBy, props.unknownUserLabel),
+    });
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="max-w-6xl space-y-6">
       <div className="flex justify-end">
         <Button type="button" size="sm" variant="outline" disabled={loading} onClick={refresh}>
           {loading ? props.refreshingLabel : props.refreshLabel}
@@ -59,120 +123,283 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
           </Button>
         </Alert>
       ) : null}
-      {error ? (
+      {catalog.error ? (
         <Alert variant="destructive">
-          <AlertDescription>{mergeCatalogError(error, loadError)}</AlertDescription>
+          <AlertDescription>{mergeCatalogError(catalog.error, loadError)}</AlertDescription>
         </Alert>
       ) : null}
-      {success ? (
+      {catalog.success ? (
         <Alert>
-          <AlertDescription>{success}</AlertDescription>
+          <AlertDescription>{catalog.success}</AlertDescription>
         </Alert>
       ) : null}
 
       {loading && reviews.length === 0 ? (
         <p className="text-sm text-muted-foreground">{props.loadingLabel}</p>
-      ) : reviews.length === 0 && !loadError ? (
+      ) : null}
+      {reviews.length === 0 && !loading && !loadError ? (
         <p className="text-sm text-muted-foreground">{props.emptyLabel}</p>
       ) : null}
 
-      {reviews.map((review) => (
-        <Card key={review.id}>
-          <CardHeader className="space-y-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <CardTitle className="text-base">{props.reviewRequestTitle}</CardTitle>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {props.runLabel}:{" "}
-                  <span className="font-mono text-xs break-all">{review.runId}</span>
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {review.runStatus ? (
-                  <Badge title={review.runStatus}>{runStatusLabel(review.runStatus, props)}</Badge>
+      {selected ? (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+          <nav aria-label={props.sectionsAriaLabel} className="min-w-0 space-y-4">
+            {sections.map((sectionItem) => {
+              const headingId = `${sectionBaseId}-${sectionItem.section}`;
+              return (
+                <section key={sectionItem.section} aria-labelledby={headingId} className="min-w-0">
+                  <h3 id={headingId} className="flex items-center gap-2 text-sm font-semibold">
+                    {sectionItem.label}
+                    <Badge variant="outline">{sectionItem.items.length}</Badge>
+                  </h3>
+                  {sectionItem.items.length === 0 ? (
+                    <p className="mt-2 text-xs text-muted-foreground">{props.sectionEmptyLabel}</p>
+                  ) : (
+                    <ul className="mt-2 space-y-2">
+                      {sectionItem.items.map((review) => {
+                        const isSelected = selected.id === review.id;
+                        return (
+                          <li key={review.id}>
+                            <button
+                              type="button"
+                              aria-current={isSelected ? "true" : undefined}
+                              className={`w-full rounded-md border p-3 text-left transition-colors ${
+                                isSelected
+                                  ? "border-primary bg-primary/5"
+                                  : "border-input hover:bg-muted/40"
+                              }`}
+                              onClick={() => selectRequest(review.id)}
+                            >
+                              <span className="block truncate text-sm font-medium">
+                                {review.drafts[0]?.title ??
+                                  review.drafts[0]?.summary ??
+                                  props.reviewRequestTitle}
+                              </span>
+                              <span className="mt-1 block truncate text-xs text-muted-foreground">
+                                {requestedByLabel(review)}
+                              </span>
+                              <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                {review.runStatus ? (
+                                  <Badge title={review.runStatus}>
+                                    {runStatusLabel(review.runStatus, props)}
+                                  </Badge>
+                                ) : null}
+                                <span>
+                                  {fillLabelTemplate(props.draftCountTemplate, {
+                                    count: String(review.drafts.length),
+                                  })}
+                                </span>
+                                <span>{new Date(review.requestedAt).toLocaleString()}</span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </nav>
+
+          <section aria-label={props.previewAriaLabel} className="min-w-0">
+            <div className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold">{props.reviewRequestTitle}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">{requestedByLabel(selected)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {props.requestedAtLabel}: {new Date(selected.requestedAt).toLocaleString()}
+                  </p>
+                  {selected.note ? (
+                    <p className="mt-2 text-sm">
+                      <span className="text-xs text-muted-foreground">{props.noteLabel}: </span>
+                      {selected.note}
+                    </p>
+                  ) : null}
+                </div>
+                {selected.runStatus ? (
+                  <Badge title={selected.runStatus}>
+                    {runStatusLabel(selected.runStatus, props)}
+                  </Badge>
                 ) : null}
-                <Badge variant="outline">
-                  {fillLabelTemplate(props.requestedByTemplate, {
-                    actor: agentActorLabel(review.requestedBy, props.unknownUserLabel),
-                  })}
-                </Badge>
               </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {props.requestedAtLabel}: {new Date(review.requestedAt).toLocaleString()}
-            </p>
-            {review.note ? (
-              <p className="text-sm">
-                <span className="text-xs text-muted-foreground">{props.noteLabel}: </span>
-                {review.note}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button asChild size="sm" variant="outline">
-                <a
-                  href={`/admin/agents/runs/${encodeURIComponent(review.runId)}`}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    navigateApp(`/admin/agents/runs/${encodeURIComponent(review.runId)}`);
-                  }}
-                >
-                  {props.openRunLabel}
-                </a>
-              </Button>
-              {review.canReview ? (
-                <span className="text-xs text-muted-foreground">{props.canReviewLabel}</span>
+
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {props.provenanceTitle}
+                </h4>
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{props.provenanceAgentLabel}</dt>
+                    <dd>{agentLabel}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{props.provenanceModelLabel}</dt>
+                    <dd>{selected.provenance.model ?? props.provenanceNotRecordedLabel}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">
+                      {props.provenanceSourcesLabel}
+                    </dt>
+                    <dd className="break-all text-xs">{sourcesLabel}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">{props.runLabel}</dt>
+                    <dd className="break-all font-mono text-xs">{selected.runId}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {runHref ? (
+                  <Button asChild size="sm" variant="outline">
+                    <a
+                      href={runHref}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        navigateApp(runHref);
+                      }}
+                    >
+                      {props.openRunLabel}
+                    </a>
+                  </Button>
+                ) : null}
+                {selected.canReview ? (
+                  <span className="text-xs text-muted-foreground">{props.canReviewLabel}</span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {props.waitingOnSomeoneElseLabel}
+                  </span>
+                )}
+                {selected.canReview && actionableDrafts.length > 0 && !anyApplyable ? (
+                  <span className="text-xs text-muted-foreground">{props.applyBlockedLabel}</span>
+                ) : null}
+              </div>
+
+              {canRequestChanges ? (
+                changesOpen ? (
+                  <form
+                    className="space-y-2 rounded-md border p-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const note = changesNote.trim();
+                      if (!note) return;
+                      catalog.reset();
+                      void catalog.submit({
+                        action: "requestAgentRunChanges",
+                        params: {
+                          runId: selected.runId,
+                          draftIds: openDraftIds,
+                          reason: note,
+                        },
+                        successMessage: props.requestChangesMessage,
+                        onSuccess: () => {
+                          setChangesOpen(false);
+                          setChangesNote("");
+                        },
+                      });
+                    }}
+                  >
+                    <p className="text-sm font-medium">{props.requestChangesLabel}</p>
+                    <p className="text-xs text-muted-foreground">{props.requestChangesHint}</p>
+                    <label
+                      htmlFor={changesFieldId}
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      {props.requestChangesReasonLabel}
+                    </label>
+                    <textarea
+                      id={changesFieldId}
+                      value={changesNote}
+                      maxLength={500}
+                      rows={3}
+                      placeholder={props.requestChangesReasonPlaceholder}
+                      className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                      onChange={(event) => setChangesNote(event.target.value)}
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={catalog.pending || changesNote.trim().length === 0}
+                      >
+                        {props.requestChangesSubmitLabel}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={catalog.pending}
+                        onClick={() => {
+                          setChangesOpen(false);
+                          setChangesNote("");
+                        }}
+                      >
+                        {props.requestChangesCancelLabel}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={catalog.pending}
+                      onClick={() => setChangesOpen(true)}
+                    >
+                      {props.requestChangesLabel}
+                    </Button>
+                  </div>
+                )
               ) : null}
-              {review.drafts.some(
-                (draft) =>
-                  (draft.status === "draft" || draft.status === "approved") && draft.canApply,
-              ) ? null : review.drafts.some(
-                  (draft) => draft.status === "draft" || draft.status === "approved",
-                ) ? (
-                <span className="text-xs text-muted-foreground">{props.applyBlockedLabel}</span>
-              ) : null}
+
+              <AgentDraftReview
+                labels={props}
+                drafts={selected.drafts}
+                defaultDiffOpen
+                actions={{
+                  pending: catalog.pending,
+                  onApprove: (draft) =>
+                    runAction(
+                      "approveAgentDraft",
+                      { draftId: draft.id, runId: selected.runId },
+                      props.draftApprovedMessage,
+                    ),
+                  onApproveAndApply: (draft) =>
+                    runAction(
+                      "applyAgentRunDrafts",
+                      { runId: selected.runId, draftIds: [draft.id] },
+                      props.draftAppliedMessage,
+                    ),
+                  onApply: (draft) =>
+                    runAction(
+                      "applyAgentRunDrafts",
+                      { runId: selected.runId, draftIds: [draft.id] },
+                      props.draftAppliedMessage,
+                    ),
+                  onReject: (draft) =>
+                    runAction(
+                      "rejectAgentDraft",
+                      { draftId: draft.id, runId: selected.runId },
+                      props.draftRejectedMessage,
+                    ),
+                  onApplyAll: (drafts) =>
+                    runAction(
+                      "applyAgentRunDrafts",
+                      {
+                        runId: selected.runId,
+                        draftIds: drafts.map((draft) => draft.id),
+                      },
+                      props.draftAppliedMessage,
+                    ),
+                }}
+              />
             </div>
-          </CardHeader>
-          <CardContent>
-            <AgentDraftReview
-              labels={props}
-              drafts={review.drafts}
-              actions={{
-                pending: catalog.pending,
-                onApprove: (draft) =>
-                  runAction(
-                    "approveAgentDraft",
-                    { draftId: draft.id, runId: review.runId },
-                    props.draftApprovedMessage,
-                  ),
-                onApproveAndApply: (draft) =>
-                  runAction(
-                    "applyAgentRunDrafts",
-                    { runId: review.runId, draftIds: [draft.id] },
-                    props.draftAppliedMessage,
-                  ),
-                onApply: (draft) =>
-                  runAction(
-                    "applyAgentRunDrafts",
-                    { runId: review.runId, draftIds: [draft.id] },
-                    props.draftAppliedMessage,
-                  ),
-                onReject: (draft) =>
-                  runAction(
-                    "rejectAgentDraft",
-                    { draftId: draft.id, runId: review.runId },
-                    props.draftRejectedMessage,
-                  ),
-                onApplyAll: (drafts) =>
-                  runAction(
-                    "applyAgentRunDrafts",
-                    { runId: review.runId, draftIds: drafts.map((draft) => draft.id) },
-                    props.draftAppliedMessage,
-                  ),
-              }}
-            />
-          </CardContent>
-        </Card>
-      ))}
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -632,6 +632,10 @@ export const agentRunReviewDraftDtoSchema = z.object({
   applyPermission: z.string().nullable(),
   canApprove: z.boolean(),
   canApply: z.boolean(),
+  /** When the draft was generated; the review preview uses it as the generation time. */
+  createdAt: z.string(),
+  /** The human who applied this draft, or null while it is not applied; display fields only. */
+  appliedBy: agentTaskAuditDtoSchema.nullable(),
   diff: agentDraftDiffDtoSchema.nullable(),
 });
 export type AgentRunReviewDraftDto = z.infer<typeof agentRunReviewDraftDtoSchema>;
@@ -713,6 +717,44 @@ export const agentReviewRequestInputSchema = z.strictObject({
   note: z.string().max(1_000).optional(),
 });
 
+/**
+ * A reviewer's next step on one open request, computed server-side from the viewer's own gates:
+ * - needs_my_review: at least one selected draft still needs this viewer's approval;
+ * - ready_to_apply: every remaining draft is approved and this viewer can apply all of them;
+ * - waiting_on_someone_else: the viewer cannot advance the request alone (another reviewer or
+ *   another kind-specific apply permission is needed).
+ */
+export const AGENT_REVIEW_QUEUE_SECTIONS = [
+  "needs_my_review",
+  "waiting_on_someone_else",
+  "ready_to_apply",
+] as const;
+export const agentReviewQueueSectionSchema = z.enum(AGENT_REVIEW_QUEUE_SECTIONS);
+export type AgentReviewQueueSection = z.infer<typeof agentReviewQueueSectionSchema>;
+
+export const agentReviewQueueCountsSchema = z.object({
+  needsMyReview: z.number().int().nonnegative(),
+  waitingOnSomeoneElse: z.number().int().nonnegative(),
+  readyToApply: z.number().int().nonnegative(),
+  /** Requests this viewer can advance now: needs my review plus ready to apply. */
+  actionable: z.number().int().nonnegative(),
+});
+export type AgentReviewQueueCounts = z.infer<typeof agentReviewQueueCountsSchema>;
+
+/**
+ * Truthful run provenance for a queue preview. Fields the run does not record stay null rather
+ * than being inferred; the client says "Not recorded" for those.
+ */
+export const agentReviewProvenanceSchema = z.object({
+  agentId: z.string().nullable(),
+  agentName: z.string().nullable(),
+  agentType: z.string().nullable(),
+  model: z.string().nullable(),
+  /** Document ids or explicit run sources when the run recorded them; null when it did not. */
+  sources: z.array(z.string()).nullable(),
+});
+export type AgentReviewProvenance = z.infer<typeof agentReviewProvenanceSchema>;
+
 /** One queue row: the open review request plus the viewer's projected actions. */
 export const agentReviewQueueEntrySchema = z.object({
   id: z.string(),
@@ -724,11 +766,18 @@ export const agentReviewQueueEntrySchema = z.object({
   drafts: z.array(agentRunReviewDraftDtoSchema),
   canReview: z.boolean(),
   canApplyAll: z.boolean(),
+  section: agentReviewQueueSectionSchema,
+  provenance: agentReviewProvenanceSchema,
 });
 export type AgentReviewQueueEntry = z.infer<typeof agentReviewQueueEntrySchema>;
 
 export const agentReviewQueueDtoSchema = z.object({
   reviews: z.array(agentReviewQueueEntrySchema),
+  /**
+   * Explicit per-section counts of the returned rows. `actionable` is the top-bar count: requests
+   * this viewer can advance (needs my review or ready to apply), never waiting or resolved ones.
+   */
+  counts: agentReviewQueueCountsSchema,
 });
 export type AgentReviewQueueDto = z.infer<typeof agentReviewQueueDtoSchema>;
 

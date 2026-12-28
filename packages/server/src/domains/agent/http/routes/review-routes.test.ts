@@ -111,6 +111,9 @@ function app(
   options: {
     task?: AgentTaskDTO;
     drafts?: AgentDraftDTO[];
+    tasks?: Record<string, AgentTaskDTO>;
+    draftsByTask?: Record<string, AgentDraftDTO[]>;
+    orgId?: string;
     owner?: string;
     storage?: Record<string, unknown>;
     draftService?: Record<string, unknown>;
@@ -124,11 +127,14 @@ function app(
     draft({ id: LAYOUT_DRAFT, kind: "layout" }),
     draft({ id: CONTENT_DRAFT, kind: "content" }),
   ];
+  const taskFor = (id: string) => options.tasks?.[id] ?? options.task ?? task();
+  const listForTask = async (_org: string, taskId: string) =>
+    options.draftsByTask?.[taskId] ?? drafts;
   const draftService = {
     permissionFor: (kind: string) =>
       kind === "layout" ? PERMISSIONS.LAYOUT_DRAFT_WRITE : PERMISSIONS.CONTENT_DRAFT_WRITE,
     list: vi.fn(async () => ({ items: drafts, nextCursor: null })),
-    listAllForTask: vi.fn(async () => drafts),
+    listAllForTask: vi.fn(listForTask),
     get: vi.fn(async (_org: string, id: string) => drafts.find((entry) => entry.id === id) ?? null),
     review: vi.fn(async (_org: string, id: string) => ({
       ...(drafts.find((entry) => entry.id === id) ?? drafts[0]),
@@ -172,13 +178,14 @@ function app(
     ...options.storage,
   };
   const routes = new Hono();
+  const serviceGet = vi.fn(async (_org: string, id: string) => taskFor(id));
   routes.use("*", async (c, next) => {
-    c.set(ORG_ID_KEY, "org-1");
+    c.set(ORG_ID_KEY, options.orgId ?? "org-1");
     await next();
   });
   registerAgentReviewRoutes(routes, {
     service: {
-      get: vi.fn(async () => options.task ?? task()),
+      get: serviceGet,
     } as never,
     registryStorage: {
       findById: vi.fn(async () => ({
@@ -212,7 +219,7 @@ function app(
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
     throw error;
   });
-  return { routes, draftService, storage };
+  return { routes, draftService, storage, serviceGet };
 }
 
 describe("AR-AA1 GET /authority", () => {
@@ -906,5 +913,354 @@ describe("AR-AA1 request-review and reviewer queue", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: { reviews: unknown[] } };
     expect(body.data.reviews).toEqual([]);
+  });
+});
+
+describe("AR-AA1 review queue sections and provenance", () => {
+  beforeEach(() => {
+    audit.mockClear();
+    noteSwallowed.mockClear();
+    authState.userId = "user-reviewer";
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+  });
+
+  it("partitions the queue, counts only actionable requests, and projects truthful provenance", async () => {
+    const { routes, draftService, storage } = app({
+      task: task({
+        model: "gpt-a",
+        input: { sources: ["doc-1", "doc-2"] },
+      }),
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const response = await routes.request("/reviews");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: {
+        reviews: Array<{
+          section: string;
+          provenance: Record<string, unknown>;
+          drafts: Array<{
+            createdAt: string;
+            appliedBy: unknown;
+            canApprove: boolean;
+            canApply: boolean;
+          }>;
+        }>;
+        counts: Record<string, number>;
+      };
+    };
+    expect(body.data.counts).toEqual({
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 1,
+    });
+    expect(body.data.reviews[0]?.section).toBe("needs_my_review");
+    expect(body.data.reviews[0]?.provenance).toEqual({
+      agentId: AGENT_ID,
+      agentName: "Site builder",
+      agentType: "site_builder",
+      model: "gpt-a",
+      sources: ["doc-1", "doc-2"],
+    });
+    expect(body.data.reviews[0]?.drafts[0]?.createdAt).toBe("2026-12-05T00:00:00.000Z");
+    expect(body.data.reviews[0]?.drafts[0]?.appliedBy).toBeNull();
+    expect(storage.listOpenReviewRequests).toHaveBeenCalledWith("org-1", 50);
+    expect(draftService.listAllForTask).toHaveBeenCalledWith("org-1", RUN_ID);
+  });
+
+  it("moves approved requests to ready only when the viewer can apply every remaining draft", async () => {
+    const approved = [
+      draft({ id: LAYOUT_DRAFT, kind: "layout", status: "approved" }),
+      draft({ id: CONTENT_DRAFT, kind: "content", status: "approved" }),
+    ];
+    const ready = app({
+      drafts: approved,
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const readyBody = (await (await ready.routes.request("/reviews")).json()) as {
+      data: { reviews: Array<{ section: string }>; counts: Record<string, number> };
+    };
+    expect(readyBody.data.reviews[0]?.section).toBe("ready_to_apply");
+    expect(readyBody.data.counts).toEqual({
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 1,
+      actionable: 1,
+    });
+
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const waiting = app({
+      drafts: approved,
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const waitingBody = (await (await waiting.routes.request("/reviews")).json()) as {
+      data: {
+        reviews: Array<{
+          section: string;
+          canApplyAll: boolean;
+          drafts: Array<{ canApply: boolean }>;
+        }>;
+        counts: Record<string, number>;
+      };
+    };
+    expect(waitingBody.data.reviews[0]?.section).toBe("waiting_on_someone_else");
+    expect(waitingBody.data.reviews[0]?.canApplyAll).toBe(false);
+    expect(waitingBody.data.reviews[0]?.drafts.find((entry) => !entry.canApply)).toBeDefined();
+    expect(waitingBody.data.counts).toEqual({
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 1,
+      readyToApply: 0,
+      actionable: 0,
+    });
+  });
+
+  it("shows the run starter their own request as waiting without granting review or apply", async () => {
+    authState.userId = "user-starter";
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      owner: "someone-else",
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const response = await routes.request("/reviews");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: {
+        reviews: Array<{
+          section: string;
+          canReview: boolean;
+          requestedBy: { displayName: string | null };
+          drafts: Array<{ canApprove: boolean; canApply: boolean }>;
+        }>;
+        counts: Record<string, number>;
+      };
+    };
+    expect(body.data.reviews).toHaveLength(1);
+    const entry = body.data.reviews[0]!;
+    expect(entry.section).toBe("waiting_on_someone_else");
+    expect(entry.canReview).toBe(false);
+    expect(entry.requestedBy.displayName).toBe("Starter Sam");
+    expect(entry.drafts.every((entryDraft) => !entryDraft.canApprove && !entryDraft.canApply)).toBe(
+      true,
+    );
+    expect(body.data.counts).toEqual({
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 1,
+      readyToApply: 0,
+      actionable: 0,
+    });
+  });
+
+  it("never shows a request merely because the caller asked for it on someone else's run", async () => {
+    authState.userId = "user-reviewer";
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      owner: "someone-else",
+      storage: {
+        listOpenReviewRequests: vi.fn(async () => [
+          reviewRequest({ requestedBy: "user-reviewer" }),
+        ]),
+      },
+    });
+    const body = (await (await routes.request("/reviews")).json()) as {
+      data: { reviews: unknown[]; counts: Record<string, number> };
+    };
+    expect(body.data.reviews).toEqual([]);
+    expect(body.data.counts.actionable).toBe(0);
+  });
+
+  it("counts needs-my-review separately from waiting and excludes all-terminal requests", async () => {
+    const RUN_A = "88888888-8888-4888-8888-888888888888";
+    const RUN_B = "99999999-9999-4999-8999-999999999999";
+    const RUN_C = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    authState.userId = "user-admin";
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const requestA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const requestB = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const requestC = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const { routes } = app({
+      tasks: {
+        [RUN_A]: task({ id: RUN_A }),
+        [RUN_B]: task({ id: RUN_B }),
+        [RUN_C]: task({ id: RUN_C }),
+      },
+      draftsByTask: {
+        [RUN_A]: [draft({ id: "a-draft-1", kind: "layout", taskId: RUN_A })],
+        [RUN_B]: [
+          draft({ id: "b-content", kind: "content", taskId: RUN_B, status: "approved" }),
+          draft({ id: "b-layout", kind: "layout", taskId: RUN_B, status: "approved" }),
+        ],
+        [RUN_C]: [
+          draft({
+            id: "c-content",
+            kind: "content",
+            taskId: RUN_C,
+            status: "applied",
+            appliedRef: "content-doc",
+          }),
+        ],
+      },
+      storage: {
+        listOpenReviewRequests: vi.fn(async () => [
+          reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft-1"] }),
+          reviewRequest({ id: requestB, runId: RUN_B, draftIds: ["b-content", "b-layout"] }),
+          reviewRequest({ id: requestC, runId: RUN_C, draftIds: ["c-content"] }),
+        ]),
+      },
+    });
+    const body = (await (await routes.request("/reviews")).json()) as {
+      data: {
+        reviews: Array<{ id: string; section: string }>;
+        counts: Record<string, number>;
+      };
+    };
+    expect(body.data.reviews.map((entry) => [entry.id, entry.section])).toEqual([
+      [requestA, "needs_my_review"],
+      [requestB, "waiting_on_someone_else"],
+    ]);
+    expect(body.data.counts).toEqual({
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 1,
+      readyToApply: 0,
+      actionable: 1,
+    });
+  });
+
+  it("resolves a human applier and records sources from the run's documented steps", async () => {
+    const { routes } = app({
+      task: task({
+        output: {
+          summary: "done",
+          steps: [{ index: 0, tool: "readDocument", status: "ok", documentIds: ["doc-9"] }],
+          artifacts: [],
+          stoppedReason: "completed",
+        },
+      }),
+      drafts: [
+        draft({
+          id: LAYOUT_DRAFT,
+          kind: "layout",
+          status: "applied",
+          appliedRef: "layout-doc",
+          appliedBy: {
+            actorType: "human",
+            actorId: "user-admin",
+            onBehalfOf: null,
+            at: new Date("2026-12-05T02:00:00Z"),
+          },
+        }),
+        draft({ id: CONTENT_DRAFT, kind: "content", status: "draft" }),
+      ],
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const body = (await (await routes.request("/reviews")).json()) as {
+      data: {
+        reviews: Array<{
+          provenance: { sources: string[] | null };
+          drafts: Array<{
+            id: string;
+            appliedBy: { actor: { displayName: string | null } } | null;
+          }>;
+        }>;
+      };
+    };
+    const entry = body.data.reviews[0]!;
+    expect(entry.provenance.sources).toEqual(["doc-9"]);
+    expect(
+      entry.drafts.find((item) => item.id === LAYOUT_DRAFT)?.appliedBy?.actor.displayName,
+    ).toBe("Ada Admin");
+    expect(entry.drafts.find((item) => item.id === CONTENT_DRAFT)?.appliedBy).toBeNull();
+  });
+
+  it("resolves the agent name from the same effective id the preview shows when the task link is absent", async () => {
+    const { routes } = app({
+      task: task({ registeredAgentId: null }),
+      drafts: [
+        draft({ id: LAYOUT_DRAFT, kind: "layout", registeredAgentId: AGENT_ID }),
+        draft({ id: CONTENT_DRAFT, kind: "content", registeredAgentId: AGENT_ID }),
+      ],
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const body = (await (await routes.request("/reviews")).json()) as {
+      data: {
+        reviews: Array<{
+          provenance: {
+            agentId: string | null;
+            agentName: string | null;
+            agentType: string | null;
+          };
+        }>;
+      };
+    };
+    expect(body.data.reviews[0]?.provenance).toMatchObject({
+      agentId: AGENT_ID,
+      agentName: "Site builder",
+      agentType: "site_builder",
+    });
+  });
+
+  it("reads every queue row for the caller's own org only", async () => {
+    const { routes, draftService, storage, serviceGet } = app({
+      orgId: "org-2",
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest({ orgId: "org-2" })]) },
+    });
+    const response = await routes.request("/reviews");
+    expect(response.status).toBe(200);
+    expect(storage.listOpenReviewRequests).toHaveBeenCalledWith("org-2", 50);
+    expect(serviceGet).toHaveBeenCalledWith("org-2", RUN_ID);
+    expect(draftService.listAllForTask).toHaveBeenCalledWith("org-2", RUN_ID);
+  });
+
+  it("shows a non-reviewer starter only the request for their own run", async () => {
+    const RUN_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const RUN_B = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    authState.userId = "user-starter";
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const requestA = "12121212-1212-4121-8121-121212121212";
+    const requestB = "13131313-1313-4131-8131-131313131313";
+    const { routes } = app({
+      owner: "someone-else",
+      tasks: {
+        [RUN_A]: task({ id: RUN_A }),
+        [RUN_B]: task({
+          id: RUN_B,
+          createdBy: {
+            actorType: "human",
+            actorId: "user-outsider",
+            onBehalfOf: null,
+            at: new Date("2026-12-05T00:00:00Z"),
+          },
+        }),
+      },
+      draftsByTask: {
+        [RUN_A]: [draft({ id: "a-draft", kind: "layout", taskId: RUN_A })],
+        [RUN_B]: [draft({ id: "b-draft", kind: "layout", taskId: RUN_B })],
+      },
+      storage: {
+        listOpenReviewRequests: vi.fn(async () => [
+          reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft"] }),
+          reviewRequest({
+            id: requestB,
+            runId: RUN_B,
+            draftIds: ["b-draft"],
+            requestedBy: "user-outsider",
+          }),
+        ]),
+      },
+    });
+    const body = (await (await routes.request("/reviews")).json()) as {
+      data: { reviews: Array<{ id: string }>; counts: Record<string, number> };
+    };
+    expect(body.data.reviews.map((entry) => entry.id)).toEqual([requestA]);
+    expect(body.data.counts).toEqual({
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 1,
+      readyToApply: 0,
+      actionable: 0,
+    });
   });
 });

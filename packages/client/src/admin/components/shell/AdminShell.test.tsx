@@ -7,10 +7,21 @@ import { AdminShell } from "./AdminShell";
 const workQueue = vi.hoisted(() => ({
   links: [] as unknown,
   refreshKey: "",
+  reviewHref: null as string | null,
+  reviewCount: 0,
+  sharedReviewCounts: undefined as
+    | {
+        needsMyReview: number;
+        waitingOnSomeoneElse: number;
+        readyToApply: number;
+        actionable: number;
+      }
+    | undefined,
 }));
 
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: vi.fn(async () => undefined) }),
+  useStateValue: () => workQueue.sharedReviewCounts,
 }));
 vi.mock("../../../auth/admin-access", () => ({
   useAdminSession: () => ({
@@ -43,10 +54,23 @@ vi.mock("../../../core/hooks/useAdminShellNotifications", () => ({
   }),
 }));
 vi.mock("../../../core/hooks/useAdminWorkQueueCounts", () => ({
-  useAdminWorkQueueCounts: (links: unknown, refreshKey: string) => {
+  useAdminWorkQueueCounts: (
+    links: unknown,
+    refreshKey: string,
+    reviewHref: string | null,
+    sharedReviewCount?: number,
+  ) => {
     workQueue.links = links;
     workQueue.refreshKey = refreshKey;
-    return { badges: {} };
+    workQueue.reviewHref = reviewHref;
+    const reviewCount = sharedReviewCount ?? workQueue.reviewCount;
+    return {
+      badges:
+        sharedReviewCount !== undefined && sharedReviewCount > 0
+          ? { "/admin/settings/agents": sharedReviewCount }
+          : {},
+      reviewCount,
+    };
   },
 }));
 
@@ -121,6 +145,7 @@ const PROPS = {
   accountSecurity: "",
   storefront: "Open site ↗",
   signOut: "Sign out",
+  needsReviewLabel: "Needs review",
   signIn: "Sign in",
 } as never;
 
@@ -131,6 +156,9 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-access-token");
   localStorage.clear();
+  workQueue.reviewCount = 0;
+  workQueue.reviewHref = null;
+  workQueue.sharedReviewCounts = undefined;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -436,5 +464,63 @@ describe("AdminShell responsive navigation", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     });
     expect(document.activeElement).toBe(first);
+  });
+
+  it("passes the projected review route to the work-queue hook and renders the top-bar entry", () => {
+    workQueue.reviewCount = 2;
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      reviewHref: "/admin/settings/agents/review",
+    };
+    act(() => {
+      root.render(
+        <AdminShell props={props as never} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(workQueue.reviewHref).toBe("/admin/settings/agents/review");
+    const entry = container.querySelector('header a[href="/admin/settings/agents/review"]');
+    expect(entry?.textContent).toContain("Needs review");
+    expect(entry?.textContent).toContain("2");
+  });
+
+  it("hides the top-bar entry when the shared queue count clears, without focus or a route change", () => {
+    workQueue.sharedReviewCounts = {
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 1,
+      actionable: 2,
+    };
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      reviewHref: "/admin/settings/agents/review",
+    };
+    act(() => {
+      root.render(
+        <AdminShell props={props as never} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(
+      container.querySelector('header a[href="/admin/settings/agents/review"]'),
+    ).not.toBeNull();
+
+    // The queue action refreshes ADMIN_STATE.agentReview.counts and the shell subscribes to it.
+    workQueue.sharedReviewCounts = {
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 0,
+    };
+    act(() => {
+      root.render(
+        <AdminShell props={props as never} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(container.querySelector('header a[href="/admin/settings/agents/review"]')).toBeNull();
   });
 });

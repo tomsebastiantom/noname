@@ -2,9 +2,11 @@ import { hasPermission } from "@noname/auth";
 import {
   type AgentActorDto,
   type AgentDraftKind,
+  type AgentReviewQueueSection,
   agentAuthorityQuerySchema,
   agentAuthoritySummaryDtoSchema,
   agentCatalogueEntry,
+  agentDisplayName,
   agentReviewQueueDtoSchema,
   agentReviewRequestDtoSchema,
   agentReviewRequestInputSchema,
@@ -28,9 +30,15 @@ import { resolveRunAuthority } from "../../authority";
 import type { AgentDraftDTO } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
 import { canPreviewAgentPage, canPublishAgentPage } from "../../page-publish";
-import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
+import type {
+  AgentReviewRequestDTO,
+  AgentService,
+  AgentTaskDTO,
+  AgentTaskStorage,
+} from "../../ports";
 import type { AgentReviewRequestedHook } from "../../review-notify";
 import { canReviewAgentTask } from "../../task-review-guard";
+import { wireAudit } from "../../wire-actors";
 import { wireDraft } from "../../wire-drafts";
 import { auditFor, requireDraftAccess } from "./drafts";
 
@@ -93,6 +101,41 @@ function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
+function appliedByActorIds(drafts: readonly AgentDraftDTO[]): string[] {
+  return drafts.flatMap((draft) =>
+    draft.appliedBy && draft.appliedBy.actorType === "human" ? [draft.appliedBy.actorId] : [],
+  );
+}
+
+/**
+ * Sources the run actually recorded: an explicit `input.sources` list, then document ids from the
+ * run's recorded steps. Null when the run recorded neither; the client says so instead of inventing.
+ */
+function reviewSources(task: {
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | null;
+}) {
+  const values: string[] = [];
+  const declared = task.input.sources;
+  if (Array.isArray(declared)) {
+    for (const value of declared) {
+      if (typeof value === "string" && value.trim()) values.push(value.trim());
+    }
+  }
+  if (values.length === 0) {
+    const steps = task.output && Array.isArray(task.output.steps) ? task.output.steps : [];
+    for (const step of steps) {
+      if (!step || typeof step !== "object") continue;
+      const ids = (step as { documentIds?: unknown }).documentIds;
+      if (!Array.isArray(ids)) continue;
+      for (const id of ids) {
+        if (typeof id === "string" && id.trim()) values.push(id.trim());
+      }
+    }
+  }
+  return values.length > 0 ? [...new Set(values)] : null;
+}
+
 function reviewRequestDto(request: AgentReviewRequestDTO, requestedBy: AgentActorDto) {
   return {
     id: request.id,
@@ -133,6 +176,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     draft: AgentDraftDTO,
     viewer: { userId: string; permissions: Parameters<typeof hasPermission>[0] },
     canReview: boolean,
+    actors?: ReadonlyMap<string, AgentActorDto>,
   ) {
     const permission = draftService.permissionFor(draft.kind);
     let diff = null;
@@ -152,6 +196,18 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       }
     }
     const applyableStatus = draft.status === "draft" || draft.status === "approved";
+    let appliedBy = null;
+    if (draft.appliedBy) {
+      const resolvedActors =
+        actors ??
+        (await resolveAgentActors(
+          deps.identity,
+          orgId,
+          draft.appliedBy.actorType === "human" ? [draft.appliedBy.actorId] : [],
+          { userId: viewer.userId, permissions: [...viewer.permissions] },
+        ));
+      appliedBy = wireAudit(draft.appliedBy, resolvedActors);
+    }
     return {
       id: draft.id,
       kind: draft.kind,
@@ -170,6 +226,8 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
         permission !== null &&
         hasPermission(viewer.permissions, permission) &&
         applyableStatus,
+      createdAt: draft.createdAt.toISOString(),
+      appliedBy,
       diff: diff as never,
     };
   }
@@ -181,9 +239,13 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     canReview: boolean,
   ) {
     const items = await draftService.listAllForTask(orgId, taskId);
+    const actors = await resolveAgentActors(deps.identity, orgId, appliedByActorIds(items), {
+      userId: viewer.userId,
+      permissions: [...viewer.permissions],
+    });
     const drafts = [];
     for (const draft of items) {
-      drafts.push(await reviewDraftFor(orgId, draft, viewer, canReview));
+      drafts.push(await reviewDraftFor(orgId, draft, viewer, canReview, actors));
     }
     return drafts;
   }
@@ -559,13 +621,20 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     );
   });
 
-  // RFC §8.3: reviewer queue — open requests filtered by the viewer's review/apply gates.
+  // RFC §8.3: reviewer queue — open requests projected per viewer. A reviewer sees requests they
+  // may review; a run starter without the review gate sees only their own runs as "waiting on
+  // someone else" (they can already read those runs), never another person's work.
   routes.get("/reviews", async (c) => {
     const auth = await requireDraftAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     const requests = await taskStorage.listOpenReviewRequests(orgId, 50);
-    const visible = [];
+    const visible: Array<{
+      request: AgentReviewRequestDTO;
+      task: AgentTaskDTO;
+      canReview: boolean;
+      selected: AgentDraftDTO[];
+    }> = [];
     for (const request of requests) {
       const task = await service.get(orgId, request.runId);
       if (!task) continue;
@@ -576,43 +645,94 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
         auth.userId,
         auth.permissions,
       );
-      // A viewer with neither the review gate nor any apply permission never sees the row.
-      if (!canReview) continue;
+      const starter =
+        task.createdBy?.actorType === "human" && task.createdBy.actorId === auth.userId;
+      // A viewer with no review gate sees only requests for runs they started.
+      if (!canReview && !starter) continue;
       const items = await draftService.listAllForTask(orgId, task.id);
       const wanted = new Set(request.draftIds);
       const selected = items.filter((draft) => wanted.has(draft.id));
+      visible.push({ request, task, canReview, selected });
+    }
+    // One directory resolution covers every requester and every human applier in the queue.
+    const actorIds = [
+      ...visible.map((entry) => entry.request.requestedBy),
+      ...visible.flatMap((entry) => appliedByActorIds(entry.selected)),
+    ];
+    const actors = await resolveAgentActors(deps.identity, orgId, actorIds, auth);
+    const agentRows = new Map<string, Awaited<ReturnType<typeof registryStorage.findById>>>();
+    const reviews = [];
+    for (const { request, task, canReview, selected } of visible) {
       const drafts = [];
       for (const draft of selected) {
-        drafts.push(await reviewDraftFor(orgId, draft, auth, canReview));
+        drafts.push(await reviewDraftFor(orgId, draft, auth, canReview, actors));
       }
-      const applyable = drafts.filter(
+      const openDrafts = drafts.filter(
         (draft) => draft.status === "draft" || draft.status === "approved",
       );
-      visible.push({
-        request,
-        task,
+      // All-terminal drafts are resolved in substance even if the request row still reads open.
+      if (openDrafts.length === 0) continue;
+      const needsMyReview = canReview && openDrafts.some((draft) => draft.status === "draft");
+      const readyToApply =
+        !needsMyReview &&
+        openDrafts.every((draft) => draft.status === "approved") &&
+        openDrafts.every((draft) => draft.canApply);
+      const section: AgentReviewQueueSection = needsMyReview
+        ? "needs_my_review"
+        : readyToApply
+          ? "ready_to_apply"
+          : "waiting_on_someone_else";
+      const applyable = openDrafts;
+      const firstDraft = selected[0];
+      // Resolve the id the row actually presents: a run may predate the task-level link while its
+      // drafts still carry the registered agent. The name must resolve from that same id.
+      const effectiveAgentId = task.registeredAgentId ?? firstDraft?.registeredAgentId ?? null;
+      let agentRow: Awaited<ReturnType<typeof registryStorage.findById>> = null;
+      if (effectiveAgentId) {
+        if (agentRows.has(effectiveAgentId)) {
+          agentRow = agentRows.get(effectiveAgentId) ?? null;
+        } else {
+          try {
+            agentRow = await registryStorage.findById(orgId, effectiveAgentId);
+          } catch (cause) {
+            noteSwallowed("agent.review.provenance", cause);
+            agentRow = null;
+          }
+          agentRows.set(effectiveAgentId, agentRow);
+        }
+      }
+      reviews.push({
+        id: request.id,
+        runId: request.runId,
+        runStatus: task.status,
+        requestedBy: actors.get(request.requestedBy) ?? unresolvedAgentActor(request.requestedBy),
+        requestedAt: request.requestedAt.toISOString(),
+        note: request.note,
         drafts,
         canReview,
         canApplyAll: applyable.length > 0 && applyable.every((draft) => draft.canApply),
+        section,
+        provenance: {
+          agentId: effectiveAgentId,
+          agentName: agentRow ? agentDisplayName(agentRow) : null,
+          agentType: agentRow?.agentType ?? firstDraft?.agentType ?? null,
+          model: task.model,
+          sources: reviewSources(task),
+        },
       });
     }
-    const requesters = await resolveAgentActors(
-      deps.identity,
-      orgId,
-      visible.map((entry) => entry.request.requestedBy),
-      { userId: auth.userId, permissions: auth.permissions },
-    );
-    const reviews = visible.map(({ request, task, drafts, canReview, canApplyAll }) => ({
-      id: request.id,
-      runId: request.runId,
-      runStatus: task.status,
-      requestedBy: requesters.get(request.requestedBy) ?? unresolvedAgentActor(request.requestedBy),
-      requestedAt: request.requestedAt.toISOString(),
-      note: request.note,
-      drafts,
-      canReview,
-      canApplyAll,
-    }));
-    return ok(c, parseWire(agentReviewQueueDtoSchema, { reviews }, "review queue"));
+    const counts = {
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 0,
+    };
+    for (const review of reviews) {
+      if (review.section === "needs_my_review") counts.needsMyReview += 1;
+      else if (review.section === "waiting_on_someone_else") counts.waitingOnSomeoneElse += 1;
+      else counts.readyToApply += 1;
+    }
+    counts.actionable = counts.needsMyReview + counts.readyToApply;
+    return ok(c, parseWire(agentReviewQueueDtoSchema, { reviews, counts }, "review queue"));
   });
 }
