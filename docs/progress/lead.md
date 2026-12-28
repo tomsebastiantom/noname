@@ -794,9 +794,9 @@ coordinator; no destructive stop/reset was performed). The existing stack state 
 
 ## Resume
 
-Nothing pending from this session's implementation. Next action: the active coordinator should inspect
+Implemented and pushed as `742f090a`. Nothing pending from this session's implementation. Next action: the active coordinator should inspect
 `bun run env status --json` and, when writers stop, adopt the tracked generation with
 `bun run env ensure --owner lead --run 2026-12-26-admin-ux-rollout` (it will restart the stack because the old
 state has no lease generation/SHA match). Release worktree reservations when their lanes merge; keep the host
-leases until handoff/closure. Start from base HEAD `ab08b7c4` plus the commit carrying these changes. Do not run
+leases until handoff/closure. Start from `742f090a`. Do not run
 `bun run env reset --yes` unless a schema/seed/from-scratch claim or the owner asks for it.
