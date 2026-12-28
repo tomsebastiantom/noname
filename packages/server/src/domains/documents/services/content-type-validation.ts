@@ -1,3 +1,4 @@
+import { hasNavigationMenuFieldFormat } from "@noname/contracts";
 import type { ContentTypeSchema } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { RESERVED_CONTENT_TYPE_NAMES } from "../validation/document-type-rules";
@@ -32,6 +33,12 @@ export function validateSchema(schema: ContentTypeSchema): void {
       throw new ValidationError(
         "schema",
         `reference field '${f.key}' must declare references (target content type)`,
+      );
+    }
+    if (hasNavigationMenuFieldFormat(f.constraints) && f.type !== "json") {
+      throw new ValidationError(
+        "schema",
+        `field '${f.key}' is type '${f.type}'; the navigationMenu format is only valid on json fields`,
       );
     }
   }

@@ -37,29 +37,37 @@ export function hasNavigationMenuFieldFormat(
   return constraints?.format === NAVIGATION_MENU_FIELD_FORMAT;
 }
 
-/** Stable id grammar shared by menu ids, node ids and admin label-pack node keys. */
-export const NAVIGATION_ID_PATTERN = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/;
+/**
+ * Stable id grammar shared by menu ids, node ids and admin label-pack node keys. Every dot-separated
+ * segment starts with a letter and ends with a letter or digit (no trailing `-`/`_`). A
+ * UUID-shaped value is rejected explicitly below even when it satisfies this shape.
+ */
+export const NAVIGATION_ID_PATTERN =
+  /^[a-z](?:[a-z0-9_-]*[a-z0-9])?(?:\.[a-z](?:[a-z0-9_-]*[a-z0-9])?)*$/;
+export const NAVIGATION_UUID_SHAPED_PATTERN =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 export const NAVIGATION_ID_MAX_LENGTH = 128;
 export const NAVIGATION_LABEL_MAX_LENGTH = 200;
 export const NAVIGATION_URL_HREF_MAX_LENGTH = 2048;
 
-export const navigationMenuIdSchema = z
-  .string()
-  .min(1)
-  .max(NAVIGATION_ID_MAX_LENGTH)
-  .regex(
-    NAVIGATION_ID_PATTERN,
-    "menu id must be lowercase dot-separated segments (for example 'admin.sidebar')",
-  );
+function navigationIdSchema(kind: "menu" | "node") {
+  return z
+    .string()
+    .min(1)
+    .max(NAVIGATION_ID_MAX_LENGTH)
+    .regex(
+      NAVIGATION_ID_PATTERN,
+      `${kind} id must be lowercase dot-separated segments (for example '${kind === "menu" ? "admin.sidebar" : "platform.account"}'), each ending in a letter or digit`,
+    )
+    .refine(
+      (value) => !NAVIGATION_UUID_SHAPED_PATTERN.test(value),
+      `${kind} id must not be a UUID-shaped route id`,
+    );
+}
 
-export const navigationNodeIdSchema = z
-  .string()
-  .min(1)
-  .max(NAVIGATION_ID_MAX_LENGTH)
-  .regex(
-    NAVIGATION_ID_PATTERN,
-    "node id must be lowercase dot-separated segments (for example 'platform.account')",
-  );
+export const navigationMenuIdSchema = navigationIdSchema("menu");
+
+export const navigationNodeIdSchema = navigationIdSchema("node");
 
 /**
  * Admin label packs key their `navigation` label overrides by this node-id contract. The shared
@@ -82,18 +90,20 @@ export const navigationIconSchema = z
   .regex(/^[a-z][a-z0-9_-]{0,63}$/, "icon must be a lowercase icon name");
 
 const NAVIGATION_URL_SCHEMES = ["http:", "https:", "mailto:", "tel:"] as const;
+const HREF_FORBIDDEN_UNICODE = /[\p{Cc}\p{Cf}]/u;
 
-function hasHrefWhitespaceOrControl(href: string): boolean {
+function hasUnsafeHrefCharacters(href: string): boolean {
+  if (HREF_FORBIDDEN_UNICODE.test(href)) return true;
   for (const character of href) {
-    const code = character.codePointAt(0);
-    if (code === undefined || code <= 0x20 || code === 0x7f) return true;
     if (/\s/.test(character)) return true;
   }
   return false;
 }
 
 function isValidNavigationHref(href: string): boolean {
-  if (hasHrefWhitespaceOrControl(href)) return false;
+  if (hasUnsafeHrefCharacters(href)) return false;
+  // Protocol-relative and backslash forms are resolved differently by browsers and URL consumers.
+  if (href.startsWith("//") || href.includes("\\")) return false;
   const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(href)?.[0];
   if (scheme === undefined) return true;
   return NAVIGATION_URL_SCHEMES.includes(
@@ -108,7 +118,7 @@ export const navigationUrlHrefSchema = z
   .max(NAVIGATION_URL_HREF_MAX_LENGTH)
   .refine(
     isValidNavigationHref,
-    "href must be a relative path/#fragment/?query or an http(s), mailto or tel URL without whitespace or control characters",
+    "href must be a relative path/#fragment/?query or an http(s), mailto or tel URL without whitespace, Unicode control/format characters, backslashes or a leading '//'",
   );
 
 const adminRouteMenuLinkTargetSchema = z.strictObject({
@@ -268,11 +278,7 @@ function readNodeId(
 ): string | null {
   const parsed = navigationNodeIdSchema.safeParse(raw);
   if (!parsed.success) {
-    addIssue(
-      ctx,
-      [...path, "id"],
-      "node id must be a lowercase dot-separated stable id (for example 'platform.account')",
-    );
+    addIssue(ctx, [...path, "id"], parsed.error.issues[0]?.message ?? "invalid node id");
     return null;
   }
   const id = parsed.data;
@@ -498,11 +504,7 @@ export function validateNavigationMenus(
     let id: string | null = null;
     const parsedId = navigationMenuIdSchema.safeParse(rawMenu.id);
     if (!parsedId.success) {
-      addIssue(
-        ctx,
-        [...menuPath, "id"],
-        "menu id must be a lowercase dot-separated stable id (for example 'admin.sidebar')",
-      );
+      addIssue(ctx, [...menuPath, "id"], parsedId.error.issues[0]?.message ?? "invalid menu id");
     } else {
       id = parsedId.data;
       const previous = seenMenuIds.get(id);

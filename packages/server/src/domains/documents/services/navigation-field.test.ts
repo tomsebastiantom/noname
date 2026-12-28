@@ -10,7 +10,9 @@ import {
   RESERVED_CONTENT_TYPE_NAMES,
 } from "../validation/document-type-rules";
 import { contentValidator } from "../validation/validator";
-import { validateContentTypeName } from "./content-type-validation";
+import { documentRow, memoryDocumentStorage } from "../test-helpers";
+import { validateContentTypeName, validateSchema } from "./content-type-validation";
+import { createContentService } from "./content.service";
 import { prepareContentWrite } from "./content-write";
 
 const ORG = "org-1";
@@ -287,5 +289,78 @@ describe("navigation content-field capability", () => {
       details: { field: "nodes" },
       message: expect.stringContaining("locale 'fr-CA'"),
     });
+  });
+
+  it("rejects the navigation marker on non-json fields during schema validation", () => {
+    expect(() =>
+      validateSchema({
+        fields: [
+          {
+            key: "nodes",
+            type: "text",
+            required: true,
+            isLocalizable: false,
+            label: "Nodes",
+            constraints: { ...NAVIGATION_MENU_FIELD_CONSTRAINTS },
+          },
+        ],
+      }),
+    ).toThrow(/only valid on json fields/);
+    expect(() =>
+      validateSchema({
+        fields: [
+          {
+            key: "nodes",
+            type: "json",
+            required: true,
+            isLocalizable: false,
+            label: "Nodes",
+            constraints: { ...NAVIGATION_MENU_FIELD_CONSTRAINTS },
+          },
+        ],
+      }),
+    ).not.toThrow();
+  });
+
+  it("rejects publishing a malformed stored navigation tree", async () => {
+    const { storage: baseStorage, rows } = memoryDocumentStorage(ORG);
+    const row = {
+      ...documentRow("doc-nav-malformed", ADMIN_NAVIGATION_CONTENT_TYPE),
+      data: {
+        title: "Admin sidebar",
+        menu: "admin.sidebar",
+        nodes: malformedTrees[0],
+      },
+    };
+    rows.set(row.id, row);
+    const storage = {
+      ...baseStorage,
+      findContentTypeByName: async (_orgId: string, name: string) =>
+        name === ADMIN_NAVIGATION_CONTENT_TYPE
+          ? {
+              id: "ct-navigation",
+              orgId: ORG,
+              name,
+              schema: navigationMenuSchema,
+              createdAt: new Date(0),
+              updatedAt: new Date(0),
+            }
+          : null,
+    };
+    const content = createContentService(storage as never);
+
+    await expect(
+      content.publish(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, row.id, {
+        locales: ["en-US"],
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_NAVIGATION", details: { field: "nodes" } });
+
+    await expect(
+      content.publish(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, row.id, {
+        shared: true,
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_NAVIGATION", details: { field: "nodes" } });
   });
 });

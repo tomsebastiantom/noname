@@ -73,6 +73,27 @@ describe("shared navigation contract constants and ids", () => {
     }
   });
 
+  it("rejects UUID-shaped ids and trailing separators", () => {
+    const uuidShaped = "abcdef12-3456-4789-8abc-def012345678";
+    for (const schema of [navigationMenuIdSchema, navigationNodeIdSchema]) {
+      expect(schema.safeParse(uuidShaped).success).toBe(false);
+      for (const id of ["admin-", "admin_", "admin.sidebar-", "primary_"]) {
+        expect(schema.safeParse(id).success).toBe(false);
+      }
+    }
+    expectInvalidTree(
+      [
+        {
+          id: uuidShaped,
+          kind: "link",
+          target: { kind: "adminRoute", routeId: ROUTE_HOME },
+        },
+      ],
+      "UUID-shaped route id",
+    );
+    expectInvalidMenus({ menus: [{ id: uuidShaped, nodes: [] }] }, "UUID-shaped route id");
+  });
+
   it("keys admin label-pack overrides by node id grammar and non-blank labels", () => {
     expect(
       adminNavigationLabelOverridesSchema.safeParse({
@@ -232,7 +253,7 @@ describe("menu tree shape and labels", () => {
           target: { kind: "adminRoute", routeId: ROUTE_HOME },
         },
       ],
-      "node id must be a lowercase dot-separated stable id",
+      "node id must be lowercase dot-separated segments",
     );
     expectInvalidTree(
       [
@@ -397,6 +418,16 @@ describe("owner menu lists and shared target mode", () => {
     expect(
       menuLinkTargetSchema.safeParse({ kind: "url", href: "https://example.com/x y" }).success,
     ).toBe(false);
+    for (const href of [
+      "//evil.example/x",
+      "/\\evil.example/x",
+      "\\\\evil.example/x",
+      "https://example.com/\u0085",
+      "https://example.com/\u202Eevil",
+      "\u202Ehttps://example.com/",
+    ]) {
+      expect(menuLinkTargetSchema.safeParse({ kind: "url", href }).success, href).toBe(false);
+    }
   });
 });
 
