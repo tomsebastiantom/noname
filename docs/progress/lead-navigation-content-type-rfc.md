@@ -20,6 +20,12 @@
 - Documented the manifest projection, link target model, labels, extension conversion, anti-lockout,
   phases, alternatives, risks and acceptance criteria.
 - Added the README entry.
+- Clarified the content-type boundary after review: navigation types are ordinary per-owner content
+  types; they must not enter `DOCUMENT_TYPE_RULES`/`PLATFORM_DOCUMENT_TYPES` (that would bypass
+  schema/locale validation and force singleton semantics). The shared navigation validator is a
+  content-type capability/field validator used by writes/projection, and tenants/domains can add
+  their own navigation content types, schemas and extra fields while keeping the shared menu tree
+  contract.
 
 ## Decisions recorded in the RFC
 

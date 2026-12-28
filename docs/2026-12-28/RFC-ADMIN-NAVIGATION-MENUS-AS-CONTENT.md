@@ -16,8 +16,10 @@ admin-registry document family.
   extension requirement and system ownership. Remove `nav`, `profileMenu`, `section`, `order` and
   `icon` from the route data contract. Detail and alias routes remain resolvable by URL without a
   menu flag.
-- **Menus are ordinary content data.** Define a normal content type `navigation_menu` with a stable
-  menu id and a typed menu tree. Each entry holds one named menu.
+- **Menus are ordinary content data.** Define one normal content type per owner (the platform org's
+  first one is `navigation_menu`) with a stable menu id and a typed menu tree. Each entry holds one
+  named menu. Other domains/tenants can define their own navigation content types and schemas using
+  the same shared tree/target contract.
 - **Admin menus are owned once by the platform org.** Its `navigation_menu` entries define
   `admin.sidebar` and `admin.profile`. The server reads those published entries when building every
   caller’s admin manifest; the caller’s projected admin routes decide which links and groups are
@@ -61,10 +63,14 @@ reference pages, with explicit groups and no navigation fields on the page recor
 
 ### 3.1 Type definition
 
-The platform org owns the type definition and its two seeded menus. The content type is an ordinary
-content type registered through the existing content-type registry (the same machinery as
+The platform org owns the first type definition and its two seeded menus. The content type is an
+ordinary content type registered through the existing content-type registry (the same machinery as
 `auth_provider`, `notification_email` and `editor_prefs`), not a new document family and not a
-reserved platform type.
+reserved platform type. This is one owner's content type definition, not a globally fixed type:
+another domain or tenant can register its own navigation content type with its own name, fields and
+extra data, as long as it exposes a menu-tree field of the shared `MenuNode` contract. The owner's
+configuration binds its menu ids to that content type/entry/field; the shared renderer and resolver
+only consume the tree contract.
 
 Schema fields:
 
@@ -82,8 +88,9 @@ Entry ownership:
 
 - **Platform org:** exactly one published entry for `admin.sidebar` and one for `admin.profile`.
   No tenant owns or receives a copy.
-- **Tenant org (later phase):** tenant-owned entries for content/site menus. The same schema and
-  tree validator apply; the tenant decides which site menu ids exist.
+- **Tenant org (later phase):** tenant-owned content type/entries for content/site menus. The
+  shared tree contract and validator apply to the menu tree; the tenant may define additional
+  fields in its own content type schema and decides which site menu ids exist.
 
 ### 3.2 Menu tree
 
@@ -124,11 +131,18 @@ Rules:
   whether the link exists in the caller’s manifest.
 - A route with no link is intentionally hidden from all menus but remains fully resolvable by URL.
 
-Validation (per owner):
+Validation (per owner, shared capability):
 
-- A content write for `navigation_menu` validates the tree shape, node kinds, unique ids, allowed
-  target kinds and target id shape. This must run in the content write pipeline for this content
-  type, so a raw generic content write cannot store a malformed tree.
+- **Do not add navigation to `DOCUMENT_TYPE_RULES` or `PLATFORM_DOCUMENT_TYPES`.** That registry is
+  for platform-owned singleton document types (for example `redirect`). A rule there runs before
+  the content-type schema and locale resolution, and its `key` makes the type a singleton. Navigation
+  is an ordinary, multi-entry content type with per-org schema definitions and locale rules; a
+  document-type rule would bypass those rules and break the content-type pattern.
+- Tree validation belongs to the shared navigation capability: a validator for the configured menu
+  content type/field that runs after the normal content-type schema/locale validation. The same
+  validator is used by the navigation editor/write path and by the manifest/site menu consumer.
+  Generic content writes still pass the ordinary content-type rules; an invalid menu tree is
+  rejected with a typed invalid-navigation error rather than stored as a renderable menu.
 - A valid link to a route that is missing, unpublished, archived, or filtered by surface,
   permission or extension is **pruned** during manifest projection, not an error.
 - A malformed tree, duplicate node id, duplicate menu id or unsupported target kind is a typed
@@ -237,11 +251,13 @@ direct URLs and actions.
 - Guard writes with the platform-only admin-routes permission; validate route references, empty
   groups, anti-lockout and node ids on save/publish.
 - Keep the content type as the storage/record kind; the navigation editor is the supported writer.
-  Generic content writes must not bypass the navigation validator.
+  Generic content writes run the shared navigation validator for a configured menu content type,
+  so they cannot bypass the tree contract while still following normal schema/locale validation.
 
 ### Phase 3 — tenant/content menus reuse
 
-- Seed/define the same `navigation_menu` schema in tenant orgs where content menus are supported.
+- Seed/define tenant-owned navigation content types in tenant orgs where content menus are
+  supported, using the shared tree/target contract and whatever extra fields that domain needs.
 - Add content/site target kinds and their resolvers (content entry, tenant route, URL), content
   publication/locale visibility, and the tenant menu editor.
 - Do not move admin routes/panels or platform-org admin menus into tenant ownership.
@@ -263,8 +279,9 @@ direct URLs and actions.
   reads them directly; platform operators own them. The generic content API in the platform org is
   not the supported navigation authoring path until Phase 2's guarded editor exists.
 - **Write bypass:** the content type is ordinary, so generic content writes could bypass menu-specific
-  rules unless the content write pipeline validates the tree and Phase 2 routes edits through the
-  navigation service/editor. Phase 1 must at least validate tree shape on every write; semantic
+  rules unless the shared navigation validator is registered as a content-type capability/field
+  validator (not a document-type rule) and Phase 2 routes edits through the navigation
+  service/editor. Phase 1 must at least validate tree shape through that capability; semantic
   route-reference and anti-lockout checks are enforced by the Phase 2 navigation write path and by
   projection (invalid references prune; malformed trees fail closed).
 - **Cross-org read dependency:** the admin manifest reads platform-org navigation content. Keep this
@@ -297,7 +314,10 @@ direct URLs and actions.
   permission is absent, with its route/panel behavior unchanged.
 - Admin label packs translate menu groups/links by stable node id after projection; a removed route
   or empty group cannot be restored by a pack.
-- Route manager no longer edits notification metadata; Phase 2 navigation editor writes only through
+- Route manager no longer edits navigation metadata; Phase 2 navigation editor writes only through
   the platform-guarded navigation API/service.
+- `navigation_menu`/navigation content types are not added to `DOCUMENT_TYPE_RULES` or
+  `PLATFORM_DOCUMENT_TYPES`; their entries continue through ordinary content-type schema and
+  locale validation.
 - Gates: focused tests, `bun run verify`, `bun run build`, reset+seed, and a live DSH-sidebar walk on
   the merged head. No backfill or compatibility reader is present.
