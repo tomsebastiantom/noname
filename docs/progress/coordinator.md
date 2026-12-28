@@ -52,6 +52,16 @@
 > commits (`git commit -- <paths>`) and never rely on the shared index. Flagged for owner
 > awareness.
 >
+> **Progress 2026-12-28 09:05:** L138 merged `b17289c1` (tag `l138-merged`; lane `037b39ad`; base
+> `05d0efc0`) after dual delta review was clean (l133-standards + l135-standards, plus
+> l121-safety read-only recheck). Refund dialog live re-walk PASS (Request refund now visible on a
+> real paid order; amount/currency/items/Refund pending/full-amount default/optional reason/
+> explicit confirm/zero-invalid guard); temporary `order:L132WALK-1` fixture deleted, DB re-checked
+> 0 rows. Walk [WALK-L138-REFUND.md](../2026-12-28/WALK-L138-REFUND.md). L133 flags revision 2
+> `f029c498` is in delta review; L135 trust fix for the review P2s is in progress. Still owed:
+> clean full `bun run verify` + build on the final merged head, then live walks for L133/L135 and
+> the L135 ACCESS-02 Team-drawer recipe.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

@@ -472,3 +472,15 @@ because the fresh demo had no orders.
 | **UX-ORDER-01 fulfill** | **PASS** — Mark fulfilled dialog shows ref/amount/currency/item, resulting Fulfilled state, finality, fulfillment fields | l131-order-fulfill-dialog.png |
 | **UX-ORDER-01 refund** | **BLOCKED (defect, L138)** — no Refund button for a real paid order: `canRefund` requires paid+fulfilled while the server sets fulfilled only from status fulfilled and the state machine allows REFUND_ORDER only from paid. Lane tests used an impossible synthetic detail. L138 fixes canRefund to the real transition; refund re-walk follows | walk doc |
 | **Dialog semantics** | **PASS** — alertdialog has `aria-labelledby`; role/name/title present; focus trap/restore covered by tests and live Escape | walk doc |
+
+### Results — L138 refund reachability re-walk (2026-12-28)
+
+Rows for [WALK-L138-REFUND](../2026-12-28/WALK-L138-REFUND.md). L138 merged `b17289c1` (tag
+`l138-merged`, lane `037b39ad`); Playwright isolated context, temporary paid order fixture
+(`order:L132WALK-1`, USD 25.00, one line) from the L131 walk; fixture deleted and DB re-checked
+(0 rows).
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-ORDER-01 refund** | **PASS** — `Request refund` now renders for a real paid order; dialog shows order ref, USD 25.00 amount/currency, Refund pending result, full-amount default, item row, provider outcome/no-cancel explanation, optional reason and explicit confirm. Entering `0` shows the positive-whole-number error and sends nothing; Escape closes. | l138-order-refund-dialog.png |
+| **Cleanup / residual** | Fixture removed; provider-successful refund not submitted (no live provider); clean full verify still owed on final head | walk doc |
