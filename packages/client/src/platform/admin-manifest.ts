@@ -147,6 +147,9 @@ export async function loadAdminManifest(options: { fresh?: boolean } = {}): Prom
     // The contract field stays optional until L142 so older producers can still parse, but this
     // client must not silently render an empty sidebar: navigation menus are required here.
     requireAdminNavigation(parsed.data);
+    // Resolve every menu target before publishing a ready manifest; a dangling link must not be
+    // cached as ready and then fail later in the loader (and on every retry).
+    adminNavigationView(parsed.data);
     return parsed.data;
   })();
   const request = raw.then(

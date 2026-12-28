@@ -33,6 +33,7 @@ import { subscribeAdminLabelsChanged } from "./admin-label-refresh";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   AdminManifestError,
+  type AdminNavigationView,
   activeAdminNavId,
   adminNavigationView,
   adminPanelSpecForRender,
@@ -55,6 +56,12 @@ import {
 import { platformSurfaceFor, storefrontRegistry } from "./registry";
 
 export type AdminShellProps = Record<string, unknown>;
+
+/**
+ * Non-manifest panel responses (the edge `no_access` fallback using `admin_shell`) have no caller
+ * navigation. Keep AdminShell strict by passing an explicit empty view at this injection boundary.
+ */
+const EMPTY_ADMIN_NAVIGATION: AdminNavigationView = { sidebar: [], profile: [] };
 
 /** How the admin shell's required-MFA policy treats the session's factor state. */
 export type AdminMfaGate = "allow" | "enroll" | "unknown";
@@ -709,15 +716,19 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         }
 
         const panelSpec = assertAdminPanelSpec(tree);
-        const baseShellProps =
+        const resolvedShellProps =
           adminShellCacheRef.current?.shellRef === shellRef
             ? adminShellCacheRef.current.props
             : adminShellPropsFromSpec(shellTree);
-        if (!baseShellProps) {
+        if (!resolvedShellProps) {
           throw new Error(
             hostShellLabels.shellLayoutMissingAdminShellTemplate.replace("{shellRef}", shellRef),
           );
         }
+        const baseShellProps: AdminShellProps = {
+          ...resolvedShellProps,
+          navigation: EMPTY_ADMIN_NAVIGATION,
+        };
 
         if (adminShellCacheRef.current?.shellRef !== shellRef) {
           adminShellCacheRef.current = { shellRef, props: baseShellProps };

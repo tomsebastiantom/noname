@@ -768,6 +768,57 @@ describe("admin manifest navigation", () => {
     ]);
     expect(resolveAdminRoute(m, "/admin/settings/account").route.id).toBe(ROUTE.account);
   });
+
+  it("resolves the platform account profile link as platform.account, not the tenant account node", () => {
+    const platformAccountRoute = "13131313-1313-4131-8131-131313131313";
+    const platformAccountPanel = {
+      ...PANEL_BASE,
+      id: "10000000-0000-4000-8000-000000000007",
+      title: "My account",
+    };
+    const m = manifest({
+      routes: [
+        route({
+          id: platformAccountRoute,
+          path: "/admin/platform/account",
+          title: "My account",
+          icon: "account",
+          surface: "platform",
+          profileMenu: true,
+          panelRef: platformAccountPanel.id,
+        }),
+      ],
+      panels: [platformAccountPanel],
+      navigation: {
+        menus: [
+          {
+            id: ADMIN_PROFILE_MENU_ID,
+            nodes: [
+              {
+                id: "platform.account",
+                kind: "link",
+                icon: "account",
+                target: { kind: "adminRoute", routeId: platformAccountRoute },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const view = adminNavigationView(m);
+    expect(view.profile).toHaveLength(1);
+    expect(view.profile[0]).toMatchObject({
+      id: "platform.account",
+      label: "My account",
+      href: "/admin/platform/account",
+      icon: "account",
+      routeId: platformAccountRoute,
+    });
+    expect(view.profile[0]?.id).not.toBe("account");
+    const match = resolveAdminRoute(m, "/admin/platform/account");
+    expect(match.route.id).toBe(platformAccountRoute);
+    expect(match.route.surface).toBe("platform");
+  });
 });
 
 describe("manifest panel rendering seam", () => {
@@ -863,6 +914,40 @@ describe("admin manifest loading", () => {
       message: expect.stringMatching(/navigation/i),
     });
     expect(getAdminManifestState().manifest).toBeNull();
+  });
+
+  it("rejects a dangling navigation target before caching a ready manifest", async () => {
+    const dangling = manifest({
+      navigation: {
+        menus: [
+          {
+            id: ADMIN_SIDEBAR_MENU_ID,
+            nodes: [
+              {
+                id: "ghost",
+                kind: "link",
+                target: {
+                  kind: "adminRoute",
+                  routeId: "00000000-0000-4000-8000-000000000000",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    hoisted.fetchWithTimeout.mockResolvedValue(jsonResponse(200, { data: dangling }));
+    await expect(loadAdminManifest()).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringMatching(/not in the manifest/i),
+    });
+    expect(getAdminManifestState()).toMatchObject({ status: "error", manifest: null });
+
+    // A retry must fetch again instead of hitting a ready cached dangling payload.
+    hoisted.fetchWithTimeout.mockClear();
+    await expect(loadAdminManifest()).rejects.toMatchObject({ code: "invalid" });
+    expect(hoisted.fetchWithTimeout).toHaveBeenCalledTimes(1);
+    expect(getAdminManifestState()).toMatchObject({ status: "error", manifest: null });
   });
 
   it("reports an invalid manifest explicitly", async () => {
