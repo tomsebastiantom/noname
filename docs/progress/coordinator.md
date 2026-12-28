@@ -98,6 +98,19 @@
 > and DSH-sidebar walk. The L142 legacy removal requires the full reset; use the new walk queue
 > for that and subsequent walks.
 >
+> **Progress 2026-12-28 13:15:** L139 merged `ef37f261` (tag `l139-merged`) after both delta
+> reviews closed; L140 (`lane/L140-navigation-seed-projection`, worktree L62) and L141
+> (`lane/L141-navigation-client`, worktree L61) are building concurrently, L142 queued. Because
+> the control-plane tests (`scripts/dev-cli.test.mjs`) are linked-worktree-sensitive, the
+> accumulated-head verify was run in the **main** worktree: `33b1f2c5`
+> (`ef37f261` + a formatting-only fix to `scripts/README.md`), tests **9,436 pass / 159 skip /
+> 0 fail** and all typechecks exit 0, lint/format clean; `bun run build` all packages exit 0
+> (5 builds). The earlier readme format failure was a real gate finding from the control-plane
+> commit and was fixed (formatting-only). Stack is healthy at `ef37f261` generation 6 after
+> `env restart` failed to stop the previous launcher and `env stop`-equivalent + `env start`
+> succeeded (use stop/start if restart fails). Live-walk `W-20261228-001` is queued for the RFC
+> Phase-1 final cutover with `--fresh-reset`, to be claimed after L142 using the DSH sidebar.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

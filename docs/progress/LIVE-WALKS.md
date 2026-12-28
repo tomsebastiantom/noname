@@ -7,4 +7,4 @@ only when the claim needs it, and record whether it actually ran.
 
 | ID | Date | Completed | Row | What the walk proves | Surface | Needs | Fresh reset | Status | Requested by | Performer / session | Stack SHA · gen | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| _none_ | | | | | | | | | | | | |
+| W-20261228-001 | 2026-12-28 | — | RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT | Phase 1 cutover: platform-org admin.sidebar/admin.profile render from manifest.navigation; no Account group in sidebar, My account once in profile, both account URLs resolve, platform console omits tenant actions; commerce Orders link appears/disappears with extension+permission; admin label packs translate by node id and cannot resurrect pruned nodes; route manager has no nav fields; fresh reset+seed recreates navigation_menu; manifest fails closed on malformed trees. | admin navigation: shell, routes, seeding, label packs | fresh reset+seed; merged main; DSH sidebar browser | needed → pending | requested | lead/2026-12-26-admin-ux-rollout | — | — | — |
