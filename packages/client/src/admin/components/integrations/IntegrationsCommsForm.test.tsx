@@ -13,12 +13,17 @@ import { IntegrationsCommsFormBody } from "./IntegrationsCommsForm";
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   bindings: [] as Array<{ action: string; params?: unknown }>,
+  holdSave: false,
+  saveResolvers: [] as Array<() => void>,
 }));
 
 vi.mock("@json-render/react", () => ({
   useActions: () => ({
     execute: async (binding: { action: string; params?: unknown }) => {
       hoisted.bindings.push(binding);
+      if (hoisted.holdSave && binding.action === "saveIntegrationsComms") {
+        await new Promise<void>((resolve) => hoisted.saveResolvers.push(resolve));
+      }
     },
   }),
   useStateValue: (path: string) => hoisted.state[path],
@@ -58,6 +63,8 @@ beforeEach(() => {
     [ADMIN_STATE.integrations.comms.testResult]: null,
   };
   hoisted.bindings = [];
+  hoisted.holdSave = false;
+  hoisted.saveResolvers = [];
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -166,6 +173,28 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     ).toEqual([]);
   });
 
+  it("blocks a test send and disables its button while a save is pending", async () => {
+    hoisted.holdSave = true;
+    await renderPanel();
+    await setInput(testInput(), "owner@example.com");
+    await act(async () => {
+      saveForm().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(hoisted.bindings.some((binding) => binding.action === "saveIntegrationsComms")).toBe(
+      true,
+    );
+    const testButton = testForm().querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(testButton?.disabled).toBe(true);
+    await submitTestForm();
+    expect(sentBindings()).toEqual([]);
+
+    await act(async () => {
+      for (const resolve of hoisted.saveResolvers) resolve();
+      await Promise.resolve();
+    });
+  });
+
   it("renders a sent result truthfully", async () => {
     hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
       status: "sent",
@@ -211,6 +240,33 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     expect(container.textContent).not.toContain("Test email failed");
   });
 
+  it("renders a rejected test request as failed without blaming the provider", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
+      status: "failed",
+      reason: "request_rejected",
+    };
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "The test request was rejected before the provider was called. Check your access and the recipient address.",
+    );
+    expect(container.textContent).not.toContain("Test email failed");
+    expect(container.textContent).not.toContain("could not confirm");
+  });
+
+  it("renders a missing sender secret with its own flat copy", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
+      status: "failed",
+      reason: "sender_secret_missing",
+    };
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "The saved provider credentials are incomplete: this provider requires a secret key.",
+    );
+    expect(container.textContent).not.toContain("Test email failed");
+  });
+
   it("renders a provider no-response outcome as unconfirmed, not failed", async () => {
     hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
       status: "unconfirmed",
@@ -220,7 +276,7 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     await renderPanel();
 
     expect(container.textContent).toContain(
-      "The email provider did not confirm the test message. Check the delivery log before retrying.",
+      "The email provider did not confirm the test message. Check the provider dashboard or the recipient's inbox before retrying.",
     );
     expect(container.textContent).not.toContain("Test email failed");
   });
@@ -233,7 +289,7 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     await renderPanel();
 
     expect(container.textContent).toContain(
-      "We could not confirm whether the test email was sent. Check the delivery log before retrying.",
+      "We could not confirm whether the test email was sent. Check the provider dashboard or the recipient's inbox before retrying.",
     );
     expect(container.textContent).not.toContain("Test email failed");
   });

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 
 const mocks = vi.hoisted(() => ({
@@ -97,6 +98,38 @@ describe("sendCommsTestEmail action (UX-INT-03)", () => {
 
   it("reports a transport failure truthfully and clears the pending flag", async () => {
     mocks.sendCommsTestEmail.mockRejectedValueOnce(new Error("network down"));
+    const { state, setState } = harness({ emailProvider: "resend", hasOrgKey: true });
+
+    await integrationsActions.sendCommsTestEmail(
+      { recipient: "owner@example.com", subject: "Subject", body: "Body" },
+      setState,
+      state,
+    );
+
+    expect(state[COMMS.testResult]).toEqual({ status: "unconfirmed", reason: "transport" });
+    expect(state[COMMS.testSending]).toBe(false);
+  });
+
+  it("maps a 4xx API rejection to failed/request_rejected instead of unconfirmed", async () => {
+    mocks.sendCommsTestEmail.mockRejectedValueOnce(
+      new ApiFailureError("Invalid recipient", "VALIDATION_ERROR", 400),
+    );
+    const { state, setState } = harness({ emailProvider: "resend", hasOrgKey: true });
+
+    await integrationsActions.sendCommsTestEmail(
+      { recipient: "owner@example.com", subject: "Subject", body: "Body" },
+      setState,
+      state,
+    );
+
+    expect(state[COMMS.testResult]).toEqual({ status: "failed", reason: "request_rejected" });
+    expect(state[COMMS.testSending]).toBe(false);
+  });
+
+  it("keeps a 5xx API failure unconfirmed rather than claiming the test request failed", async () => {
+    mocks.sendCommsTestEmail.mockRejectedValueOnce(
+      new ApiFailureError("origin error", "INTERNAL_ERROR", 503),
+    );
     const { state, setState } = harness({ emailProvider: "resend", hasOrgKey: true });
 
     await integrationsActions.sendCommsTestEmail(

@@ -48,7 +48,7 @@ function writeCommsCache(key: string, value: CommsCredentials | null): void {
   commsCache.set(key, { value, expiresAt: Date.now() + ttlMs });
 }
 
-function invalidateCommsCache(orgId: string): void {
+function clearCommsCache(orgId: string): void {
   for (const key of commsCache.keys()) {
     if (key.startsWith(`${orgId}:`)) commsCache.delete(key);
   }
@@ -181,7 +181,11 @@ export function createSecretsService(deps: {
     async putOrgSecret(input: PutOrgSecretInput): Promise<void> {
       await store.putOrgSecret(input);
       // Invalidate the comms cache for any org-secret write (LLM writes never go through this service).
-      invalidateCommsCache(input.orgId);
+      clearCommsCache(input.orgId);
+    },
+
+    invalidateCommsCache(orgId: string): void {
+      clearCommsCache(orgId);
     },
 
     async hasOrgSecret(orgId: string, kind: OrgSecretKind, provider: string): Promise<boolean> {

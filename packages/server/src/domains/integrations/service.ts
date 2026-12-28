@@ -13,7 +13,7 @@ import { type CursorCodec, cursorCodecFromEnv, pageFromRows } from "../../kernel
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import { countSwallowed, noteSwallowed } from "../../platform/swallowed";
 import { canonicalizeJson, sha256Hex } from "../../platform/utils/canonical-json";
-import { isProviderSendError } from "../notifications/adapters/provider-error";
+import { isProviderSendError } from "../../kernel/errors/provider-send-error";
 import type { CommsCredentials, SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";
 import { mergeOAuthConnections, readOAuthConnectionMap } from "./oauth-connections";
@@ -270,6 +270,9 @@ export function createIntegrationsService(deps: {
           },
         },
       });
+      // Sender/from fields are part of the cached credential resolution too; a save without a new
+      // API key must not leave the old effective config in the cache for verification checks.
+      secrets.invalidateCommsCache(orgId);
 
       return getCommsConfig(orgId);
     },
@@ -332,11 +335,32 @@ export function createIntegrationsService(deps: {
                 reason: "provider_rejected",
               };
         }
-        if (error instanceof ValidationError || error instanceof ServiceUnavailableError) {
+        if (error instanceof ValidationError) {
+          if (error.details?.field === "from") {
+            return {
+              status: "failed",
+              provider: credentials.provider,
+              reason: "missing_from_address",
+            };
+          }
+          if (error.details?.field === "secretKey") {
+            return {
+              status: "failed",
+              provider: credentials.provider,
+              reason: "sender_secret_missing",
+            };
+          }
           return {
             status: "failed",
             provider: credentials.provider,
-            reason: "sender_configuration",
+            reason: "sender_validation",
+          };
+        }
+        if (error instanceof ServiceUnavailableError) {
+          return {
+            status: "failed",
+            provider: credentials.provider,
+            reason: "provider_unavailable",
           };
         }
         // Unknown failures may have happened after the provider accepted the request; do not

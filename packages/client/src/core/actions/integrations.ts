@@ -31,6 +31,7 @@ import {
   type WebhookOutboundDeliveryRow,
   type WebhookSubscriptionRow,
 } from "../../auth/webhooks-settings";
+import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
   ActionPager,
@@ -237,7 +238,7 @@ export const integrationsActions = {
     if (!subject || !body) {
       setState(ADMIN_STATE.integrations.comms.testResult, {
         status: "failed",
-        reason: "sender_configuration",
+        reason: "request_rejected",
       } satisfies CommsTestEmailResult);
       return;
     }
@@ -258,10 +259,13 @@ export const integrationsActions = {
           });
         }
       }
-    } catch {
+    } catch (error) {
+      const status = error instanceof ApiFailureError ? error.status : null;
+      const rejectedBeforeSend = status !== null && status >= 400 && status < 500;
       setState(ADMIN_STATE.integrations.comms.testResult, {
-        status: "unconfirmed",
-        reason: "transport",
+        ...(rejectedBeforeSend
+          ? { status: "failed", reason: "request_rejected" }
+          : { status: "unconfirmed", reason: "transport" }),
       } satisfies CommsTestEmailResult);
     } finally {
       setState(ADMIN_STATE.integrations.comms.testSending, false);

@@ -49,6 +49,8 @@ export interface SecretsService {
   /** Primary first, then the tenant's configured failover order (RFC-COMMS-001 §5.4). */
   resolveCommsProviderChain?(orgId: string): Promise<CommsProviderName[]>;
   putOrgSecret(input: PutOrgSecretInput): Promise<void>;
+  /** Drop the resolved-cache entries for this org after any comms-settings change. */
+  invalidateCommsCache(orgId: string): void;
   hasOrgSecret(orgId: string, kind: OrgSecretKind, provider: string): Promise<boolean>;
   getOrgSecret(
     orgId: string,

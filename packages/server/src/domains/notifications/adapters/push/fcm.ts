@@ -2,7 +2,7 @@ import { createSign } from "node:crypto";
 import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { providerCall } from "../provider-call";
-import { ProviderSendError } from "../provider-error";
+import { ProviderSendError } from "../../../../kernel/errors/provider-send-error";
 import {
   PUSH_MAX_BODY_CHARS,
   PUSH_MAX_TITLE_CHARS,

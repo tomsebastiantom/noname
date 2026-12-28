@@ -1,4 +1,4 @@
-import { ProviderSendError } from "./provider-error";
+import { ProviderSendError } from "../../../kernel/errors/provider-send-error";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

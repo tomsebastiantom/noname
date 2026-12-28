@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TenantSettingsDTO, TenantSettingsService } from "../../kernel/documents/ports";
-import { ProviderSendError } from "../notifications/adapters/provider-error";
+import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import { ProviderSendError } from "../../kernel/errors/provider-send-error";
 import { defaultTenantSettings } from "../documents/services/tenant-defaults";
-import type { CommsCredentials, SecretsService } from "../secrets/ports";
+import type { CommsCredentials, SecretStorePort, SecretsService } from "../secrets/ports";
+import { createSecretsService } from "../secrets/service";
 import { createIntegrationsService } from "./service";
 
 const CREDENTIALS = {
@@ -19,10 +21,10 @@ const TEST_INPUT = {
   body: "This is a test message from the site email settings.",
 };
 
-function mutableSettings(integrations: Record<string, unknown> = {}) {
+function mutableSettings(integrations: Record<string, unknown> = {}, orgId = "org-1") {
   let row: TenantSettingsDTO = {
     id: "ts-1",
-    orgId: "org-1",
+    orgId,
     ...defaultTenantSettings(),
     integrations: integrations as TenantSettingsDTO["integrations"],
   };
@@ -41,8 +43,8 @@ function mutableSettings(integrations: Record<string, unknown> = {}) {
   const tenantSettings: TenantSettingsService = {
     get: vi.fn(async () => row),
     upsert,
-    resolveStoreSlug: vi.fn(async () => "org-1"),
-    findOrgIdByOAuthConnectionId: vi.fn(async () => "org-1"),
+    resolveStoreSlug: vi.fn(async () => orgId),
+    findOrgIdByOAuthConnectionId: vi.fn(async () => orgId),
   };
   return { tenantSettings, current: () => row, upsert };
 }
@@ -67,6 +69,7 @@ function credentialsFromSettings(
       };
     }),
     putOrgSecret: vi.fn(),
+    invalidateCommsCache: vi.fn(),
     hasOrgSecret: vi.fn(async () => false),
     getOrgSecret: vi.fn(async () => null),
   };
@@ -82,6 +85,7 @@ function fixedSecrets(resolved: CommsCredentials | null): SecretsService {
   return {
     resolveCommsCredentials: vi.fn(async () => resolved),
     putOrgSecret: vi.fn(),
+    invalidateCommsCache: vi.fn(),
     hasOrgSecret: vi.fn(async () => false),
     getOrgSecret: vi.fn(async () => null),
   };
@@ -470,6 +474,102 @@ describe("sendTestEmail (UX-INT-03)", () => {
 
     expect(config.verificationState).toBe("stale");
     expect(config.lastVerifiedAt).toBeUndefined();
+  });
+
+  it("preserves deterministic adapter validation and availability reasons", async () => {
+    const settings = mutableSettings({
+      comms: {
+        emailProvider: "resend",
+        fromEmail: "noreply@example.com",
+        fromName: "Example Store",
+      },
+    });
+    const secrets = credentialsFromSettings(settings);
+    const sender = {
+      send: vi
+        .fn()
+        .mockRejectedValueOnce(
+          new ValidationError("secretKey", "SES requires secretKey in Vault comms payload"),
+        )
+        .mockRejectedValueOnce(new ValidationError("custom", "bad provider field"))
+        .mockRejectedValueOnce(new ServiceUnavailableError("Resend sender cannot send via twilio")),
+    };
+    const service = createIntegrationsService({
+      secrets: secrets.service,
+      tenantSettings: settings.tenantSettings,
+      emailSender: sender,
+    });
+
+    await expect(service.sendTestEmail("org-1", TEST_INPUT)).resolves.toEqual({
+      status: "failed",
+      provider: "resend",
+      reason: "sender_secret_missing",
+    });
+    await expect(service.sendTestEmail("org-1", TEST_INPUT)).resolves.toEqual({
+      status: "failed",
+      provider: "resend",
+      reason: "sender_validation",
+    });
+    await expect(service.sendTestEmail("org-1", TEST_INPUT)).resolves.toEqual({
+      status: "failed",
+      provider: "resend",
+      reason: "provider_unavailable",
+    });
+  });
+
+  it("invalidates cached resolved credentials when a save changes sender fields", async () => {
+    const previousTtl = process.env.SECRETS_COMMS_CACHE_TTL_SEC;
+    process.env.SECRETS_COMMS_CACHE_TTL_SEC = "60";
+    try {
+      const orgId = "org-cache-save";
+      const settings = mutableSettings(
+        {
+          comms: {
+            emailProvider: "resend",
+            fromEmail: "old@example.com",
+            fromName: "Example Store",
+          },
+        },
+        orgId,
+      );
+      const store: SecretStorePort = {
+        putOrgSecret: vi.fn(async () => undefined),
+        getOrgSecret: vi.fn(async () => ({ apiKey: "re_cache_key" })),
+        hasOrgSecret: vi.fn(async () => true),
+        getPlatformSecret: vi.fn(async () => null),
+      };
+      const realSecrets = createSecretsService({
+        store,
+        tenantSettings: settings.tenantSettings,
+      });
+      realSecrets.invalidateCommsCache(orgId);
+      const sender = {
+        send: vi.fn(async () => ({ provider: "resend", messageId: "msg-1" })),
+      };
+      const service = createIntegrationsService({
+        secrets: realSecrets,
+        tenantSettings: settings.tenantSettings,
+        emailSender: sender,
+      });
+
+      await expect(service.sendTestEmail(orgId, TEST_INPUT)).resolves.toMatchObject({
+        status: "sent",
+      });
+      const saved = await service.updateCommsConfig(orgId, "actor-1", {
+        emailProvider: "resend",
+        fromEmail: "new@example.com",
+        fromName: "Example Store",
+      });
+
+      // Without cache invalidation, resolveCommsCredentials would replay the first (old) from
+      // address for the TTL window and this would still look verified.
+      expect(saved.verificationState).toBe("stale");
+      expect(saved.lastVerifiedAt).toBeUndefined();
+      realSecrets.invalidateCommsCache(orgId);
+    } finally {
+      if (previousTtl === undefined) delete process.env.SECRETS_COMMS_CACHE_TTL_SEC;
+      else process.env.SECRETS_COMMS_CACHE_TTL_SEC = previousTtl;
+    }
   });
 
   it("a first save does not invent verification", async () => {

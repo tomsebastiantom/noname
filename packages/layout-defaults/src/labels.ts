@@ -735,12 +735,18 @@ export const integrationsCommsLabels = {
     "This server has no email transport configured to send the test.",
   testEmailFailedCredentialsUnavailableMessage:
     "Could not read the saved email credentials. Try again.",
-  testEmailFailedConfigurationMessage:
-    "Could not send the test: check the saved provider settings.",
+  testEmailFailedSenderValidationMessage:
+    "The saved provider settings are incomplete. Check the provider fields.",
+  testEmailFailedSenderSecretMessage:
+    "The saved provider credentials are incomplete: this provider requires a secret key.",
+  testEmailFailedProviderUnavailableMessage:
+    "The saved email provider is not available on this server.",
+  testEmailRequestRejectedMessage:
+    "The test request was rejected before the provider was called. Check your access and the recipient address.",
   testEmailUnconfirmedMessage:
-    "We could not confirm whether the test email was sent. Check the delivery log before retrying.",
+    "We could not confirm whether the test email was sent. Check the provider dashboard or the recipient's inbox before retrying.",
   testEmailProviderNoResponseMessage:
-    "The email provider did not confirm the test message. Check the delivery log before retrying.",
+    "The email provider did not confirm the test message. Check the provider dashboard or the recipient's inbox before retrying.",
   testEmailUnconfirmedVerificationMessage:
     "The provider accepted the test email, but the verification could not be recorded; last verified was not updated.",
   notVerifiedMessage: "Not verified yet — send a test email to verify the saved provider.",

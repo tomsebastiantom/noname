@@ -2,7 +2,7 @@ import { SESClient, SendEmailCommand, type SendEmailCommandOutput } from "@aws-s
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
-import { ProviderSendError } from "../provider-error";
+import { ProviderSendError } from "../../../../kernel/errors/provider-send-error";
 
 export function createSesEmailSender(): EmailSenderPort {
   return {

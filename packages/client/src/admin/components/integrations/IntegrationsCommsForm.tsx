@@ -60,8 +60,14 @@ function testResultMessage(labels: IntegrationsCommsLabels, result: CommsTestEma
       return labels.testEmailFailedMissingFromMessage;
     case "test_sender_unavailable":
       return labels.testEmailFailedSenderUnavailableMessage;
-    case "sender_configuration":
-      return labels.testEmailFailedConfigurationMessage;
+    case "sender_validation":
+      return labels.testEmailFailedSenderValidationMessage;
+    case "sender_secret_missing":
+      return labels.testEmailFailedSenderSecretMessage;
+    case "provider_unavailable":
+      return labels.testEmailFailedProviderUnavailableMessage;
+    case "request_rejected":
+      return labels.testEmailRequestRejectedMessage;
     case "provider_rejected":
       return labels.testEmailFailedFallbackMessage;
     case "recipient_required":
