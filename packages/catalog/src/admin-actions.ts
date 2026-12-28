@@ -39,6 +39,7 @@ import {
   SUBMISSION_TAGS_MAX,
   siteLocaleMigrationPreviewQuerySchema,
   siteLocaleMigrationRequestSchema,
+  targetingRuleSchema,
 } from "@noname/contracts";
 import {
   formGenerationContextSchema,
@@ -734,12 +735,55 @@ export const adminActionSchemas = {
   previousFlagsPage: {
     description: "Return to the previous cursor page of feature flags",
   },
-  toggleBooleanFlag: {
+  loadFlagDetail: {
     params: z.object({
       flagId: z.string().min(1),
-      value: z.boolean(),
     }),
-    description: "Toggle a boolean feature flag",
+    description: "Load one feature flag for the detail editor",
+  },
+  clearFlagDetail: {
+    description: "Close the feature flag detail and clear its transient state",
+  },
+  loadFlagHistory: {
+    params: z.object({
+      flagId: z.string().min(1),
+    }),
+    description: "Load the first page of one flag's evaluation history",
+  },
+  nextFlagHistoryPage: {
+    params: z.object({
+      flagId: z.string().min(1),
+    }),
+    description: "Load the next cursor page of the selected flag's evaluation history",
+  },
+  previousFlagHistoryPage: {
+    params: z.object({
+      flagId: z.string().min(1),
+    }),
+    description: "Return to the previous cursor page of the selected flag's evaluation history",
+  },
+  updateFlag: {
+    params: z.object({
+      flagId: z.string().min(1),
+      description: z.string().optional(),
+      defaultValue: z.unknown().optional(),
+      targeting: z.array(targetingRuleSchema).optional(),
+      schemaId: z.string().nullable().optional(),
+      variantId: z.string().nullable().optional(),
+    }),
+    description: "Update a feature flag's description, default value, targeting, or scope",
+  },
+  archiveFlag: {
+    params: z.object({
+      flagId: z.string().min(1),
+    }),
+    description: "Archive a feature flag",
+  },
+  evaluateFlag: {
+    params: z.object({
+      flagKey: z.string().min(1),
+    }),
+    description: "Evaluate one feature flag through the real evaluation endpoint",
   },
   loadAudiencesAdmin: {
     description: "Load registered audience activities and tenant definitions",
