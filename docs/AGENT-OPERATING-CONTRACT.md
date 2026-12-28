@@ -1,8 +1,8 @@
 # Agent operating contract
 
 **Status:** binding for every agent, lane and reviewer in this repository from 2026-12-04 until superseded.
-**Owner instruction:** full autonomy, no human supervision, no partial work, no postponing, root cause always,
-decisions documented, code review and live e2e never skipped.
+**Owner instruction:** full autonomy, no human supervision, no partial work, no postponing, no shortcuts, root cause
+always, no compatibility layers, decisions documented, code review and live e2e never skipped.
 **Continuity:** [COORDINATOR-CONTINUITY](2026-12-04/COORDINATOR-CONTINUITY.md) — one active coordinator, a
 fenced lease, and a successor-verified handoff when context must be reset.
 
@@ -48,7 +48,17 @@ Before writing a fix for a regression or defect:
 
 Rules:
 
-- No compatibility shims, no swallowed errors, no "it works on my aggregate", no test weakened to pass.
+- **No shortcuts.** Fix the mechanism, not the reported instance: a patch that only removes the trigger you saw is
+  not a fix. Design for the general case and the next order of magnitude, not the current seed data.
+- **No compatibility layer.** This is pre-production: no external consumers, deployed data or promised API to keep
+  alive. Replace the current shape in place — delete the old path, update every caller, contract, seed, test and doc
+  in the same change. Never add a shim, alias, re-export, legacy flag, fallback branch, dual read/write, deprecated
+  field or versioned endpoint.
+- **No backfills.** When the stored shape or seed changes, ship the forward schema migration and reset/recreate the
+  dev database plus re-seed. Old dev data is disposable; code that converts it is compatibility debt.
+- **Go to the latest shape now.** Pick the target design, apply it in one change, keep no deprecation window and no
+  parallel path. "Later" is not a compatibility strategy.
+- No swallowed errors, no "it works on my aggregate", no test weakened to pass.
 - Move the code, delete the old path, update every caller in the same change.
 - A fix that leaves two sources of truth is not a fix.
 - If the correct fix is large, **do the large fix**. A partial fix is a regression waiting to be found.
@@ -174,6 +184,7 @@ Rules:
 ## 8. Definition of done for any round
 
 - [ ] root cause named, and the fix is the shape of it
+- [ ] no shortcut, compatibility shim, legacy path or backfill added; the old path is deleted and every caller updated
 - [ ] tests fail on the parent (named individually)
 - [ ] scoped gates green → full gates green
 - [ ] dual review (and DDD where relevant) clean
@@ -187,6 +198,7 @@ A round missing any line is **unverified**, and an unverified round does not mer
 ## 9. Forbidden
 
 - partial delivery presented as done; a TODO standing in for the fix
+- shortcut patches, compatibility shims, legacy paths, dual read/write or data backfills for pre-production data
 - postponing a code-fixable item; silently skipping a gate or a walk
 - claiming a test/live result that was not run on that SHA
 - editing another lane's owned paths or another lane's progress file

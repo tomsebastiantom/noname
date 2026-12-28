@@ -715,3 +715,29 @@ No tests, builds or live walks were run because no source changed; the browser w
 the width numbers are calculated from the layout classes. Next action: owner review of the analysis
 and a decision on the recommended three-tab IA vs the conservative two-route option. Start from
 HEAD `08fa3ea2` if implementing; no implementation was started.
+
+---
+
+## 2026-12-28 — operating contract: no shortcuts, no compatibility layers (owner instruction)
+
+Owner updated the pre-production rule: solve the root cause with the scalable shape, no shortcuts,
+and no backward compatibility. Updated [`docs/AGENT-OPERATING-CONTRACT.md`](../AGENT-OPERATING-CONTRACT.md):
+
+- **§3 rules** now state: no shortcuts (fix the mechanism, design for the general case);
+  no compatibility layer (pre-production: no shims, aliases, re-exports, legacy flags, fallback
+  branches, dual read/write, deprecated fields or versioned endpoints); delete the old path and
+  update every caller/contract/seed/test/doc in the same change; no backfills (forward schema
+  migration plus dev reset/recreate and re-seed); go to the latest shape immediately with no
+  deprecation window or parallel path.
+- **§8 definition of done** gained the no-shortcut/no-compat/no-backfill check; **§9 forbidden**
+  names shortcut patches, compatibility shims, legacy paths, dual read/write and data backfills.
+- **`AGENTS.md`** binding summary now says "no shortcuts or compatibility layers".
+
+Docs-only change; no tests, build or live walk run (no code or contract surface changed).
+Base HEAD `624a25e5`.
+
+## Resume
+
+Nothing pending from this update. Next action: agents follow the updated §3 at their next change.
+Start from this docs commit on `main`; earlier queued owner decisions (production env contract,
+hardcoded-copy ratchet, spec-authoring syntax, admin People & access IA) remain unchanged.

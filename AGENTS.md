@@ -1,7 +1,8 @@
 # AGENTS.md — Noname
 
 Read [docs/AGENT-OPERATING-CONTRACT.md](docs/AGENT-OPERATING-CONTRACT.md) before your first change. It is
-binding: full autonomy, root-cause fixes, decisions recorded, review and live verification never skipped.
+binding: full autonomy, root-cause fixes, no shortcuts or compatibility layers, decisions recorded, review and live
+verification never skipped.
 
 ## Your state lives on disk
 
