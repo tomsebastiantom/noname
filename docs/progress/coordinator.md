@@ -43,6 +43,15 @@
 > L62, base `624a25e5`) with the L131 worker; after merge, re-walk refund and remove the fixture.
 > Walk: [WALK-L131-ORDER-DIALOG.md](../2026-12-28/WALK-L131-ORDER-DIALOG.md).
 >
+> **Incident 2026-12-28 08:05:** commit `95bf417b` (our L138 docs rename) also carried a
+> concurrent session's staged, unreviewed profile-menu work (`profileMenu` admin route field +
+> shell/top-bar changes, docs `ADMIN-ROUTE-PROFILE-MENU.md`, ledger
+> `lead-admin-account-profile-menu.md`) because the shared main worktree index held those files.
+> No work was discarded; the other session's changes are on main and its dual review/full gates
+> are still owed. Future coordinator commits from the main worktree must use explicit path-limited
+> commits (`git commit -- <paths>`) and never rely on the shared index. Flagged for owner
+> awareness.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
