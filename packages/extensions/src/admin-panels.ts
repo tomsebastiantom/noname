@@ -58,6 +58,28 @@ export type ExtensionAdminPanel = {
     /** Lower values render first within its group or section; declaration order breaks ties. */
     order?: number;
   };
+  /**
+   * Explicit platform-owned navigation-menu contribution (RFC admin navigation, L140). The
+   * platform navigation seed writes this node into the named menu entry; the target route is the
+   * panel's deterministic seed route (`admin_route.<adminRouteId>`). `nav` stays for the legacy
+   * edge/route-derived sidebar helpers in this phase; the menu seed never reads it.
+   */
+  menu?: ExtensionAdminMenuContribution;
+};
+
+/** One extension contribution to a platform-org navigation menu edge. */
+export type ExtensionAdminMenuContribution = {
+  /** Stable menu id (for example `admin.sidebar`). */
+  menuId: string;
+  /** Existing group node id in that menu; omitted inserts the link at the menu root. */
+  groupId?: string;
+  /** Stable menu-node id, unique across the platform org's menus (label-pack key). */
+  nodeId: string;
+  /** Base label; admin label packs may translate the node by id. */
+  label: string;
+  icon?: string | null;
+  /** Position within the target group/root, matching the menu's static array order. */
+  order: number;
 };
 
 /**
@@ -98,6 +120,17 @@ export function extensionAdminPanelEntries(): Array<{
 }> {
   return Object.entries(extensionAdminContributions).flatMap(([extension, contribution]) =>
     contribution.panels.map((panel) => ({ extension, panel })),
+  );
+}
+
+/** Explicit navigation-menu contributions declared by every extension panel. */
+export function extensionAdminMenuContributions(): Array<{
+  extension: string;
+  panel: ExtensionAdminPanel;
+  menu: ExtensionAdminMenuContribution;
+}> {
+  return extensionAdminPanelEntries().flatMap(({ extension, panel }) =>
+    panel.menu ? [{ extension, panel, menu: panel.menu }] : [],
   );
 }
 

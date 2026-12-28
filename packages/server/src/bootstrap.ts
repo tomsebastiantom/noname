@@ -48,6 +48,7 @@ import { createContentTeamScope } from "./domains/documents";
 import { createPostgresContentAdminSearchStore } from "./domains/documents/adapters/content-admin";
 import { listTenantSettingsSlugs } from "./domains/documents/adapters/content-scope";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
+import { createPostgresNavigationMenuReader } from "./domains/documents/adapters/navigation-menus";
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { createEdgeSlugCacheFromEnv } from "./domains/edge/slug-cache";
 import { createLateBoundAuditWriter } from "./domains/evidence/audit-writer";
@@ -910,7 +911,13 @@ export async function createApp(): Promise<Hono> {
   });
   // Platform-controlled admin panels/routes: platform-only management API + the signed-in manifest.
   // The shared documents storage supplies the reserved admin_* rows, version history and op log.
-  mountPlatformAdminRoutes(app, { storage, extensionInstalls, database: db });
+  mountPlatformAdminRoutes(app, {
+    storage,
+    extensionInstalls,
+    database: db,
+    // Server-side, published-only platform-org navigation read for the signed-in manifest.
+    navigation: createPostgresNavigationMenuReader(db),
+  });
 
   // Both capability transports share one store/sink and the external-connection resolver (F3/AR-B3).
   mountCapabilityTransports(app, {

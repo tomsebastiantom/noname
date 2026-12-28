@@ -1068,3 +1068,56 @@ describe("manifest localization for the shared Languages disclosure (findings 8/
     expect(explicitBasePlatform.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
   });
 });
+
+describe("admin navigation label vocabulary and pilot pack", () => {
+  it("validates navigation override keys against the seeded menu node ids and ships fr-CA menu translations", () => {
+    const vocabulary = adminLanguageVocabularyFromSeeds();
+    expect(vocabulary.navigation).toBeDefined();
+    // The unlabelled primary group is recorded as structural (false); links and labelled groups are
+    // labelable. A pack may not target the structural group.
+    expect(vocabulary.navigation?.primary).toBe(false);
+    expect(vocabulary.navigation?.settings).toBe(true);
+    expect(vocabulary.navigation?.orders).toBe(true);
+    expect(vocabulary.navigation?.["platform.account"]).toBe(true);
+
+    const pilot = frCA();
+    const labelableNodeIds = Object.entries(vocabulary.navigation ?? {})
+      .filter(([, labelable]) => labelable)
+      .map(([nodeId]) => nodeId)
+      .sort();
+    expect(Object.keys(pilot.navigation ?? {}).sort()).toEqual(labelableNodeIds);
+    for (const [nodeId, label] of Object.entries(pilot.navigation ?? {})) {
+      expect(label, `navigation.${nodeId}`).toBeTruthy();
+    }
+    expect(basePack().navigation ?? {}).toEqual({});
+
+    const unknown = {
+      ...pilot,
+      navigation: { ...(pilot.navigation ?? {}), "not-a-node": "Inconnu" },
+    };
+    expect(() => validateAdminLanguagePackFile("unknown-nav.json", unknown)).toThrow(
+      /unknown navigation node id/,
+    );
+    const structural = {
+      ...pilot,
+      navigation: { ...(pilot.navigation ?? {}), primary: "Principal" },
+    };
+    expect(() => validateAdminLanguagePackFile("structural-nav.json", structural)).toThrow(
+      /structural unlabelled group/,
+    );
+    const baseNavigation = {
+      ...basePack(),
+      navigation: { settings: "Settings" },
+    };
+    expect(() => validateAdminLanguagePackFile("base-nav.json", baseNavigation)).toThrow(
+      /must have empty overrides/,
+    );
+    // A blank navigation label is rejected (schema-level non-blank value).
+    expect(() =>
+      validateAdminLanguagePackFile("blank-nav.json", {
+        ...pilot,
+        navigation: { ...(pilot.navigation ?? {}), settings: "   " },
+      }),
+    ).toThrow();
+  });
+});

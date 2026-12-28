@@ -16,6 +16,10 @@ import {
   validateAdminLanguagePack,
 } from "../../../../server/src/domains/platform-admin/admin-language";
 import { ADMIN_PANEL_SEEDS, ADMIN_ROUTE_SEEDS } from "./admin-registry-seed-data";
+import {
+  navigationMenuSeedDefinitions,
+  type NavigationMenuSeedNode,
+} from "./navigation-menu-seed-data";
 
 /**
  * Admin-UI label-pack seed data (M3 mechanism, M4 owner data).
@@ -152,7 +156,22 @@ export function adminLanguageVocabularyFromSeeds(): AdminLanguageVocabulary {
     }
     panels[panel.seedKey] = elementMap;
   }
-  return { baseLocale: ADMIN_LANGUAGE_BASE_LOCALE, shellKeys, routes, panels };
+  // Navigation overrides are keyed by the seeded menu-node id. Links and groups with a base label
+  // are labelable; an intentionally unlabelled group is recorded as false so a pack naming it is
+  // rejected instead of silently doing nothing.
+  const navigation: Record<string, boolean> = {};
+  const visitNavigation = (nodes: readonly NavigationMenuSeedNode[]): void => {
+    for (const node of nodes) {
+      if (node.kind === "group") {
+        navigation[node.id] = typeof node.label === "string" && node.label.trim().length > 0;
+        visitNavigation(node.children);
+      } else {
+        navigation[node.id] = true;
+      }
+    }
+  };
+  for (const definition of navigationMenuSeedDefinitions()) visitNavigation(definition.nodes);
+  return { baseLocale: ADMIN_LANGUAGE_BASE_LOCALE, shellKeys, routes, panels, navigation };
 }
 
 /**

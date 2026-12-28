@@ -129,6 +129,14 @@ export const commerceAdminContribution: ExtensionAdminContribution = {
         label: "Orders",
         description: "Browse paid commerce orders and inspect their immutable evidence links.",
       },
+      menu: {
+        menuId: "admin.sidebar",
+        groupId: "primary",
+        nodeId: "orders",
+        label: "Orders",
+        icon: "order",
+        order: 70,
+      },
     },
   ],
   overviewProbes: [

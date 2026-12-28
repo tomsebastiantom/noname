@@ -4,8 +4,12 @@ import {
   ADMIN_LANGUAGE_BASE_LOCALE,
   type AdminLanguageOption,
   type AdminLanguagePack,
+  type AdminManifestNavigation,
   type AdminManifestPanel,
   type AdminManifestRoute,
+  type MenuGroup,
+  type MenuLink,
+  type MenuNode,
   adminLanguagePackSchema,
   type DisplayLanguageStateDto,
   type PlatformAdminLanguageDto,
@@ -257,6 +261,11 @@ export interface AdminLanguageVocabulary {
   panels: Readonly<
     Record<string, Readonly<Record<string, Readonly<Record<string, AdminLanguagePropKind>>>>>
   >;
+  /**
+   * Base navigation node id → whether a pack may label it. Links and labelled groups are true;
+   * structural unlabelled groups are false (a pack may never add a group label).
+   */
+  navigation?: Readonly<Record<string, boolean>>;
 }
 
 export interface AdminLanguagePackValidationIssue {
@@ -324,6 +333,12 @@ export function adminLanguagePackIssues(
     for (const key of Object.keys(pack.panels ?? {})) {
       issues.push({
         path: `panels.${key}`,
+        message: `base pack '${pack.locale}' must have empty overrides`,
+      });
+    }
+    for (const key of Object.keys(pack.navigation ?? {})) {
+      issues.push({
+        path: `navigation.${key}`,
         message: `base pack '${pack.locale}' must have empty overrides`,
       });
     }
@@ -462,6 +477,27 @@ export function adminLanguagePackIssues(
     }
   }
 
+  // Navigation labels are keyed by stable node id and applied only after the server projects the
+  // menus: a key outside the seeded node vocabulary, or one naming a structural unlabelled group,
+  // is a pack authoring error. A valid key for a node that projection later prunes is not an error
+  // here; application simply has no surviving node to label.
+  for (const [nodeId, value] of Object.entries(pack.navigation ?? {})) {
+    const labelable = vocabulary.navigation?.[nodeId];
+    if (labelable === undefined) {
+      issues.push({ path: `navigation.${nodeId}`, message: "unknown navigation node id" });
+      continue;
+    }
+    if (labelable === false) {
+      issues.push({
+        path: `navigation.${nodeId}`,
+        message: "cannot label a structural unlabelled group",
+      });
+      continue;
+    }
+    const bad = valueIssue(value);
+    if (bad) issues.push({ path: `navigation.${nodeId}`, message: bad });
+  }
+
   return issues;
 }
 
@@ -573,6 +609,48 @@ export function applyAdminLanguageToManifest(input: {
   });
 
   return { routes, panels };
+}
+
+/**
+ * Apply the resolved pack layers' `navigation` node-id overrides to the ALREADY-PROJECTED menu
+ * trees (RFC admin navigation, L140).
+ *
+ * The input contains only nodes that survived route projection/pruning, so a pack key for a removed
+ * route or empty group has no node to match and cannot resurrect it. Overrides are first-layer-wins
+ * and only apply to a node that already renders a label: a link (projection defaults its label to
+ * the target route title) or a labelled group. A structural unlabelled group is never given a label
+ * by a pack.
+ */
+export function applyAdminLanguageToNavigation(
+  navigation: AdminManifestNavigation,
+  resolved: ResolvedAdminLanguage,
+): AdminManifestNavigation {
+  const overrideFor = (nodeId: string): string | undefined => {
+    for (const layer of resolved.layers) {
+      const value = layer.pack.navigation?.[nodeId];
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  };
+  const hasRenderedLabel = (node: { label?: string | null }): node is { label: string } =>
+    typeof node.label === "string" && node.label.trim().length > 0;
+  const applyNode = (node: MenuNode): MenuNode => {
+    if (node.kind === "group") {
+      const override = overrideFor(node.id);
+      const next: MenuGroup = hasRenderedLabel(node)
+        ? { ...node, ...(override === undefined ? {} : { label: override }) }
+        : node;
+      return { ...next, children: next.children.map(applyNode) };
+    }
+    const override = overrideFor(node.id);
+    const next: MenuLink = hasRenderedLabel(node)
+      ? { ...node, ...(override === undefined ? {} : { label: override }) }
+      : node;
+    return next;
+  };
+  return {
+    menus: navigation.menus.map((menu) => ({ id: menu.id, nodes: menu.nodes.map(applyNode) })),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -721,7 +799,8 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
       const baseEmpty =
         Object.keys(pack.shell ?? {}).length === 0 &&
         Object.keys(pack.routes ?? {}).length === 0 &&
-        Object.keys(pack.panels ?? {}).length === 0;
+        Object.keys(pack.panels ?? {}).length === 0 &&
+        Object.keys(pack.navigation ?? {}).length === 0;
       if (pack.locale === baseLocale && !baseEmpty) {
         throw new ValidationError(
           "pack",

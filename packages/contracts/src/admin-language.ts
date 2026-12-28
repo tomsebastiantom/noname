@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { adminNavigationLabelOverridesSchema } from "./navigation";
 
 /**
  * Admin-UI language (`RFC-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE` D6–D9/D13/D16/D17, plan P7–P10).
@@ -89,6 +90,13 @@ export const adminLanguagePackSchema = z.strictObject({
   shell: z.record(z.string().min(1).max(64), adminLanguageTextSchema).optional(),
   routes: z.record(adminRouteSeedKeySchema, adminLanguageRouteOverrideSchema).optional(),
   panels: z.record(adminPanelSeedKeySchema, adminLanguagePanelElementOverridesSchema).optional(),
+  /**
+   * Navigation menu label overrides keyed by the stable menu-node id (RFC admin navigation,
+   * 2026-12-28). The pack applies AFTER the server has projected the menu trees for the caller,
+   * and only to links that already render a label or defaulted route title and to labelled groups:
+   * a pack can never label a structural unlabelled group or resurrect a pruned node/menu.
+   */
+  navigation: adminNavigationLabelOverridesSchema.optional(),
 });
 export type AdminLanguagePack = z.infer<typeof adminLanguagePackSchema>;
 
