@@ -51,18 +51,23 @@ describe("sendCommsTestEmail action (UX-INT-03)", () => {
     const { state, setState } = harness(loaded);
 
     await integrationsActions.sendCommsTestEmail(
-      { recipient: "  owner@example.com " },
+      { recipient: "  owner@example.com ", subject: " Subject ", body: " Body " },
       setState,
       state,
     );
 
-    expect(mocks.sendCommsTestEmail).toHaveBeenCalledWith("owner@example.com");
+    expect(mocks.sendCommsTestEmail).toHaveBeenCalledWith({
+      recipient: "owner@example.com",
+      subject: "Subject",
+      body: "Body",
+    });
     expect(state[COMMS.testSending]).toBe(false);
     expect(state[COMMS.testResult]).toEqual(result);
     expect(state[COMMS.loaded]).toEqual({
       ...loaded,
       lastVerifiedAt: "2026-12-27T12:00:00.000Z",
       lastVerifiedResult: "sent",
+      verificationState: "verified",
     });
   });
 
@@ -76,7 +81,7 @@ describe("sendCommsTestEmail action (UX-INT-03)", () => {
     const { state, setState } = harness(loaded);
 
     await integrationsActions.sendCommsTestEmail(
-      { recipient: "owner@example.com" },
+      { recipient: "owner@example.com", subject: "Subject", body: "Body" },
       setState,
       state,
     );
@@ -95,24 +100,28 @@ describe("sendCommsTestEmail action (UX-INT-03)", () => {
     const { state, setState } = harness({ emailProvider: "resend", hasOrgKey: true });
 
     await integrationsActions.sendCommsTestEmail(
-      { recipient: "owner@example.com" },
+      { recipient: "owner@example.com", subject: "Subject", body: "Body" },
       setState,
       state,
     );
 
-    expect(state[COMMS.testResult]).toEqual({ status: "failed", error: "network down" });
+    expect(state[COMMS.testResult]).toEqual({ status: "unconfirmed", reason: "transport" });
     expect(state[COMMS.testSending]).toBe(false);
   });
 
   it("refuses an empty recipient before reaching the network", async () => {
     const { state, setState } = harness();
 
-    await integrationsActions.sendCommsTestEmail({ recipient: "  " }, setState, state);
+    await integrationsActions.sendCommsTestEmail(
+      { recipient: "  ", subject: "Subject", body: "Body" },
+      setState,
+      state,
+    );
 
     expect(mocks.sendCommsTestEmail).not.toHaveBeenCalled();
     expect(state[COMMS.testResult]).toEqual({
       status: "failed",
-      error: "A test recipient is required.",
+      reason: "recipient_required",
     });
   });
 });

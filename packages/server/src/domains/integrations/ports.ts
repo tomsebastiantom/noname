@@ -1,4 +1,4 @@
-import type { CommsProviderName } from "@noname/contracts";
+import type { CommsProviderName, CommsTestEmailReason } from "@noname/contracts";
 import type { CommsCredentials } from "../secrets/ports";
 
 /** External integration unique key — any id enabled in the platform OAuth catalog. */
@@ -63,6 +63,8 @@ export interface CommsIntegrationPublic {
   /** Set only after a successful test send, never by saving settings. */
   lastVerifiedAt?: string;
   lastVerifiedResult?: "sent" | "queued";
+  /** Verified only while the stored fingerprint matches the current sending config. */
+  verificationState?: "none" | "verified" | "stale";
 }
 
 export interface CommsIntegrationUpdate {
@@ -74,12 +76,19 @@ export interface CommsIntegrationUpdate {
 }
 
 export interface CommsTestEmailResult {
-  status: "sent" | "queued" | "failed";
+  status: "sent" | "queued" | "failed" | "unconfirmed";
   provider?: CommsProviderName;
   messageId?: string;
   error?: string;
+  reason?: CommsTestEmailReason;
   lastVerifiedAt?: string;
   lastVerifiedResult?: "sent" | "queued";
+}
+
+export interface CommsTestEmailInput {
+  recipient: string;
+  subject: string;
+  body: string;
 }
 
 /**
@@ -107,7 +116,7 @@ export interface IntegrationsService {
     actorId: string,
     patch: CommsIntegrationUpdate,
   ): Promise<CommsIntegrationPublic>;
-  sendTestEmail(orgId: string, recipient: string): Promise<CommsTestEmailResult>;
+  sendTestEmail(orgId: string, input: CommsTestEmailInput): Promise<CommsTestEmailResult>;
   getOAuthConnections(
     orgId: string,
     page: { limit: number; position: OAuthConnectionsCursorPosition | null },

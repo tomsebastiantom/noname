@@ -206,14 +206,26 @@ function RecordingPrivacyCard({
           <>
             <div className="space-y-1">
               <p className="font-medium">
-                {policy.sampleRate > 0 ? labels.privacyStatusOnLabel : labels.privacyStatusOffLabel}
-                {" · "}
-                {fillTemplate(labels.privacySampleTemplate, {
-                  percent: Math.round(policy.sampleRate * 100),
-                })}
+                {policy.enabled && policy.sampleRate > 0
+                  ? labels.privacyStatusOnLabel
+                  : labels.privacyStatusOffLabel}
+                {policy.enabled ? (
+                  <>
+                    {" · "}
+                    {fillTemplate(labels.privacySampleTemplate, {
+                      percent: Math.round(policy.sampleRate * 100),
+                    })}
+                  </>
+                ) : null}
               </p>
-              {policy.sampleRate === 0 ? (
-                <p className="text-muted-foreground">{labels.privacyNoRecordingMessage}</p>
+              {!policy.enabled ? (
+                <p className="text-muted-foreground">{labels.privacyDisabledMessage}</p>
+              ) : policy.sampleRate === 0 ? (
+                <p className="text-muted-foreground">
+                  {policy.zeroSamplingReason === "local-dev-host-only"
+                    ? labels.privacyZeroSamplingLocalDevOnlyLabel
+                    : labels.privacyZeroSamplingSampleRateLabel}
+                </p>
               ) : null}
             </div>
             <div className="space-y-1">
@@ -226,6 +238,12 @@ function RecordingPrivacyCard({
               {policy.alwaysMaskedInputTypes.includes("password") ? (
                 <p>{labels.privacyPasswordAlwaysLabel}</p>
               ) : null}
+              <p>
+                {fillTemplate(labels.privacyMaskedInputTypesTemplate, {
+                  types: policy.maskedInputTypes.join(", "),
+                })}
+              </p>
+              <p>{labels.privacyUnmaskedInputsNote}</p>
               <p>
                 {fillTemplate(labels.privacyTextMaskingTemplate, {
                   maskTextClass: policy.maskTextClass,
@@ -240,7 +258,22 @@ function RecordingPrivacyCard({
             </div>
             <div className="space-y-1">
               <p className="font-medium">{labels.privacyConsentTitle}</p>
-              <p>{labels.privacyConsentDescription}</p>
+              <p>{labels.privacyConfigurationDescription}</p>
+              <p>
+                {policy.privacy.respectDoNotTrack
+                  ? labels.privacyDntRespectedLabel
+                  : labels.privacyDntNotRespectedLabel}
+              </p>
+              <p>
+                {policy.privacy.respectGlobalPrivacyControl
+                  ? labels.privacyGpcRespectedLabel
+                  : labels.privacyGpcNotRespectedLabel}
+              </p>
+              <p>
+                {policy.privacy.excludeBots
+                  ? labels.privacyBotsExcludedLabel
+                  : labels.privacyBotsNotExcludedLabel}
+              </p>
             </div>
           </>
         ) : (

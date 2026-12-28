@@ -718,11 +718,33 @@ export const integrationsCommsLabels = {
   testEmailRecipientInvalidLabel: "Enter a valid email address.",
   testEmailSendLabel: "Send test email",
   testEmailSendingLabel: "Sending test email…",
+  testEmailSubject: "Test email from your site",
+  testEmailBody:
+    "This is a test message from your site's email settings. If you received it, the saved provider and credentials can send email.",
   testEmailSentMessage: "Test email sent — the provider accepted it.",
   testEmailQueuedMessage: "Test email queued for delivery.",
   testEmailFailedTemplate: "Test email failed: {error}",
   testEmailFailedFallbackMessage: "The provider rejected the test email.",
+  testEmailFailedNoCredentialsMessage:
+    "No email credentials are saved. Save a provider and API key first.",
+  testEmailFailedSmsProviderTemplate:
+    "The saved provider ({provider}) is for SMS and cannot send email. Choose an email provider.",
+  testEmailFailedMissingFromMessage:
+    "Add a From email in the provider settings before sending a test.",
+  testEmailFailedSenderUnavailableMessage:
+    "This server has no email transport configured to send the test.",
+  testEmailFailedCredentialsUnavailableMessage:
+    "Could not read the saved email credentials. Try again.",
+  testEmailFailedConfigurationMessage:
+    "Could not send the test: check the saved provider settings.",
+  testEmailUnconfirmedMessage:
+    "We could not confirm whether the test email was sent. Check the delivery log before retrying.",
+  testEmailProviderNoResponseMessage:
+    "The email provider did not confirm the test message. Check the delivery log before retrying.",
+  testEmailUnconfirmedVerificationMessage:
+    "The provider accepted the test email, but the verification could not be recorded; last verified was not updated.",
   notVerifiedMessage: "Not verified yet — send a test email to verify the saved provider.",
+  lastVerifiedStaleMessage: "Credentials changed since last verification — retest.",
   lastVerifiedTemplate: "Last verified {when} · {result}",
   lastVerifiedResultSentLabel: "Sent",
   lastVerifiedResultQueuedLabel: "Queued",
@@ -1543,21 +1565,34 @@ export const sessionReplayAdminLabels = {
   privacyStatusOnLabel: "Recording on",
   privacyStatusOffLabel: "Recording off",
   privacySampleTemplate: "{percent}% of eligible browser sessions are sampled for replay.",
-  privacyNoRecordingMessage:
-    "This deployment samples 0% of browser sessions, so no new recordings are captured. The browser SDK records replay only on local development hosts.",
+  privacyDisabledMessage: "Replay is disabled in this deployment.",
+  privacyZeroSamplingLocalDevOnlyLabel:
+    "This deployment samples replay only on local development hosts, so no new recordings are captured here.",
+  privacyZeroSamplingSampleRateLabel:
+    "The deployment replay sample rate is 0%, so no new recordings are captured.",
   privacyMaskingTitle: "Masking",
-  privacyMaskAllInputsOnLabel: "All form input values are masked by default.",
+  privacyMaskAllInputsOnLabel: "Input masking is on for this deployment.",
   privacyMaskAllInputsOffLabel:
-    "Masking all form inputs is off in this deployment; only password inputs are masked.",
+    "Input masking is off for this deployment; only password inputs are masked.",
   privacyPasswordAlwaysLabel: "Password inputs are always masked.",
+  privacyMaskedInputTypesTemplate: "Masked input types: {types}.",
+  privacyUnmaskedInputsNote:
+    "Input types not listed above and checkbox/radio state are recorded as-is.",
   privacyTextMaskingTemplate:
-    "Page text is captured unless an element is marked: {maskTextClass} masks its text, {blockClass} blocks it and {ignoreClass} ignores it.",
+    "Page text is captured by default. {maskTextClass} masks the text and {blockClass} blocks the element. {ignoreClass} only suppresses input events; text and DOM changes inside it are still recorded.",
   privacyCaptureTitle: "What is captured",
   privacyCaptureDescription:
-    "Page structure (DOM snapshots) and interaction events — clicks, input, scrolling, mouse movement and navigation — recorded with rrweb. Input values are masked as described above; page text is recorded unless an element is marked for masking.",
+    "Page structure (DOM snapshots), the page URL including its query string, and interaction events — clicks, input, scrolling, mouse movement and navigation — recorded with rrweb. Input values are masked as described above; page text is recorded unless an element is marked for masking.",
   privacyConsentTitle: "Consent & configuration",
-  privacyConsentDescription:
-    "Recording is configured per deployment by the browser SDK; this admin has no per-tenant recording or consent setting. Visitors are not recorded when their browser sends Do Not Track or Global Privacy Control, and automated browsers are skipped.",
+  privacyConfigurationDescription:
+    "Recording is configured per deployment by the browser SDK; this admin has no per-tenant recording or consent setting.",
+  privacyDntRespectedLabel: "Do Not Track is respected: visitors who send it are not recorded.",
+  privacyDntNotRespectedLabel: "Do Not Track is not respected by this deployment.",
+  privacyGpcRespectedLabel:
+    "Global Privacy Control is respected: visitors who send it are not recorded.",
+  privacyGpcNotRespectedLabel: "Global Privacy Control is not respected by this deployment.",
+  privacyBotsExcludedLabel: "Automated browsers are skipped.",
+  privacyBotsNotExcludedLabel: "Automated browsers are not skipped by this deployment.",
   privacyRetentionLinkLabel: "View retention policy",
   forbiddenLabel: "Session replay requires the replay viewer or store admin role.",
   noChunksLabel: "No stored chunks for this session.",

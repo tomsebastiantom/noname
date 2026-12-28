@@ -70,7 +70,7 @@ export function registerIntegrationsCommsRoutes(
       c,
       parseWire(
         commsTestEmailResultSchema,
-        await service.sendTestEmail(orgId, body.recipient),
+        await service.sendTestEmail(orgId, body),
         "comms test email",
       ),
     );

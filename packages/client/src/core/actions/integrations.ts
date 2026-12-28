@@ -223,21 +223,30 @@ export const integrationsActions = {
   }) satisfies CatalogActionHandler,
 
   sendCommsTestEmail: (async (params, setState, state) => {
-    const recipient = (params as { recipient?: unknown } | null | undefined)?.recipient;
-    const to = typeof recipient === "string" ? recipient.trim() : "";
+    const input = (params ?? {}) as { recipient?: unknown; subject?: unknown; body?: unknown };
+    const to = typeof input.recipient === "string" ? input.recipient.trim() : "";
     if (!to) {
       setState(ADMIN_STATE.integrations.comms.testResult, {
         status: "failed",
-        error: "A test recipient is required.",
+        reason: "recipient_required",
+      } satisfies CommsTestEmailResult);
+      return;
+    }
+    const subject = typeof input.subject === "string" ? input.subject.trim() : "";
+    const body = typeof input.body === "string" ? input.body.trim() : "";
+    if (!subject || !body) {
+      setState(ADMIN_STATE.integrations.comms.testResult, {
+        status: "failed",
+        reason: "sender_configuration",
       } satisfies CommsTestEmailResult);
       return;
     }
     setState(ADMIN_STATE.integrations.comms.testSending, true);
     setState(ADMIN_STATE.integrations.comms.testResult, null);
     try {
-      const result = await sendCommsTestEmail(to);
+      const result = await sendCommsTestEmail({ recipient: to, subject, body });
       setState(ADMIN_STATE.integrations.comms.testResult, result);
-      if (result.status !== "failed" && result.lastVerifiedAt) {
+      if (result.lastVerifiedAt) {
         const current = state[ADMIN_STATE.integrations.comms.loaded] as
           IntegrationsCommsLoaded | null | undefined;
         if (current) {
@@ -245,13 +254,14 @@ export const integrationsActions = {
             ...current,
             lastVerifiedAt: result.lastVerifiedAt,
             lastVerifiedResult: result.lastVerifiedResult ?? "sent",
+            verificationState: "verified",
           });
         }
       }
-    } catch (error) {
+    } catch {
       setState(ADMIN_STATE.integrations.comms.testResult, {
-        status: "failed",
-        error: messageOf(error),
+        status: "unconfirmed",
+        reason: "transport",
       } satisfies CommsTestEmailResult);
     } finally {
       setState(ADMIN_STATE.integrations.comms.testSending, false);

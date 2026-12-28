@@ -17,6 +17,8 @@ export type CommsGateMode = "observe" | "enforce";
 export interface TenantCommsVerification {
   verifiedAt: string;
   result: "sent" | "queued";
+  /** Non-secret hash of the effective sending configuration that was tested. */
+  fingerprint?: string;
 }
 
 export interface TenantCommsIntegration {
@@ -30,11 +32,6 @@ export interface TenantCommsIntegration {
    * declare it — the writer type was narrower than every reader.
    */
   gateMode?: CommsGateMode;
-  /**
-   * Last successful test send for this tenant's saved provider credentials. Saving the comms
-   * settings never writes or clears this record; only a successful diagnostic updates it.
-   */
-  lastVerified?: TenantCommsVerification;
 }
 
 export interface TenantOAuthConnection {
@@ -112,6 +109,11 @@ export interface TenantSettingsDTO {
   missingLocalePolicy?: MissingLocalePolicy;
   seo: TenantSeoConfig;
   integrations: TenantIntegrations;
+  /**
+   * Last successful test-email verification, written through its own targeted upsert (not the
+   * comms-settings save) so a concurrent save/test cannot overwrite each other's fields.
+   */
+  commsVerification?: TenantCommsVerification | null;
   auth: TenantAuthConfig;
   branding: TenantBrandingConfig;
   /**

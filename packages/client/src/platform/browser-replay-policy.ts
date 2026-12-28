@@ -1,4 +1,8 @@
-import { type ReplayPrivacyPolicy, resolveReplayPrivacyPolicy } from "@noname/browser-sdk";
+import {
+  type ReplayPrivacyPolicy,
+  type ReplayZeroSamplingReason,
+  resolveReplayPrivacyPolicy,
+} from "@noname/browser-sdk";
 import { isLocalDevHost } from "../lib/dev-host";
 
 /**
@@ -6,8 +10,18 @@ import { isLocalDevHost } from "../lib/dev-host";
  * sessions on local dev hosts and none elsewhere. One function feeds both the SDK init and the
  * admin's read-only policy card so the two cannot drift.
  */
+export interface DeploymentReplayChoice {
+  sampleRate: number;
+  zeroSamplingReason?: ReplayZeroSamplingReason;
+}
+
+export function deploymentReplayChoice(): DeploymentReplayChoice {
+  if (isLocalDevHost()) return { sampleRate: 1 };
+  return { sampleRate: 0, zeroSamplingReason: "local-dev-host-only" };
+}
+
 export function deploymentReplayOptions(): { sampleRate: number } {
-  return { sampleRate: isLocalDevHost() ? 1 : 0 };
+  return { sampleRate: deploymentReplayChoice().sampleRate };
 }
 
 /**
@@ -15,5 +29,10 @@ export function deploymentReplayOptions(): { sampleRate: number } {
  * through the SDK's own defaults (masking classes/inputs). This is a host read, never a fetch.
  */
 export function getDeploymentReplayPolicy(): ReplayPrivacyPolicy {
-  return resolveReplayPrivacyPolicy(deploymentReplayOptions());
+  const choice = deploymentReplayChoice();
+  return resolveReplayPrivacyPolicy(
+    { sampleRate: choice.sampleRate },
+    undefined,
+    choice.zeroSamplingReason,
+  );
 }

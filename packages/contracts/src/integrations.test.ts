@@ -17,13 +17,18 @@ describe("integrations comms contract (UX-INT-03)", () => {
 
   it("carries the optional last-verified time and result", () => {
     expect(
-      commsIntegrationSchema.safeParse({
+      commsIntegrationSchema.parse({
         emailProvider: "postmark",
         hasOrgKey: false,
         lastVerifiedAt: "2026-12-27T12:00:00.000Z",
         lastVerifiedResult: "sent",
-      }).success,
-    ).toBe(true);
+        verificationState: "verified",
+      }),
+    ).toMatchObject({
+      lastVerifiedAt: "2026-12-27T12:00:00.000Z",
+      lastVerifiedResult: "sent",
+      verificationState: "verified",
+    });
     expect(
       commsIntegrationSchema.safeParse({
         emailProvider: "postmark",
@@ -33,12 +38,33 @@ describe("integrations comms contract (UX-INT-03)", () => {
     ).toBe(false);
   });
 
-  it("requires an explicit valid recipient and trims it", () => {
+  it("requires an explicit valid recipient, localized subject/body and trims all three", () => {
     expect(commsTestEmailInputSchema.safeParse({}).success).toBe(false);
     expect(commsTestEmailInputSchema.safeParse({ recipient: "   " }).success).toBe(false);
-    expect(commsTestEmailInputSchema.safeParse({ recipient: "not-an-email" }).success).toBe(false);
-    expect(commsTestEmailInputSchema.parse({ recipient: " owner@example.com " })).toEqual({
+    expect(
+      commsTestEmailInputSchema.safeParse({
+        recipient: "not-an-email",
+        subject: "Test",
+        body: "Body",
+      }).success,
+    ).toBe(false);
+    expect(
+      commsTestEmailInputSchema.safeParse({
+        recipient: "owner@example.com",
+        subject: " ",
+        body: "Body",
+      }).success,
+    ).toBe(false);
+    expect(
+      commsTestEmailInputSchema.parse({
+        recipient: " owner@example.com ",
+        subject: " Subject ",
+        body: " Body ",
+      }),
+    ).toEqual({
       recipient: "owner@example.com",
+      subject: "Subject",
+      body: "Body",
     });
   });
 
@@ -49,6 +75,18 @@ describe("integrations comms contract (UX-INT-03)", () => {
       commsTestEmailResultSchema.safeParse({ status: "failed", error: "Provider rejected it" })
         .success,
     ).toBe(true);
+    expect(
+      commsTestEmailResultSchema.safeParse({
+        status: "unconfirmed",
+        reason: "verification_not_saved",
+      }).success,
+    ).toBe(true);
+    expect(
+      commsTestEmailResultSchema.safeParse({
+        status: "failed",
+        reason: "not_a_real_reason",
+      }).success,
+    ).toBe(false);
     expect(commsTestEmailResultSchema.safeParse({ status: "other" }).success).toBe(false);
     expect(commsTestEmailResultSchema.shape).not.toHaveProperty("apiKey");
   });

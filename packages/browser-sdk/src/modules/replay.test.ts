@@ -23,8 +23,10 @@ const rrwebMock = vi.hoisted(() => {
   const fullSnapshot = (): Event => ({ type: 2, timestamp: Date.now(), data: {} });
 
   let emit: ((event: Event) => void) | null = null;
+  let lastOptions: Record<string, unknown> | null = null;
 
-  const record = (options: { emit?: (event: Event) => void }) => {
+  const record = (options: { emit?: (event: Event) => void } & Record<string, unknown>) => {
+    lastOptions = options;
     emit = options.emit ?? null;
     // rrweb emits its starting pair from inside record(), synchronously.
     emit?.(meta());
@@ -45,8 +47,12 @@ const rrwebMock = vi.hoisted(() => {
       if (!emit) throw new Error("rrweb is not recording");
       emit(event);
     },
+    lastOptions() {
+      return lastOptions;
+    },
     reset() {
       emit = null;
+      lastOptions = null;
     },
   };
 });
@@ -296,6 +302,43 @@ describe("replay recorder unload delivery", () => {
     expect(incremental).toBe(31);
     expect(second.diagnostics().persistedChunks).toBe(0);
     expect(storage.size).toBe(0);
+  });
+});
+
+describe("replay recorder masking", () => {
+  it("passes explicit mask options, including hidden/file, instead of rrweb's maskAllInputs list", async () => {
+    const replay = await createReplayModule(
+      "/api/analytics/replay",
+      () => "session-mask",
+      1,
+      true,
+      30_000,
+    );
+
+    expect(rrwebMock.lastOptions()).toMatchObject({
+      maskAllInputs: false,
+      maskInputOptions: expect.objectContaining({
+        text: true,
+        password: true,
+        hidden: true,
+        file: true,
+      }),
+    });
+    replay.dispose();
+    rrwebMock.reset();
+
+    const passwordOnly = await createReplayModule(
+      "/api/analytics/replay",
+      () => "session-mask",
+      1,
+      false,
+      30_000,
+    );
+    expect(rrwebMock.lastOptions()).toMatchObject({
+      maskAllInputs: false,
+      maskInputOptions: { password: true },
+    });
+    passwordOnly.dispose();
   });
 });
 

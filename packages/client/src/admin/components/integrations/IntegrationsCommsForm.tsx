@@ -35,6 +35,44 @@ function fillTemplate(template: string, values: Record<string, string | number>)
   );
 }
 
+function testResultMessage(labels: IntegrationsCommsLabels, result: CommsTestEmailResult): string {
+  if (result.status === "sent") return labels.testEmailSentMessage;
+  if (result.status === "queued") return labels.testEmailQueuedMessage;
+  if (result.status === "unconfirmed") {
+    if (result.reason === "verification_not_saved") {
+      return labels.testEmailUnconfirmedVerificationMessage;
+    }
+    if (result.reason === "provider_no_response") {
+      return labels.testEmailProviderNoResponseMessage;
+    }
+    return labels.testEmailUnconfirmedMessage;
+  }
+  switch (result.reason) {
+    case "no_credentials":
+      return labels.testEmailFailedNoCredentialsMessage;
+    case "credentials_unavailable":
+      return labels.testEmailFailedCredentialsUnavailableMessage;
+    case "sms_provider":
+      return fillTemplate(labels.testEmailFailedSmsProviderTemplate, {
+        provider: result.provider ?? "",
+      });
+    case "missing_from_address":
+      return labels.testEmailFailedMissingFromMessage;
+    case "test_sender_unavailable":
+      return labels.testEmailFailedSenderUnavailableMessage;
+    case "sender_configuration":
+      return labels.testEmailFailedConfigurationMessage;
+    case "provider_rejected":
+      return labels.testEmailFailedFallbackMessage;
+    case "recipient_required":
+      return labels.testEmailRecipientRequiredLabel;
+    default:
+      return fillTemplate(labels.testEmailFailedTemplate, {
+        error: result.error ?? labels.testEmailFailedFallbackMessage,
+      });
+  }
+}
+
 function IntegrationsCommsFields({
   loaded,
   labels,
@@ -61,7 +99,12 @@ function IntegrationsCommsFields({
     CommsTestEmailResult | null | undefined;
 
   function sendTestEmail() {
-    const parsed = commsTestEmailInputSchema.safeParse({ recipient: testRecipient.trim() });
+    if (pending || testSending) return;
+    const parsed = commsTestEmailInputSchema.safeParse({
+      recipient: testRecipient.trim(),
+      subject: labels.testEmailSubject,
+      body: labels.testEmailBody,
+    });
     if (!parsed.success) {
       setTestRecipientError(
         testRecipient.trim()
@@ -73,7 +116,11 @@ function IntegrationsCommsFields({
     setTestRecipientError(null);
     void execute({
       action: "sendCommsTestEmail",
-      params: { recipient: parsed.data.recipient },
+      params: {
+        recipient: parsed.data.recipient,
+        subject: parsed.data.subject,
+        body: parsed.data.body,
+      },
     });
   }
 
@@ -83,6 +130,7 @@ function IntegrationsCommsFields({
         className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
+          if (testSending || pending) return;
           clearSuccess();
           void submit({
             action: "saveIntegrationsComms",
@@ -176,7 +224,7 @@ function IntegrationsCommsFields({
           />
         </div>
 
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || testSending}>
           {pending ? labels.savingLabel : labels.saveLabel}
         </Button>
       </form>
@@ -187,27 +235,21 @@ function IntegrationsCommsFields({
           <p className="text-xs text-muted-foreground">{labels.testEmailHint}</p>
         </div>
         <p className="text-xs text-muted-foreground">
-          {loaded.lastVerifiedAt
-            ? fillTemplate(labels.lastVerifiedTemplate, {
-                when: new Date(loaded.lastVerifiedAt).toLocaleString(),
-                result:
-                  loaded.lastVerifiedResult === "queued"
-                    ? labels.lastVerifiedResultQueuedLabel
-                    : labels.lastVerifiedResultSentLabel,
-              })
-            : labels.notVerifiedMessage}
+          {loaded.verificationState === "stale"
+            ? labels.lastVerifiedStaleMessage
+            : loaded.lastVerifiedAt
+              ? fillTemplate(labels.lastVerifiedTemplate, {
+                  when: new Date(loaded.lastVerifiedAt).toLocaleString(),
+                  result:
+                    loaded.lastVerifiedResult === "queued"
+                      ? labels.lastVerifiedResultQueuedLabel
+                      : labels.lastVerifiedResultSentLabel,
+                })
+              : labels.notVerifiedMessage}
         </p>
         {testResult ? (
           <Alert variant={testResult.status === "failed" ? "destructive" : "default"}>
-            <AlertDescription>
-              {testResult.status === "sent"
-                ? labels.testEmailSentMessage
-                : testResult.status === "queued"
-                  ? labels.testEmailQueuedMessage
-                  : fillTemplate(labels.testEmailFailedTemplate, {
-                      error: testResult.error ?? labels.testEmailFailedFallbackMessage,
-                    })}
-            </AlertDescription>
+            <AlertDescription>{testResultMessage(labels, testResult)}</AlertDescription>
           </Alert>
         ) : null}
         <form
@@ -237,7 +279,7 @@ function IntegrationsCommsFields({
               </p>
             ) : null}
           </div>
-          <Button type="submit" variant="outline" disabled={testSending}>
+          <Button type="submit" variant="outline" disabled={testSending || pending}>
             {testSending ? labels.testEmailSendingLabel : labels.testEmailSendLabel}
           </Button>
         </form>

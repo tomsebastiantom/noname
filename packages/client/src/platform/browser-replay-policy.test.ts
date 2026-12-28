@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deploymentReplayOptions, getDeploymentReplayPolicy } from "./browser-replay-policy";
+import {
+  deploymentReplayChoice,
+  deploymentReplayOptions,
+  getDeploymentReplayPolicy,
+} from "./browser-replay-policy";
 
 /**
  * F8 is the deployment's current fact, not a bug this card fixes: replay samples all eligible
@@ -20,22 +24,41 @@ describe("deployment replay privacy policy (F8)", () => {
     host("localhost");
 
     expect(deploymentReplayOptions()).toEqual({ sampleRate: 1 });
+    expect(deploymentReplayChoice()).toEqual({ sampleRate: 1 });
     expect(getDeploymentReplayPolicy()).toMatchObject({
+      enabled: true,
       sampleRate: 1,
+      zeroSamplingReason: null,
       maskAllInputs: true,
       alwaysMaskedInputTypes: ["password"],
       maxDurationMs: 600_000,
       maskTextClass: "noname-mask",
       blockClass: "noname-block",
       ignoreClass: "noname-ignore",
+      privacy: {
+        respectDoNotTrack: true,
+        respectGlobalPrivacyControl: true,
+        excludeBots: true,
+      },
     });
+    expect(getDeploymentReplayPolicy().maskedInputTypes).toEqual(
+      expect.arrayContaining(["text", "password", "hidden", "file"]),
+    );
   });
 
   it("samples zero sessions on a non-local host so the card cannot claim recording", () => {
     host("shop.example.com");
 
     expect(deploymentReplayOptions()).toEqual({ sampleRate: 0 });
-    expect(getDeploymentReplayPolicy().sampleRate).toBe(0);
+    expect(deploymentReplayChoice()).toEqual({
+      sampleRate: 0,
+      zeroSamplingReason: "local-dev-host-only",
+    });
+    expect(getDeploymentReplayPolicy()).toMatchObject({
+      enabled: true,
+      sampleRate: 0,
+      zeroSamplingReason: "local-dev-host-only",
+    });
   });
 
   it("treats 127.0.0.1 and nested localhost names as local", () => {

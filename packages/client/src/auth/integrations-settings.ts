@@ -1,6 +1,7 @@
 import {
   commsIntegrationSchema,
   commsTestEmailResultSchema,
+  type CommsTestEmailReason,
   type CommsProviderName,
   integrationsPath,
   integrationsRouteTable,
@@ -39,13 +40,15 @@ export interface CommsIntegrationState {
   mailgunDomain?: string;
   lastVerifiedAt?: string;
   lastVerifiedResult?: "sent" | "queued";
+  verificationState?: "none" | "verified" | "stale";
 }
 
 export interface CommsTestEmailResult {
-  status: "sent" | "queued" | "failed";
+  status: "sent" | "queued" | "failed" | "unconfirmed";
   provider?: CommsProviderName;
   messageId?: string;
   error?: string;
+  reason?: CommsTestEmailReason;
   lastVerifiedAt?: string;
   lastVerifiedResult?: "sent" | "queued";
 }
@@ -83,7 +86,15 @@ export async function saveCommsIntegration(input: {
   );
 }
 
-export async function sendCommsTestEmail(recipient: string): Promise<CommsTestEmailResult> {
+export interface CommsTestEmailInput {
+  recipient: string;
+  subject: string;
+  body: string;
+}
+
+export async function sendCommsTestEmail(
+  input: CommsTestEmailInput,
+): Promise<CommsTestEmailResult> {
   const storeSlug = requireStoreSlug();
   return apiFetchDataParsed(
     integrationsPath(integrationsRouteTable.testCommsEmail, storeSlug),
@@ -91,7 +102,7 @@ export async function sendCommsTestEmail(recipient: string): Promise<CommsTestEm
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recipient }),
+      body: JSON.stringify(input),
     },
   );
 }

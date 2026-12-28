@@ -43,16 +43,26 @@ const REPLAY_PRIVACY_KEYS = [
   "privacyStatusOnLabel",
   "privacyStatusOffLabel",
   "privacySampleTemplate",
-  "privacyNoRecordingMessage",
+  "privacyDisabledMessage",
+  "privacyZeroSamplingLocalDevOnlyLabel",
+  "privacyZeroSamplingSampleRateLabel",
   "privacyMaskingTitle",
   "privacyMaskAllInputsOnLabel",
   "privacyMaskAllInputsOffLabel",
   "privacyPasswordAlwaysLabel",
+  "privacyMaskedInputTypesTemplate",
+  "privacyUnmaskedInputsNote",
   "privacyTextMaskingTemplate",
   "privacyCaptureTitle",
   "privacyCaptureDescription",
   "privacyConsentTitle",
-  "privacyConsentDescription",
+  "privacyConfigurationDescription",
+  "privacyDntRespectedLabel",
+  "privacyDntNotRespectedLabel",
+  "privacyGpcRespectedLabel",
+  "privacyGpcNotRespectedLabel",
+  "privacyBotsExcludedLabel",
+  "privacyBotsNotExcludedLabel",
   "privacyRetentionLinkLabel",
 ] as const;
 
@@ -65,18 +75,34 @@ const COMMS_TEST_KEYS = [
   "testEmailRecipientInvalidLabel",
   "testEmailSendLabel",
   "testEmailSendingLabel",
+  "testEmailSubject",
+  "testEmailBody",
   "testEmailSentMessage",
   "testEmailQueuedMessage",
   "testEmailFailedTemplate",
   "testEmailFailedFallbackMessage",
+  "testEmailFailedNoCredentialsMessage",
+  "testEmailFailedSmsProviderTemplate",
+  "testEmailFailedMissingFromMessage",
+  "testEmailFailedSenderUnavailableMessage",
+  "testEmailFailedCredentialsUnavailableMessage",
+  "testEmailFailedConfigurationMessage",
+  "testEmailUnconfirmedMessage",
+  "testEmailProviderNoResponseMessage",
+  "testEmailUnconfirmedVerificationMessage",
   "notVerifiedMessage",
+  "lastVerifiedStaleMessage",
   "lastVerifiedTemplate",
   "lastVerifiedResultSentLabel",
   "lastVerifiedResultQueuedLabel",
 ] as const;
 
+/**
+ * Parent-failing classification (base 92385470): `[guard]` tests pin structure that already
+ * existed on the parent; `[change]` tests assert lane behavior and fail there.
+ */
 describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
-  it("validates both seeded panels against the catalogue", () => {
+  it("[guard] validates both seeded panels against the catalogue", () => {
     const failures: string[] = [];
     for (const [key, spec] of [
       ["admin_replay", adminReplaySpec],
@@ -92,12 +118,12 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     expect(failures).toEqual([]);
   });
 
-  it("keeps the seed props and catalog schema keys equal for both panels", () => {
+  it("[guard] keeps the seed props and catalog schema keys equal for both panels", () => {
     expect(panelKeys("SessionReplayAdmin")).toEqual(schemaKeys("SessionReplayAdmin"));
     expect(panelKeys("IntegrationsCommsForm")).toEqual(schemaKeys("IntegrationsCommsForm"));
   });
 
-  it("carries every new label in the schema, seed and component source", () => {
+  it("[change] carries every new label in the schema, seed and component source", () => {
     const replaySource = fs.readFileSync(
       path.join(
         process.cwd(),
@@ -129,7 +155,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     }
   });
 
-  it("does not fetch from either catalog component", () => {
+  it("[guard] does not fetch from either catalog component", () => {
     for (const file of [
       "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
       "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx",
@@ -140,7 +166,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     }
   });
 
-  it("pins the SDK replay defaults the privacy card reports to the init source", () => {
+  it("[change] pins the SDK replay defaults the privacy card reports to the init source", () => {
     const sdkIndex = fs.readFileSync(
       path.join(process.cwd(), "packages/browser-sdk/src/index.ts"),
       "utf8",
@@ -159,38 +185,59 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     );
 
     // The SDK init and recorder read the shared resolver instead of carrying literal defaults.
-    expect(sdkIndex).toContain("resolveReplayPrivacyPolicy(options.replay)");
+    expect(sdkIndex).toContain("resolveReplayPrivacyPolicy(options.replay, options.privacy)");
     expect(sdkIndex).toContain("replayPolicy.sampleRate");
     expect(sdkIndex).toContain("replayPolicy.maskAllInputs");
     expect(sdkIndex).toContain("replayPolicy.maxDurationMs");
+    expect(sdkIndex).toContain("!replayPolicy.enabled");
     expect(sdkIndex).not.toContain("options.replay?.sampleRate ?? 0.05");
     expect(sdkIndex).not.toContain("options.replay?.maskAllInputs ?? true");
     expect(sdkIndex).not.toContain("options.replay?.maxDurationMs ?? 600_000");
     expect(sdkReplay).toContain("maskTextClass: REPLAY_MASK_TEXT_CLASS");
     expect(sdkReplay).toContain("blockClass: REPLAY_BLOCK_CLASS");
     expect(sdkReplay).toContain("ignoreClass: REPLAY_IGNORE_CLASS");
-    expect(sdkReplay).toContain("REPLAY_ALWAYS_MASKED_INPUTS");
+    expect(sdkReplay).toContain("resolveReplayMaskInputOptions(maskAllInputs)");
+    expect(sdkReplay).toContain("maskAllInputs: false");
     expect(sdkReplay).not.toContain('maskTextClass: "noname-mask"');
     expect(policy).toContain("sampleRate: 0.05");
     expect(policy).toContain("maskAllInputs: true");
     expect(policy).toContain("maxDurationMs: 600_000");
     expect(policy).toContain("maskTextClass: REPLAY_MASK_TEXT_CLASS");
+    expect(policy).toContain("hidden: true");
+    expect(policy).toContain("file: true");
+    expect(policy).toContain("maskedInputTypes");
+    expect(policy).toContain("zeroSamplingReason");
+    expect(policy).toContain("respectDoNotTrack");
+    expect(policy).toContain("respectGlobalPrivacyControl");
     // The client sample predicate the card reports is the exact one init passes.
-    expect(clientPolicy).toContain("isLocalDevHost() ? 1 : 0");
-    expect(clientPolicy).toContain("resolveReplayPrivacyPolicy(deploymentReplayOptions())");
+    expect(clientPolicy).toContain("isLocalDevHost()");
+    expect(clientPolicy).toContain('zeroSamplingReason: "local-dev-host-only"');
+    expect(clientPolicy).toContain("resolveReplayPrivacyPolicy(");
   });
 
-  it("declares the actions and uses the existing comms write authority", () => {
+  it("[change] declares the actions and uses the existing comms write authority", () => {
     expect(adminActionSchemas).toHaveProperty("loadReplayPrivacy");
     expect(adminActionSchemas).toHaveProperty("sendCommsTestEmail");
     expect(adminActionSchemas.sendCommsTestEmail.params.safeParse({}).success).toBe(false);
     expect(
-      adminActionSchemas.sendCommsTestEmail.params.safeParse({ recipient: "not-an-email" }).success,
+      adminActionSchemas.sendCommsTestEmail.params.safeParse({
+        recipient: "not-an-email",
+        subject: "Test",
+        body: "Test body",
+      }).success,
     ).toBe(false);
     expect(
-      adminActionSchemas.sendCommsTestEmail.params.safeParse({ recipient: "owner@example.com" })
-        .success,
+      adminActionSchemas.sendCommsTestEmail.params.safeParse({
+        recipient: "owner@example.com",
+        subject: "Test",
+        body: "Test body",
+      }).success,
     ).toBe(true);
+    expect(
+      adminActionSchemas.sendCommsTestEmail.params.safeParse({
+        recipient: "owner@example.com",
+      }).success,
+    ).toBe(false);
     // A read action needs no mutation capability; the test send reuses integrations:manage.
     expect(ACTION_PERMISSIONS).not.toHaveProperty("loadReplayPrivacy");
     expect(ACTION_PERMISSIONS.sendCommsTestEmail).toEqual({
@@ -198,7 +245,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     });
   });
 
-  it("ships the fr-CA copy for every new label", () => {
+  it("[change] ships the fr-CA copy for every new label", () => {
     const pack = JSON.parse(
       fs.readFileSync(
         path.join(

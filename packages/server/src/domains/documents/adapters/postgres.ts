@@ -104,6 +104,23 @@ export function readAgentPolicies(value: unknown): TenantSettingsDTO["agentPolic
   return result;
 }
 
+/** Defensive read of the targeted comms verification record (JSONB, hand-editable). */
+export function readCommsVerification(value: unknown): TenantSettingsDTO["commsVerification"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.verifiedAt !== "string" ||
+    (record.result !== "sent" && record.result !== "queued")
+  ) {
+    return null;
+  }
+  return {
+    verifiedAt: record.verifiedAt,
+    result: record.result,
+    ...(typeof record.fingerprint === "string" ? { fingerprint: record.fingerprint } : {}),
+  };
+}
+
 /**
  * Stored tenant settings documents written before the LLM RFC may still carry the removed
  * `integrations.llm` block. LLM provider/key settings are owned by the `llm` domain now, so the
@@ -148,6 +165,11 @@ export function mergeTenantSettingsData(
       (existingData.missingLocalePolicy as MissingLocalePolicy | undefined) ??
       DEFAULT_MISSING_LOCALE_POLICY,
     seo: data.seo ?? (existingData.seo as TenantSettingsDTO["seo"] | undefined) ?? {},
+    // Verification has its own targeted writer; a comms/settings save omits it and must preserve it.
+    commsVerification:
+      data.commsVerification ??
+      (existingData.commsVerification as TenantSettingsDTO["commsVerification"] | undefined) ??
+      null,
     integrations: settleIntegrations(
       data.integrations ??
         (existingData.integrations as TenantSettingsDTO["integrations"] | undefined) ??
@@ -1693,6 +1715,7 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
   const data = (row.data ?? {}) as Record<string, unknown>;
   const seo = (data.seo ?? {}) as Record<string, unknown>;
   const integrations = (data.integrations ?? {}) as Record<string, unknown>;
+  const commsVerification = readCommsVerification(data.commsVerification);
   return {
     id: row.id,
     orgId: row.orgId,
@@ -1715,6 +1738,7 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
       canonicalDomain: seo.canonicalDomain as string | undefined,
     },
     integrations: settleIntegrations(integrations) as TenantSettingsDTO["integrations"],
+    ...(commsVerification ? { commsVerification } : {}),
     auth: normalizeAuthConfig(data.auth),
     branding:
       data.branding && typeof data.branding === "object" && !Array.isArray(data.branding)

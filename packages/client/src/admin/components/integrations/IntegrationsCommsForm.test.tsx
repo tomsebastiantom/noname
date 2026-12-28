@@ -86,6 +86,16 @@ function testForm(): HTMLFormElement {
   return form;
 }
 
+function saveForm(): HTMLFormElement {
+  const form = container.querySelector<HTMLFormElement>("form");
+  if (!form) throw new Error("the comms settings form is missing");
+  return form;
+}
+
+function saveButton(): HTMLButtonElement | null {
+  return saveForm().querySelector<HTMLButtonElement>('button[type="submit"]');
+}
+
 async function setInput(input: HTMLInputElement, value: string): Promise<void> {
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -97,6 +107,12 @@ async function setInput(input: HTMLInputElement, value: string): Promise<void> {
 async function submitTestForm(): Promise<void> {
   await act(async () => {
     testForm().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+}
+
+async function submitSaveForm(): Promise<void> {
+  await act(async () => {
+    saveForm().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
 }
 
@@ -114,8 +130,9 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     expect(container.textContent).toContain("Enter an email address to send the test to.");
   });
 
-  it("dispatches the recipient only, never the typed API key", async () => {
+  it("dispatches recipient plus the localized flat subject/body, never the typed API key", async () => {
     await renderPanel();
+    const props = commsProps();
     const apiKey = container.querySelector<HTMLInputElement>("#comms-api-key");
     if (!apiKey) throw new Error("the API key input is missing");
     await setInput(apiKey, "re_live_secret_key");
@@ -123,7 +140,14 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     await submitTestForm();
 
     expect(sentBindings()).toEqual([
-      { action: "sendCommsTestEmail", params: { recipient: "owner@example.com" } },
+      {
+        action: "sendCommsTestEmail",
+        params: {
+          recipient: "owner@example.com",
+          subject: props.testEmailSubject,
+          body: props.testEmailBody,
+        },
+      },
     ]);
     expect(container.textContent).not.toContain("re_live_secret_key");
   });
@@ -135,6 +159,11 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     const button = testForm().querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(button?.textContent).toBe("Sending test email…");
     expect(button?.disabled).toBe(true);
+    expect(saveButton()?.disabled).toBe(true);
+    await submitSaveForm();
+    expect(
+      hoisted.bindings.filter((binding) => binding.action === "saveIntegrationsComms"),
+    ).toEqual([]);
   });
 
   it("renders a sent result truthfully", async () => {
@@ -169,6 +198,61 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Test email failed");
   });
 
+  it("renders deterministic failure codes as flat copy, not raw server prose", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
+      status: "failed",
+      reason: "no_credentials",
+    };
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "No email credentials are saved. Save a provider and API key first.",
+    );
+    expect(container.textContent).not.toContain("Test email failed");
+  });
+
+  it("renders a provider no-response outcome as unconfirmed, not failed", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
+      status: "unconfirmed",
+      provider: "resend",
+      reason: "provider_no_response",
+    };
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "The email provider did not confirm the test message. Check the delivery log before retrying.",
+    );
+    expect(container.textContent).not.toContain("Test email failed");
+  });
+
+  it("renders an unconfirmed transport outcome without claiming the send failed", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
+      status: "unconfirmed",
+      reason: "transport",
+    };
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "We could not confirm whether the test email was sent. Check the delivery log before retrying.",
+    );
+    expect(container.textContent).not.toContain("Test email failed");
+  });
+
+  it("separates a sent-but-unrecorded verification from a provider failure", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.testResult] = {
+      status: "unconfirmed",
+      provider: "resend",
+      messageId: "msg-1",
+      reason: "verification_not_saved",
+    };
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "The provider accepted the test email, but the verification could not be recorded; last verified was not updated.",
+    );
+    expect(container.textContent).not.toContain("Test email failed");
+  });
+
   it("shows no last-verified claim before a test has succeeded", async () => {
     await renderPanel();
 
@@ -180,6 +264,7 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
 
   it("shows the persisted last verified time and result after a successful test", async () => {
     hoisted.state[ADMIN_STATE.integrations.comms.loaded] = loaded({
+      verificationState: "verified",
       lastVerifiedAt: "2026-12-27T12:00:00.000Z",
       lastVerifiedResult: "sent",
     });
@@ -187,6 +272,21 @@ describe("IntegrationsCommsForm test email (UX-INT-03)", () => {
 
     expect(container.textContent).toContain("Last verified ");
     expect(container.textContent).toContain("Sent");
+    expect(container.textContent).not.toContain("Not verified yet");
+  });
+
+  it("hides last verified and asks for a retest when credentials changed since verification", async () => {
+    hoisted.state[ADMIN_STATE.integrations.comms.loaded] = loaded({
+      verificationState: "stale",
+      lastVerifiedAt: "2026-12-27T12:00:00.000Z",
+      lastVerifiedResult: "sent",
+    });
+    await renderPanel();
+
+    expect(container.textContent).toContain(
+      "Credentials changed since last verification — retest.",
+    );
+    expect(container.textContent).not.toContain("Last verified ");
     expect(container.textContent).not.toContain("Not verified yet");
   });
 });
