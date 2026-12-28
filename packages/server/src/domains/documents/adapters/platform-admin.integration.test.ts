@@ -30,7 +30,10 @@ async function makeService() {
   const { createPostgresDocumentStorage } = await import("./postgres");
   const db = createDatabase(databaseUrl as string);
   const storage = createPostgresDocumentStorage(db);
-  const service = createPlatformAdminService({ store: storage });
+  const service = createPlatformAdminService({
+    store: storage,
+    navigation: { listPublishedNavigationMenus: async () => [] },
+  });
   return { db, storage, service };
 }
 
@@ -69,8 +72,6 @@ async function createPublishedRoute(
       path,
       panelRef: panelId,
       title: path,
-      section: "integration",
-      order: 1,
       surface: "platform",
       requiredPermissions,
     },
@@ -95,8 +96,6 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
           path: "/admin/integration",
           panelRef: panel.id,
           title: "Draft title",
-          section: "integration",
-          order: 1,
           surface: "platform",
           requiredPermissions: [],
           expectedRevision: route.revision,
@@ -197,8 +196,6 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         path,
         panelRef: panel.id,
         title: "Concurrent path",
-        section: "concurrency",
-        order: 1,
         surface: "platform" as const,
         requiredPermissions: [],
       });
@@ -303,7 +300,7 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         type: "admin_route",
         key: randomUUID(),
         status: "draft" as const,
-        data: { path: "/admin/unique", section: "unique", surface: "platform" },
+        data: { path: "/admin/unique", surface: "platform" },
       };
       await storage.createDocument(draft);
       try {

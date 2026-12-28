@@ -165,31 +165,6 @@ describe("filterSpecForPermissions", () => {
     expect(projected?.elements?.hero).toBeDefined();
   });
 
-  it("hides nav and shortcut ids of extensions the org has not installed", () => {
-    const spec: Spec = {
-      root: "shell",
-      elements: {
-        shell: {
-          type: "AdminShell",
-          props: {
-            navItems: [
-              { id: "home", href: "/admin" },
-              { id: "orders", href: "/admin/orders" },
-            ],
-          },
-        },
-      },
-    };
-    const projected = filterSpecForPermissions(spec, TENANT_ADMIN, {
-      hiddenNavIds: ["orders"],
-    });
-    const shellProps = projected.spec?.elements?.shell?.props as {
-      navItems: Array<{ id: string }>;
-    };
-    expect(shellProps.navItems.map((item) => item.id)).toEqual(["home"]);
-    expect(projected.removedNav).toContain("orders");
-  });
-
   it("filters nested nav groups recursively and prunes a group left with no visible children", () => {
     const spec: Spec = {
       root: "shell",

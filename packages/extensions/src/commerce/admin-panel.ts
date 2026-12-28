@@ -6,7 +6,7 @@ import type { ExtensionAdminContribution } from "../admin-panels";
  * The commerce extension's admin panel.
  *
  * Owned here (not in the platform catalogue) so enabling/disabling commerce is the only thing that decides whether
- * the Orders panel, its route, its sidebar item and its overview card exist for an org.
+ * the Orders panel, its route, its menu link and its overview card exist for an org.
  */
 export const ordersAdminLabels = {
   loadingLabel: "Loading orders…",
@@ -123,12 +123,6 @@ export const commerceAdminContribution: ExtensionAdminContribution = {
       component: "OrdersAdmin",
       permission: { all: [COMMERCE_PERMISSION_KEYS.ORDERS_VIEW] },
       spec: ordersPanelSpec,
-      nav: {
-        section: "nav",
-        id: "orders",
-        label: "Orders",
-        description: "Browse paid commerce orders and inspect their immutable evidence links.",
-      },
       menu: {
         menuId: "admin.sidebar",
         groupId: "primary",

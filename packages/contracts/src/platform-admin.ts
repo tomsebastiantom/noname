@@ -30,11 +30,6 @@ export const adminPermissionKeySchema = z
 /** A panel's human label. The renderer owns the presentation; this is configuration data. */
 export const adminTitleSchema = z.string().trim().min(1).max(200);
 export const adminDescriptionSchema = z.string().trim().max(4000);
-export const adminSectionSchema = z.string().trim().min(1).max(64);
-export const adminOrderSchema = z.number().int().min(0).max(100_000);
-export const adminIconSchema = z
-  .string()
-  .regex(/^[a-z][a-z0-9_-]{0,63}$/, "icon must be a lowercase icon name");
 
 /**
  * A json-render panel spec: the renderer's registered components/actions only.
@@ -267,9 +262,6 @@ export const adminRouteDataSchema = z.strictObject({
   path: adminRoutePathSchema,
   panelRef: z.string().uuid(),
   title: adminTitleSchema,
-  section: adminSectionSchema,
-  order: adminOrderSchema,
-  icon: adminIconSchema.nullable(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
   /**
@@ -278,18 +270,6 @@ export const adminRouteDataSchema = z.strictObject({
    * requirement", so an OR rule (e.g. any staff permission for the dashboard) needs its own field.
    */
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
-  /**
-   * `false` keeps a route resolvable by direct URL but out of the generated sidebar. Detail and
-   * alias routes (workflow editor, agent review/policy, settings aliases) use it so the manifest
-   * remains the single source of both route resolution and navigation membership.
-   */
-  nav: z.boolean().optional(),
-  /**
-   * `true` places the route in the signed-in profile menu instead of the sidebar. Account routes use
-   * it so My account has one destination without a duplicate sidebar group; the route stays
-   * resolvable in the manifest. Unlike `nav`, this is presentation and may move for system routes.
-   */
-  profileMenu: z.boolean().optional(),
   system: z.boolean(),
   /**
    * Extension that must be installed in the caller's org for this route to be visible. The server
@@ -308,14 +288,9 @@ export const adminRouteDraftSchema = z.strictObject({
   path: adminRoutePathSchema,
   panelRef: z.string().uuid(),
   title: adminTitleSchema,
-  section: adminSectionSchema,
-  order: adminOrderSchema,
-  icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
-  nav: z.boolean().optional(),
-  profileMenu: z.boolean().optional(),
   requiredExtension: z
     .string()
     .regex(/^[a-z][a-z0-9_-]{0,63}$/)
@@ -328,14 +303,9 @@ export const adminRouteSaveSchema = z.strictObject({
   path: adminRoutePathSchema,
   panelRef: z.string().uuid(),
   title: adminTitleSchema,
-  section: adminSectionSchema,
-  order: adminOrderSchema,
-  icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
-  nav: z.boolean().optional(),
-  profileMenu: z.boolean().optional(),
   requiredExtension: z
     .string()
     .regex(/^[a-z][a-z0-9_-]{0,63}$/)
@@ -476,17 +446,18 @@ export const adminManifestSchema = z.strictObject({
   /**
    * The resolved admin-UI language for this caller (preference → platform fallback → base).
    * Optional for older servers/fixtures; when present, `shell` carries the base shell labels with
-   * the effective pack's overrides applied, and route `title`/`section` and panel flat props are
-   * already localized server-side.
+   * the effective pack's overrides applied, and route `title` and panel flat props are already
+   * localized server-side.
    */
   effectiveAdminLocale: z.string().min(2).max(64).optional(),
   adminLanguage: adminManifestLanguageSchema.optional(),
   shell: adminManifestShellSchema.optional(),
   /**
    * Shared navigation menus projected for this caller (RFC — Admin navigation menus as content,
-   * 2026-12-28). Optional until the manifest cutover makes every producer emit it.
+   * 2026-12-28). Every producer emits the projected platform-org menus; there is no route-derived
+   * navigation fallback.
    */
-  navigation: adminManifestNavigationSchema.optional(),
+  navigation: adminManifestNavigationSchema,
   routes: z.array(adminManifestRouteSchema),
   panels: z.array(adminManifestPanelSchema),
 });

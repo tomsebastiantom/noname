@@ -151,33 +151,15 @@ describe("shipped admin language packs", () => {
     }
   });
 
-  it("covers every seeded route's title and every base section consistently", () => {
+  it("covers every seeded route's title and carries no removed section overrides", () => {
     const pilot = frCA();
     const routes = pilot.routes ?? {};
     for (const seed of ADMIN_ROUTE_SEEDS) {
       const override = routes[seed.seedKey];
       expect(override, `${seed.seedKey} is not translated by the pilot`).toBeDefined();
       expect(override?.title, `${seed.seedKey}.title`).toBeTruthy();
-      expect(override?.section, `${seed.seedKey}.section`).toBeTruthy();
+      expect(override, `${seed.seedKey}.section`).not.toHaveProperty("section");
     }
-    // Every route in one base section maps to the same translated section.
-    const byBase = new Map<string, Set<string>>();
-    for (const seed of ADMIN_ROUTE_SEEDS) {
-      const translated = routes[seed.seedKey]?.section ?? seed.section;
-      const set = byBase.get(seed.section) ?? new Set<string>();
-      set.add(translated);
-      byBase.set(seed.section, set);
-    }
-    for (const [baseSection, translated] of byBase) {
-      expect(
-        [...translated],
-        `section '${baseSection}' must map to one translated label`,
-      ).toHaveLength(1);
-    }
-    // Navigation is a French cognate; the other sidebar sections visibly change.
-    expect(byBase.get("Settings")?.size).toBe(1);
-    expect([...(byBase.get("Settings") ?? [])][0]).toBe("Paramètres");
-    expect([...(byBase.get("Platform") ?? [])][0]).toBe("Plateforme");
   });
 
   it("covers the new language/fallback panels and core panels, including every label of the new surfaces", () => {
@@ -210,10 +192,9 @@ describe("shipped admin language packs", () => {
     expect(integrationsTabs.emailTabLabel).toBe("Courriel et livraison");
     expect(integrationsTabs.webhooksTabLabel).toBe("Webhooks");
     expect(String(integrationsTabs.oauthTabDescription)).toContain("Nango");
-    // The onboarding route (L2) is translated and keeps the Platform section consistent.
+    // The onboarding route (L2) is translated by title only.
     expect(pilot.routes?.["admin_route.platform.onboarding"]).toEqual({
       title: "Intégrer un locataire",
-      section: "Plateforme",
     });
     // L2's new admin_platform labels are translated; its removed inline-create labels are not.
     const platformTenants = panels["admin_panel.admin_platform"]?.platformTenants ?? {};
@@ -607,6 +588,7 @@ describe("pack validation against the seeded vocabulary", () => {
       { title: "x", path: "/admin/other" },
       { title: "x", surface: "platform" },
       { title: "x", requiredPermissions: ["tenant:manage"] },
+      { title: "x", section: "Navigation" },
     ]) {
       expect(() =>
         validateAdminLanguagePackFile("structure.json", {
@@ -736,66 +718,14 @@ describe("pack validation against the seeded vocabulary", () => {
     ).toThrow(/dynamic/);
   });
 
-  it("rejects an inconsistent section translation", () => {
+  it("rejects route section overrides in packs", () => {
     const pilot = frCA();
-    // Translate only one route of the Navigation section into a new label.
-    const routes = { ...(pilot.routes ?? {}) };
-    const firstNavigation = ADMIN_ROUTE_SEEDS.find((route) => route.section === "Navigation")!;
-    routes[firstNavigation.seedKey] = {
-      ...(routes[firstNavigation.seedKey] ?? {}),
-      section: "Menu",
+    const routes: Record<string, unknown> = { ...(pilot.routes ?? {}) };
+    routes["admin_route.home"] = {
+      ...(routes["admin_route.home"] as Record<string, unknown>),
+      section: "Navigation",
     };
-    expect(() => validateAdminLanguagePackFile("split.json", { ...pilot, routes })).toThrow(
-      /every route in base section 'Navigation'/,
-    );
-
-    // Two different translations of one base section.
-    const navigationSeeds = ADMIN_ROUTE_SEEDS.filter((route) => route.section === "Navigation");
-    const conflicting = { ...(pilot.routes ?? {}) };
-    conflicting[navigationSeeds[0]!.seedKey] = {
-      ...(conflicting[navigationSeeds[0]!.seedKey] ?? {}),
-      section: "Menu",
-    };
-    conflicting[navigationSeeds[1]!.seedKey] = {
-      ...(conflicting[navigationSeeds[1]!.seedKey] ?? {}),
-      section: "Accueil",
-    };
-    expect(() =>
-      validateAdminLanguagePackFile("conflict.json", { ...pilot, routes: conflicting }),
-    ).toThrow(/translated to both/);
-
-    // Moving every Account route onto the Platform base label (Platform left untranslated) would
-    // merge two resulting sidebar groups; the validator rejects the collision.
-    const ontoBase = { ...(pilot.routes ?? {}) };
-    for (const route of ADMIN_ROUTE_SEEDS.filter((candidate) => candidate.section === "Account")) {
-      ontoBase[route.seedKey] = {
-        ...(ontoBase[route.seedKey] ?? {}),
-        section: "Platform",
-      };
-    }
-    for (const route of ADMIN_ROUTE_SEEDS.filter((candidate) => candidate.section === "Platform")) {
-      ontoBase[route.seedKey] = {
-        ...(ontoBase[route.seedKey] ?? {}),
-        section: "Platform",
-      };
-    }
-    expect(() =>
-      validateAdminLanguagePackFile("onto-base.json", { ...pilot, routes: ontoBase }),
-    ).toThrow(/collides with base section 'Platform'/);
-
-    // Translating Navigation and Settings to the same new label merges them just like a split.
-    const mergedSections = { ...(pilot.routes ?? {}) };
-    for (const route of ADMIN_ROUTE_SEEDS.filter((candidate) =>
-      ["Navigation", "Settings"].includes(candidate.section),
-    )) {
-      mergedSections[route.seedKey] = {
-        ...(mergedSections[route.seedKey] ?? {}),
-        section: "Menu",
-      };
-    }
-    expect(() =>
-      validateAdminLanguagePackFile("merge.json", { ...pilot, routes: mergedSections }),
-    ).toThrow(/already used by base section/);
+    expect(() => validateAdminLanguagePackFile("section.json", { ...pilot, routes })).toThrow();
   });
 
   it(
@@ -906,6 +836,7 @@ describe("manifest localization for the shared Languages disclosure (findings 8/
     await seedAdminLanguagePacks(languageService, shippedPacks());
     const service = createPlatformAdminService({
       store: platformStore.store,
+      navigation: { listPublishedNavigationMenus: async () => [] },
       adminLanguage: {
         resolveForManifest: ({ userId }) => languageService.resolveForManifest(userId),
       },
@@ -931,8 +862,6 @@ describe("manifest localization for the shared Languages disclosure (findings 8/
         path: "/admin/settings/languages",
         panelRef: panel.id,
         title: "Languages",
-        section: "Settings",
-        order: 105,
         surface: "tenant",
         requiredPermissions: [PERMISSIONS.TENANT_MANAGE],
       },

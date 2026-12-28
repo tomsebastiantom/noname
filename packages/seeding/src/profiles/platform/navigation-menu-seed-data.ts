@@ -10,14 +10,14 @@ import { ADMIN_ROUTE_SEEDS } from "./admin-registry-seed-data";
  * authored source: labels, icons, group membership, array order and route targets live here, not
  * on the route records. Targets are expressed against the deterministic route seed keys
  * (`admin_route.<key>`); `materializeAdminNavigationMenus` resolves them with
- * `adminSeedUuid(orgId, route.seedKey)`, so L142 can delete route `section/order/icon` without
- * rewriting the menus.
+ * `adminSeedUuid(orgId, route.seedKey)`, so the route contract carries no navigation metadata.
  *
- * The legacy route metadata (sections/orders/icons/nav/profileMenu) was converted once, by hand:
- * its Navigation section is the unlabelled primary group, sections became labelled groups, route
- * order became array order, `nav:false` routes are simply absent, and the account routes live only
- * in `admin.profile`. Extension panels contribute explicitly (menu id, group id, node id, label,
- * icon, order); the seed consumes those contributions, never the legacy panel `nav` declaration.
+ * The historical route metadata (sections/orders/icons/nav/profileMenu) was converted once, by
+ * hand, before it was removed from the route contract: its Navigation section is the unlabelled
+ * primary group, sections became labelled groups, route order became array order, hidden routes
+ * are simply absent, and the account routes live only in `admin.profile`. Extension panels
+ * contribute explicitly (menu id, group id, node id, label, icon, order); this seed and these
+ * contributions are the only navigation authority.
  */
 
 /** Build-time order for one canonical node; it is never stored on the menu tree. */
@@ -72,8 +72,8 @@ function group(
 
 /**
  * The static admin sidebar tree before extension contributions. Group array order reproduces the
- * old section order (primary work, platform console, settings, AI, observability); the Account
- * section is gone because the account routes belong to `admin.profile`.
+ * old sidebar section order (primary work, platform console, settings, AI, observability); the
+ * Account section is gone because the account routes belong to `admin.profile`.
  */
 function coreSidebarNodes(): NavigationMenuSeedNode[] {
   return [

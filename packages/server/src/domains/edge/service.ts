@@ -3,7 +3,6 @@ import { isTransparent } from "@noname/catalog/capabilities";
 import type { EdgeRedirect } from "@noname/contracts";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
-import { extensionAdminNavIdsNotInstalled } from "@noname/extensions/admin-panels";
 import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
@@ -522,10 +521,6 @@ export function createEdgeService(
         shellSpec,
         renderAs,
         shellRef,
-        hiddenNavIds:
-          layoutEntry(template)?.requiresExtension || shellRef
-            ? extensionAdminNavIdsNotInstalled(await enabledExtensions())
-            : [],
       });
       layoutSpec = visibility.layoutSpec;
       shellSpec = visibility.shellSpec;
@@ -725,9 +720,8 @@ async function projectVisibility(input: {
   shellSpec: Record<string, unknown> | null;
   renderAs: LayoutRenderAs;
   shellRef: string | null;
-  hiddenNavIds: readonly string[];
 }): Promise<VisibilityResult> {
-  const { permissions, layoutSurface, layout, siteId, hiddenNavIds } = input;
+  const { permissions, layoutSurface, layout, siteId } = input;
   let { layoutSpec, shellSpec, renderAs, shellRef } = input;
   const dropped: DroppedBlock[] = [];
 
@@ -736,13 +730,13 @@ async function projectVisibility(input: {
   const rootChildrenBefore = rootChildCount(layoutSpec);
   let layoutDroppedCount = 0;
   if (layoutSpec) {
-    const projected = filterSpecForPermissions(layoutSpec, permissions, { hiddenNavIds });
+    const projected = filterSpecForPermissions(layoutSpec, permissions);
     layoutSpec = projected.spec;
     layoutDroppedCount = projected.dropped.length;
     dropped.push(...projected.dropped);
   }
   if (shellSpec) {
-    const projectedShell = filterSpecForPermissions(shellSpec, permissions, { hiddenNavIds });
+    const projectedShell = filterSpecForPermissions(shellSpec, permissions);
     shellSpec = projectedShell.spec ?? shellSpec;
     dropped.push(...projectedShell.dropped);
   }
@@ -766,8 +760,7 @@ async function projectVisibility(input: {
       if (shellSpec) {
         // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
         // unfiltered nav back with the no-access panel.
-        shellSpec =
-          filterSpecForPermissions(shellSpec, permissions, { hiddenNavIds }).spec ?? shellSpec;
+        shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
       }
     }
   }

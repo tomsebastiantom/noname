@@ -46,6 +46,7 @@ registerVerticalPermissions();
 const storage = createPostgresDocumentStorage(db);
 const service = createPlatformAdminService({
   store: storage,
+  navigation: createPostgresNavigationMenuReader(db),
   // The manager capability panel record is reserved here so the seed can create its record
   // before the parallel UI lane registers the implementation in ADMIN_PANEL_CAPABILITIES.
   // Once registered this predicate is identical to the registry's own check.
@@ -58,7 +59,7 @@ try {
     log: (line) => console.log(line),
   });
   console.log(
-    `Admin registry seed complete for platform org ${platformOrgId}: panels created=${summary.panels.created} updated=${summary.panels.updated} published=${summary.panels.published} unchanged=${summary.panels.unchanged} pendingDrafts=${summary.panels.pendingDrafts.join(",") || "none"}; routes created=${summary.routes.created} updated=${summary.routes.updated} published=${summary.routes.published} unchanged=${summary.routes.unchanged}.`,
+    `Admin registry seed complete for platform org ${platformOrgId}: panels created=${summary.panels.created} updated=${summary.panels.updated} published=${summary.panels.published} unchanged=${summary.panels.unchanged} pendingDrafts=${summary.panels.pendingDrafts.join(",") || "none"}; routes created=${summary.routes.created} published=${summary.routes.published} unchanged=${summary.routes.unchanged}.`,
   );
   // The platform org's admin navigation is ordinary content: the content type and both published
   // entries (`admin.sidebar`, `admin.profile`) go through the normal content-type/content services.

@@ -57,18 +57,13 @@ export const adminLanguageTextSchema = z
   .refine((value) => value.trim().length > 0, "label must not be blank");
 
 /**
- * Route overrides: only the copy a route contributes to the manifest (`title` and the sidebar
- * `section`). `path`, `surface`, `requiredPermissions`, `nav`, `order` and `panelRef` are structure
- * and are rejected by the strict object.
+ * Route overrides: only the copy a route contributes to the manifest (`title`). `path`, `surface`,
+ * `requiredPermissions`, `requiredExtension` and `panelRef` are structure and are rejected by the
+ * strict object. Sidebar menu labels live in the `navigation` node-id overrides, not on routes.
  */
-export const adminLanguageRouteOverrideSchema = z
-  .strictObject({
-    title: z.string().trim().min(1).max(200).optional(),
-    section: z.string().trim().min(1).max(64).optional(),
-  })
-  .refine((value) => value.title !== undefined || value.section !== undefined, {
-    message: "a route override must set title and/or section",
-  });
+export const adminLanguageRouteOverrideSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+});
 export type AdminLanguageRouteOverride = z.infer<typeof adminLanguageRouteOverrideSchema>;
 
 /** One panel element prop override set: `elementId → propName → translated string`. */

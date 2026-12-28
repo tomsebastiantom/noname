@@ -35,7 +35,11 @@ const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "h".re
 
 function testApp(callerOrgId: string, platformOrgId: () => string | null = () => PLATFORM_ORG) {
   const memory = createMemoryPlatformAdminStore();
-  const service = createPlatformAdminService({ store: memory.store, cursorCodec });
+  const service = createPlatformAdminService({
+    store: memory.store,
+    cursorCodec,
+    navigation: { listPublishedNavigationMenus: async () => [] },
+  });
   const root = new Hono();
   root.use("*", async (c, next) => {
     c.set("orgId", callerOrgId);
@@ -128,8 +132,6 @@ describe("platform admin API guard", () => {
         path: "/admin/home",
         panelRef: p.id,
         title: "Home",
-        section: "home",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
       },
@@ -227,6 +229,22 @@ describe("platform admin API flow", () => {
     expect(versionsBody.data.items).toHaveLength(1);
     expect(versionsBody.data.items[0]?.revision).toBe(3);
     expect(versionsBody.data.items[0]?.data.title).toBe("Home panel edited");
+
+    const legacyRoute = await root.request(
+      "/api/platform/admin/routes",
+      json("POST", {
+        path: "/admin/legacy-route",
+        panelRef: panelBody.data.id,
+        title: "Legacy route",
+        section: "Navigation",
+        order: 10,
+        icon: null,
+        surface: "platform",
+        requiredPermissions: [],
+      }),
+    );
+    expect(legacyRoute.status).toBe(400);
+    expect(((await legacyRoute.json()) as { code: string }).code).toBe("VALIDATION_ERROR");
   });
 
   it("rejects malformed query and body through typed validation", async () => {
@@ -245,8 +263,6 @@ describe("platform admin API flow", () => {
         path: "/admin/%2e%2e/secret",
         panelRef: "11111111-1111-4111-8111-111111111111",
         title: "Bad",
-        section: "x",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
       }),
@@ -263,8 +279,6 @@ describe("platform admin API flow", () => {
         path: "/admin/home",
         panelRef: "11111111-1111-4111-8111-111111111111",
         title: "Caller-declared system route",
-        section: "home",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
         system: true,
@@ -320,8 +334,6 @@ describe("signed-in admin manifest", () => {
         path: "/admin/platform",
         panelRef: tenantPanel.id,
         title: "Platform",
-        section: "platform",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
       },
@@ -333,8 +345,6 @@ describe("signed-in admin manifest", () => {
         path: "/admin/tenant",
         panelRef: tenantPanel.id,
         title: "Tenant",
-        section: "tenant",
-        order: 1,
         surface: "tenant",
         requiredPermissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
       },
@@ -381,8 +391,6 @@ describe("signed-in admin manifest", () => {
         path: "/admin/platform",
         panelRef: panel.id,
         title: "Platform",
-        section: "platform",
-        order: 1,
         surface: "platform",
         requiredPermissions: [],
       },
@@ -394,8 +402,6 @@ describe("signed-in admin manifest", () => {
         path: "/admin/tenant-only",
         panelRef: panel.id,
         title: "Tenant only",
-        section: "tenant",
-        order: 1,
         surface: "tenant",
         requiredPermissions: [],
       },

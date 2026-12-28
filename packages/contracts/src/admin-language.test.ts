@@ -21,7 +21,7 @@ const VALID_PACK = {
   locale: "fr-CA",
   shell: { title: "Administration", signOut: "Se déconnecter" },
   routes: {
-    "admin_route.home": { title: "Tableau de bord", section: "Navigation" },
+    "admin_route.home": { title: "Tableau de bord" },
     "admin_route.platform.llm": { title: "Plateforme LLM" },
   },
   panels: {
@@ -56,6 +56,7 @@ describe("adminLanguagePackSchema", () => {
       { title: "x", requiredPermissions: ["tenant:manage"] },
       { title: "x", nav: true },
       { title: "x", order: 1 },
+      { title: "x", section: "Navigation" },
     ]) {
       expect(
         adminLanguagePackSchema.safeParse({
@@ -216,9 +217,6 @@ describe("admin manifest language fields", () => {
         path: "/admin",
         panelRef: panelId,
         title: "Dashboard",
-        section: "Navigation",
-        order: 10,
-        icon: null,
         surface: "tenant" as const,
         requiredPermissions: [],
         system: false,
@@ -235,6 +233,7 @@ describe("admin manifest language fields", () => {
         contentRefs: [],
       },
     ],
+    navigation: { menus: [] },
   };
 
   it("keeps older manifests (no language fields) parsing", () => {

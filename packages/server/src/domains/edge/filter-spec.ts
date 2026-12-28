@@ -80,7 +80,6 @@ function filterNavItems(
   items: unknown,
   permissions: ReadonlySet<string>,
   removedNav: string[],
-  hiddenNav: ReadonlySet<string>,
 ): unknown {
   if (!Array.isArray(items)) return items;
   const kept: unknown[] = [];
@@ -95,10 +94,6 @@ function filterNavItems(
       kept.push(item);
       continue;
     }
-    if (hiddenNav.has(id)) {
-      removedNav.push(id);
-      continue;
-    }
     const rule = routeRequirement(id);
     if (rule && !matchesPermissionRule(rule, permissions)) {
       removedNav.push(id);
@@ -107,7 +102,7 @@ function filterNavItems(
     // Nested groups are recursive: a group stays only when it still has at least one visible child. The group id
     // itself is structural, so an unlisted group is public (decision 17) and never grants access to a child.
     if (Array.isArray(record.children)) {
-      const children = filterNavItems(record.children, permissions, removedNav, hiddenNav);
+      const children = filterNavItems(record.children, permissions, removedNav);
       if (!Array.isArray(children) || children.length === 0) continue;
       kept.push({ ...record, children });
     } else {
@@ -146,10 +141,8 @@ function filterAction(
 export function filterSpecForPermissions(
   spec: Spec,
   permissions: ReadonlySet<string>,
-  options: { hiddenNavIds?: Iterable<string> } = {},
 ): ProjectionResult {
   const result: ProjectionResult = { spec, dropped: [], strippedActions: [], removedNav: [] };
-  const hiddenNav = new Set(options.hiddenNavIds ?? []);
   const elements = spec.elements;
   if (!elements || typeof elements !== "object") return result;
 
@@ -202,12 +195,7 @@ export function filterSpecForPermissions(
       const props: Record<string, unknown> = { ...element.props };
       for (const propName of NAV_PROP_NAMES) {
         if (props[propName] !== undefined) {
-          props[propName] = filterNavItems(
-            props[propName],
-            permissions,
-            result.removedNav,
-            hiddenNav,
-          );
+          props[propName] = filterNavItems(props[propName], permissions, result.removedNav);
         }
       }
       next.props = props;
@@ -217,7 +205,7 @@ export function filterSpecForPermissions(
     if (next.props?.links !== undefined) {
       next.props = {
         ...next.props,
-        links: filterNavItems(next.props.links, permissions, result.removedNav, hiddenNav),
+        links: filterNavItems(next.props.links, permissions, result.removedNav),
       };
     }
     const propsWithoutActions = filterAction(

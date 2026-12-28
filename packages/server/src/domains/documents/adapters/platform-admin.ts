@@ -144,7 +144,6 @@ async function listAdminRows(
     conditions.push(sql`(
       coalesce(${documents.data}->>'title', '') ILIKE ${pattern} ESCAPE '\\'
       OR coalesce(${documents.data}->>'path', '') ILIKE ${pattern} ESCAPE '\\'
-      OR coalesce(${documents.data}->>'section', '') ILIKE ${pattern} ESCAPE '\\'
       OR coalesce(${documents.data}->>'description', '') ILIKE ${pattern} ESCAPE '\\'
     )`);
   }

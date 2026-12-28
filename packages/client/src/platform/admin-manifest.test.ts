@@ -71,9 +71,6 @@ function route(
   return {
     revision: 2,
     panelRef: PANEL_BASE.id,
-    section: "Navigation",
-    order: 10,
-    icon: null,
     surface: "tenant",
     requiredPermissions: [],
     system: false,
@@ -181,64 +178,48 @@ function manifest(overrides: Partial<AdminManifest> = {}): AdminManifest {
         id: ROUTE.home,
         path: "/admin",
         title: "Dashboard",
-        icon: "home",
-        order: 10,
         panelRef: homePanel.id,
       }),
       route({
         id: ROUTE.routes,
         path: "/admin/routes",
         title: "Routes",
-        order: 20,
         panelRef: routesPanel.id,
       }),
       route({
         id: ROUTE.routesDetail,
         path: "/admin/routes/:routeId",
         title: "Routes",
-        order: 21,
-        nav: false,
         panelRef: routesPanel.id,
       }),
       route({
         id: ROUTE.workflows,
         path: "/admin/workflows",
         title: "Workflows",
-        order: 50,
         panelRef: workflowsPanel.id,
       }),
       route({
         id: ROUTE.workflowDetail,
         path: "/admin/workflows/:workflowId",
         title: "Workflows",
-        order: 51,
-        nav: false,
         panelRef: workflowsPanel.id,
       }),
       route({
         id: ROUTE.auth,
         path: "/admin/settings/auth",
         title: "Auth settings",
-        section: "Settings",
-        order: 100,
         panelRef: authPanel.id,
       }),
       route({
         id: ROUTE.loginAlias,
         path: "/admin/settings/login",
         title: "Auth settings",
-        section: "Settings",
-        order: 101,
-        nav: false,
         panelRef: authPanel.id,
       }),
       route({
         id: ROUTE.agentReview,
         path: "/admin/settings/agents/review",
         title: "Agents",
-        section: "Settings",
-        order: 151,
-        nav: false,
         requiredAnyPermissions: ["agent:manage", "content:draft_write"],
         panelRef: agentsPanel.id,
       }),
@@ -246,18 +227,12 @@ function manifest(overrides: Partial<AdminManifest> = {}): AdminManifest {
         id: ROUTE.agents,
         path: "/admin/settings/agents",
         title: "Agents",
-        section: "Settings",
-        order: 150,
         panelRef: agentsPanel.id,
       }),
       route({
         id: ROUTE.account,
         path: "/admin/settings/account",
         title: "My account",
-        section: "Account",
-        order: 300,
-        icon: "account",
-        profileMenu: true,
         panelRef: accountPanel.id,
       }),
     ],
@@ -600,42 +575,6 @@ describe("admin manifest navigation", () => {
     expect(view.profile).toEqual([]);
   });
 
-  it("ignores legacy route nav/profileMenu/section/order/icon metadata for menu membership", () => {
-    const routes = manifest().routes.map((entry) => {
-      if (entry.id === ROUTE.home) {
-        return {
-          ...entry,
-          section: "Wrong group",
-          order: 999,
-          icon: "wrong",
-          nav: false,
-          profileMenu: true,
-        };
-      }
-      if (entry.id === ROUTE.account) return { ...entry, profileMenu: false };
-      if (entry.id === ROUTE.loginAlias) return { ...entry, nav: undefined, profileMenu: true };
-      return entry;
-    });
-    const m = manifest({ routes });
-    const view = adminNavigationView(m);
-    expect(view.sidebar.map((node) => (node.kind === "group" ? node.label : null))).toEqual([
-      null,
-      "Settings",
-    ]);
-    expect(adminNavLinks(m).map((link) => link.id)).toEqual([
-      "home",
-      "routes",
-      "workflows",
-      "auth",
-      "agents",
-    ]);
-    expect(adminNavLinks(m).find((link) => link.id === "home")).toMatchObject({
-      href: "/admin",
-      icon: "home",
-    });
-    expect(view.profile.map((link) => link.id)).toEqual(["account"]);
-  });
-
   it("reports missing or dangling navigation explicitly instead of rendering an empty sidebar", () => {
     const missing = thrownAdminManifestError(() =>
       adminNavigationView(manifest({ navigation: undefined })),
@@ -782,9 +721,7 @@ describe("admin manifest navigation", () => {
           id: platformAccountRoute,
           path: "/admin/platform/account",
           title: "My account",
-          icon: "account",
           surface: "platform",
-          profileMenu: true,
           panelRef: platformAccountPanel.id,
         }),
       ],
@@ -883,7 +820,7 @@ describe("admin manifest loading", () => {
 
   it("rejects a manifest without navigation menus instead of rendering an empty sidebar", async () => {
     const payload = manifest();
-    delete payload.navigation;
+    delete (payload as { navigation?: unknown }).navigation;
     hoisted.fetchWithTimeout.mockResolvedValue(jsonResponse(200, { data: payload }));
     await expect(loadAdminManifest()).rejects.toMatchObject({
       code: "invalid",

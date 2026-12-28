@@ -44,13 +44,13 @@ const BASE = { locale: "en-US", shell: {}, routes: {}, panels: {} } as const;
 const FR = {
   locale: "fr-CA",
   shell: { title: "Administration", signOut: "Se déconnecter" },
-  routes: { "admin_route.home": { title: "Tableau de bord", section: "Navigation" } },
+  routes: { "admin_route.home": { title: "Tableau de bord" } },
   panels: { "admin_panel.admin_home": { home: { title: "Tableau de bord" } } },
 } as const;
 const DE = {
   locale: "de-DE",
   shell: { title: "Verwaltung", signOut: "Abmelden" },
-  routes: { "admin_route.home": { title: "Übersicht", section: "Navigation" } },
+  routes: { "admin_route.home": { title: "Übersicht" } },
   panels: { "admin_panel.admin_home": { home: { title: "Übersicht" } } },
 } as const;
 
@@ -94,8 +94,6 @@ async function seedManifestFixture(
       path: "/admin",
       panelRef: panel.id,
       title: "Dashboard",
-      section: "Navigation",
-      order: 10,
       // `both` so the same fixture is visible on the tenant surface and in the platform caller's
       // manifest; the platform fallback must reach both surfaces.
       surface: "both",
@@ -125,6 +123,7 @@ function buildStack(
   const service = createPlatformAdminService({
     store: platformStore.store,
     cursorCodec,
+    navigation: { listPublishedNavigationMenus: async () => [] },
     adminLanguage: {
       resolveForManifest: ({ userId }) => languageService.resolveForManifest(userId),
     },
@@ -479,7 +478,10 @@ describe("platform admin fallback routes (/api/platform/admin/admin-language-fal
 
   it("answers 503 when routes are mounted without an admin-language service", async () => {
     const platformStore = createMemoryPlatformAdminStore();
-    const service = createPlatformAdminService({ store: platformStore.store });
+    const service = createPlatformAdminService({
+      store: platformStore.store,
+      navigation: { listPublishedNavigationMenus: async () => [] },
+    });
     const root = new Hono();
     root.use("*", async (c, next) => {
       c.set("orgId", PLATFORM_ORG);

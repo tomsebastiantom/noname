@@ -30,11 +30,11 @@ const VOCAB: AdminLanguageVocabulary = {
   baseLocale: ADMIN_LANGUAGE_BASE_LOCALE,
   shellKeys: ["title", "signOut"],
   routes: {
-    "admin_route.home": { section: "Navigation" },
-    "admin_route.routes": { section: "Navigation" },
-    "admin_route.settings": { section: "Settings" },
-    "admin_route.account": { section: "Account" },
-    "admin_route.platform": { section: "Platform" },
+    "admin_route.home": { title: "Dashboard" },
+    "admin_route.routes": { title: "Routes" },
+    "admin_route.settings": { title: "Settings" },
+    "admin_route.account": { title: "My account" },
+    "admin_route.platform": { title: "Platform" },
   },
   panels: {
     "admin_panel.admin_home": {
@@ -64,8 +64,8 @@ const BASE = pack("en-US");
 const FR: AdminLanguagePack = pack("fr-CA", {
   shell: { title: "Administration", signOut: "Se déconnecter" },
   routes: {
-    "admin_route.home": { title: "Tableau de bord", section: "Navigation" },
-    "admin_route.routes": { title: "Routes", section: "Navigation" },
+    "admin_route.home": { title: "Tableau de bord" },
+    "admin_route.routes": { title: "Routes" },
   },
   panels: {
     "admin_panel.admin_home": {
@@ -77,9 +77,9 @@ const FR: AdminLanguagePack = pack("fr-CA", {
 const DE: AdminLanguagePack = pack("de-DE", {
   shell: { title: "Verwaltung", signOut: "Abmelden" },
   routes: {
-    "admin_route.home": { title: "Übersicht", section: "Navigation" },
-    "admin_route.routes": { title: "Routen", section: "Navigation" },
-    "admin_route.settings": { title: "Einstellungen", section: "Einstellungen" },
+    "admin_route.home": { title: "Übersicht" },
+    "admin_route.routes": { title: "Routen" },
+    "admin_route.settings": { title: "Einstellungen" },
   },
   panels: {
     "admin_panel.admin_home": {
@@ -349,6 +349,7 @@ describe("admin language pack validation", () => {
       { title: "x", surface: "platform" },
       { title: "x", requiredPermissions: ["tenant:manage"] },
       { title: "x", nav: true },
+      { title: "x", section: "Navigation" },
     ]) {
       expect(() =>
         validateAdminLanguagePack(
@@ -372,170 +373,32 @@ describe("admin language pack validation", () => {
     );
   });
 
-  it("enforces one consistent translation per base section (sidebar grouping)", () => {
-    // Only one Navigation route is moved to a translated section → the sidebar would split.
-    const partial = adminLanguagePackIssues(
-      pack("fr-CA", {
-        routes: {
-          "admin_route.home": { title: "Tableau de bord", section: "Menu" },
-        },
-      }),
-      VOCAB,
-    );
-    expect(partial.map((issue) => issue.path)).toContain("routes.admin_route.routes.section");
-
-    // Two different translations for the same base section.
-    const conflicting = adminLanguagePackIssues(
-      pack("fr-CA", {
-        routes: {
-          "admin_route.home": { title: "Accueil", section: "Menu" },
-          "admin_route.routes": { title: "Routes", section: "Accueil" },
-        },
-      }),
-      VOCAB,
-    );
-    expect(conflicting.some((issue) => /translated to both/.test(issue.message))).toBe(true);
-
-    // Translating the whole section consistently is valid; a title-only override needs no section map,
-    // and a route explicitly keeping its base section is consistent with the base grouping.
+  it("accepts title-only route overrides and rejects removed section keys", () => {
     expect(
       adminLanguagePackIssues(
-        pack("fr-CA", {
-          routes: {
-            "admin_route.home": { title: "Accueil", section: "Menu" },
-            "admin_route.routes": { title: "Routes", section: "Menu" },
-            "admin_route.settings": { title: "Paramètres" },
-          },
-        }),
+        pack("fr-CA", { routes: { "admin_route.home": { title: "Accueil" } } }),
         VOCAB,
       ),
     ).toEqual([]);
-    expect(
-      adminLanguagePackIssues(
-        pack("fr-CA", {
-          routes: {
-            "admin_route.home": { section: "Navigation" },
-            "admin_route.routes": { section: "Navigation" },
-            "admin_route.settings": { section: "Settings" },
-          },
-        }),
-        VOCAB,
-      ),
-    ).toEqual([]);
-
-    // A translated section for every route in it while another base section keeps its base label.
-    expect(
-      adminLanguagePackIssues(
-        pack("fr-CA", {
-          routes: {
-            "admin_route.home": { title: "Accueil", section: "Menu" },
-            "admin_route.routes": { title: "Routes", section: "Menu" },
-            "admin_route.settings": { title: "Paramètres", section: "Settings" },
-          },
-        }),
-        VOCAB,
-      ),
-    ).toEqual([]);
-  });
-
-  it("rejects merging two base sections or reusing another base section's resulting label", () => {
-    // All Account routes → "Platform" while Platform keeps its base label: the two resulting
-    // sidebar groups would share the label "Platform" even though only Account was "translated".
-    const relabelOntoBase = adminLanguagePackIssues(
-      pack("fr-CA", {
-        routes: {
-          "admin_route.account": { title: "Mon compte", section: "Platform" },
+    expect(() =>
+      validateAdminLanguagePack(
+        {
+          locale: "fr-CA",
+          routes: { "admin_route.home": { title: "Accueil", section: "Navigation" } },
         },
-      }),
-      VOCAB,
-    );
-    expect(relabelOntoBase).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          path: "routes.admin_route.account.section",
-          message: expect.stringContaining("collides with base section 'Platform'"),
-        }),
-      ]),
-    );
-
-    // Navigation and Settings both → "Menu": two base sections would merge into one group.
-    const mergeTwo = adminLanguagePackIssues(
-      pack("fr-CA", {
-        routes: {
-          "admin_route.home": { section: "Menu" },
-          "admin_route.routes": { section: "Menu" },
-          "admin_route.settings": { section: "Menu" },
-        },
-      }),
-      VOCAB,
-    );
-    expect(
-      mergeTwo.some((issue) =>
-        /already used by base section|merge into one sidebar group/.test(issue.message),
-      ),
-    ).toBe(true);
-
-    // Translating two base sections to the same *new* label merges them just the same.
-    const mergeTranslated = adminLanguagePackIssues(
-      pack("fr-CA", {
-        routes: {
-          "admin_route.home": { section: "Menu" },
-          "admin_route.routes": { section: "Menu" },
-          "admin_route.settings": { section: "Menu" },
-          "admin_route.account": { section: "Compte" },
-          "admin_route.platform": { section: "Plateforme" },
-        },
-      }),
-      VOCAB,
-    );
-    expect(
-      mergeTranslated.some((issue) => /already used by base section/.test(issue.message)),
-    ).toBe(true);
-
-    // Distinct labels for every base section are accepted (including a translated Navigation).
-    expect(
-      adminLanguagePackIssues(
-        pack("fr-CA", {
-          routes: {
-            "admin_route.home": { section: "Menu" },
-            "admin_route.routes": { section: "Menu" },
-            "admin_route.settings": { section: "Réglages" },
-            "admin_route.account": { section: "Compte" },
-            "admin_route.platform": { section: "Plateforme" },
-          },
-        }),
         VOCAB,
       ),
-    ).toEqual([]);
-
-    // Identity translations for every base section are accepted too.
-    expect(
-      adminLanguagePackIssues(
-        pack("fr-CA", {
-          routes: {
-            "admin_route.home": { section: "Navigation" },
-            "admin_route.routes": { section: "Navigation" },
-            "admin_route.settings": { section: "Settings" },
-            "admin_route.account": { section: "Account" },
-            "admin_route.platform": { section: "Platform" },
-          },
-        }),
-        VOCAB,
-      ),
-    ).toEqual([]);
+    ).toThrow();
   });
 });
 
 describe("applyAdminLanguageToManifest (after projection)", () => {
-  const route = (id: string, title: string, section: string) => ({
+  const route = (id: string, title: string) => ({
     id,
     revision: 1,
     path: `/admin/${id}`,
     panelRef: "panel-1",
     title,
-    section,
-    order: 10,
-    icon: null,
     surface: "tenant" as const,
     requiredPermissions: [],
     system: false,
@@ -565,7 +428,7 @@ describe("applyAdminLanguageToManifest (after projection)", () => {
     contentRefs: [],
   };
 
-  it("overrides route title/section and panel flat string props by seed key, without leaking seed keys", () => {
+  it("overrides route titles and panel flat string props by seed key, without leaking seed keys", () => {
     const resolved = resolveAdminLanguage({
       preference: "fr-CA",
       fallbackLocale: null,
@@ -573,18 +436,19 @@ describe("applyAdminLanguageToManifest (after projection)", () => {
     });
     const merged = applyAdminLanguageToManifest({
       routes: [
-        { seedKey: "admin_route.home", route: route("r-home", "Dashboard", "Navigation") },
-        { seedKey: "admin_route.routes", route: route("r-routes", "Routes", "Navigation") },
-        { seedKey: null, route: route("r-custom", "Custom", "Navigation") },
+        { seedKey: "admin_route.home", route: route("r-home", "Dashboard") },
+        { seedKey: "admin_route.routes", route: route("r-routes", "Routes") },
+        { seedKey: null, route: route("r-custom", "Custom") },
       ],
       panels: [{ seedKey: "admin_panel.admin_home", panel }],
       resolved,
     });
-    expect(merged.routes.map((item) => [item.title, item.section])).toEqual([
-      ["Tableau de bord", "Navigation"],
-      ["Routes", "Navigation"],
-      ["Custom", "Navigation"],
+    expect(merged.routes.map((item) => item.title)).toEqual([
+      "Tableau de bord",
+      "Routes",
+      "Custom",
     ]);
+    expect(merged.routes[0]).not.toHaveProperty("section");
     const overridden = merged.panels[0]?.spec?.elements.home as {
       props: Record<string, unknown>;
     };
@@ -642,7 +506,7 @@ describe("applyAdminLanguageToManifest (after projection)", () => {
       packs: [BASE, partialFr, DE],
     });
     const merged = applyAdminLanguageToManifest({
-      routes: [{ seedKey: "admin_route.home", route: route("r-home", "Dashboard", "Navigation") }],
+      routes: [{ seedKey: "admin_route.home", route: route("r-home", "Dashboard") }],
       panels: [{ seedKey: "admin_panel.admin_home", panel }],
       resolved,
     });
@@ -663,7 +527,7 @@ describe("applyAdminLanguageToManifest (after projection)", () => {
       packs: [BASE, FR],
     });
     const merged = applyAdminLanguageToManifest({
-      routes: [{ seedKey: "admin_route.home", route: route("r-home", "Dashboard", "Navigation") }],
+      routes: [{ seedKey: "admin_route.home", route: route("r-home", "Dashboard") }],
       panels: [{ seedKey: "admin_panel.admin_home", panel }],
       resolved,
     });
@@ -795,6 +659,7 @@ describe("manifest integration: labels change for admin UI only", () => {
     const languageService = createAdminLanguageService({ store: memory.store });
     const service = createPlatformAdminService({
       store: platformStore.store,
+      navigation: { listPublishedNavigationMenus: async () => [] },
       adminLanguage: {
         resolveForManifest: ({ userId }) => languageService.resolveForManifest(userId),
       },
@@ -844,8 +709,6 @@ describe("manifest integration: labels change for admin UI only", () => {
         path: "/admin",
         panelRef: panel.id,
         title: "Dashboard",
-        section: "Navigation",
-        order: 10,
         surface: "tenant",
         requiredPermissions: [],
       },
@@ -859,8 +722,6 @@ describe("manifest integration: labels change for admin UI only", () => {
         path: "/admin/locked",
         panelRef: panel.id,
         title: "Locked",
-        section: "Settings",
-        order: 20,
         surface: "tenant",
         requiredPermissions: [PERMISSIONS.TENANT_MANAGE],
       },
@@ -998,9 +859,12 @@ describe("manifest integration: labels change for admin UI only", () => {
     expect(adminSpec.elements.siteDomain?.props?.slugLabel).toBe("Adresse du site");
   });
 
-  it("keeps the manifest shape unchanged when no language resolver is injected", async () => {
+  it("keeps the language fields absent while still emitting navigation when no language resolver is injected", async () => {
     const platformStore = createMemoryPlatformAdminStore();
-    const service = createPlatformAdminService({ store: platformStore.store });
+    const service = createPlatformAdminService({
+      store: platformStore.store,
+      navigation: { listPublishedNavigationMenus: async () => [] },
+    });
     const manifest = await service.manifest({
       platformOrgId: PLATFORM_ORG,
       callerOrgId: TENANT_ORG,
@@ -1009,6 +873,7 @@ describe("manifest integration: labels change for admin UI only", () => {
     expect(manifest).not.toHaveProperty("shell");
     expect(manifest).not.toHaveProperty("effectiveAdminLocale");
     expect(manifest).not.toHaveProperty("adminLanguage");
+    expect(manifest.navigation).toEqual({ menus: [] });
   });
 });
 

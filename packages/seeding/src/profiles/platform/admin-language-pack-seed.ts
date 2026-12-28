@@ -29,11 +29,11 @@ import {
  * that directory and re-run `pnpm seed:admin-language`; the command validates every pack against the
  * seeded admin routes/panels/shell vocabulary before upserting, is idempotent, and never rewrites
  * panel/route documents. Missing keys fall back per key through the resolution chain, so a partial
- * translation is valid; unknown keys, unknown elements/props, non-string/dynamic seed props, the
- * base pack with overrides, and inconsistent section translations are rejected.
+ * translation is valid; unknown keys, unknown elements/props, non-string/dynamic seed props and the
+ * base pack with overrides are rejected.
  *
  * This mechanism does NOT claim full translations are complete: the pilot `fr-CA` pack is a seed
- * fixture covering the shell, every route title/section and the language panels; the owner's
+ * fixture covering the shell, every route title and the language panels; the owner's
  * translation JSON remains the deliverable for full coverage.
  */
 
@@ -114,7 +114,7 @@ function looksDynamic(value: unknown): boolean {
 /**
  * Build the pack-validation vocabulary from the seeded registry data and the base shell labels:
  *  - shell keys: the flat base shell label keys (`adminShellLabels`);
- *  - routes: each seeded route's stored seed key → its base `section`;
+ *  - routes: each seeded route's stored seed key → its base `title`;
  *  - panels: each seeded SPEC panel's stored seed key → elementId → propName → kind. Capability
  *    panels have no spec copy and are therefore absent from the vocabulary (a pack cannot name
  *    them); MountAction/StackBase elements and structural/config string props are omitted (a pack
@@ -125,9 +125,9 @@ export function adminLanguageVocabularyFromSeeds(): AdminLanguageVocabulary {
   const shellKeys = Object.entries(adminShellLabels)
     .filter(([, value]) => typeof value === "string")
     .map(([key]) => key);
-  const routes: Record<string, { section: string }> = {};
+  const routes: Record<string, { title: string }> = {};
   for (const route of ADMIN_ROUTE_SEEDS) {
-    routes[route.seedKey] = { section: route.section };
+    routes[route.seedKey] = { title: route.title };
   }
   const panels: Record<string, Record<string, Record<string, AdminLanguagePropKind>>> = {};
   for (const panel of ADMIN_PANEL_SEEDS) {

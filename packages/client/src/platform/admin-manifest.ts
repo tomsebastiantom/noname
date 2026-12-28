@@ -144,8 +144,8 @@ export async function loadAdminManifest(options: { fresh?: boolean } = {}): Prom
         "No admin routes are published for this account yet. Ask a platform operator to publish the admin manifest.",
       );
     }
-    // The contract field stays optional until L142 so older producers can still parse, but this
-    // client must not silently render an empty sidebar: navigation menus are required here.
+    // The manifest contract requires navigation; keep the explicit guard so a malformed producer
+    // still fails loudly instead of rendering an empty sidebar.
     requireAdminNavigation(parsed.data);
     // Resolve every menu target before publishing a ready manifest; a dangling link must not be
     // cached as ready and then fail later in the loader (and on every retry).

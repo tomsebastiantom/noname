@@ -42,9 +42,6 @@ function routeData(overrides: Partial<AdminRouteData> = {}): AdminRouteData {
     path: "/admin/routes",
     panelRef: PANEL_ID,
     title: "Routes admin",
-    section: "Settings",
-    order: 10,
-    icon: null,
     surface: "tenant",
     requiredPermissions: ["page:draft_write"],
     system: false,
@@ -252,6 +249,17 @@ describe("AdminRoutesManager lists", () => {
     const table = container.querySelector('table[aria-label="Admin routes"]');
     expect(table?.className).toContain("hidden");
     expect(table?.className).toContain("md:table");
+    expect(
+      [...(table?.querySelectorAll("th") ?? [])].map((header) => header.textContent?.trim()),
+    ).toEqual([
+      platformAdminManagerLabels.routeColumnHeader,
+      platformAdminManagerLabels.pathColumnHeader,
+      platformAdminManagerLabels.statusColumnHeader,
+      platformAdminManagerLabels.surfaceColumnHeader,
+      platformAdminManagerLabels.permissionsColumnHeader,
+      platformAdminManagerLabels.revisionColumnHeader,
+      platformAdminManagerLabels.actionsColumnHeader,
+    ]);
     const cards = container.querySelector('ul[aria-label="Admin routes"]');
     expect(cards?.className).toContain("md:hidden");
 
@@ -315,9 +323,6 @@ describe("AdminRoutesManager route editor", () => {
       {
         title: "Admin home",
         path: "/admin",
-        section: "Home",
-        order: 0,
-        icon: null,
         surface: "platform",
         requiredPermissions: ["platform:admin_routes_manage"],
         system: true,
@@ -372,6 +377,9 @@ describe("AdminRoutesManager route editor", () => {
       surface: "platform",
     });
     expect(saved).not.toHaveProperty("system");
+    for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+      expect(saved, legacy).not.toHaveProperty(legacy);
+    }
   });
 
   it("validates edits against the contract before saving", async () => {
@@ -434,9 +442,6 @@ describe("AdminRoutesManager route editor", () => {
       "/admin/brand-new",
     );
     await setControl(controlByLabel(platformAdminManagerLabels.panelRefLabel, scope), PANEL_ID);
-    await setControl(controlByLabel(platformAdminManagerLabels.sectionLabel, scope), "Settings");
-    await setControl(controlByLabel(platformAdminManagerLabels.orderLabel, scope), "7");
-    await setControl(controlByLabel(platformAdminManagerLabels.iconLabel, scope), "settings");
     await setControl(
       controlByLabel(platformAdminManagerLabels.permissionsLabel, scope),
       "page:draft_write\nplatform:audit_read",
@@ -447,12 +452,43 @@ describe("AdminRoutesManager route editor", () => {
       title: "Brand new route",
       path: "/admin/brand-new",
       panelRef: PANEL_ID,
-      section: "Settings",
-      order: 7,
-      icon: "settings",
       surface: "platform",
       requiredPermissions: ["page:draft_write", "platform:audit_read"],
     });
+    for (const legacy of ["nav", "profileMenu", "section", "order", "icon"]) {
+      expect(dispatchesOf("createPlatformAdminRoute").at(-1)?.params, legacy).not.toHaveProperty(
+        legacy,
+      );
+    }
+  });
+
+  it("no longer renders section, order or icon navigation fields or labels", async () => {
+    await render();
+    await click(buttonByText(platformAdminManagerLabels.newRouteLabel));
+    const scope = editor();
+    const labels = [...scope.querySelectorAll("label")].map((label) => label.textContent?.trim());
+    expect(labels).toEqual([
+      platformAdminManagerLabels.titleLabel,
+      platformAdminManagerLabels.pathLabel,
+      platformAdminManagerLabels.panelRefLabel,
+      platformAdminManagerLabels.surfaceLabel,
+      platformAdminManagerLabels.permissionsLabel,
+    ]);
+    expect(scope.querySelector('input[type="number"]')).toBeNull();
+    expect(scope.querySelectorAll("[id$='-section'], [id$='-order'], [id$='-icon']")).toHaveLength(
+      0,
+    );
+    for (const legacy of [
+      "sectionLabel",
+      "sectionPlaceholder",
+      "sectionColumnHeader",
+      "sectionOrderTemplate",
+      "orderLabel",
+      "iconLabel",
+      "iconPlaceholder",
+    ]) {
+      expect(platformAdminManagerLabels, legacy).not.toHaveProperty(legacy);
+    }
   });
 });
 

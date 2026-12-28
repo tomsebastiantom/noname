@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { WriteAudit } from "@noname/auth";
-import type { AdminPanelDraft, AdminRouteData, AdminRouteDraft } from "@noname/contracts";
+import type { AdminPanelDraft, AdminRouteDraft } from "@noname/contracts";
 import type { PlatformAdminService } from "../../../../server/src/domains/platform-admin/index";
 import {
   ADMIN_PANEL_SEEDS,
@@ -19,7 +19,7 @@ export interface AdminRegistrySeedSummary {
     /** Seeded panels with a newer unpublished draft; live label migration waits for a publish + rerun. */
     pendingDrafts: string[];
   };
-  routes: { created: number; updated: number; published: number; unchanged: number };
+  routes: { created: number; published: number; unchanged: number };
 }
 
 export interface AdminRegistrySeedOptions {
@@ -60,34 +60,10 @@ function routeDraft(seed: AdminRouteSeed, panelRef: string): AdminRouteDraft {
     path: seed.path,
     panelRef,
     title: seed.title,
-    section: seed.section,
-    order: seed.order,
-    icon: seed.icon,
     surface: seed.surface,
     requiredPermissions: seed.requiredPermissions,
     ...(seed.requiredAnyPermissions ? { requiredAnyPermissions: seed.requiredAnyPermissions } : {}),
     ...(seed.requiredExtension ? { requiredExtension: seed.requiredExtension } : {}),
-    nav: seed.nav,
-    ...(seed.profileMenu ? { profileMenu: true } : {}),
-  };
-}
-
-function routeSaveInput(data: AdminRouteData, icon: string | null, expectedRevision: number) {
-  return {
-    path: data.path,
-    panelRef: data.panelRef,
-    title: data.title,
-    section: data.section,
-    order: data.order,
-    icon,
-    surface: data.surface,
-    requiredPermissions: data.requiredPermissions,
-    ...(data.requiredAnyPermissions?.length
-      ? { requiredAnyPermissions: data.requiredAnyPermissions }
-      : {}),
-    ...(data.requiredExtension ? { requiredExtension: data.requiredExtension } : {}),
-    nav: data.nav !== false,
-    expectedRevision,
   };
 }
 
@@ -185,7 +161,7 @@ export async function seedAdminRegistry(
   const log = options.log ?? (() => undefined);
   const summary: AdminRegistrySeedSummary = {
     panels: { created: 0, updated: 0, published: 0, unchanged: 0, pendingDrafts: [] },
-    routes: { created: 0, updated: 0, published: 0, unchanged: 0 },
+    routes: { created: 0, published: 0, unchanged: 0 },
   };
 
   const panelIds = new Map<string, string>();
@@ -350,39 +326,8 @@ export async function seedAdminRegistry(
       summary.routes.unchanged += 1;
       continue;
     }
-    // Older seeded deployments published routes with icon: null. Backfill only that missing
-    // presentation default, on a clean published route (or an unpublished seed draft) without
-    // publishing an operator's newer draft. A custom operator icon is never overwritten.
-    const hasOperatorDraft =
-      current.status === "published" && current.publishedRevision !== current.revision;
-    let revised = false;
-    const backfillIcon = current.data.icon == null && seed.icon !== null;
-    if (!hasOperatorDraft && backfillIcon) {
-      try {
-        current = await service.saveRoute({
-          orgId,
-          id,
-          actor,
-          input: routeSaveInput(current.data, seed.icon, current.revision),
-        });
-        revised = true;
-        summary.routes.updated += 1;
-        log(`route ${seed.key} (${seed.path}): icon backfilled`);
-      } catch (error) {
-        const latest = await service.getRoute(orgId, id);
-        if (
-          (error as { code?: string }).code !== "REVISION_CONFLICT" ||
-          !latest ||
-          latest.data.icon == null
-        ) {
-          throw error;
-        }
-        // A concurrent seed filled the missing icon first; continue from the current revision.
-        current = latest;
-      }
-    }
     const needsPublish =
-      created || revised || current.status !== "published" || current.publishedRevision === null;
+      created || current.status !== "published" || current.publishedRevision === null;
     if (!needsPublish) {
       summary.routes.unchanged += 1;
       continue;

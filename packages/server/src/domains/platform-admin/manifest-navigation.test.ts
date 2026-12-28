@@ -107,8 +107,6 @@ async function publishRoute(
       path: input.path,
       panelRef: input.panelRef,
       title: input.title,
-      section: "Navigation",
-      order: 10,
       surface: input.surface ?? "tenant",
       requiredPermissions: input.requiredPermissions ?? [],
       ...(input.requiredExtension ? { requiredExtension: input.requiredExtension } : {}),

@@ -579,9 +579,6 @@ function RoutesList({
                     {props.surfaceColumnHeader}
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
-                    {props.sectionColumnHeader}
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
                     {props.permissionsColumnHeader}
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
@@ -611,12 +608,6 @@ function RoutesList({
                       <span className={badgeClass}>{statusLabel(props, route.status)}</span>
                     </td>
                     <td className="px-3 py-2">{surfaceLabel(props, route.data.surface)}</td>
-                    <td className="px-3 py-2">
-                      {filled(props.sectionOrderTemplate, {
-                        section: route.data.section,
-                        order: route.data.order,
-                      })}
-                    </td>
                     <td className="px-3 py-2">
                       <PermissionList props={props} permissions={route.data.requiredPermissions} />
                     </td>
@@ -671,15 +662,6 @@ function RoutesList({
                   <div>
                     <dt className="text-muted-foreground">{props.surfaceColumnHeader}</dt>
                     <dd>{surfaceLabel(props, route.data.surface)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">{props.sectionColumnHeader}</dt>
-                    <dd>
-                      {filled(props.sectionOrderTemplate, {
-                        section: route.data.section,
-                        order: route.data.order,
-                      })}
-                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{props.permissionsColumnHeader}</dt>
@@ -956,9 +938,6 @@ type RouteFormFields = {
   path: string;
   panelRef: string;
   title: string;
-  section: string;
-  order: number;
-  icon: string | null;
   surface: AdminRouteSurface;
   requiredPermissions: string[];
 };
@@ -975,9 +954,6 @@ function routeFieldsFromData(data: AdminRouteData): RouteFormFields {
     path: data.path,
     panelRef: data.panelRef,
     title: data.title,
-    section: data.section,
-    order: data.order,
-    icon: data.icon,
     surface: data.surface,
     requiredPermissions: [...data.requiredPermissions],
   };
@@ -988,9 +964,6 @@ function routeComparable(fields: RouteFormFields): string {
     path: fields.path,
     panelRef: fields.panelRef,
     title: fields.title,
-    section: fields.section,
-    order: fields.order,
-    icon: fields.icon,
     surface: fields.surface,
     requiredPermissions: fields.requiredPermissions,
   });
@@ -1017,9 +990,6 @@ function RouteForm({
   const [path, setPath] = useState(initial?.path ?? "");
   const [panelRef, setPanelRef] = useState(initial?.panelRef ?? "");
   const [surface, setSurface] = useState<AdminRouteSurface>(initial?.surface ?? "platform");
-  const [section, setSection] = useState(initial?.section ?? "");
-  const [order, setOrder] = useState(initial ? String(initial.order) : "0");
-  const [icon, setIcon] = useState(initial?.icon ?? "");
   const [permissionsText, setPermissionsText] = useState(
     initial?.requiredPermissions.join("\n") ?? "",
   );
@@ -1061,9 +1031,6 @@ function RouteForm({
     path: path.trim(),
     panelRef: panelRef.trim(),
     title: title.trim(),
-    section: section.trim(),
-    order: order.trim() === "" ? Number.NaN : Number(order),
-    icon: icon.trim() ? icon.trim() : null,
     surface,
     requiredPermissions: parsePermissions(permissionsText),
   };
@@ -1180,72 +1147,37 @@ function RouteForm({
             ))}
           </datalist>
         </Field>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field
+        <Field
+          id={`${ids}-surface`}
+          label={props.surfaceLabel}
+          hint={
+            allowedSurfaces
+              ? filled(props.capabilitySurfaceHint, {
+                  surfaces: allowedSurfaces
+                    .map((allowedSurface) => surfaceLabel(props, allowedSurface))
+                    .join(", "),
+                })
+              : null
+          }
+        >
+          <select
             id={`${ids}-surface`}
-            label={props.surfaceLabel}
-            hint={
-              allowedSurfaces
-                ? filled(props.capabilitySurfaceHint, {
-                    surfaces: allowedSurfaces
-                      .map((allowedSurface) => surfaceLabel(props, allowedSurface))
-                      .join(", "),
-                  })
-                : null
-            }
+            className={inputClass}
+            value={surface}
+            onChange={(event) => setSurface(event.target.value as AdminRouteSurface)}
+            disabled={isSystem || isArchived || busy}
+            aria-invalid={hasIssue("surface") || undefined}
+            aria-describedby={allowedSurfaces ? `${ids}-surface-hint` : undefined}
           >
-            <select
-              id={`${ids}-surface`}
-              className={inputClass}
-              value={surface}
-              onChange={(event) => setSurface(event.target.value as AdminRouteSurface)}
-              disabled={isSystem || isArchived || busy}
-              aria-invalid={hasIssue("surface") || undefined}
-              aria-describedby={allowedSurfaces ? `${ids}-surface-hint` : undefined}
-            >
-              {ROUTE_SURFACES.filter(
-                (option) => !allowedSurfaces || allowedSurfaces.includes(option),
-              ).map((option) => (
-                <option key={option} value={option}>
-                  {surfaceLabel(props, option)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id={`${ids}-section`} label={props.sectionLabel}>
-            <input
-              id={`${ids}-section`}
-              className={inputClass}
-              value={section}
-              onChange={(event) => setSection(event.target.value)}
-              placeholder={props.sectionPlaceholder}
-              aria-invalid={hasIssue("section") || undefined}
-            />
-          </Field>
-          <Field id={`${ids}-order`} label={props.orderLabel}>
-            <input
-              id={`${ids}-order`}
-              className={inputClass}
-              type="number"
-              min={0}
-              max={100000}
-              step={1}
-              value={order}
-              onChange={(event) => setOrder(event.target.value)}
-              aria-invalid={hasIssue("order") || undefined}
-            />
-          </Field>
-          <Field id={`${ids}-icon`} label={props.iconLabel}>
-            <input
-              id={`${ids}-icon`}
-              className={inputClass}
-              value={icon}
-              onChange={(event) => setIcon(event.target.value)}
-              placeholder={props.iconPlaceholder}
-              aria-invalid={hasIssue("icon") || undefined}
-            />
-          </Field>
-        </div>
+            {ROUTE_SURFACES.filter(
+              (option) => !allowedSurfaces || allowedSurfaces.includes(option),
+            ).map((option) => (
+              <option key={option} value={option}>
+                {surfaceLabel(props, option)}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field
           id={`${ids}-permissions`}
           label={props.permissionsLabel}
