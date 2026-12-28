@@ -41,6 +41,9 @@ bun run env status --json
 bun run env lease acquire both --owner <agent-id> --run <run-id>
 bun run env lease check integration --owner <agent-id> --run <run-id> --generation <N>
 bun run env worktree acquire L<N> --path C:\Workspace\noname-lane-L<M> --branch lane/L<N> --owner <agent-id> --run <run-id>
+bun run env walk request --row <id> --what "<claim>" --surface <area> --needs "<env>" --owner <agent-id> --run <run-id>
+bun run env walk claim <walk-id>[,<walk-id>] --session <walk-session> --browser-tab <tab> --owner <agent-id> --run <run-id>
+bun run env walk complete <walk-id>[,<walk-id>] --session <walk-session> --result passed --evidence docs/<date>/WALK-<row>.md --owner <agent-id> --run <run-id>
 ```
 
 - Mutating commands require explicit `--owner`/`--run` (or `NONAME_OWNER`/`NONAME_RUN_ID`); there is no implicit shared
@@ -59,6 +62,10 @@ bun run env worktree acquire L<N> --path C:\Workspace\noname-lane-L<M> --branch 
   allowlists the database name (`app`).
 - `env lease check integration` is the pre-merge/pre-gate/pre-browser check; the CLI machine-fences stack lifecycle
   and reset, enforces the worktree reservation cap, while integration/gates/browser/`main` remain protocol-fenced.
+- **Live walks** are requested by any lead/worker with `bun run env walk request` (details + `--fresh-reset` only when
+  needed); only the environment lease holder `claim`s/`complete`s them from a healthy stack at merged `main` SHA.
+  One walk session can claim/complete several IDs for a combined browser pass; pass requires evidence and, when
+  requested, the actual fresh reset. The shared document is `docs/progress/LIVE-WALKS.md`; old `WALKS.md` is history.
 
 ### Stale state on this repo (2026-12-09 case)
 

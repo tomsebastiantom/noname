@@ -51,6 +51,7 @@ write only JSON to stdout; human progress goes to stderr.
 | `bun run env reset --yes [--dry-run] [--json]` | `--dry-run` is read-only (no lease); `--yes` requires the environment lease; refuses without `--yes`; refuses `NODE_ENV=production`; allowlists the database name (`app`, or `NONAME_RESET_DATABASE`); stops the stack and verifies it is down; drops only `public` + `drizzle` schemas in one transaction; runs `db:migrate`, `init:platform-accounts`, starts the stack for API-backed seeds, then `seed:demo:full`, `seed:admin-registry`, `seed:admin-language`; leaves the stack running. It never resets ClickHouse or infrastructure volumes. |
 | `bun run env lease status\|check\|acquire\|renew\|release` | `--owner`, `--run`, `--generation`, `--ttl`; `--force` is an explicit handoff/takeover. `check` exits non-zero unless the caller holds the named lease (and generation when given). |
 | `bun run env worktree status\|acquire\|release` | Explicit-release reservation pool; acquire validates the existing path/branch and lane, requires owner/run, active cap 3; release by the holder; `--force` is an explicit handoff. |
+| `bun run env walk request\|list\|status\|session\|claim\|complete\|doc` | Shared live-walk queue: any lead/worker requests with details; only the environment lease holder claims/completes from a healthy stack at merged `main` SHA; a walk session groups combined walk IDs; results/evidence regenerate `docs/progress/LIVE-WALKS.md`. |
 
 Machine state (always untracked, always under the primary checkout even when invoked from a lane):
 `.dsh/control/leases.json`, `.dsh/run/stack.json`, `.dsh/run/dev-stack.pid`, `.dsh/run/dev-stack.log`. Run-scoped
@@ -92,7 +93,36 @@ verdicts.
 If a lease holder disappears, use an explicit `--force` handoff recorded in the coordinator ledger; a stale
 `expiresAt` is not authority to take over. Never copy an old state snapshot into the live files.
 
-## 6. Adoption note
+## 6. Live-walk queue and shared evidence
+
+`bun run env walk` keeps the queue in the host control state (`.dsh/control/walks.json`, untracked, primary
+checkout, lock-protected) and regenerates the common tracked document `docs/progress/LIVE-WALKS.md` on every
+request, claim, complete and explicit `walk doc`. Every entry carries the same `America/New_York` date plus ISO
+timestamps. `docs/progress/WALKS.md` remains historical evidence.
+
+Commands:
+
+- **Any lead or worker** (explicit `--owner`/`--run`, no environment lease needed):
+  `bun run env walk request --row <id> --what <claim> --surface <area> --needs <env> [--fresh-reset] [--requester-session <dsh-session>]`.
+- **Read-only**: `walk list [--json]`, `walk status <id> [--json]`, `walk session <session-id> [--json]`.
+- **Environment lease holder only**: `walk claim <id>[,<id>] [--session <walk-session>] [--executor-session <dsh>] [--browser-tab <tab>] [--fresh-reset-actual]`
+  and `walk complete <id>[,<id>] --session <walk-session> --result passed|failed|blocked --evidence <path> [--fresh-reset-actual]`.
+
+Rules:
+
+- Claim requires a running, healthy stack whose SHA equals current merged `main`; otherwise the coordinator first
+  runs `env ensure/restart`.
+- A **walk session** is the execution unit: one session can claim/complete several walk IDs, sharing one browser
+  pass and evidence file. The session records executor owner/run, DSH session id, browser tab, stack SHA/generation,
+  started/completed times, result and evidence. The requester's optional DSH session id is stored so the coordinator
+  can message it; the common doc and `walk status` are the shared notification surface.
+- Session completion requires the same session id and executor; a failed/blocked walk reopens its row/fix task and
+  is never rewritten as passed.
+- Fresh reset stays explicit: a walk requested with `--fresh-reset` needs `env reset --yes` before claim and
+  `--fresh-reset-actual`; passing it without the actual reset is refused. The normal case records `not needed`.
+- Only the environment lease holder claims/completes, so the DSH browser and stack remain serialized.
+
+## 7. Adoption note
 
 A stack started before this change has no lease and no `stack.json`; `bun run env status` reports it as
 `running-untracked`, and the next coordinator should acquire the leases and restart it from the merged SHA to adopt

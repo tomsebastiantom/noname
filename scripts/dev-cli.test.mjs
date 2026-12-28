@@ -17,6 +17,8 @@ async function withTempHost(fn) {
     NONAME_CONTROL_DIR: join(dir, "control"),
     NONAME_RUN_DIR: join(dir, "run"),
     NONAME_CURRENT_RUN_FILE: join(dir, "current-run"),
+    NONAME_WALK_FILE: join(dir, "walks.json"),
+    NONAME_WALK_DOC: join(dir, "LIVE-WALKS.md"),
   };
   delete env.NONAME_OWNER;
   delete env.NONAME_RUN_ID;
@@ -197,5 +199,60 @@ test(
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  },
+);
+
+test(
+  "CLI walk request/list writes the common document without needing the stack",
+  { timeout: 30_000 },
+  async () => {
+    await withTempHost(({ run, env }) => {
+      const requested = run([
+        "walk",
+        "request",
+        "--row",
+        "UX-1",
+        "--what",
+        "order dialog",
+        "--surface",
+        "admin/orders",
+        "--needs",
+        "API + edge + client",
+        "--fresh-reset",
+        "--requester-session",
+        "dsh-a",
+        "--owner",
+        "lead",
+        "--run",
+        "run-a",
+        "--json",
+      ]);
+      assert.equal(requested.status, 0, requested.stderr);
+      const created = JSON.parse(requested.stdout);
+      assert.match(created.id, /^W-\d{8}-\d{3}$/);
+      assert.equal(created.freshReset, true);
+      assert.equal(created.status, "requested");
+      const doc = readFileSync(env.NONAME_WALK_DOC, "utf8");
+      assert.match(doc, new RegExp(created.id));
+      assert.match(doc, /order dialog/);
+
+      const listed = run(["walk", "list", "--json"]);
+      assert.equal(listed.status, 0, listed.stderr);
+      const payload = JSON.parse(listed.stdout);
+      assert.equal(payload.walks[created.id].row, "UX-1");
+
+      const missing = run([
+        "walk",
+        "request",
+        "--row",
+        "UX-2",
+        "--owner",
+        "lead",
+        "--run",
+        "run-a",
+      ]);
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /what is required/);
+    });
   },
 );

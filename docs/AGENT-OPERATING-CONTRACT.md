@@ -118,6 +118,14 @@ Every round, in this order:
 5. **Evidence recorded** — commands, exit codes, counts, URLs, what was seen; in the progress file and the commit
    message. A claim absent from the evidence is not claimed.
 
+   **Live walk queue.** Any lead or worker may request a walk with
+   `bun run env walk request --row <id> --what <claim> --surface <area> --needs <env> [--fresh-reset] --owner <agent> --run <run>`.
+   The queue is host state; [`docs/progress/LIVE-WALKS.md`](progress/LIVE-WALKS.md) is the generated shared document and
+   notification surface (shared date, requester session, walk session, stack SHA/generation, freshReset, result,
+   evidence). Only the environment lease holder may `walk claim`/`walk complete`, from a healthy stack at merged
+   `main` SHA; one walk session may claim/complete several IDs for a combined browser pass. The live walk is not
+   passed without its evidence path; a failed/blocked walk reopens the row/fix task.
+
 The coordinator owns the stack, the full suite, the browser and the live gate
 ([AGENT-CONTROL-PLANE](2026-12-04/AGENT-CONTROL-PLANE.md)). Lanes run scoped checks only and return a
 `GATE REQUEST`.

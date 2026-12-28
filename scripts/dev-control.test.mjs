@@ -8,19 +8,27 @@ import {
   acquireLease,
   acquireWorktree,
   activeWorktreeLeases,
+  claimWalks,
+  completeWalks,
   databaseName,
   databaseTarget,
+  emptyWalks,
   emptyRegistry,
   leaseIsFresh,
   parseMainWorktree,
   parseWorktreePaths,
   readRegistry,
+  readWalks,
   releaseLease,
   releaseWorktree,
+  renderWalkDoc,
+  requestWalk,
   renewLease,
   resetDatabaseSchemas,
+  walkDate,
   worktreeStatus,
   writeRegistry,
+  writeWalks,
   withRegistryLock,
 } from "./dev-control.mjs";
 
@@ -257,4 +265,164 @@ test("main worktree parsing picks the first porcelain worktree record", () => {
     "C:/Workspace/noname",
     "C:/Workspace/noname-lane-L61",
   ]);
+});
+
+test("walk requests share one date and a combined claim groups them in one session", () => {
+  const walks = emptyWalks();
+  const first = requestWalk(walks, {
+    row: "UX-1",
+    what: "order dialog",
+    surface: "admin/orders",
+    needs: "API + edge + client",
+    freshReset: false,
+    owner: "lead",
+    run: "run-a",
+    requesterSessionId: "dsh-a",
+    now: NOW,
+  });
+  const second = requestWalk(walks, {
+    row: "UX-2",
+    what: "flag detail",
+    surface: "admin/flags",
+    needs: "API + edge + client",
+    owner: "lead",
+    run: "run-b",
+    now: NOW + 60_000,
+  });
+  assert.equal(first.id, "W-20261228-001");
+  assert.equal(second.id, "W-20261228-002");
+  assert.equal(first.date, "2026-12-28");
+  assert.equal(second.date, "2026-12-28");
+  const claimed = claimWalks(walks, [first.id, second.id], {
+    owner: "lead",
+    run: "run-a",
+    session: "WS-20261228-001",
+    executorSessionId: "dsh-walk",
+    browserTabId: "tab11",
+    stackSha: "abc123",
+    stackGeneration: 2,
+    now: NOW + 120_000,
+  });
+  assert.deepEqual(claimed.session.walkIds, [first.id, second.id]);
+  assert.equal(claimed.walks[0].sessionId, "WS-20261228-001");
+  const complete = completeWalks(walks, [first.id, second.id], {
+    owner: "lead",
+    run: "run-a",
+    session: "WS-20261228-001",
+    result: "passed",
+    evidence: "docs/2026-12-28/WALK-COMBINED.md",
+    now: NOW + 180_000,
+  });
+  assert.equal(complete.session.status, "completed");
+  assert.equal(complete.session.result, "passed");
+  const doc = renderWalkDoc(walks, { now: NOW + 180_000 });
+  assert.match(doc, /W-20261228-001/);
+  assert.match(doc, /W-20261228-002/);
+  assert.match(doc, /WS-20261228-001/);
+  assert.match(doc, /tab11/);
+  assert.match(doc, /WALK-COMBINED\.md/);
+});
+
+test("fresh-reset walks cannot be claimed or passed without the actual reset", () => {
+  const walks = emptyWalks();
+  const entry = requestWalk(walks, {
+    row: "UX-3",
+    what: "fresh seed",
+    surface: "admin",
+    needs: "stack",
+    freshReset: true,
+    owner: "lead",
+    run: "run-a",
+    now: NOW,
+  });
+  assert.throws(
+    () => claimWalks(walks, [entry.id], { owner: "lead", run: "run-a", session: "WS-1" }),
+    /fresh reset/,
+  );
+  claimWalks(walks, [entry.id], {
+    owner: "lead",
+    run: "run-a",
+    session: "WS-1",
+    freshResetActual: true,
+  });
+  assert.throws(
+    () =>
+      completeWalks(walks, [entry.id], {
+        owner: "lead",
+        run: "run-a",
+        session: "WS-1",
+        result: "passed",
+        evidence: "docs/2026-12-28/WALK-FRESH.md",
+        freshResetActual: false,
+      }),
+    /fresh-reset-actual/,
+  );
+  const done = completeWalks(walks, [entry.id], {
+    owner: "lead",
+    run: "run-a",
+    session: "WS-1",
+    result: "passed",
+    evidence: "docs/2026-12-28/WALK-FRESH.md",
+  });
+  assert.equal(done.walks[0].status, "passed");
+});
+
+test("walk completion requires the claiming session and a valid result", () => {
+  const walks = emptyWalks();
+  const entry = requestWalk(walks, {
+    row: "UX-4",
+    what: "session fence",
+    surface: "admin",
+    needs: "stack",
+    owner: "lead",
+    run: "run-a",
+    now: NOW,
+  });
+  claimWalks(walks, [entry.id], { owner: "lead", run: "run-a", session: "WS-A" });
+  assert.throws(
+    () =>
+      completeWalks(walks, [entry.id], {
+        owner: "lead",
+        run: "run-a",
+        session: "WS-B",
+        result: "passed",
+        evidence: "e.md",
+      }),
+    /unknown session|claimed by session/,
+  );
+  assert.throws(
+    () =>
+      completeWalks(walks, [entry.id], {
+        owner: "lead",
+        run: "run-a",
+        session: "WS-A",
+        result: "pass",
+        evidence: "e.md",
+      }),
+    /--result/,
+  );
+});
+
+test("walk date uses the repository local calendar date", () => {
+  assert.equal(walkDate(Date.parse("2026-12-29T03:00:00Z")), "2026-12-28");
+  assert.equal(walkDate(NOW), "2026-12-28");
+});
+
+test("walk queue state persists with its counters", () => {
+  withTempRegistry((file) => {
+    const walks = emptyWalks();
+    const entry = requestWalk(walks, {
+      row: "UX-5",
+      what: "persist",
+      surface: "admin",
+      needs: "stack",
+      owner: "lead",
+      run: "run-a",
+      now: NOW,
+    });
+    writeWalks(file, walks);
+    const loaded = readWalks(file);
+    assert.equal(loaded.walks[entry.id].what, "persist");
+    assert.equal(loaded.nextId, walks.nextId);
+  });
 });

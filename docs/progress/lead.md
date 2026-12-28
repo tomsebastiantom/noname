@@ -800,3 +800,37 @@ Implemented and pushed as `742f090a`. Nothing pending from this session's implem
 state has no lease generation/SHA match). Release worktree reservations when their lanes merge; keep the host
 leases until handoff/closure. Start from `742f090a`. Do not run
 `bun run env reset --yes` unless a schema/seed/from-scratch claim or the owner asks for it.
+
+---
+
+## 2026-12-28 (later still) — shared live-walk queue and common evidence doc (owner approved)
+
+Owner approved the live-walk workflow after the proposal. Implemented:
+
+- [`scripts/dev-control.mjs`](../../scripts/dev-control.mjs) — pure walk queue helpers: shared America/New_York
+  date, request IDs, combined walk sessions, claim/complete state machine, fresh-reset enforcement, generated
+  markdown rendering.
+- [`scripts/dev.mjs`](../../scripts/dev.mjs) — `bun run env walk request|list|status|session|claim|complete|doc`:
+  any lead/worker can request; only the environment lease holder claims/completes; claim requires a healthy stack at
+  merged `main` SHA and is pinned to that SHA; multiple IDs share one walk session/browser pass; completion requires
+  the same session/executor, result and evidence; failed/blocked walks are recorded, never rewritten as passed;
+  `--fresh-reset` requests require `--fresh-reset-actual` for claim and for a passed completion.
+- [`docs/progress/LIVE-WALKS.md`](LIVE-WALKS.md) — generated common queue/evidence document (initial empty render).
+- Design doc §6, contract §6, backlog-coordinator/noname-backlog/noname-test skills, `scripts/README.md`.
+- Tests: [`scripts/dev-control.test.mjs`](../../scripts/dev-control.test.mjs) and
+  [`scripts/dev-cli.test.mjs`](../../scripts/dev-cli.test.mjs).
+
+**Evidence (run):** `bun test scripts/dev-control.test.mjs scripts/dev-cli.test.mjs` — **23 pass / 0 fail**;
+`bun lint --no-script` on changed scripts clean; `bun fmt --no-script --check` clean; `node --check` clean;
+`bun run docs:check` — 60 pages, **0 errors**, 49 pre-existing warnings; `bun run env walk list --json` (read-only)
+exit 0 with empty queue/doc path.
+
+**Not run:** full `bun run verify`/`bun run build`/live walk (shared stack is in active use; no destructive
+stop/reset). No real walk requests were created in the live host queue.
+
+## Resume
+
+Nothing pending from the live-walk implementation. Next action: the active coordinator can `bun run env walk list`
+at any point; lane/lead requests go through `bun run env walk request ... --owner <agent> --run <run>`, and the
+environment lease holder claims/completes from a healthy merged-main stack. Start from `864ef8dc` plus this walk
+queue commit. Do not reset unless requested/needed.

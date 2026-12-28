@@ -46,17 +46,23 @@ import {
   acquireWorktree,
   databaseName,
   databaseTarget,
+  claimWalks,
+  completeWalks,
   leaseIsActive,
   leaseIsFresh,
   leaseView,
   parseMainWorktree,
   parseWorktreePaths,
+  readWalks,
   readRegistry,
+  renderWalkDoc,
+  requestWalk,
   releaseLease,
   releaseWorktree,
   renewLease,
   resetDatabaseSchemas,
   worktreeStatus,
+  writeWalks,
   writeRegistry,
   withRegistryLock,
 } from "./dev-control.mjs";
@@ -127,6 +133,12 @@ const LOG_FILE = join(RUN_DIR, "dev-stack.log");
 const CURRENT_RUN_FILE = process.env.NONAME_CURRENT_RUN_FILE
   ? resolve(ROOT, process.env.NONAME_CURRENT_RUN_FILE)
   : join(ROOT, ".dsh", "current-run");
+const WALKS_FILE = process.env.NONAME_WALK_FILE
+  ? resolve(ROOT, process.env.NONAME_WALK_FILE)
+  : join(CONTROL_DIR, "walks.json");
+const WALK_DOC_FILE = process.env.NONAME_WALK_DOC
+  ? resolve(ROOT, process.env.NONAME_WALK_DOC)
+  : join(ROOT, "docs", "progress", "LIVE-WALKS.md");
 
 const KNOWN_COMMANDS = new Set([
   "start",
@@ -138,6 +150,7 @@ const KNOWN_COMMANDS = new Set([
   "reset",
   "lease",
   "worktree",
+  "walk",
   "__supervise",
 ]);
 const rawArgs = process.argv.slice(2);
@@ -183,6 +196,11 @@ if (flag("--help") || flag("-h")) {
   worktree status [--json] show the 3-slot pool and active lane reservations
   worktree acquire <lane> --path <dir> --branch <branch> [--owner X] [--run R] [--force]
   worktree release <lane> [--owner X] [--run R]
+  walk request --row R --what T --surface S --needs N [--fresh-reset] [--requester-session D] --owner X --run R
+  walk list [--json] | walk status <id> [--json] | walk session <session-id> [--json]
+  walk claim <id>[,<id>] [--session WS] [--browser-tab T] [--executor-session D] [--fresh-reset-actual] --owner X --run R
+  walk complete <id>[,<id>] --result passed|failed|blocked --evidence <path> --session WS [--fresh-reset-actual] --owner X --run R
+  walk doc                 regenerate docs/progress/LIVE-WALKS.md
 
 start options: --only <api,edge,client> --parallel --timeout <sec> --no-kill --foreground --force --ttl <min>
    --foreground keeps logs attached; --force takes the environment lease explicitly.
@@ -213,6 +231,18 @@ const ALLOWED_OPTIONS = new Set([
   "--dry-run",
   "--path",
   "--branch",
+  "--row",
+  "--what",
+  "--surface",
+  "--needs",
+  "--fresh-reset",
+  "--fresh-reset-actual",
+  "--requester-session",
+  "--session",
+  "--browser-tab",
+  "--executor-session",
+  "--result",
+  "--evidence",
 ]);
 for (const arg of argv) {
   if (arg.startsWith("-") && !ALLOWED_OPTIONS.has(arg)) {
@@ -1515,6 +1545,207 @@ async function cmdWorktree() {
   return 0;
 }
 
+function writeWalkDoc(walks) {
+  mkdirSync(dirname(WALK_DOC_FILE), { recursive: true });
+  const temporary = `${WALK_DOC_FILE}.${process.pid}.tmp`;
+  writeFileSync(temporary, renderWalkDoc(walks, { now: Date.now() }));
+  renameSync(temporary, WALK_DOC_FILE);
+}
+
+function walkIds(argument) {
+  const ids = String(argument ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (ids.length === 0) {
+    throw new Error("at least one walk id is required (comma-separated for a combined walk)");
+  }
+  return ids;
+}
+
+function walkEntryHuman(entry) {
+  return [
+    entry.id,
+    `${entry.status} · ${entry.row}`,
+    `date ${entry.date} · fresh reset ${entry.freshReset ? "needed" : "not needed"}`,
+    `requested by ${entry.requestedBy.owner}/${entry.requestedBy.run}${entry.requesterSessionId ? ` · session ${entry.requesterSessionId}` : ""}`,
+    entry.sessionId ? `walk session ${entry.sessionId}` : null,
+    entry.stackSha
+      ? `stack ${entry.stackSha}${entry.stackGeneration != null ? ` · gen ${entry.stackGeneration}` : ""}`
+      : null,
+    entry.evidence ? `evidence ${entry.evidence}` : null,
+    entry.result ? `result ${entry.result}` : null,
+    entry.freshResetActual !== undefined ? `fresh reset actual ${entry.freshResetActual}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function cmdWalk() {
+  const action = argv[0] && !argv[0].startsWith("-") ? argv[0] : "list";
+  if (!["list", "status", "session", "request", "claim", "complete", "doc"].includes(action)) {
+    throw new Error(
+      `unknown walk action "${action}" — expected list, status, session, request, claim, complete or doc`,
+    );
+  }
+  const positional = argv[1] && !argv[1].startsWith("-") ? argv[1] : null;
+  if (action === "list") {
+    const walks = readWalks(WALKS_FILE);
+    const payload = {
+      file: WALKS_FILE,
+      docFile: WALK_DOC_FILE,
+      nextId: walks.nextId,
+      nextSessionId: walks.nextSessionId,
+      walks: walks.walks,
+      sessions: walks.sessions,
+    };
+    if (jsonOutput) stdoutJson(payload);
+    else {
+      const entries = Object.values(walks.walks);
+      if (entries.length === 0) console.log("no live walks requested");
+      else for (const entry of entries) console.log(walkEntryHuman(entry));
+      console.log(`doc: ${WALK_DOC_FILE}`);
+    }
+    return 0;
+  }
+  if (action === "status") {
+    if (!positional) throw new Error("walk status requires a walk id");
+    const walks = readWalks(WALKS_FILE);
+    const entry = walks.walks[positional];
+    if (!entry) throw new Error(`unknown walk ${positional}`);
+    const session = entry.sessionId ? walks.sessions[entry.sessionId] : null;
+    if (jsonOutput) stdoutJson({ file: WALKS_FILE, walk: entry, session });
+    else
+      console.log(
+        `${walkEntryHuman(entry)}\n${session ? JSON.stringify(session, null, 2) : "no walk session yet"}`,
+      );
+    return 0;
+  }
+  if (action === "session") {
+    if (!positional) throw new Error("walk session requires a walk session id");
+    const walks = readWalks(WALKS_FILE);
+    const session = walks.sessions[positional];
+    if (!session) throw new Error(`unknown walk session ${positional}`);
+    if (jsonOutput)
+      stdoutJson({
+        file: WALKS_FILE,
+        session,
+        walks: session.walkIds.map((id) => walks.walks[id]).filter(Boolean),
+      });
+    else console.log(JSON.stringify(session, null, 2));
+    return 0;
+  }
+  if (action === "doc") {
+    const walks = withRegistryLock(WALKS_FILE, () => {
+      const state = readWalks(WALKS_FILE);
+      writeWalkDoc(state);
+      return state;
+    });
+    if (jsonOutput)
+      stdoutJson({
+        file: WALKS_FILE,
+        docFile: WALK_DOC_FILE,
+        entries: Object.keys(walks.walks).length,
+      });
+    else console.log(`wrote ${WALK_DOC_FILE} from ${Object.keys(walks.walks).length} walk(s)`);
+    return 0;
+  }
+  const { owner, run } = actor();
+  if (action === "request") {
+    const entry = withRegistryLock(WALKS_FILE, () => {
+      const walks = readWalks(WALKS_FILE);
+      const created = requestWalk(walks, {
+        row: value("--row", null),
+        what: value("--what", null),
+        surface: value("--surface", null),
+        needs: value("--needs", null),
+        freshReset: flag("--fresh-reset"),
+        owner,
+        run,
+        requesterSessionId: value("--requester-session", null),
+      });
+      writeWalks(WALKS_FILE, walks);
+      writeWalkDoc(walks);
+      return created;
+    });
+    if (jsonOutput) stdoutJson(entry);
+    else console.log(walkEntryHuman(entry));
+    return 0;
+  }
+  if (action === "claim") {
+    requireEnvironmentLease();
+    const ids = walkIds(positional);
+    const status = await collectStatus();
+    if (
+      status.stack.state !== "running" ||
+      !status.stack.launcherAlive ||
+      !status.stack.healthy.api ||
+      !status.stack.healthy.edge ||
+      !status.stack.healthy.client ||
+      !status.stack.sha ||
+      status.stack.sha !== status.head
+    ) {
+      throw new Error(
+        `live walk claim requires a running stack at merged main SHA ${status.head ?? "unknown"}; ` +
+          `stack is ${status.stack.state} at ${status.stack.sha ?? "unknown"} — run bun run env ensure/restart first`,
+      );
+    }
+    const result = withRegistryLock(WALKS_FILE, () => {
+      const walks = readWalks(WALKS_FILE);
+      const claimed = claimWalks(walks, ids, {
+        owner,
+        run,
+        session: value("--session", null),
+        executorSessionId: value("--executor-session", null),
+        browserTabId: value("--browser-tab", null),
+        stackSha: status.stack.sha,
+        stackGeneration: status.stack.generation,
+        freshResetActual: flag("--fresh-reset-actual"),
+      });
+      writeWalks(WALKS_FILE, walks);
+      writeWalkDoc(walks);
+      return claimed;
+    });
+    if (jsonOutput) stdoutJson({ file: WALKS_FILE, ...result });
+    else {
+      console.log(`walk session ${result.session.id} claimed ${ids.join(", ")}`);
+      for (const entry of result.walks) console.log(walkEntryHuman(entry));
+    }
+    return 0;
+  }
+  if (action === "complete") {
+    requireEnvironmentLease();
+    const ids = walkIds(positional);
+    const session = value("--session", null);
+    const result = value("--result", null);
+    const evidence = value("--evidence", null);
+    const stack = readStackState();
+    const completed = withRegistryLock(WALKS_FILE, () => {
+      const walks = readWalks(WALKS_FILE);
+      const done = completeWalks(walks, ids, {
+        owner,
+        run,
+        session,
+        result,
+        evidence,
+        stackSha: stack?.sha,
+        stackGeneration: stack?.generation,
+        freshResetActual: flag("--fresh-reset-actual") ? true : undefined,
+      });
+      writeWalks(WALKS_FILE, walks);
+      writeWalkDoc(walks);
+      return done;
+    });
+    if (jsonOutput) stdoutJson({ file: WALKS_FILE, ...completed });
+    else {
+      console.log(`walk session ${session} completed ${ids.join(", ")} as ${result}`);
+      for (const entry of completed.walks) console.log(walkEntryHuman(entry));
+    }
+    return 0;
+  }
+  throw new Error(`unsupported walk action ${action}`);
+}
+
 async function main() {
   if (command === "status") return cmdStatus();
   if (command === "stop") return cmdStop();
@@ -1522,6 +1753,7 @@ async function main() {
   if (command === "reset") return cmdReset();
   if (command === "lease") return cmdLease();
   if (command === "worktree") return cmdWorktree();
+  if (command === "walk") return cmdWalk();
   if (
     command === "start" ||
     command === "up" ||

@@ -314,6 +314,327 @@ export function releaseWorktree(registry, lane, options) {
   return lease;
 }
 
+export function emptyWalks() {
+  return { version: 1, nextId: 1, nextSessionId: 1, walks: {}, sessions: {} };
+}
+
+export function readWalks(file) {
+  if (!existsSync(file)) return emptyWalks();
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`[walk] cannot read ${file}: ${error.message}`, { cause: error });
+  }
+  return {
+    version: 1,
+    nextId: Number.isInteger(parsed?.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
+    nextSessionId:
+      Number.isInteger(parsed?.nextSessionId) && parsed.nextSessionId > 0
+        ? parsed.nextSessionId
+        : 1,
+    walks: parsed?.walks && typeof parsed.walks === "object" ? parsed.walks : {},
+    sessions: parsed?.sessions && typeof parsed.sessions === "object" ? parsed.sessions : {},
+  };
+}
+
+export function writeWalks(file, walks) {
+  mkdirSync(dirname(file), { recursive: true });
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(walks, null, 2)}\n`);
+  renameSync(temporary, file);
+}
+
+/** Shared calendar date for every walk entry (repository local zone). */
+export function walkDate(now = Date.now(), timeZone = "America/New_York") {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(now));
+}
+
+export function requestWalk(walks, options) {
+  const {
+    row,
+    what,
+    surface,
+    needs,
+    freshReset = false,
+    owner,
+    run,
+    requesterSessionId = null,
+    now = Date.now(),
+  } = options ?? {};
+  assertHolder(owner, run);
+  for (const [label, value] of [
+    ["row", row],
+    ["what", what],
+    ["surface", surface],
+    ["needs", needs],
+  ]) {
+    if (!value || !String(value).trim()) throw new Error(`[walk] ${label} is required`);
+  }
+  const date = walkDate(now);
+  const id = `W-${date.replace(/-/g, "")}-${String(walks.nextId).padStart(3, "0")}`;
+  walks.nextId += 1;
+  const entry = {
+    id,
+    date,
+    row: String(row).trim(),
+    what: String(what).trim(),
+    surface: String(surface).trim(),
+    needs: String(needs).trim(),
+    freshReset: Boolean(freshReset),
+    requestedBy: { owner, run },
+    requesterSessionId: requesterSessionId ? String(requesterSessionId).trim() : null,
+    createdAt: iso(now),
+    status: "requested",
+  };
+  walks.walks[id] = entry;
+  return entry;
+}
+
+function sessionContext(walks, options) {
+  const { session, owner, run, executorSessionId, browserTabId, stackSha, stackGeneration, now } =
+    options ?? {};
+  const existing = walks.sessions[session];
+  if (existing) {
+    if (existing.status !== "claimed") {
+      throw new Error(`[walk] session ${session} is ${existing.status}`);
+    }
+    if (existing.executor.owner !== owner || existing.executor.run !== run) {
+      throw new Error(
+        `[walk] session ${session} belongs to ${existing.executor.owner}/${existing.executor.run}`,
+      );
+    }
+    if (
+      stackSha !== undefined &&
+      existing.executor &&
+      existing.stackSha &&
+      existing.stackSha !== stackSha
+    ) {
+      throw new Error(`[walk] session ${session} is pinned to SHA ${existing.stackSha}`);
+    }
+    if (executorSessionId != null) existing.dshSessionId = executorSessionId;
+    if (browserTabId != null) existing.browserTabId = browserTabId;
+    if (stackGeneration != null) existing.stackGeneration = stackGeneration;
+    return existing;
+  }
+  const created = {
+    id: session,
+    executor: { owner, run },
+    dshSessionId: executorSessionId ?? null,
+    browserTabId: browserTabId ?? null,
+    stackSha: stackSha ?? null,
+    stackGeneration: stackGeneration ?? null,
+    freshResetActual: false,
+    status: "claimed",
+    startedAt: iso(now),
+    completedAt: null,
+    result: null,
+    evidence: null,
+    walkIds: [],
+  };
+  walks.sessions[session] = created;
+  return created;
+}
+
+export function claimWalks(walks, ids, options) {
+  const {
+    owner,
+    run,
+    session = null,
+    executorSessionId = null,
+    browserTabId = null,
+    stackSha = null,
+    stackGeneration = null,
+    freshResetActual = false,
+    now = Date.now(),
+  } = options ?? {};
+  assertHolder(owner, run);
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new Error("[walk] at least one walk id is required");
+  }
+  for (const id of ids) {
+    const entry = walks.walks[id];
+    if (!entry) throw new Error(`[walk] unknown walk ${id}`);
+    if (entry.status !== "requested" && entry.status !== "claimed") {
+      throw new Error(`[walk] ${id} is ${entry.status}; only requested walks can be claimed`);
+    }
+    if (entry.freshReset && !freshResetActual) {
+      throw new Error(
+        `[walk] ${id} requires a fresh reset; run env reset --yes and claim with --fresh-reset-actual`,
+      );
+    }
+    if (entry.status === "claimed" && entry.sessionId && entry.sessionId !== session) {
+      throw new Error(`[walk] ${id} is already claimed by session ${entry.sessionId}`);
+    }
+  }
+  const date = walkDate(now);
+  const walkSessionId =
+    session ?? `WS-${date.replace(/-/g, "")}-${String(walks.nextSessionId).padStart(3, "0")}`;
+  if (!session) walks.nextSessionId += 1;
+  const sessionRecord = sessionContext(walks, {
+    session: walkSessionId,
+    owner,
+    run,
+    executorSessionId,
+    browserTabId,
+    stackSha,
+    stackGeneration,
+    now,
+  });
+  if (freshResetActual) sessionRecord.freshResetActual = true;
+  for (const id of ids) {
+    const entry = walks.walks[id];
+    entry.status = "claimed";
+    entry.claimedBy = { owner, run };
+    entry.sessionId = walkSessionId;
+    entry.claimedAt = iso(now);
+    entry.stackSha = stackSha ?? sessionRecord.stackSha;
+    entry.stackGeneration = stackGeneration ?? sessionRecord.stackGeneration;
+    if (!sessionRecord.walkIds.includes(id)) sessionRecord.walkIds.push(id);
+  }
+  return { session: sessionRecord, walks: ids.map((id) => walks.walks[id]) };
+}
+
+function finalizeSession(walks, sessionId, now) {
+  const session = walks.sessions[sessionId];
+  if (!session) return null;
+  const entries = session.walkIds.map((id) => walks.walks[id]).filter(Boolean);
+  const finished = entries.every((entry) => ["passed", "failed", "blocked"].includes(entry.status));
+  if (!finished || entries.length === 0) return session;
+  session.status = "completed";
+  session.completedAt = iso(now);
+  session.result = entries.some((entry) => entry.status === "failed")
+    ? "failed"
+    : entries.some((entry) => entry.status === "blocked")
+      ? "blocked"
+      : "passed";
+  session.evidence = entries.find((entry) => entry.evidence)?.evidence ?? null;
+  return session;
+}
+
+export function completeWalks(walks, ids, options) {
+  const {
+    owner,
+    run,
+    session,
+    result,
+    evidence,
+    stackSha,
+    stackGeneration,
+    freshResetActual,
+    now = Date.now(),
+  } = options ?? {};
+  assertHolder(owner, run);
+  if (!session || !String(session).trim()) throw new Error("[walk] --session is required");
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new Error("[walk] at least one walk id is required");
+  }
+  if (!["passed", "failed", "blocked"].includes(result)) {
+    throw new Error("[walk] --result must be passed, failed or blocked");
+  }
+  if (!evidence || !String(evidence).trim()) throw new Error("[walk] --evidence is required");
+  const sessionRecord = walks.sessions[session];
+  if (!sessionRecord) throw new Error(`[walk] unknown session ${session}`);
+  if (sessionRecord.status !== "claimed") {
+    throw new Error(`[walk] session ${session} is ${sessionRecord.status}`);
+  }
+  if (sessionRecord.executor.owner !== owner || sessionRecord.executor.run !== run) {
+    throw new Error(
+      `[walk] session ${session} belongs to ${sessionRecord.executor.owner}/${sessionRecord.executor.run}`,
+    );
+  }
+  const actual =
+    freshResetActual === undefined
+      ? Boolean(sessionRecord.freshResetActual)
+      : Boolean(freshResetActual);
+  for (const id of ids) {
+    const entry = walks.walks[id];
+    if (!entry) throw new Error(`[walk] unknown walk ${id}`);
+    if (entry.status !== "claimed") {
+      throw new Error(`[walk] ${id} is ${entry.status}; claim it before completing it`);
+    }
+    if (entry.sessionId !== session) {
+      throw new Error(`[walk] ${id} is claimed by session ${entry.sessionId ?? "unknown"}`);
+    }
+    if (entry.freshReset && result === "passed" && !actual) {
+      throw new Error(
+        `[walk] ${id} was requested with a fresh reset; pass requires --fresh-reset-actual`,
+      );
+    }
+  }
+  for (const id of ids) {
+    const entry = walks.walks[id];
+    entry.status = result;
+    entry.result = result;
+    entry.evidence = String(evidence).trim();
+    entry.completedAt = iso(now);
+    entry.completedBy = { owner, run };
+    entry.sessionId = session;
+    entry.freshResetActual = actual;
+    if (stackSha !== undefined) entry.stackSha = stackSha;
+    if (stackGeneration !== undefined) entry.stackGeneration = stackGeneration;
+  }
+  sessionRecord.freshResetActual = sessionRecord.freshResetActual || actual;
+  finalizeSession(walks, session, now);
+  return { session: sessionRecord, walks: ids.map((id) => walks.walks[id]) };
+}
+
+const mdCell = (value) =>
+  String(value ?? "—")
+    .replace(/\|/g, "\\|")
+    .replace(/\r?\n/g, " ");
+
+export function renderWalkDoc(walks, options = {}) {
+  const generatedDate = walkDate(options.now ?? Date.now());
+  const entries = Object.values(walks.walks ?? {}).sort((a, b) =>
+    String(a.createdAt).localeCompare(String(b.createdAt)),
+  );
+  const rows = entries.map((entry) => {
+    const session = entry.sessionId ? walks.sessions?.[entry.sessionId] : null;
+    const performer = entry.claimedBy
+      ? [
+          `${entry.claimedBy.owner}/${entry.claimedBy.run}`,
+          entry.sessionId,
+          session?.dshSessionId,
+          session?.browserTabId ? `tab ${session.browserTabId}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "—";
+    const stack = entry.stackSha
+      ? `${entry.stackSha}${entry.stackGeneration != null ? ` · gen ${entry.stackGeneration}` : ""}`
+      : "—";
+    const fresh = `${entry.freshReset ? "needed" : "not needed"} → ${
+      entry.freshResetActual
+        ? "actual"
+        : entry.status === "requested" || entry.status === "claimed"
+          ? "pending"
+          : "not actual"
+    }`;
+    const requester = `${entry.requestedBy.owner}/${entry.requestedBy.run}${entry.requesterSessionId ? ` · ${entry.requesterSessionId}` : ""}`;
+    return `| ${mdCell(entry.id)} | ${mdCell(entry.date)} | ${mdCell(entry.completedAt?.slice(0, 10))} | ${mdCell(entry.row)} | ${mdCell(entry.what)} | ${mdCell(entry.surface)} | ${mdCell(entry.needs)} | ${fresh} | ${mdCell(entry.status)} | ${mdCell(requester)} | ${mdCell(performer)} | ${mdCell(stack)} | ${mdCell(entry.evidence)} |`;
+  });
+  const lines = [
+    "# Live walk queue and evidence",
+    "",
+    `Generated from the host control state by \`bun run env walk ...\` on ${generatedDate}; do not hand-edit the`,
+    "table. The shared date is America/New_York. A walk is only **passed** when the environment lease holder ran it",
+    "from the merged `main` SHA with writers stopped and recorded the evidence. Fresh reset is explicit: request it",
+    "only when the claim needs it, and record whether it actually ran.",
+    "",
+    "| ID | Date | Completed | Row | What the walk proves | Surface | Needs | Fresh reset | Status | Requested by | Performer / session | Stack SHA · gen | Evidence |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ...(rows.length > 0 ? rows : ["| _none_ | | | | | | | | | | | | |"]),
+    "",
+  ];
+  return lines.join("\n");
+}
+
 /** Never prints credentials; only host, port and database path. */
 export function databaseTarget(url) {
   try {

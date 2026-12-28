@@ -17,6 +17,11 @@ whenToUse: >-
 
 Verifies the stack **without restarting it**. Two paths, in this order of preference.
 
+**Live-walk queue:** request a walk with `bun run env walk request --row ... --what ... --surface ... --needs ...`
+(any lead/worker); only the environment lease holder `walk claim`s it (from a healthy stack at merged `main` SHA)
+and `walk complete`s it with the evidence path. Combined walks claim/complete comma-separated IDs under one walk
+session; the shared document is `docs/progress/LIVE-WALKS.md`.
+
 ## Prerequisites
 
 - The environment lease holder has run the stack (`bun run env start` / `ensure` with explicit `--owner`/`--run`, or `NONAME_OWNER`/`NONAME_RUN_ID` set): API at configured `.env PORT` (currently **3300**; old `:3100` notes are stale), edge **:8787**, client **:5173**. Record the stack generation and SHA from `bun run env status --json`.

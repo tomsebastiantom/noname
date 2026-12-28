@@ -216,6 +216,11 @@ comment; never silently drop a lane's registration.
 
 These steps are the **environment lease holder's**, run after implementation agents have stopped writing shared files:
 
+Workers may queue a walk request with the project's walk command (row, claim, surface, needed environment, whether
+it needs a fresh reset); only the environment lease holder claims/completes it with a **walk session** id. One
+session can cover several walk IDs for a combined browser pass; the project's common walk document is the shared
+notification/evidence surface and records session, stack SHA/generation, freshReset actual, result and evidence.
+
 1. Apply migrations on the merged revision when the change touches schema/seed from scratch; reset+seed is
    explicit, not part of every walk.
 2. Restart the stack from that revision with the **environment lease holder**; verify every port/forward the
