@@ -212,6 +212,14 @@ git tag -f <lane>-merged <merged-revision>
 Expect conflicts in aggregator files (registration lists, prompt maps). Resolve as unions with one canonical
 comment; never silently drop a lane's registration.
 
+### Wave gates, not per-merge gates
+
+Lane scoped gates remain per lane. Do not run the full `GATE_CMD` and production build after every individual
+merge. Batch them into one **wave gate** on the merged head per planned wave, and always before a live walk or
+closure claim that depends on the wave; docs-only merges need no gate. If the wave gate fails, fix/merge and
+rerun it before the walk or closure claim. Scoped lanes can miss cross-lane regressions — a required shell
+label once broke only the full client suite — so keep the wave gate real evidence, just batch it.
+
 ## 7. Live verification (never skipped)
 
 These steps are the **environment lease holder's**, run after implementation agents have stopped writing shared files:

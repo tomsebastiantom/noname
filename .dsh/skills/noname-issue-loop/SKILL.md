@@ -37,7 +37,8 @@ concurrency rules, because the two have been confused before.
    census counts), say so in the docblock and name the limitation — §48 forbids dressing a shape pin up as
    behavioural proof. Docblock claims are the first thing reviewers disprove: write them **after** running the
    parent comparison, and name each case individually ("two of five fail on the parent: …").
-5. **Scoped gates** → **full gates** → **live gate** (§3 for the matrix).
+5. **Scoped gates** → **full gates at the coordinator's wave boundary** → **live gate** (§3 for the matrix).
+   Full gates run once on the merged head per wave, not after every lane merge; docs-only merges need none.
 6. **Dual review before every commit**: Standards + Spec in parallel subagents, pointed at the **last pushed
    commit** and told the change is uncommitted. Fix every finding at root cause, rerun affected gates. For
    server/domain/aggregate/layering/repository changes, also run `ddd-code-reviewer`; P0 blocks, P1 is fixed,
@@ -105,6 +106,11 @@ Rules that follow from the numbers:
 7. **A "gate runner" subagent is worth it for output volume, not speed.** Delegate the full `bun --no-env-file test` (or
    build) when the output would flood the main context, and require it to return: exit code, the failing test
    names verbatim, and the counts line. Never let it summarise without the verbatim failure text.
+8. **Batch full gates at wave boundaries.** Keep scoped gates per lane; the coordinator runs the full
+   test/typecheck/lint/contract suites and the build once on the merged head per planned wave (and before closure
+   or a walk that claims the wave), never after every individual merge. A failed wave gate is fixed and rerun
+   before the walk. The full suite catches cross-lane regressions: a required shell label once broke only the
+   full client suite.
 
 ## 4. Cheapest honest ordering for a normal round
 
