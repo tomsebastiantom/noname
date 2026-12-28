@@ -152,7 +152,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
             role="dialog"
             aria-modal="true"
             aria-label={navigationLabel}
-            className="relative h-full w-72 max-w-[88vw] shadow-xl"
+            className="relative h-full w-72 max-w-[88vw] bg-background shadow-xl"
           >
             <AdminNav
               activeNav={activeNav}

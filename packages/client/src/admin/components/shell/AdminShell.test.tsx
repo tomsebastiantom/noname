@@ -255,6 +255,22 @@ describe("AdminShell responsive navigation", () => {
     expect(container.querySelector("main")?.id).toBe("admin-main");
   });
 
+  it("gives the mobile navigation drawer an opaque surface so page content cannot show through", () => {
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    act(() => menuButton().click());
+    // AdminNav is a translucent docked tint; a floating drawer needs its own opaque surface
+    // underneath it or the page and backdrop bleed through behind the navigation links.
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.classList.contains("bg-background")).toBe(true);
+    expect(dialog?.querySelector("aside")).not.toBeNull();
+  });
+
   it("opens the mobile navigation dialog and closes it with Escape, returning focus to the opener", () => {
     act(() => {
       root.render(
