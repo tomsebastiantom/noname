@@ -111,6 +111,22 @@
 > succeeded (use stop/start if restart fails). Live-walk `W-20261228-001` is queued for the RFC
 > Phase-1 final cutover with `--fresh-reset`, to be claimed after L142 using the DSH sidebar.
 >
+> **Progress 2026-12-28 14:35:** L140 merged `0e612749` (tag `l140-merged`) after dual review and a
+> seed-authority fix (published-shared reader authority, live/stale-slice convergence, environment
+> scoping). The L140 gate then failed the `bootstrap-size` ratchet (bootstrap grew 987 > 985) because
+> L140 added a redundant explicit navigation reader to bootstrap that `mountPlatformAdminRoutes` already
+> builds from `database`; **L144** removed it, merged `814f4499` (tag `l144-merged`), reviewed and
+> behavior-identical. L141 merged `21b63d79` (tag `l141-merged`) after its P1 non-manifest
+> `admin_shell` fallback fix and clean rebases onto L140/L144; scoped client suite and typecheck green.
+> The accumulated-head gate at `21b63d79` is clean: **9,483 pass / 159 skip / 0 fail**, lint/format clean,
+> all typechecks exit 0; `bun run build` exited 0. Full verify at the intermediate L140/L144 heads was
+> flaky only on the 15 s timeout of `duplicate-seams-guard` automerge scan (passes isolated in ~1.2 s).
+> L142 is now building on worktree L64 against `21b63d79`; the RFC final walk `W-20261228-001` remains
+> queued with fresh reset. The stack is currently stopped/failed (`edge exited after readiness`, gen 6,
+> SHA `ef37f261`); it must be restarted at the merged L142 head after the fresh reset before claiming the
+> walk. Post-merge residual: `navigation-menu-seed.ts` doc comment still says no second document is ever
+> created for one menu id, while archived rows are intentionally excluded (comment-only; accepted P3).
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
