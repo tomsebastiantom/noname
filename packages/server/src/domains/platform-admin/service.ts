@@ -9,6 +9,7 @@ import {
   ADMIN_PANEL_DOCUMENT_TYPE,
   ADMIN_ROUTE_DOCUMENT_TYPE,
   type AdminDocumentVersionDto,
+  type AdminManifestNavigation,
   type AdminManifestLanguage,
   type AdminManifestPanel,
   type AdminManifestRoute,
@@ -54,7 +55,12 @@ import {
   type TimestampIdCursorPosition,
 } from "../documents/pagination";
 import { filterSpecForPermissions, type Spec as RenderSpec } from "../edge/filter-spec";
-import { applyAdminLanguageToManifest } from "./admin-language";
+import {
+  applyAdminLanguageToManifest,
+  applyAdminLanguageToNavigation,
+  type ResolvedAdminLanguage,
+} from "./admin-language";
+import { projectAdminNavigation } from "./navigation";
 import {
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
@@ -1314,10 +1320,12 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         adminLanguage?: AdminManifestLanguage;
         shell?: Record<string, string>;
       } = {};
+      let resolvedLanguage: ResolvedAdminLanguage | null = null;
       if (deps.adminLanguage) {
         const resolved = await deps.adminLanguage.resolveForManifest({
           userId: input.userId ?? null,
         });
+        resolvedLanguage = resolved;
         const merged = applyAdminLanguageToManifest({
           routes: routes.map((route) => ({
             seedKey: routeSeedKeys.get(route.id) ?? null,
@@ -1352,11 +1360,27 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       const panelList = [...panels.values()].sort((a, b) =>
         a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
       );
+      // Explicit platform-org navigation (RFC admin navigation, L140): projected AFTER the route
+      // projection above using the localized route titles, then label-pack node overrides are
+      // applied to the surviving nodes only (a pack cannot resurrect a pruned link/group/menu).
+      let navigation: AdminManifestNavigation | undefined;
+      if (deps.navigation) {
+        const entries = await deps.navigation.listPublishedNavigationMenus(input.platformOrgId);
+        let projectedNavigation = projectAdminNavigation({ entries, routes });
+        if (resolvedLanguage) {
+          projectedNavigation = applyAdminLanguageToNavigation(
+            projectedNavigation,
+            resolvedLanguage,
+          );
+        }
+        navigation = projectedNavigation;
+      }
       return {
         generatedAt: new Date().toISOString(),
         orgType,
         permissions: [...granted].sort(),
         ...languageFields,
+        ...(navigation === undefined ? {} : { navigation }),
         routes,
         panels: panelList,
       };

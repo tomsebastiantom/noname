@@ -1,0 +1,578 @@
+import { ADMIN_NAVIGATION_CONTENT_TYPE, type MenuNode } from "@noname/contracts";
+import { expandPermissions } from "@noname/auth";
+import { describe, expect, it } from "vitest";
+import { registerVerticalPermissions } from "../../../../server/src/composition/vertical-permissions";
+import { NotFoundError, ValidationError } from "../../../../server/src/kernel/errors/domain-error";
+import type {
+  ContentPublicationSlice,
+  ContentTypeDTO,
+  DocumentDTO,
+} from "../../../../server/src/kernel/documents/ports";
+import { createContentTypesService } from "../../../../server/src/domains/documents/services/content-types.service";
+import { createContentService } from "../../../../server/src/domains/documents/services/content.service";
+import {
+  DOCUMENT_TYPE_RULES,
+  PLATFORM_DOCUMENT_TYPES,
+  RESERVED_CONTENT_TYPE_NAMES,
+} from "../../../../server/src/domains/documents/validation/document-type-rules";
+import { isRegisteredAdminPanelCapability } from "../../../../server/src/domains/platform-admin/panel-capabilities";
+import { createPlatformAdminService } from "../../../../server/src/domains/platform-admin/service";
+import { createMemoryPlatformAdminStore } from "../../../../server/src/domains/platform-admin/test-store";
+import { createCursorCodec } from "../../../../server/src/kernel/http/pagination";
+import { adminSeedUuid, seedAdminRegistry } from "./admin-registry-seed";
+import {
+  ADMIN_ROUTE_SEEDS,
+  PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+} from "./admin-registry-seed-data";
+import {
+  ADMIN_NAVIGATION_MENU_CONTENT_TYPE_SCHEMA,
+  seedAdminNavigationMenus,
+} from "./navigation-menu-seed";
+import {
+  navigationMenuSeedDefinitions,
+  type NavigationMenuSeedDefinition,
+} from "./navigation-menu-seed-data";
+
+const ORG = "platform-org";
+const TENANT = "tenant-org";
+const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "s".repeat(32) }] });
+registerVerticalPermissions();
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+/**
+ * A stateful in-memory content stack with the same observable contract as the Postgres adapter
+ * for the parts the navigation seed exercises: content types, draft rows, revision-checked shared
+ * publication, and the publication summary attached to admin reads.
+ */
+function createMemoryContent() {
+  const types = new Map<string, ContentTypeDTO>();
+  const rows = new Map<string, DocumentDTO>();
+  const publications = new Map<string, ContentPublicationSlice[]>();
+  let sequence = 0;
+  const now = () => new Date("2026-12-28T00:00:00.000Z");
+  const settings = (orgId: string) => ({
+    id: `ts-${orgId}`,
+    orgId,
+    slug: null,
+    locales: ["en-US"],
+    defaultLocale: "en-US",
+    seo: {},
+    integrations: {},
+    auth: { providers: [], idpIds: {}, allowPassword: true },
+    branding: {},
+    extensions: [],
+    publishableKey: null,
+  });
+
+  const storage = {
+    getTenantSettings: async (orgId: string) => settings(orgId),
+    findContentTypes: async (orgId: string) =>
+      [...types.values()].filter((type) => type.orgId === orgId),
+    findContentTypeByName: async (orgId: string, name: string) =>
+      clone(types.get(`${orgId}:${name}`) ?? null),
+    createContentType: async (orgId: string, name: string, schema: ContentTypeDTO["schema"]) => {
+      const type: ContentTypeDTO = {
+        id: `ct-${++sequence}`,
+        orgId,
+        name,
+        schema: clone(schema),
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      types.set(`${orgId}:${name}`, type);
+      return clone(type);
+    },
+    updateContentType: async (orgId: string, name: string, schema: ContentTypeDTO["schema"]) => {
+      const key = `${orgId}:${name}`;
+      const existing = types.get(key);
+      if (!existing) throw new Error(`no content type ${name}`);
+      const next = { ...existing, schema: clone(schema), updatedAt: now() };
+      types.set(key, next);
+      return clone(next);
+    },
+    findDocumentById: async (orgId: string, id: string) => {
+      const row = rows.get(id);
+      return row && row.orgId === orgId ? clone(row) : null;
+    },
+    findDocument: async (orgId: string, type: string, key: string) =>
+      clone(
+        [...rows.values()].find(
+          (row) => row.orgId === orgId && row.type === type && row.key === key,
+        ) ?? null,
+      ),
+    findDocumentsByIds: async () => [],
+    createDocument: async (input: {
+      orgId: string;
+      type: string;
+      key: string;
+      data: Record<string, unknown>;
+      status?: DocumentDTO["status"];
+    }) => {
+      const row: DocumentDTO = {
+        id: `doc-${++sequence}`,
+        orgId: input.orgId,
+        type: input.type,
+        key: input.key,
+        version: 1,
+        revision: 1,
+        schemaVersion: 1,
+        segment: "default",
+        environment: "live",
+        snapshotId: null,
+        status: input.status ?? "draft",
+        baseVersion: null,
+        data: clone(input.data),
+        meta: {},
+        collectionId: null,
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      rows.set(row.id, row);
+      return clone(row);
+    },
+    updateDocument: async (
+      orgId: string,
+      id: string,
+      data: Record<string, unknown>,
+      meta?: Record<string, unknown>,
+    ) => {
+      const row = rows.get(id);
+      if (!row || row.orgId !== orgId) throw new Error(`no row ${id}`);
+      const next: DocumentDTO = {
+        ...row,
+        data: clone(data),
+        meta: meta ?? row.meta,
+        revision: (row.revision ?? 1) + 1,
+        updatedAt: now(),
+      };
+      rows.set(id, next);
+      return clone(next);
+    },
+    listDocuments: async (
+      orgId: string,
+      filters: { type?: string; limit?: number; offset?: number; status?: string } = {},
+    ) =>
+      [...rows.values()]
+        .filter(
+          (row) =>
+            row.orgId === orgId &&
+            (!filters.type || row.type === filters.type) &&
+            (!filters.status || row.status === filters.status),
+        )
+        .slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 200))
+        .map(clone),
+    listContentEntryRows: async () => [],
+    countDocuments: async () => 0,
+    findDocumentsBySearchText: async () => [],
+    recordDocumentOp: async () => ({ serverVersion: 1 }),
+    listContentPublications: async (orgId: string, documentIds: string[]) =>
+      documentIds.flatMap((id) =>
+        (publications.get(id) ?? []).filter(() => rows.get(id)?.orgId === orgId).map(clone),
+      ),
+    publishContentLocales: async (input: {
+      orgId: string;
+      documentId: string;
+      documentType: string;
+      expectedRevision: number;
+      shared: Record<string, unknown>;
+      locales: Array<{ locale: string; data: Record<string, unknown> }>;
+      actorId?: string | null;
+    }) => {
+      const row = rows.get(input.documentId);
+      if (!row || row.orgId !== input.orgId || row.type !== input.documentType) {
+        throw new Error(`no row ${input.documentId}`);
+      }
+      if ((row.revision ?? 1) !== input.expectedRevision) {
+        throw new ValidationError("expectedRevision", "stale publish");
+      }
+      const slices = publications.get(row.id) ?? [];
+      const written: ContentPublicationSlice[] = [];
+      const put = (
+        scope: ContentPublicationSlice["scope"],
+        locale: string,
+        data: Record<string, unknown>,
+      ) => {
+        const slice: ContentPublicationSlice = {
+          documentId: row.id,
+          scope,
+          locale,
+          data: clone(data),
+          sourceVersion: input.expectedRevision,
+          publishedAt: now(),
+          publishedBy: input.actorId ?? null,
+        };
+        const index = slices.findIndex(
+          (existing) => existing.scope === scope && existing.locale === locale,
+        );
+        if (index >= 0) slices[index] = slice;
+        else slices.push(slice);
+        written.push(slice);
+      };
+      put("shared", "", input.shared);
+      for (const locale of input.locales) put("locale", locale.locale, locale.data);
+      publications.set(row.id, slices);
+      const next: DocumentDTO = { ...row, status: "published", updatedAt: now() };
+      rows.set(row.id, next);
+      return {
+        slices: written.map(clone),
+        revision: row.revision ?? 1,
+        status: "published" as const,
+      };
+    },
+    listPublishedContent: async () => [],
+    publishDocument: async () => {
+      throw new Error("not used");
+    },
+    findDocumentsWithDataMentioning: async () => [],
+  };
+
+  return {
+    storage,
+    types,
+    rows,
+    publications,
+    contentTypes: createContentTypesService(storage as never),
+    content: createContentService(storage as never),
+  };
+}
+
+function setup() {
+  const memory = createMemoryContent();
+  return {
+    ...memory,
+    services: { contentTypes: memory.contentTypes, content: memory.content },
+  };
+}
+
+function allNodes(nodes: readonly MenuNode[]): MenuNode[] {
+  return nodes.flatMap((node) =>
+    node.kind === "group" ? [node, ...allNodes(node.children)] : [node],
+  );
+}
+
+function menuOf(entries: Array<{ data: Record<string, unknown> }>, menu: string): MenuNode[] {
+  const entry = entries.find((candidate) => candidate.data.menu === menu);
+  if (!entry) throw new Error(`missing menu ${menu}`);
+  return entry.data.nodes as MenuNode[];
+}
+
+describe("platform navigation_menu seed", () => {
+  it("creates the ordinary content type with the shared capability marker and publishes one entry per menu id", async () => {
+    const { services, contentTypes, content } = setup();
+    // Navigation stays ordinary content: never a platform singleton or reserved document family.
+    expect(RESERVED_CONTENT_TYPE_NAMES).not.toContain(ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(PLATFORM_DOCUMENT_TYPES).not.toContain(ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(Object.keys(DOCUMENT_TYPE_RULES)).not.toContain(ADMIN_NAVIGATION_CONTENT_TYPE);
+    const before = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(before).toEqual([]);
+    await expect(
+      content.create(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+        title: "x",
+        menu: "admin.sidebar",
+        nodes: [],
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    expect(summary.contentType).toBe("created");
+    expect(summary.menus.map((menu) => menu.outcome)).toEqual(["created", "created"]);
+
+    const type = await contentTypes.get(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(type?.schema).toEqual(ADMIN_NAVIGATION_MENU_CONTENT_TYPE_SCHEMA);
+    expect(type?.schema.fields).toHaveLength(3);
+    const nodesField = type?.schema.fields.find((field) => field.key === "nodes");
+    expect(nodesField).toMatchObject({
+      type: "json",
+      required: true,
+      isLocalizable: false,
+      constraints: { format: "navigationMenu" },
+    });
+    expect(type?.schema.fields.every((field) => field.isLocalizable === false)).toBe(true);
+
+    const entries = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(entries).toHaveLength(2);
+    for (const entry of entries) {
+      expect(entry.status).toBe("published");
+      expect(entry.publication?.shared.published).toBe(true);
+    }
+    expect(entries.map((entry) => entry.data.menu).sort()).toEqual([
+      "admin.profile",
+      "admin.sidebar",
+    ]);
+    expect(entries.find((entry) => entry.data.menu === "admin.sidebar")?.data.title).toBe(
+      "Admin sidebar",
+    );
+
+    const sidebar = menuOf(entries, "admin.sidebar");
+    const profile = menuOf(entries, "admin.profile");
+    const primary = sidebar[0];
+    expect(primary).toMatchObject({ id: "primary", kind: "group" });
+    expect(primary).not.toHaveProperty("label");
+    expect(sidebar.map((node) => node.id)).toEqual([
+      "primary",
+      "platform",
+      "settings",
+      "ai",
+      "observability",
+    ]);
+    expect(sidebar.map((node) => (node.kind === "group" ? (node.label ?? null) : null))).toEqual([
+      null,
+      "Platform",
+      "Settings",
+      "AI",
+      "Observability",
+    ]);
+    expect(profile.map((node) => node.id)).toEqual(["account", "platform.account"]);
+    expect(profile.every((node) => node.kind === "link")).toBe(true);
+    // Account routes appear only in the profile menu, never in the sidebar.
+    const sidebarIds = allNodes(sidebar).map((node) => node.id);
+    expect(sidebarIds).not.toContain("account");
+    expect(sidebarIds).not.toContain("platform.account");
+    // nav:false detail/alias routes have no link.
+    for (const absent of [
+      "routes.detail",
+      "content.detail",
+      "workflows.editor",
+      "layout.detail",
+      "orders.detail",
+      "account.security",
+      "platform.legacy",
+      "platform.onboarding",
+    ]) {
+      expect(sidebarIds).not.toContain(absent);
+    }
+
+    // Every adminRoute target is the deterministic id of an ADMIN_ROUTE_SEEDS record, never a
+    // hardcoded UUID or an arbitrary route.
+    const deterministicRouteIds = new Set(
+      ADMIN_ROUTE_SEEDS.map((route) => adminSeedUuid(ORG, route.seedKey)),
+    );
+    const targets = allNodes([...sidebar, ...profile])
+      .filter((node) => node.kind === "link")
+      .map((node) =>
+        node.kind === "link" && node.target.kind === "adminRoute" ? node.target.routeId : "",
+      );
+    expect(targets.length).toBeGreaterThan(20);
+    for (const routeId of targets) expect(deterministicRouteIds.has(routeId)).toBe(true);
+
+    // The commerce Orders link is the explicit extension contribution under the primary group.
+    const orders = allNodes(primary?.kind === "group" ? primary.children : []).find(
+      (node) => node.id === "orders",
+    );
+    expect(orders).toMatchObject({
+      id: "orders",
+      kind: "link",
+      label: "Orders",
+      icon: "order",
+      target: { kind: "adminRoute", routeId: adminSeedUuid(ORG, "admin_route.orders") },
+    });
+    // Extension links appear once, in their declared menu/group.
+    expect(allNodes(sidebar).filter((node) => node.id === "orders")).toHaveLength(1);
+  });
+
+  it("is idempotent on re-run and replaces canonical data on the two product-owned entries without duplicates", async () => {
+    const { services, content } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const first = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    const firstRevisions = new Map(first.map((entry) => [entry.data.menu, entry.revision]));
+
+    const second = await seedAdminNavigationMenus(services, ORG);
+    expect(second.contentType).toBe("unchanged");
+    expect(second.menus.map((menu) => menu.outcome)).toEqual(["unchanged", "unchanged"]);
+    const afterSecond = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(afterSecond).toHaveLength(2);
+    for (const entry of afterSecond) {
+      expect(entry.revision).toBe(firstRevisions.get(entry.data.menu));
+      expect(entry.status).toBe("published");
+    }
+
+    // Operator-visible changes to canonical product-owned data are replaced and republished.
+    const sidebarEntry = afterSecond.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const tamperedNodes = clone(sidebarEntry.data.nodes) as MenuNode[];
+    const primary = tamperedNodes[0];
+    if (primary?.kind === "group") {
+      const first = primary.children[0];
+      if (first?.kind === "link") primary.children[0] = { ...first, label: "Tampered" };
+    }
+    await content.updateById(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebarEntry.id, {
+      title: "Operator edited",
+      menu: "admin.sidebar",
+      nodes: tamperedNodes,
+    });
+    const tampered = await content.findById(ORG, sidebarEntry.id);
+    expect(tampered?.data.title).toBe("Operator edited");
+
+    const repaired = await seedAdminNavigationMenus(services, ORG);
+    expect(repaired.menus[0]?.outcome).toBe("updated");
+    const afterRepair = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(afterRepair).toHaveLength(2);
+    const restored = afterRepair.find((entry) => entry.data.menu === "admin.sidebar")!;
+    expect(restored.data.title).toBe("Admin sidebar");
+    expect(restored.data).toEqual(sidebarEntry.data);
+    expect(restored.status).toBe("published");
+    expect(restored.publication?.shared.published).toBe(true);
+    expect(restored.publication?.shared.hasDraftChanges).toBe(false);
+  });
+
+  it("updates a drifted content-type schema, and refuses to choose between duplicate menu entries", async () => {
+    const { services, content, contentTypes } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const type = await contentTypes.get(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    await contentTypes.update(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      fields: type!.schema.fields.map((field) =>
+        field.key === "nodes" ? { ...field, label: "Drifted label" } : field,
+      ),
+    });
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    expect(summary.contentType).toBe("updated");
+    expect((await contentTypes.get(ORG, ADMIN_NAVIGATION_CONTENT_TYPE))?.schema).toEqual(
+      ADMIN_NAVIGATION_MENU_CONTENT_TYPE_SCHEMA,
+    );
+
+    // Two entries claiming the same seed menu id are ambiguous: fail closed rather than pick one.
+    const entries = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    const sidebar = entries.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const duplicate = await content.create(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.data);
+    expect(duplicate.data.menu).toBe("admin.sidebar");
+    await expect(seedAdminNavigationMenus(services, ORG)).rejects.toThrow(
+      /matches 2 existing entries/,
+    );
+  });
+
+  it("rejects a malformed seed tree with the shared INVALID_NAVIGATION error before writing anything", async () => {
+    const { services, content, contentTypes } = setup();
+    const base = navigationMenuSeedDefinitions();
+    // Cross-menu duplicate node id (`home` exists in the sidebar and is injected into the profile).
+    const duplicateNode: NavigationMenuSeedDefinition[] = base.map((definition) => ({
+      ...definition,
+      nodes: clone(definition.nodes),
+    }));
+    duplicateNode[1]!.nodes.push({
+      id: "home",
+      kind: "link",
+      order: 99,
+      icon: "home",
+      target: { kind: "adminRoute", routeSeedKey: "admin_route.home" },
+    });
+    await expect(
+      seedAdminNavigationMenus(services, ORG, { definitions: duplicateNode }),
+    ).rejects.toMatchObject({ code: "INVALID_NAVIGATION", details: { field: "navigation_menu" } });
+    expect(await contentTypes.get(ORG, ADMIN_NAVIGATION_CONTENT_TYPE)).toBeNull();
+    expect(await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE)).toEqual([]);
+
+    // Duplicate menu ids are also rejected by the shared cross-menu validator.
+    const duplicateMenu = [...base.map((d) => ({ ...d, nodes: clone(d.nodes) })), base[0]!];
+    await expect(
+      seedAdminNavigationMenus(services, ORG, { definitions: duplicateMenu }),
+    ).rejects.toMatchObject({ code: "INVALID_NAVIGATION" });
+    expect(await contentTypes.get(ORG, ADMIN_NAVIGATION_CONTENT_TYPE)).toBeNull();
+  });
+
+  it("rejects a link whose target is not a known admin route seed key", async () => {
+    const { services, contentTypes } = setup();
+    const definitions = navigationMenuSeedDefinitions().map((definition) => ({
+      ...definition,
+      nodes: clone(definition.nodes),
+    }));
+    definitions[0]!.nodes.push({
+      id: "ghost",
+      kind: "link",
+      order: 999,
+      icon: "home",
+      target: { kind: "adminRoute", routeSeedKey: "admin_route.does-not-exist" },
+    });
+    await expect(seedAdminNavigationMenus(services, ORG, { definitions })).rejects.toThrow(
+      /unknown route seed key 'admin_route\.does-not-exist'/,
+    );
+    expect(await contentTypes.get(ORG, ADMIN_NAVIGATION_CONTENT_TYPE)).toBeNull();
+  });
+
+  it("keeps the platform-org entries isolated from a tenant org's content service reads and writes", async () => {
+    const { services, content } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const platformEntries = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE);
+    expect(platformEntries).toHaveLength(2);
+
+    // A tenant has no navigation_menu content type or entries, and cannot read/update the platform rows.
+    expect(await content.findByType(TENANT, ADMIN_NAVIGATION_CONTENT_TYPE)).toEqual([]);
+    for (const entry of platformEntries) {
+      expect(await content.findById(TENANT, entry.id as string)).toBeNull();
+      await expect(
+        content.updateById(TENANT, ADMIN_NAVIGATION_CONTENT_TYPE, entry.id, entry.data),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    }
+    // Seeding the platform org again never copies entries into the tenant org.
+    await seedAdminNavigationMenus(services, ORG);
+    expect(await content.findByType(TENANT, ADMIN_NAVIGATION_CONTENT_TYPE)).toEqual([]);
+  });
+
+  it("projects the seeded navigation through the admin registry manifest with deterministic route ids", async () => {
+    const { services, content } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const platformMemory = createMemoryPlatformAdminStore();
+    const platformService = createPlatformAdminService({
+      store: platformMemory.store,
+      cursorCodec,
+      isKnownPanelKey: (key) =>
+        key === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY || isRegisteredAdminPanelCapability(key),
+      extensionInstalls: { enabledNames: async () => ["commerce"] },
+      navigation: {
+        async listPublishedNavigationMenus(orgId) {
+          const entries = await content.findByType(orgId, ADMIN_NAVIGATION_CONTENT_TYPE);
+          return entries.map((entry) => ({ documentId: entry.id, data: entry.data }));
+        },
+      },
+    });
+    await seedAdminRegistry(platformService, ORG);
+
+    const manifest = await platformService.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [...expandPermissions(["admin"]), "commerce:orders_view"],
+      userId: null,
+    });
+    expect(manifest.navigation?.menus.map((menu) => menu.id)).toEqual([
+      "admin.sidebar",
+      "admin.profile",
+    ]);
+    const sidebar = manifest.navigation?.menus.find((menu) => menu.id === "admin.sidebar");
+    if (!sidebar) throw new Error("seeded admin.sidebar menu is missing from the manifest");
+    const primary = sidebar.nodes[0]!;
+    expect(primary).toMatchObject({ id: "primary", kind: "group" });
+    const primaryChildren = primary.kind === "group" ? primary.children : [];
+    expect(primaryChildren.map((node) => node.id)).toEqual([
+      "home",
+      "routes",
+      "content",
+      "forms",
+      "workflows",
+      "layout",
+      "orders",
+    ]);
+    expect(primaryChildren.find((node) => node.id === "orders")).toMatchObject({
+      label: "Orders",
+      target: { kind: "adminRoute", routeId: adminSeedUuid(ORG, "admin_route.orders") },
+    });
+    // The platform group is surface-filtered for a tenant caller.
+    expect(sidebar.nodes.map((node) => node.id)).not.toContain("platform");
+    const profile = manifest.navigation?.menus.find((menu) => menu.id === "admin.profile");
+    if (!profile) throw new Error("seeded admin.profile menu is missing from the manifest");
+    expect(profile.nodes.map((node) => node.id)).toEqual(["account"]);
+    expect(profile.nodes[0]).toMatchObject({
+      label: "My account",
+      target: { kind: "adminRoute", routeId: adminSeedUuid(ORG, "admin_route.account") },
+    });
+    // Every surviving link targets a route in this caller's projected manifest.
+    const routeIds = new Set(manifest.routes.map((route) => route.id));
+    const linkTargets = manifest.navigation!.menus.flatMap((menu) =>
+      allNodes(menu.nodes).flatMap((node) =>
+        node.kind === "link" && node.target.kind === "adminRoute" ? [node.target.routeId] : [],
+      ),
+    );
+    expect(linkTargets.length).toBeGreaterThan(10);
+    for (const target of linkTargets) expect(routeIds.has(target)).toBe(true);
+  });
+});

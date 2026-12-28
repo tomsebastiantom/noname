@@ -2,6 +2,7 @@ import { PERMISSIONS, type WriteAudit } from "@noname/auth";
 import {
   ADMIN_LANGUAGE_BASE_LOCALE,
   type AdminLanguagePack,
+  type AdminManifestNavigation,
   adminManifestSchema,
 } from "@noname/contracts";
 import { adminShellLabels, siteLocalesLabels } from "@noname/layout-defaults";
@@ -13,6 +14,7 @@ import {
   adminLanguageOptions,
   adminLanguagePackIssues,
   applyAdminLanguageToManifest,
+  applyAdminLanguageToNavigation,
   createAdminLanguageService,
   resolveAdminLanguage,
   validateAdminLanguagePack,
@@ -45,6 +47,12 @@ const VOCAB: AdminLanguageVocabulary = {
       },
       siteDomain: { slugLabel: "string", orgId: "non-string" },
     },
+  },
+  navigation: {
+    home: true,
+    settings: true,
+    primary: false,
+    "platform.account": true,
   },
 };
 
@@ -755,6 +763,9 @@ describe("admin language service", () => {
     await expect(
       service.upsertPack({ ...BASE, shell: { title: "Base override" } }, ACTOR),
     ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      service.upsertPack({ ...BASE, navigation: { settings: "Settings" } }, ACTOR),
+    ).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("resolves a different effective shell for two users at the same moment (no shared cache)", async () => {
@@ -998,5 +1009,189 @@ describe("manifest integration: labels change for admin UI only", () => {
     expect(manifest).not.toHaveProperty("shell");
     expect(manifest).not.toHaveProperty("effectiveAdminLocale");
     expect(manifest).not.toHaveProperty("adminLanguage");
+  });
+});
+
+describe("admin navigation label pack overrides", () => {
+  it("validates navigation keys against the seeded node vocabulary and rejects structural groups", () => {
+    expect(
+      adminLanguagePackIssues(pack("fr-CA", { navigation: { home: "Accueil" } }), VOCAB),
+    ).toEqual([]);
+    expect(
+      adminLanguagePackIssues(pack("fr-CA", { navigation: { unknown: "Inconnu" } }), VOCAB),
+    ).toEqual([{ path: "navigation.unknown", message: "unknown navigation node id" }]);
+    expect(
+      adminLanguagePackIssues(pack("fr-CA", { navigation: { primary: "Principal" } }), VOCAB),
+    ).toEqual([
+      {
+        path: "navigation.primary",
+        message: "cannot label a structural unlabelled group",
+      },
+    ]);
+    expect(
+      adminLanguagePackIssues(pack("fr-CA", { navigation: { home: "$state" } }), VOCAB),
+    ).toEqual([
+      { path: "navigation.home", message: "must be literal text, not a $-dynamic expression" },
+    ]);
+    expect(adminLanguagePackIssues(pack("en-US", { navigation: { home: "Home" } }), VOCAB)).toEqual(
+      [{ path: "navigation.home", message: "base pack 'en-US' must have empty overrides" }],
+    );
+    const noNavigationVocabulary: AdminLanguageVocabulary = { ...VOCAB, navigation: undefined };
+    expect(
+      adminLanguagePackIssues(
+        pack("fr-CA", { navigation: { home: "Accueil" } }),
+        noNavigationVocabulary,
+      ),
+    ).toEqual([{ path: "navigation.home", message: "unknown navigation node id" }]);
+  });
+
+  const ROUTE_A = "11111111-1111-4111-8111-111111111111";
+  const ROUTE_B = "22222222-2222-4222-8222-222222222222";
+  const ROUTE_C = "33333333-3333-4333-8333-333333333333";
+
+  function sampleNavigation(): AdminManifestNavigation {
+    return {
+      menus: [
+        {
+          id: "admin.sidebar",
+          nodes: [
+            {
+              id: "primary",
+              kind: "group",
+              children: [
+                {
+                  id: "home",
+                  kind: "link",
+                  label: "Dashboard",
+                  target: { kind: "adminRoute", routeId: ROUTE_A },
+                },
+                {
+                  id: "orders",
+                  kind: "link",
+                  label: "Orders",
+                  target: { kind: "adminRoute", routeId: ROUTE_B },
+                },
+              ],
+            },
+            {
+              id: "settings",
+              kind: "group",
+              label: "Settings",
+              children: [
+                {
+                  id: "access",
+                  kind: "link",
+                  label: "Access",
+                  target: { kind: "adminRoute", routeId: ROUTE_C },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it("applies node-id labels AFTER projection with first-layer-wins and never labels or resurrects a structural group", () => {
+    const fr = pack("fr-CA", {
+      navigation: {
+        primary: "Principal",
+        home: "Accueil",
+        orders: "Commandes",
+        settings: "Paramètres",
+        // A key for a node the projection/seed does not carry cannot resurrect or affect anything.
+        pruned: "Caché",
+      },
+    });
+    const de = pack("de-DE", {
+      navigation: {
+        home: "Startseite",
+        orders: "Bestellungen",
+        settings: "Einstellungen",
+        access: "Zugriff",
+      },
+    });
+    const resolved = resolveAdminLanguage({
+      preference: "fr-CA",
+      fallbackLocale: "de-DE",
+      packs: [BASE, fr, de],
+    });
+    const applied = applyAdminLanguageToNavigation(sampleNavigation(), resolved);
+    const sidebar = applied.menus[0]!;
+    const primary = sidebar.nodes[0]!;
+    expect(primary).toMatchObject({ id: "primary", kind: "group" });
+    expect(primary).not.toHaveProperty("label");
+    expect(primary.kind === "group" ? primary.children.map((node) => node.id) : []).toEqual([
+      "home",
+      "orders",
+    ]);
+    if (primary.kind === "group") {
+      expect(primary.children[0]).toMatchObject({ id: "home", label: "Accueil" });
+      expect(primary.children[1]).toMatchObject({ id: "orders", label: "Commandes" });
+    }
+    const settings = sidebar.nodes[1]!;
+    expect(settings).toMatchObject({ id: "settings", label: "Paramètres" });
+    if (settings.kind === "group") {
+      // FR omitted `access`; the fallback DE pack labels it, proving first-layer-wins per key.
+      expect(settings.children[0]).toMatchObject({ id: "access", label: "Zugriff" });
+    }
+    // A pack key for a removed/absent node cannot create it.
+    expect(JSON.stringify(applied)).not.toContain("Caché");
+    // Input trees are not mutated.
+    expect(sampleNavigation().menus[0]?.nodes[0]).not.toHaveProperty("label");
+  });
+
+  it("has no effect for a pack entry naming a pruned route or removed group", () => {
+    const fr = pack("fr-CA", {
+      navigation: { settings: "Paramètres", access: "Accès", home: "Accueil" },
+    });
+    const resolved = resolveAdminLanguage({
+      preference: "fr-CA",
+      fallbackLocale: null,
+      packs: [BASE, fr],
+    });
+    const onlyHome: AdminManifestNavigation = {
+      menus: [
+        {
+          id: "admin.sidebar",
+          nodes: [
+            {
+              id: "primary",
+              kind: "group",
+              children: [
+                {
+                  id: "home",
+                  kind: "link",
+                  label: "Dashboard",
+                  target: { kind: "adminRoute", routeId: ROUTE_A },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const applied = applyAdminLanguageToNavigation(onlyHome, resolved);
+    expect(applied).toEqual({
+      menus: [
+        {
+          id: "admin.sidebar",
+          nodes: [
+            {
+              id: "primary",
+              kind: "group",
+              children: [
+                {
+                  id: "home",
+                  kind: "link",
+                  label: "Accueil",
+                  target: { kind: "adminRoute", routeId: ROUTE_A },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
   });
 });

@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { createPostgresNavigationMenuReader } from "../domains/documents/adapters/navigation-menus";
 import {
   type AdminLanguageService,
   createAdminLanguageService,
@@ -9,6 +10,7 @@ import {
   createUserPreferencesRoutes,
   type PlatformAdminService,
   type PlatformAdminServiceDeps,
+  type PlatformAdminNavigationReader,
   type PlatformAdminStore,
 } from "../domains/platform-admin";
 import type { Database } from "../drizzle";
@@ -34,13 +36,18 @@ export function mountPlatformAdminRoutes(
     database?: Database;
     /** Pre-built admin-language service (tests/composition); takes precedence over `database`. */
     adminLanguage?: AdminLanguageService;
-  } & Omit<PlatformAdminServiceDeps, "store" | "adminLanguage">,
+    /** Pre-built navigation reader (tests/composition); otherwise built from `database` when present. */
+    navigation?: PlatformAdminNavigationReader;
+  } & Omit<PlatformAdminServiceDeps, "store" | "adminLanguage" | "navigation">,
 ): PlatformAdminService {
   const adminLanguage =
     options.adminLanguage ??
     (options.database
       ? createAdminLanguageService({ store: createPostgresAdminLanguageStore(options.database) })
       : undefined);
+  const navigation =
+    options.navigation ??
+    (options.database ? createPostgresNavigationMenuReader(options.database) : undefined);
   const service = createPlatformAdminService({
     store: options.storage,
     ...(adminLanguage
@@ -54,6 +61,7 @@ export function mountPlatformAdminRoutes(
     ...(options.isKnownPanelKey ? { isKnownPanelKey: options.isKnownPanelKey } : {}),
     ...(options.isKnownPermission ? { isKnownPermission: options.isKnownPermission } : {}),
     ...(options.extensionInstalls ? { extensionInstalls: options.extensionInstalls } : {}),
+    ...(navigation ? { navigation } : {}),
   });
   app.route(
     "/api/platform/admin",

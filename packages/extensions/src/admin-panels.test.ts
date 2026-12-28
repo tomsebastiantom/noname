@@ -2,6 +2,7 @@ import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce/manifest";
 import { describe, expect, it } from "vitest";
 import {
   extensionAdminContributions,
+  extensionAdminMenuContributions,
   extensionAdminNavIdsNotInstalled,
   extensionAdminNavItems,
   extensionAdminNavLabels,
@@ -24,8 +25,35 @@ describe("extension admin panel contributions", () => {
       all: [COMMERCE_PERMISSION_KEYS.ORDERS_VIEW],
     });
     expect(entry?.panel.spec.elements).toHaveProperty("ordersAdmin");
+    expect(entry?.panel.menu).toEqual({
+      menuId: "admin.sidebar",
+      groupId: "primary",
+      nodeId: "orders",
+      label: "Orders",
+      icon: "order",
+      order: 70,
+    });
     // The spec names a component the extension's own catalog schema declares.
     expect(commerceComponentSchemas).toHaveProperty("OrdersAdmin");
+  });
+
+  it("exposes the explicit menu contribution alongside the legacy nav declaration", () => {
+    const contributions = extensionAdminMenuContributions();
+    expect(contributions).toHaveLength(1);
+    expect(contributions[0]).toMatchObject({
+      extension: "commerce",
+      panel: { key: "admin_orders", adminRouteId: "orders" },
+      menu: {
+        menuId: "admin.sidebar",
+        groupId: "primary",
+        nodeId: "orders",
+        label: "Orders",
+        icon: "order",
+        order: 70,
+      },
+    });
+    // The legacy declaration stays for the old client/edge helpers until L142 removes it.
+    expect(contributions[0]?.panel.nav?.id).toBe("orders");
   });
 
   it("derives nav items, labels and permission tables from the declaration", () => {

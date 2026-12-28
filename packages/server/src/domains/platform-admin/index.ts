@@ -14,6 +14,7 @@ export {
   adminLanguageOptions,
   adminLanguagePackIssues,
   applyAdminLanguageToManifest,
+  applyAdminLanguageToNavigation,
   createAdminLanguageService,
   type ResolvedAdminLanguage,
   type ResolvedAdminLanguageLayer,
@@ -41,6 +42,8 @@ export type {
   PlatformAdminListPageParams,
   PlatformAdminListRow,
   PlatformAdminManifestInput,
+  PlatformAdminNavigationEntry,
+  PlatformAdminNavigationReader,
   PlatformAdminSavePanelInput,
   PlatformAdminSaveRouteInput,
   PlatformAdminService,
@@ -49,6 +52,7 @@ export type {
   PlatformAdminVersionCursorPosition,
   PlatformAdminVersionListPageParams,
 } from "./ports";
+export { projectAdminNavigation, type ProjectAdminNavigationInput } from "./navigation";
 export {
   assertPlatformAdminListCursorPosition,
   assertPlatformAdminVersionCursorPosition,

@@ -29,6 +29,11 @@ const VALID_PACK = {
       accountAdmin: { title: "Mon compte", description: "Votre compte." },
     },
   },
+  navigation: {
+    settings: "Paramètres",
+    platform: "Plateforme",
+    "platform.account": "Mon compte",
+  },
 };
 
 const OPTION = { locale: "en-US", label: "English (United States)", isBase: true };
@@ -105,6 +110,36 @@ describe("adminLanguagePackSchema", () => {
       adminLanguagePackSchema.safeParse({
         locale: "fr-CA",
         routes: { "admin_route.home": {} },
+      }).success,
+    ).toBe(false);
+    // Navigation overrides are keyed by the shared navigation node-id grammar and carry a
+    // non-blank label; route/UUID-shaped keys, blank labels and unknown shapes are rejected.
+    expect(
+      adminLanguagePackSchema.safeParse({
+        locale: "fr-CA",
+        navigation: { settings: "Paramètres" },
+      }).success,
+    ).toBe(true);
+    expect(
+      adminLanguagePackSchema.safeParse({ locale: "fr-CA", navigation: { settings: "  " } })
+        .success,
+    ).toBe(false);
+    expect(
+      adminLanguagePackSchema.safeParse({
+        locale: "fr-CA",
+        navigation: { "11111111-1111-4111-8111-111111111111": "Tableau de bord" },
+      }).success,
+    ).toBe(false);
+    expect(
+      adminLanguagePackSchema.safeParse({
+        locale: "fr-CA",
+        navigation: { settings: { $state: "/label" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      adminLanguagePackSchema.safeParse({
+        locale: "fr-CA",
+        navigation: { settings: "Paramètres", extra: true },
       }).success,
     ).toBe(false);
   });
