@@ -331,8 +331,10 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() !== "fulfilled";
   const canFulfill =
     selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() !== "fulfilled";
-  const canRefund =
-    selected?.status === "paid" && selected.fulfillmentStatus.toLowerCase() === "fulfilled";
+  // REFUND_ORDER is declared only from the paid state (cart.json); a fulfilled order cannot be
+  // refunded through this state machine. Keep the action aligned with the transition rather than
+  // with a fulfillment flag the server derives from the status itself.
+  const canRefund = selected?.status === "paid";
   const parsedRefundAmount = parseRefundAmountDraft(refundAmountDraft);
 
   return (
