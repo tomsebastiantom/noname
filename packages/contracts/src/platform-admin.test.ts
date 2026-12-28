@@ -271,6 +271,55 @@ describe("admin wire shapes", () => {
     ).toBe(true);
   });
 
+  it("accepts an optional navigation payload while older manifests stay valid", () => {
+    const baseManifest = {
+      generatedAt: "2026-12-28T00:00:00.000Z",
+      orgType: "platform",
+      routes: [],
+      panels: [],
+    };
+    expect(adminManifestSchema.safeParse(baseManifest).success).toBe(true);
+
+    const navigation = {
+      menus: [
+        {
+          id: "admin.sidebar",
+          nodes: [
+            {
+              id: "home",
+              kind: "link",
+              target: { kind: "adminRoute", routeId: PANEL_ID },
+            },
+            { id: "settings", kind: "group", label: "Settings", children: [] },
+          ],
+        },
+      ],
+    };
+    const parsed = adminManifestSchema.safeParse({ ...baseManifest, navigation });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.navigation).toEqual(navigation);
+
+    expect(
+      adminManifestSchema.safeParse({
+        ...baseManifest,
+        navigation: {
+          menus: [
+            {
+              id: "admin.sidebar",
+              nodes: [
+                {
+                  id: "docs",
+                  kind: "link",
+                  target: { kind: "url", href: "https://example.com/docs" },
+                },
+              ],
+            },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("strict list queries use limit/cursor and reject offset", () => {
     expect(adminRouteListQuerySchema.safeParse({ limit: "10", status: "draft" }).success).toBe(
       true,

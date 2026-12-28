@@ -65,6 +65,7 @@ import {
 import { contentValidator } from "../validation/validator";
 import { filterReadFields, prepareContentWrite } from "./content-write";
 import { requireContentEntry } from "./document-guards";
+import { validateNavigationMenuFields } from "./navigation-field";
 
 export interface ContentServiceOptions {
   onContentPublished?: (orgId: string, type: string, id: string) => Promise<void>;
@@ -601,6 +602,7 @@ export function createContentService(
       // request (atomically) rather than being silently dropped.
       const missing = missingRequiredForPublish(schemaRow.schema.fields, existing.data, selected);
       const errors: string[] = [];
+      const localePublishDrafts: Record<string, unknown>[] = [];
       for (const locale of selected) {
         const fields = missing.byLocale[locale] ?? [];
         if (fields.length) {
@@ -617,6 +619,7 @@ export function createContentService(
             localeDraft[field.key] = existing.data[field.key];
           }
         }
+        localePublishDrafts.push(localeDraft);
         const verdict = validator.validate(schemaRow.schema, localeDraft, [locale]);
         if (!verdict.valid) {
           for (const error of verdict.errors ?? ["invalid value"]) {
@@ -624,6 +627,7 @@ export function createContentService(
           }
         }
       }
+      let sharedPublishDraft: Record<string, unknown> | null = null;
       if (wantsShared) {
         // The shared slice is validated on its own: the required shared fields and their schema
         // values. Localized fields are not part of this publish and may stay incomplete drafts.
@@ -633,6 +637,7 @@ export function createContentService(
             sharedDraft[field.key] = existing.data[field.key];
           }
         }
+        sharedPublishDraft = sharedDraft;
         const verdict = validator.validate(schemaRow.schema, sharedDraft, []);
         if (!verdict.valid) {
           for (const error of verdict.errors ?? ["invalid value"]) {
@@ -645,6 +650,14 @@ export function createContentService(
       }
       if (errors.length) {
         throw new ValidationError("locales", `cannot publish: ${errors.join("; ")}`);
+      }
+      // Normal schema/locale validation passed; run the navigation field capability on the exact
+      // drafts that would go live, matching the write pipeline's post-schema order.
+      for (const draft of localePublishDrafts) {
+        validateNavigationMenuFields(schemaRow.schema, draft);
+      }
+      if (sharedPublishDraft !== null) {
+        validateNavigationMenuFields(schemaRow.schema, sharedPublishDraft);
       }
 
       const currentSlices = await storage.listContentPublications(orgId, [id]);
