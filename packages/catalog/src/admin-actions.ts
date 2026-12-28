@@ -1248,6 +1248,14 @@ export const adminActionSchemas = {
     }),
     description: "Reject a pending draft and keep the rejection on its audit record",
   },
+  requestAgentRunChanges: {
+    params: z.object({
+      runId: z.string().min(1),
+      draftIds: z.array(z.string().min(1)).min(1),
+      reason: z.string().trim().min(1).max(500),
+    }),
+    description: "Reject the selected open drafts with a note so the agent can revise them",
+  },
   loadAgentPolicy: {
     description: "Load the stored per-agent action ceilings and the kill-switch state",
   },

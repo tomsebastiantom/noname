@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import type { AgentReviewQueueCounts } from "@noname/contracts";
 import { useEffect, useMemo, useState } from "react";
 import {
   type AdminAccessState,
@@ -13,6 +14,7 @@ import {
   sessionHasPermission,
 } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import {
   Card,
@@ -26,6 +28,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { flattenFoldersForSelect } from "../../folder-tree";
+import { useAdminManifest } from "../../../platform/admin-manifest";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
@@ -47,6 +50,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   const catalog = useCatalogSubmit();
   const { submit, error, success } = catalog;
   const { execute } = useActions();
+  const manifest = useAdminManifest();
 
   useMountAction("loadAgentsAdmin");
   useMountAction("listScopeCollections");
@@ -78,6 +82,8 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   const mintedExpires = useStateValue(ADMIN_STATE.agents.mintedTokenExpiresAt) as
     string | null | undefined;
   const folders = useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined;
+  const reviewCounts = useStateValue(ADMIN_STATE.agentReview.counts) as
+    AgentReviewQueueCounts | undefined;
   const [slug, setSlug] = useState("");
   const [label, setLabel] = useState("");
   const [agentType, setAgentType] = useState("");
@@ -102,6 +108,9 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   );
   const folderOptions = useMemo(() => flattenFoldersForSelect(folderCatalog), [folderCatalog]);
   const columns = taskColumns(labels);
+  const routes = manifest.manifest?.routes ?? null;
+  const reviewRoute = routes?.find((route) => route.path === labels.reviewPanelHref) ?? null;
+  const policyRoute = routes?.find((route) => route.path === labels.policyPanelHref) ?? null;
 
   useEffect(() => {
     if (registry.length > 0 && !selectedAgentId) {
@@ -174,20 +183,31 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
         </Alert>
       ) : null}
 
-      <p className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-        <a
-          href={labels.reviewPanelHref}
-          className="underline underline-offset-2 hover:text-foreground"
-        >
-          {labels.reviewPanelLinkLabel}
-        </a>
-        <a
-          href={labels.policyPanelHref}
-          className="underline underline-offset-2 hover:text-foreground"
-        >
-          {labels.policyPanelLinkLabel}
-        </a>
-      </p>
+      {reviewRoute || policyRoute ? (
+        <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+          {reviewRoute ? (
+            <a
+              href={reviewRoute.path}
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {labels.reviewPanelLinkLabel}
+              {reviewCounts ? (
+                <Badge variant="outline" className="ml-2">
+                  {reviewCounts.actionable}
+                </Badge>
+              ) : null}
+            </a>
+          ) : null}
+          {policyRoute ? (
+            <a
+              href={policyRoute.path}
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {labels.policyPanelLinkLabel}
+            </a>
+          ) : null}
+        </div>
+      ) : null}
 
       <RegistryCard
         labels={labels}

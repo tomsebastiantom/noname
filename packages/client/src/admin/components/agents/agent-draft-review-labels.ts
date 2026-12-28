@@ -6,9 +6,12 @@ import type { AgentDraftKindLabels, AgentDraftStatusLabels } from "./agent-works
  */
 export type AgentDraftReviewLabels = AgentDraftKindLabels &
   AgentDraftStatusLabels & {
+    unknownUserLabel: string;
     draftsEmptyLabel: string;
     draftTargetLabel: string;
     draftLocaleLabel: string;
+    draftGeneratedLabel: string;
+    draftAppliedByLabel: string;
     draftValidationLabel: string;
     draftValidatedLabel: string;
     draftInvalidLabel: string;

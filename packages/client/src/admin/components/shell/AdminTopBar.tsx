@@ -32,6 +32,10 @@ type AdminTopBarProps = {
   navigationOpen: boolean;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   notifications: AdminShellNotifications;
+  /** Projected review-queue route; null hides the entry (route not in the caller's manifest). */
+  reviewHref: string | null;
+  /** Actionable review requests; the entry renders only when positive. */
+  needsReviewCount: number;
   platformConsole: boolean;
   profile: {
     displayName: string | null;
@@ -76,6 +80,8 @@ export function AdminTopBar({
   navigationOpen,
   menuButtonRef,
   notifications,
+  reviewHref,
+  needsReviewCount,
   platformConsole,
   profile,
   signedIn,
@@ -331,6 +337,28 @@ export function AdminTopBar({
         <span className="hidden sm:inline">{labels.searchLabel}</span>
       </button>
       <div className="ml-auto flex items-center gap-1">
+        {reviewHref && needsReviewCount > 0 ? (
+          <a
+            href={reviewHref}
+            aria-label={labels.workQueueCountAriaLabel
+              .replace("{label}", labels.needsReviewLabel)
+              .replace("{count}", String(needsReviewCount))}
+            className="relative inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            onClick={(event) => {
+              event.preventDefault();
+              navigateApp(reviewHref);
+            }}
+          >
+            <AdminIcon name="agent" className="h-[18px] w-[18px]" />
+            <span className="hidden sm:inline">{labels.needsReviewLabel}</span>
+            <span
+              aria-hidden="true"
+              className="flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground"
+            >
+              {needsReviewCount}
+            </span>
+          </a>
+        ) : null}
         <div ref={notificationsRef} className="relative">
           <button
             ref={notificationsTriggerRef}

@@ -14,9 +14,27 @@ vi.mock("../../lib/api", () => ({ apiFetchDataParsed: mocks.overview }));
 
 const LINKS = [{ href: "/admin/settings/agents" }, { href: "/admin/settings/integrations" }];
 
-function Harness({ links = LINKS }: { links?: typeof LINKS }) {
-  const { badges } = useAdminWorkQueueCounts(links, "home");
-  return <output data-badges={JSON.stringify(badges)} />;
+function Harness({
+  links = LINKS,
+  reviewHref = null,
+}: {
+  links?: typeof LINKS;
+  reviewHref?: string | null;
+}) {
+  const { badges, reviewCount } = useAdminWorkQueueCounts(links, "home", reviewHref);
+  return <output data-badges={JSON.stringify(badges)} data-review-count={String(reviewCount)} />;
+}
+
+function queue(counts: {
+  needsMyReview: number;
+  waitingOnSomeoneElse: number;
+  readyToApply: number;
+  actionable: number;
+}) {
+  return {
+    reviews: [{ id: "review-1" }, { id: "review-2" }],
+    counts,
+  };
 }
 
 let container: HTMLDivElement;
@@ -31,7 +49,9 @@ async function settle(): Promise<void> {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
-  mocks.reviewQueue.mockResolvedValue({ reviews: [{ id: "review-1" }, { id: "review-2" }] });
+  mocks.reviewQueue.mockResolvedValue(
+    queue({ needsMyReview: 1, waitingOnSomeoneElse: 0, readyToApply: 1, actionable: 2 }),
+  );
   mocks.overview.mockResolvedValue({
     attention: [{ id: "deliveries_failed", count: 4, href: "/admin/settings/integrations" }],
   });
@@ -47,7 +67,7 @@ afterEach(() => {
 
 describe("useAdminWorkQueueCounts", () => {
   it("shows the real review-queue and failed-delivery counts against their routes", async () => {
-    act(() => root.render(<Harness />));
+    act(() => root.render(<Harness reviewHref="/admin/settings/agents/review" />));
     await settle();
     const output = container.querySelector("output");
     expect(JSON.parse(output?.getAttribute("data-badges") ?? "{}")).toEqual({
@@ -67,7 +87,9 @@ describe("useAdminWorkQueueCounts", () => {
   });
 
   it("renders no badge for an empty review queue", async () => {
-    mocks.reviewQueue.mockResolvedValue({ reviews: [] });
+    mocks.reviewQueue.mockResolvedValue(
+      queue({ needsMyReview: 0, waitingOnSomeoneElse: 0, readyToApply: 0, actionable: 0 }),
+    );
     mocks.overview.mockResolvedValue({ attention: [] });
     act(() => root.render(<Harness />));
     await settle();
@@ -96,5 +118,42 @@ describe("useAdminWorkQueueCounts", () => {
       "/admin/settings/agents": 2,
       "/admin/settings/integrations": 4,
     });
+  });
+
+  it("uses the explicit actionable count rather than the raw number of rows", async () => {
+    mocks.reviewQueue.mockResolvedValue(
+      queue({ needsMyReview: 1, waitingOnSomeoneElse: 2, readyToApply: 0, actionable: 1 }),
+    );
+    act(() => root.render(<Harness reviewHref="/admin/settings/agents/review" />));
+    await settle();
+    const output = container.querySelector("output");
+    expect(JSON.parse(output?.getAttribute("data-badges") ?? "{}")).toEqual({
+      "/admin/settings/agents": 1,
+      "/admin/settings/integrations": 4,
+    });
+    expect(output?.getAttribute("data-review-count")).toBe("1");
+  });
+
+  it("exposes the top-bar review count when the review route is not a sidebar link", async () => {
+    mocks.reviewQueue.mockResolvedValue(
+      queue({ needsMyReview: 2, waitingOnSomeoneElse: 0, readyToApply: 1, actionable: 3 }),
+    );
+    act(() =>
+      root.render(
+        <Harness links={[{ href: "/admin" }]} reviewHref="/admin/settings/agents/review" />,
+      ),
+    );
+    await settle();
+    const output = container.querySelector("output");
+    expect(JSON.parse(output?.getAttribute("data-badges") ?? "{}")).toEqual({});
+    expect(output?.getAttribute("data-review-count")).toBe("3");
+  });
+
+  it("keeps the top-bar entry hidden when the projected review route is absent", async () => {
+    act(() => root.render(<Harness links={[{ href: "/admin" }]} reviewHref={null} />));
+    await settle();
+    const output = container.querySelector("output");
+    expect(mocks.reviewQueue).not.toHaveBeenCalled();
+    expect(output?.getAttribute("data-review-count")).toBe("0");
   });
 });

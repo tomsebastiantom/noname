@@ -255,8 +255,11 @@ async function loadReviewQueueState(setState: CatalogSetState): Promise<void> {
   try {
     const queue = await fetchAgentReviewQueue();
     setState(ADMIN_STATE.agentReview.reviews, queue.reviews);
+    setState(ADMIN_STATE.agentReview.counts, queue.counts);
   } catch (error) {
     setState(ADMIN_STATE.agentReview.error, message(error));
+    // The landing count must not keep showing a stale pre-error value.
+    setState(ADMIN_STATE.agentReview.counts, undefined);
     throw error;
   } finally {
     setState(ADMIN_STATE.agentReview.loading, false);
@@ -557,6 +560,35 @@ export const agentWorkspaceActions = {
     if (!draftId) throw new Error("A draft is required.");
     await rejectAgentDraft(draftId, reason);
     await refreshLoadedSurfaces(setState, state, runId);
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * Request changes on a request: reject the selected open drafts with one note. Each rejection
+   * keeps the note on the draft's audit record and is the existing review-gated write; no new
+   * authority is introduced. Partial failures still reload the queue so the rows show what stuck.
+   */
+  requestAgentRunChanges: (async (params, setState, state) => {
+    const { runId, draftIds, reason } = (params ?? {}) as {
+      runId?: string;
+      draftIds?: string[];
+      reason?: string;
+    };
+    if (!runId) throw new Error("A run is required.");
+    if (!draftIds || draftIds.length === 0) {
+      throw new Error("Select at least one draft to request changes on.");
+    }
+    const note = reason?.trim();
+    if (!note) throw new Error("Enter a note before requesting changes.");
+    let failure: unknown = null;
+    for (const draftId of [...new Set(draftIds)]) {
+      try {
+        await rejectAgentDraft(draftId, note);
+      } catch (error) {
+        if (failure === null) failure = error;
+      }
+    }
+    await refreshLoadedSurfaces(setState, state, runId);
+    if (failure) throw failure;
   }) satisfies CatalogActionHandler,
 
   applyAgentRunDrafts: (async (params, setState, state) => {

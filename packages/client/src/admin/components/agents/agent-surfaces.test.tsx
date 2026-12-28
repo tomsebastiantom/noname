@@ -47,10 +47,16 @@ vi.mock("../../../core/components/MountAction", () => ({
 }));
 
 vi.mock("../../../platform/admin-manifest", () => ({
+  ADMIN_AGENT_RUN_ROUTE_PATH: "/admin/agents/runs/:runId",
+  ADMIN_AGENT_REVIEW_PATH: "/admin/settings/agents/review",
   useAdminManifest: () => ({
     status: "ready",
     manifest: {
-      routes: [{ path: "/admin/settings/agents" }, { path: "/admin/settings/agents/review" }],
+      routes: [
+        { path: "/admin/settings/agents" },
+        { path: "/admin/settings/agents/review" },
+        { path: "/admin/agents/runs/:runId" },
+      ],
     },
     error: null,
   }),
@@ -201,6 +207,8 @@ function draft(overrides: Partial<Draft> = {}): Draft {
     applyPermission: "layout:draft_write",
     canApprove: true,
     canApply: true,
+    createdAt: "2026-12-21T10:00:00.000Z",
+    appliedBy: null,
     diff: {
       hasBase: false,
       baseHash: null,
@@ -1273,6 +1281,14 @@ describe("reviewer queue", () => {
       drafts: [draft()],
       canReview: true,
       canApplyAll: true,
+      section: "needs_my_review",
+      provenance: {
+        agentId: "agent-1",
+        agentName: "Site builder",
+        agentType: "site_builder",
+        model: "gpt-a",
+        sources: ["doc-1"],
+      },
       ...overrides,
     };
   }
@@ -1357,5 +1373,145 @@ describe("reviewer queue", () => {
     expect(container.textContent).toContain(
       "You can review but not apply; a reviewer with the apply permission must apply them.",
     );
+  });
+
+  it("renders the three server sections and switches the selected preview without recomputing", async () => {
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          id: "review-needs",
+          runId: "run-needs",
+          section: "needs_my_review",
+          drafts: [draft({ id: "draft-needs", title: "Needs copy" })],
+        }),
+        queueEntry({
+          id: "review-waiting",
+          runId: "run-waiting",
+          section: "waiting_on_someone_else",
+          canReview: false,
+          canApplyAll: false,
+          drafts: [
+            draft({
+              id: "draft-waiting",
+              title: "Waiting copy",
+              canApprove: false,
+              canApply: false,
+            }),
+          ],
+        }),
+        queueEntry({
+          id: "review-ready",
+          runId: "run-ready",
+          section: "ready_to_apply",
+          drafts: [draft({ id: "draft-ready", title: "Ready copy", status: "approved" })],
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Needs my review");
+    expect(container.textContent).toContain("Waiting on someone else");
+    expect(container.textContent).toContain("Ready to apply");
+    const selected = container.querySelector('nav button[aria-current="true"]');
+    expect(selected?.textContent).toContain("Needs copy");
+    const preview = container.querySelector('section[aria-label="Selected review request"]');
+    expect(preview?.textContent).toContain("Needs copy");
+
+    const waitingButton = [...container.querySelectorAll("nav button")].find((candidate) =>
+      candidate.textContent?.includes("Waiting copy"),
+    );
+    await act(async () => {
+      waitingButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('nav button[aria-current="true"]')?.textContent).toContain(
+      "Waiting copy",
+    );
+    const selectedPreview = container.querySelector(
+      'section[aria-label="Selected review request"]',
+    );
+    expect(selectedPreview?.textContent).toContain("Waiting copy");
+    expect(selectedPreview?.textContent).toContain("Waiting for someone with the permission");
+    expect(selectedPreview?.textContent).not.toContain("Request changes");
+  });
+
+  it("opens the diff with the selected preview and shows provenance, generated time and a resolved applier", async () => {
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          drafts: [
+            draft({
+              appliedBy: {
+                actorType: "human",
+                actor: { userId: "user-2", displayName: "Applier Ann", email: null },
+                at: "2026-12-21T10:05:00.000Z",
+              },
+            }),
+          ],
+          provenance: {
+            agentId: "agent-1",
+            agentName: "Site builder",
+            agentType: "site_builder",
+            model: "gpt-a",
+            sources: ["doc-1", "doc-2"],
+          },
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Provenance");
+    expect(container.textContent).toContain("Site builder");
+    expect(container.textContent).toContain("gpt-a");
+    expect(container.textContent).toContain("doc-1, doc-2");
+    expect(container.textContent).toContain("Generated");
+    expect(container.textContent).toContain("Applied by");
+    expect(container.textContent).toContain("Applier Ann");
+    expect(container.textContent).not.toContain("Unknown user");
+    expect(container.querySelector("details")?.hasAttribute("open")).toBe(true);
+  });
+
+  it("shows Not recorded for missing provenance and submits a permission-gated request changes note", async () => {
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          provenance: {
+            agentId: null,
+            agentName: null,
+            agentType: null,
+            model: null,
+            sources: null,
+          },
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Not recorded");
+    await click("Request changes");
+    const textarea = container.querySelector("textarea");
+    expect(textarea).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      setter?.call(textarea, "Tighten the opening paragraph.");
+      textarea?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Send request");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "requestAgentRunChanges",
+      params: {
+        runId: "run-1",
+        draftIds: ["draft-1"],
+        reason: "Tighten the opening paragraph.",
+      },
+    });
   });
 });

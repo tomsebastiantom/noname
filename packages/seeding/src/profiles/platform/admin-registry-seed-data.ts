@@ -216,6 +216,13 @@ const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
       from: "Changed",
     },
   ],
+  admin_agents: [
+    {
+      elementId: "agentsAdmin",
+      prop: "reviewPanelLinkLabel",
+      from: "Review queue →",
+    },
+  ],
   admin_orders: [
     {
       elementId: "ordersAdmin",

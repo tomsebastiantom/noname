@@ -7,6 +7,8 @@ import { AdminShell } from "./AdminShell";
 const workQueue = vi.hoisted(() => ({
   links: [] as unknown,
   refreshKey: "",
+  reviewHref: null as string | null,
+  reviewCount: 0,
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -43,10 +45,11 @@ vi.mock("../../../core/hooks/useAdminShellNotifications", () => ({
   }),
 }));
 vi.mock("../../../core/hooks/useAdminWorkQueueCounts", () => ({
-  useAdminWorkQueueCounts: (links: unknown, refreshKey: string) => {
+  useAdminWorkQueueCounts: (links: unknown, refreshKey: string, reviewHref: string | null) => {
     workQueue.links = links;
     workQueue.refreshKey = refreshKey;
-    return { badges: {} };
+    workQueue.reviewHref = reviewHref;
+    return { badges: {}, reviewCount: workQueue.reviewCount };
   },
 }));
 
@@ -121,6 +124,7 @@ const PROPS = {
   accountSecurity: "",
   storefront: "Open site ↗",
   signOut: "Sign out",
+  needsReviewLabel: "Needs review",
   signIn: "Sign in",
 } as never;
 
@@ -131,6 +135,8 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-access-token");
   localStorage.clear();
+  workQueue.reviewCount = 0;
+  workQueue.reviewHref = null;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -436,5 +442,24 @@ describe("AdminShell responsive navigation", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     });
     expect(document.activeElement).toBe(first);
+  });
+
+  it("passes the projected review route to the work-queue hook and renders the top-bar entry", () => {
+    workQueue.reviewCount = 2;
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      reviewHref: "/admin/settings/agents/review",
+    };
+    act(() => {
+      root.render(
+        <AdminShell props={props as never} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    expect(workQueue.reviewHref).toBe("/admin/settings/agents/review");
+    const entry = container.querySelector('header a[href="/admin/settings/agents/review"]');
+    expect(entry?.textContent).toContain("Needs review");
+    expect(entry?.textContent).toContain("2");
   });
 });

@@ -72,6 +72,8 @@ function draft(overrides: Partial<AgentRunReviewDraftDto> = {}): AgentRunReviewD
     applyPermission: "layout:draft_write",
     canApprove: true,
     canApply: true,
+    createdAt: "2026-12-21T10:00:00.000Z",
+    appliedBy: null,
     diff: null,
     ...overrides,
   };

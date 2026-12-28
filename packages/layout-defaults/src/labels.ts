@@ -42,6 +42,7 @@ export const adminShellLabels = {
   notificationsMarkReadLabel: "Mark as read",
   notificationsSettingsLabel: "Notification settings",
   searchOpenNotificationsLabel: "Open notifications",
+  needsReviewLabel: "Needs review",
   searchToggleNavigationLabel: "Toggle navigation",
   profileMenuLabel: "Account menu",
   profileNameFallbackLabel: "Account",
@@ -2584,7 +2585,7 @@ export const agentsAdminLabels = {
   viewTaskLabel: "Open run",
   // F4 G7: the two sibling panels under this surface. They are linked from here because neither is its own sidebar
   // item (the nav id stays `agents`) — a URL-only panel nobody can reach is not a review surface.
-  reviewPanelLinkLabel: "Review queue →",
+  reviewPanelLinkLabel: "Needs review →",
   policyPanelLinkLabel: "Per-agent policy and kill switches →",
 };
 
@@ -3065,9 +3066,12 @@ const agentDraftStatusLabels = {
 const agentDraftReviewBaseLabels = {
   ...agentDraftKindLabels,
   ...agentDraftStatusLabels,
+  unknownUserLabel: "Unknown user",
   draftsEmptyLabel: "No drafts are waiting for a review.",
   draftTargetLabel: "Target",
   draftLocaleLabel: "Locale",
+  draftGeneratedLabel: "Generated",
+  draftAppliedByLabel: "Applied by",
   draftValidationLabel: "Validation",
   draftValidatedLabel: "Valid",
   draftInvalidLabel: "Needs review",
@@ -3374,8 +3378,29 @@ export const agentReviewQueueLabels = {
   canReviewLabel: "You can review these drafts.",
   applyBlockedLabel:
     "You can review but not apply; a reviewer with the apply permission must apply them.",
+  waitingOnSomeoneElseLabel: "Waiting for someone with the permission to act on these drafts.",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
+  sectionsAriaLabel: "Review queue sections",
+  needsMyReviewSectionLabel: "Needs my review",
+  waitingOnSomeoneElseSectionLabel: "Waiting on someone else",
+  readyToApplySectionLabel: "Ready to apply",
+  sectionEmptyLabel: "No requests in this section.",
+  previewAriaLabel: "Selected review request",
+  draftCountTemplate: "{count} draft(s)",
+  provenanceTitle: "Provenance",
+  provenanceAgentLabel: "Agent",
+  provenanceModelLabel: "Model",
+  provenanceSourcesLabel: "Sources",
+  provenanceNotRecordedLabel: "Not recorded",
+  requestChangesLabel: "Request changes",
+  requestChangesHint:
+    "Rejects every open draft in this request with your note; applied drafts are not changed.",
+  requestChangesReasonLabel: "What should change?",
+  requestChangesReasonPlaceholder: "Describe the change the agent should make.",
+  requestChangesSubmitLabel: "Send request",
+  requestChangesCancelLabel: "Cancel",
+  requestChangesMessage: "Changes requested. The open drafts were rejected with your note.",
 };
 
 /** F4 G5/G7 policy panel (`AgentPolicyForm`) — all copy carried by the layout spec. */

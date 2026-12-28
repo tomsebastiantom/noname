@@ -380,6 +380,22 @@ export interface AdminNavigationView {
 /** Stable tenant profile-menu node id from RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT §5. */
 export const ADMIN_PROFILE_ACCOUNT_NODE_ID = "account";
 
+/**
+ * Deep-link route patterns resolved from `manifest.routes` by the shell/agents surfaces. These
+ * routes stay URL-addressable without being sidebar navigation nodes, so the manifest stays the
+ * only authority for whether the caller may open them.
+ */
+export const ADMIN_AGENT_REVIEW_PATH = "/admin/settings/agents/review";
+export const ADMIN_AGENT_RUN_ROUTE_PATH = "/admin/agents/runs/:runId";
+
+/** One projected manifest route by its exact pattern, or null when the caller may not open it. */
+export function adminManifestRouteByPath(
+  manifest: Pick<AdminManifest, "routes">,
+  path: string,
+): AdminManifestRoute | null {
+  return manifest.routes.find((route) => route.path === path) ?? null;
+}
+
 /** The navigation payload or an explicit invalid-manifest error; never an empty-sidebar fallback. */
 export function requireAdminNavigation(
   manifest: Pick<AdminManifest, "navigation">,

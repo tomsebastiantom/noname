@@ -14,7 +14,7 @@ import {
 } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import { useAdminManifest } from "../../../platform/admin-manifest";
+import { ADMIN_AGENT_REVIEW_PATH, useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { isPlatformPath } from "../../../platform-routes";
 import type { AgentLauncherLabels } from "./agent-launcher-labels";
@@ -62,7 +62,7 @@ export function AgentLauncher({ props }: ComponentCtx<AgentLauncherLabels>) {
   const reviewRouteAvailable =
     routes === null
       ? reviewsAvailable
-      : routes.some((route) => route.path === "/admin/settings/agents/review");
+      : routes.some((route) => route.path === ADMIN_AGENT_REVIEW_PATH);
   const settingsRouteAvailable =
     routes === null ? false : routes.some((route) => route.path === "/admin/settings/agents");
 

@@ -417,6 +417,7 @@ export const ADMIN_STATE = {
    */
   agentReview: {
     reviews: "/admin/agent-review/reviews",
+    counts: "/admin/agent-review/counts",
     loading: "/admin/agent-review/loading",
     error: "/admin/agent-review/error",
   },

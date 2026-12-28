@@ -24,6 +24,8 @@ type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell
   navigation: AdminNavigationView;
   /** True for the platform-console manifest; the top bar then omits tenant/site actions. */
   platformConsole?: boolean;
+  /** Projected review-queue route, resolved from manifest.routes (null when the caller may not open it). */
+  reviewHref?: string | null;
   storefrontHref: string;
 };
 
@@ -33,6 +35,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     activeNav,
     navigation,
     platformConsole,
+    reviewHref,
     storefrontHref,
     title,
     description,
@@ -50,7 +53,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   const sidebarLinks = flattenAdminNavLinks(navigation.sidebar);
   const sessionRead = useAdminSession();
   const notifications = useAdminShellNotifications();
-  const queueCounts = useAdminWorkQueueCounts(sidebarLinks, activeNav);
+  const queueCounts = useAdminWorkQueueCounts(sidebarLinks, activeNav, reviewHref ?? null);
   const signedIn = isLoggedIn();
   const profile = {
     displayName: sessionRead.session?.displayName ?? (signedIn ? sessionStoredDisplayName() : null),
@@ -192,6 +195,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           notifications={notifications}
           profile={profile}
           platformConsole={platformConsole === true}
+          reviewHref={reviewHref ?? null}
+          needsReviewCount={queueCounts.reviewCount}
           signedIn={signedIn}
           onSignOut={handleSignOut}
         />

@@ -25,7 +25,7 @@ import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-s
 import { isReservedPageAddress, resolvePageAddress } from "../../../data/page-address";
 import { formatRouteLocaleOption, normalizeRoutePathInput } from "../../../data/routing-entries";
 import { listEnabledContentLocales } from "../../../documents/content-entries";
-import { useAdminManifest } from "../../../platform/admin-manifest";
+import { ADMIN_AGENT_REVIEW_PATH, useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { fillTemplate, modelKey } from "../integrations/llm-admin-model";
 import type { AgentCreateComposerLabels } from "./agent-create-labels";
@@ -260,9 +260,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
 
   const routes = manifest.manifest?.routes ?? null;
   const reviewRouteAvailable =
-    routes === null
-      ? false
-      : routes.some((route) => route.path === "/admin/settings/agents/review");
+    routes === null ? false : routes.some((route) => route.path === ADMIN_AGENT_REVIEW_PATH);
   const settingsRouteAvailable =
     routes === null ? false : routes.some((route) => route.path === "/admin/settings/agents");
 

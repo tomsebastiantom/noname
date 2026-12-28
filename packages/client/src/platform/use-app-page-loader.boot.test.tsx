@@ -438,6 +438,33 @@ describe("useAppPageLoader platform-operator boot", () => {
     expect(latest?.adminBaseShellProps).not.toHaveProperty("accountLink");
   });
 
+  it("resolves the review deep link from projected routes without adding a navigation node", async () => {
+    const payload = platformManifest();
+    payload.routes.push({
+      id: "33333333-3333-4333-8333-333333333333",
+      revision: 1,
+      path: "/admin/settings/agents/review",
+      panelRef: PLATFORM_PANEL_ID,
+      title: "Agents",
+      surface: "platform",
+      requiredPermissions: [],
+      system: false,
+    });
+    hoisted.manifestPayload = payload;
+    await renderProbe("/admin/platform", "storefront", true);
+    await resolveSession(0, PLATFORM_OPERATOR_SESSION);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
+    });
+
+    expect(latest?.error).toBeNull();
+    expect(latest?.adminBaseShellProps?.reviewHref).toBe("/admin/settings/agents/review");
+    expect(JSON.stringify(latest?.adminBaseShellProps?.navigation)).not.toContain(
+      "/admin/settings/agents/review",
+    );
+  });
+
   it("rejects a manifest without navigation menus instead of rendering an empty sidebar", async () => {
     const payload = platformManifest();
     delete (payload as { navigation?: unknown }).navigation;
