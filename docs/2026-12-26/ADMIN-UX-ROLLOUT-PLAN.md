@@ -87,6 +87,28 @@ contracts unchanged; keyboard/focus and error states walked.
    changed paths in the DSH sidebar browser. Update `WALKS.md`, the row/issue register, lane ledger,
    run state and closure.
 
+## Owner-approved RFC wave — admin navigation menus as content (Phase 1, lanes L139–L142)
+
+Owner direction 2026-12-28: implement
+[RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT.md](../2026-12-28/RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT.md)
+under this same run, after the current P1 lanes, with the RFC split into lanes before dispatch. The
+full briefs, owned paths, acceptance tests and invariants are in
+[ADMIN-NAVIGATION-RFC-LANES.md](../2026-12-28/ADMIN-NAVIGATION-RFC-LANES.md).
+
+| Lane | Goal | Depends on | Merge / concurrency |
+|---|---|---|---|
+| **L139** | Shared menu tree/target contract + validator and content-field capability (additive; optional manifest shape). | none | first, alone |
+| **L140** | Platform-org `navigation_menu` content type and seed entries + server `manifest.navigation` projection + label-pack node overrides + explicit extension menu contribution. Legacy route fields remain. | L139 | concurrent with L141; merge first |
+| **L141** | Client cutover: sidebar, profile menu, command palette, badges and active highlighting from `manifest.navigation`; delete route-derived nav helpers. | L139; integrates with L140 | concurrent with L140; merge after L140 |
+| **L142** | Legacy removal: route `nav/profileMenu/section/order/icon` from contract/server/seeds/route-manager, route `section` label overrides, old extension `nav`, required `navigation`; final gates and live walk. | L140 + L141 | last, alone |
+
+Cutover invariant: the legacy route fields stay until L142, because the client and manifest still
+use them through L140/L141. No compatibility reader or backfill ships; L142 requires a full DB
+reset + migrate + seeds. Owner reset sequence for each accumulated head:
+reset schemas → `bun --filter @noname/server db:migrate` → `bun run init:platform-accounts` →
+`bun run seed:demo` → `bun run seed:admin-registry` → `bun run seed:admin-language` →
+`bun run verify` → `bun run build` (run when lanes are idle).
+
 ## Owner-only rows
 
 Rows that need an owner product decision or external access remain named with the exact action;

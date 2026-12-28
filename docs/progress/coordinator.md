@@ -62,6 +62,19 @@
 > clean full `bun run verify` + build on the final merged head, then live walks for L133/L135 and
 > the L135 ACCESS-02 Team-drawer recipe.
 >
+> **Progress 2026-12-28 10:35:** L133 merged `8b7e59a5` (tag `l133-merged`; lane
+> `lane/L133-admin-ux-feature-flags`, rebased onto `018860b9`; three review revisions, all findings
+> closed except recorded residuals). L135 is fixing the final review P2/P3s and then rebasing;
+> its full `bun run verify`/build/seed/walk are owed. The owner approved
+> [RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT.md](../2026-12-28/RFC-ADMIN-NAVIGATION-MENUS-AS-CONTENT.md)
+> and directed it to run under this same lead, split into lanes before dispatch; the lane split
+> and briefs are [ADMIN-NAVIGATION-RFC-LANES.md](../2026-12-28/ADMIN-NAVIGATION-RFC-LANES.md)
+> (L139 contract/validator → L140 seed+projection ∥ L141 client cutover → L142 legacy removal).
+> The owner also required the reset/migrate/init/seed/verify/build sequence on the next change at
+> an idle window: reset schemas → migrate → init:platform-accounts → seed:demo →
+> seed:admin-registry → seed:admin-language → verify → build. It runs after L135 merges and
+> before the RFC wave; no new RFC lane starts before that reset/verify/build.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
