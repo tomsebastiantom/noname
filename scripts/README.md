@@ -9,10 +9,10 @@ deploy manifest, or in a current doc is a one-off and belongs in git history, no
 
 ## Dev loop
 
-| Script        | Command                                                     | What it does                                                                                                                                                                                                                                      |
-| ------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev.mjs`     | `bun run dev:stack` / `bun run env <command>`               | Dev environment control: foreground stack, detached `start`/`ensure`/`restart`, `status` (JSON), `stop`, explicit `reset --yes`, integration/environment leases in `.dsh/control/leases.json`, the 3-slot worktree reservation pool, and the shared live-walk queue (`env walk ...`, generated `docs/progress/LIVE-WALKS.md`). `dev:stack` remains the foreground launcher; `env status` is the read-only one-liner. |
-| `rancher.mjs` | `bun run rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward |
+| Script        | Command                                                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev.mjs`     | `bun run dev:stack` / `bun run env <command>`                  | Dev environment control: foreground stack, detached `start`/`ensure`/`restart`, `status` (JSON), `stop`, explicit `reset --yes`, integration/environment leases in `.dsh/control/leases.json`, the 3-slot worktree reservation pool, and the shared live-walk queue (`env walk ...`, generated `docs/progress/LIVE-WALKS.md`). `dev:stack` remains the foreground launcher; `env status` is the read-only one-liner. |
+| `rancher.mjs` | `bun run rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward                                                                                                                                                                    |
 
 `bun run env ...` and `bun run dev:stack` mutating commands require explicit `--owner`/`--run` (or
 `NONAME_OWNER`/`NONAME_RUN_ID`); the host lease registry and stack state always live under the primary checkout, so
@@ -26,7 +26,7 @@ peer for the Windows host, so host→NodePort traffic is reset while they exist.
 | Script                               | Command                                                             |
 | ------------------------------------ | ------------------------------------------------------------------- |
 | `check-contracts.mts`                | `bun run check:contracts`                                           |
-| `check-deploy.mjs` (and `.test.mjs`) | `bun run check:deploy`, `bun run test:deploy`                        |
+| `check-deploy.mjs` (and `.test.mjs`) | `bun run check:deploy`, `bun run test:deploy`                       |
 | `check-import-surface.mjs`           | `bun run check:surface`                                             |
 | `check-docs-site.mjs`                | `bun run docs:check`                                                |
 | `route-contracts.mts`                | report the ratchet counts (`--write` to record a deliberate change) |
@@ -35,7 +35,7 @@ peer for the Windows host, so host→NodePort traffic is reset while they exist.
 
 | Script                                              | Entry point / trigger                                           |
 | --------------------------------------------------- | --------------------------------------------------------------- |
-| `init/zitadel-oidc.ts`, `init/platform-accounts.ts` | `bun run init:zitadel`, `bun run init:platform-accounts`       |
+| `init/zitadel-oidc.ts`, `init/platform-accounts.ts` | `bun run init:zitadel`, `bun run init:platform-accounts`        |
 | `init/nango.ts`, `init/nango-connect.ts`            | `bun run init:nango`, `bun run init:nango:connect`              |
 | `init/patch-secret.mjs`                             | Run inside `deploy/base/jobs/identity.yaml`; not a host command |
 | `compose/*`                                         | Docker Compose hooks (the contributor path)                     |
@@ -69,15 +69,15 @@ Record the date, the outcome and the next action here. A script is not kept mere
 
 ### Review — 2026-12-22
 
-| Script                                      | Kind                  | Wired or triggered by                                 | Outcome                                                                                                                                                          |
-| ------------------------------------------- | --------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check-contracts.mts`                       | gate                  | `verify`                                              | Keep. Thin CLI over the shared helper; wire-interface baseline is 0.                                                                                             |
-| `check-deploy.mjs`, `check-deploy.test.mjs` | gate + negative tests | `verify`                                              | Keep the invariant set. Replace the bespoke YAML/Kubernetes model with rendered manifests plus schema/policy tooling; keep the negative cases as policy tests.   |
-| `check-import-surface.mjs`                  | gate + ratchet        | CI (`bun run check:surface`, client cycle step)       | Keep the rules. The 11/19/2/3 budgets are debt with exit conditions, not permanent allowances; reassess when paid down or a boundary tool covers the same rules. |
-| `check-docs-site.mjs`                       | report                | `bun run docs:check` (not CI)                         | Keep as a report. Missing paths and dead links are objective; do not hard-gate `last_verified` age.                                                              |
-| `generate-workflow-sdk.mts`                 | code generation       | `bun run generate:workflow-sdk`; drift test in suite  | Keep. The drift test is the only enforcement; the command only writes.                                                                                           |
-| `ensure-sdk.mjs`                            | dev cache             | client `dev`/`build`/`typecheck`                      | Keep for now. Retire when the build graph orders the SDK build itself; mtime is a heuristic.                                                                     |
-| `layouts.ts`                                | ops CLI               | `bun run layouts:reconcile`, `bun run layouts:reset`  | Keep reconcile. Reset is destructive and explicitly pre-launch; retire or guard it after launch.                                                                 |
+| Script                                      | Kind                  | Wired or triggered by                                | Outcome                                                                                                                                                          |
+| ------------------------------------------- | --------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check-contracts.mts`                       | gate                  | `verify`                                             | Keep. Thin CLI over the shared helper; wire-interface baseline is 0.                                                                                             |
+| `check-deploy.mjs`, `check-deploy.test.mjs` | gate + negative tests | `verify`                                             | Keep the invariant set. Replace the bespoke YAML/Kubernetes model with rendered manifests plus schema/policy tooling; keep the negative cases as policy tests.   |
+| `check-import-surface.mjs`                  | gate + ratchet        | CI (`bun run check:surface`, client cycle step)      | Keep the rules. The 11/19/2/3 budgets are debt with exit conditions, not permanent allowances; reassess when paid down or a boundary tool covers the same rules. |
+| `check-docs-site.mjs`                       | report                | `bun run docs:check` (not CI)                        | Keep as a report. Missing paths and dead links are objective; do not hard-gate `last_verified` age.                                                              |
+| `generate-workflow-sdk.mts`                 | code generation       | `bun run generate:workflow-sdk`; drift test in suite | Keep. The drift test is the only enforcement; the command only writes.                                                                                           |
+| `ensure-sdk.mjs`                            | dev cache             | client `dev`/`build`/`typecheck`                     | Keep for now. Retire when the build graph orders the SDK build itself; mtime is a heuristic.                                                                     |
+| `layouts.ts`                                | ops CLI               | `bun run layouts:reconcile`, `bun run layouts:reset` | Keep reconcile. Reset is destructive and explicitly pre-launch; retire or guard it after launch.                                                                 |
 
 ## Local commands
 
