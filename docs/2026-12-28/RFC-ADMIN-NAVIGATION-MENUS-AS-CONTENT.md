@@ -24,9 +24,10 @@ admin-registry document family.
   `admin.sidebar` and `admin.profile`. The server reads those published entries when building every
   caller’s admin manifest; the caller’s projected admin routes decide which links and groups are
   visible. There are no per-tenant copies of the admin menu.
-- **Tenant/content menus later use the same content type schema in their own orgs.** A tenant owns
-  `site.header`, `site.footer` or another content menu; the admin platform org does not own those
-  entries. The shared menu contract, target union, resolver interface and editor are reused.
+- **Tenant/content menus later use the shared tree/target contract in their own content types and
+  orgs.** A tenant defines and owns its navigation content type(s), menu ids such as `site.header`
+  or `site.footer`, and any extra fields; the admin platform org does not own those entries. The
+  shared menu contract, target union, resolver interface and editor are reused.
 - **No system content type flag, no reserved `admin_navigation` document family.** The admin menu
   content type lives in the platform org only, so tenant content APIs and tenant admins cannot read
   or write it. Platform admins remain the owners of platform admin chrome.
