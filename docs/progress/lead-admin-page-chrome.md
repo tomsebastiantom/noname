@@ -1,11 +1,11 @@
 # lead-admin-page-chrome — remove duplicated admin page headings
 
-**State:** verified; commit pending
-**Branch / SHA:** `main` (base `5859d58a`)
+**State:** complete — implemented in `73ffe4af`; full verify green; this ledger is the follow-up docs commit
+**Branch / SHA:** `main @ 73ffe4af` (base `5859d58a`)
 **Wave:** direct owner defect report
 **Owns:** admin page-chrome components, their label-parity tests, the page-chrome ownership test,
 `docs/2026-12-28/ADMIN-PAGE-CHROME-OWNERSHIP.md`, this ledger
-**Updated:** 2026-12-28T08:45:00-05:00
+**Updated:** 2026-12-28T08:55:00-05:00
 
 ## Root cause
 
@@ -46,7 +46,7 @@ Admin fallback language, and the no-access fallback.
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
 | Full verify | `bun run verify` | 0 | 9257 pass / 159 skip / 0 fail; 9416 tests / 1244 files; all package typechecks included |
-| Targeted typecheck | `bun run --filter @noname/{catalog,layout-defaults,extensions,client} typecheck` | 0 | catalog 96, layout-defaults 131, extensions 153, client 818 files |
+| Targeted typecheck | `bun run --filter @noname/catalog typecheck`; `... @noname/layout-defaults`; `... @noname/extensions`; `... @noname/client` | 0 | catalog 96, layout-defaults 131, extensions 153, client 818 files |
 | Updated/affected suites | `bun --no-env-file test --timeout=15000 ...` | 0 | 98 pass across 6 files; parity/encoding rerun 29 pass across 4 files |
 | Parent-failing proof | same matcher over `git show HEAD:<source>` | — | 20/32 parent source files render a direct page-chrome title/description; 0 on the change |
 
@@ -78,8 +78,7 @@ None for the fix. Platform-console live evidence would need a platform_operator 
 
 ## Resume here
 
-> This round is implemented and verified on `main` at base `5859d58a`. No code work remains. If the
-> next coordinator needs the exact finished SHA, read the follow-up docs commit that pins it; the
-> command to re-run the proof is
+> This round is implemented and verified on `main` at `73ffe4af` (from base `5859d58a`). No code work
+> remains. The command to re-run the proof is
 > `bun --no-env-file test --timeout=15000 packages/client/src/admin/page-chrome-ownership.test.ts`
 > and then the live DSH sidebar walk on `/admin/settings/auth` and `/admin/settings/ai`.

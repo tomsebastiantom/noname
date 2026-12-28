@@ -1,7 +1,8 @@
 # Admin page chrome ownership — one heading per panel
 
-**Status:** implemented. **Date:** 2026-12-28. **Scope:** admin page-level components, their label-parity
-tests, and the dead FormsAdmin fallback title props.
+**Status:** implemented and verified. **Date:** 2026-12-28. **Implementation:** `73ffe4af` on `main`.
+**Scope:** admin page-level components, their label-parity tests, and the dead FormsAdmin fallback
+title props.
 
 ## Problem
 
