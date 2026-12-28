@@ -44,6 +44,13 @@ vi.mock("../../../core/hooks/useAdminWorkQueueCounts", () => ({
 const PROPS = {
   activeNav: "home",
   sections: [{ label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] }],
+  accountLink: {
+    id: "account",
+    label: "My account",
+    href: "/admin/settings/account",
+    icon: "account",
+  },
+  platformConsole: false,
   storefrontHref: "/",
   title: "Access",
   description: "Manage access",
@@ -130,15 +137,11 @@ describe("AdminShell responsive navigation", () => {
     expect(container.querySelector("h2")?.textContent).toBe("Access");
   });
 
-  it("keeps the sidebar navigation-only and moves storefront and sign-out into the profile menu", () => {
+  it("keeps the sidebar navigation-only and exposes the account route only in the profile menu", () => {
     const props = {
       ...(PROPS as unknown as Record<string, unknown>),
       sections: [
         { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
-        {
-          label: "Account",
-          items: [{ id: "account", label: "My account", href: "/admin/settings/account" }],
-        },
       ],
     } as never;
     act(() => {
@@ -152,6 +155,8 @@ describe("AdminShell responsive navigation", () => {
     expect(sidebar?.querySelector('a[href="/"]')).toBeNull();
     expect(sidebar?.querySelector('a[href="/login"]')).toBeNull();
     expect(sidebar?.textContent).not.toContain("Sign out");
+    expect(sidebar?.querySelector('a[href="/admin/settings/account"]')).toBeNull();
+    expect(sidebar?.textContent).not.toContain("My account");
 
     const menuButton = [...container.querySelectorAll("button")].find(
       (button) => button.getAttribute("aria-label") === "Account menu",

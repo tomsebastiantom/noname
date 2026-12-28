@@ -68,10 +68,15 @@ function routeDraft(seed: AdminRouteSeed, panelRef: string): AdminRouteDraft {
     ...(seed.requiredAnyPermissions ? { requiredAnyPermissions: seed.requiredAnyPermissions } : {}),
     ...(seed.requiredExtension ? { requiredExtension: seed.requiredExtension } : {}),
     nav: seed.nav,
+    ...(seed.profileMenu ? { profileMenu: true } : {}),
   };
 }
 
-function routeSaveInput(data: AdminRouteData, icon: string | null, expectedRevision: number) {
+function routeSaveInput(
+  data: AdminRouteData,
+  icon: string | null,
+  expectedRevision: number,
+) {
   return {
     path: data.path,
     panelRef: data.panelRef,
@@ -355,7 +360,8 @@ export async function seedAdminRegistry(
     const hasOperatorDraft =
       current.status === "published" && current.publishedRevision !== current.revision;
     let revised = false;
-    if (!hasOperatorDraft && current.data.icon == null && seed.icon !== null) {
+    const backfillIcon = current.data.icon == null && seed.icon !== null;
+    if (!hasOperatorDraft && backfillIcon) {
       try {
         current = await service.saveRoute({
           orgId,

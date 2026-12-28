@@ -101,6 +101,7 @@ function saveInput(data: AdminRouteData, overrides: Record<string, unknown> = {}
     requiredAnyPermissions: data.requiredAnyPermissions ?? [],
     ...(data.requiredExtension ? { requiredExtension: data.requiredExtension } : {}),
     nav: data.nav !== false,
+    profileMenu: data.profileMenu,
     ...overrides,
   };
 }
@@ -1229,6 +1230,7 @@ describe("admin registry seed", () => {
         order: 300,
         surface: "tenant",
         requiredPermissions: [],
+        profileMenu: true,
       },
     });
     const accountPanel = panelFor(account);
@@ -1251,6 +1253,7 @@ describe("admin registry seed", () => {
         surface: "platform",
         system: true,
         requiredPermissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
+        profileMenu: true,
       },
     });
     expect(

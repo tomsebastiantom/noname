@@ -17,3 +17,17 @@ describe("personal notification settings route guard", () => {
     expect(paths).not.toContain("/admin/notifications");
   });
 });
+
+describe("account routes", () => {
+  it("keeps My account out of the sidebar on both surfaces", () => {
+    for (const path of ["/admin/settings/account", "/admin/platform/account"]) {
+      const seed = ADMIN_ROUTE_SEEDS.find((candidate) => candidate.path === path);
+      expect(seed, path).toBeDefined();
+      expect(seed?.profileMenu, path).toBe(true);
+    }
+    const alias = ADMIN_ROUTE_SEEDS.find(
+      (candidate) => candidate.path === "/admin/settings/security",
+    );
+    expect(alias?.nav).toBe(false);
+  });
+});

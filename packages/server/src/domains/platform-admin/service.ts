@@ -239,7 +239,7 @@ function normalizePanel(input: AdminPanelDraft): AdminPanelData {
 function normalizeRoute(
   input: AdminRouteDraft,
   system: boolean,
-  options: { nav?: boolean; requiredExtension?: string } = {},
+  options: { nav?: boolean; profileMenu?: boolean; requiredExtension?: string } = {},
 ): AdminRouteData {
   const requiredAny = input.requiredAnyPermissions
     ? [...new Set(input.requiredAnyPermissions)]
@@ -255,6 +255,7 @@ function normalizeRoute(
     requiredPermissions: [...new Set(input.requiredPermissions)],
     ...(requiredAny && requiredAny.length > 0 ? { requiredAnyPermissions: requiredAny } : {}),
     ...(options.nav === false ? { nav: false } : {}),
+    ...(options.profileMenu === true ? { profileMenu: true } : {}),
     system,
     ...(options.requiredExtension ? { requiredExtension: options.requiredExtension } : {}),
   };
@@ -856,6 +857,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     if (!parsed.success) throw issueFromZod(parsed.error, "route");
     const data = normalizeRoute(parsed.data, system, {
       nav: parsed.data.nav,
+      profileMenu: parsed.data.profileMenu,
       requiredExtension: parsed.data.requiredExtension,
     });
     return store.withPlatformAdminTransaction(orgId, async (tx) => {
@@ -1096,6 +1098,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       const previousData = storedRouteData(existing);
       const data = normalizeRoute(parsed.data, previousData.system, {
         nav: parsed.data.nav ?? previousData.nav,
+        profileMenu: parsed.data.profileMenu ?? previousData.profileMenu,
         requiredExtension: parsed.data.requiredExtension ?? previousData.requiredExtension,
       });
       if (parsed.data.requiredAnyPermissions === undefined && previousData.requiredAnyPermissions) {

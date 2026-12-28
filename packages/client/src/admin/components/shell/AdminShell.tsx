@@ -6,7 +6,7 @@ import { isLoggedIn, sessionStoredDisplayName, sessionStoredEmail } from "../../
 import type { ComponentCtx } from "../../../core/components/types";
 import { useAdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
 import { useAdminWorkQueueCounts } from "../../../core/hooks/useAdminWorkQueueCounts";
-import type { AdminNavSection } from "../../../platform/admin-manifest";
+import type { AdminNavLink, AdminNavSection } from "../../../platform/admin-manifest";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { AdminTopBar } from "./AdminTopBar";
@@ -22,6 +22,10 @@ type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell
   activeNav: string;
   /** Manifest-derived sections injected by AdminPlatformView. No static nav props are rendered. */
   sections?: AdminNavSection[];
+  /** Manifest-derived personal account destination injected by the page loader. */
+  accountLink?: AdminNavLink | null;
+  /** True for the platform-console manifest; the top bar then omits tenant/site actions. */
+  platformConsole?: boolean;
   storefrontHref: string;
 };
 
@@ -30,6 +34,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   const {
     activeNav,
     sections,
+    accountLink,
+    platformConsole,
     storefrontHref,
     title,
     description,
@@ -190,6 +196,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           menuButtonRef={menuButtonRef}
           notifications={notifications}
           profile={profile}
+          accountLink={accountLink ?? null}
+          platformConsole={platformConsole === true}
           signedIn={signedIn}
           onSignOut={handleSignOut}
         />

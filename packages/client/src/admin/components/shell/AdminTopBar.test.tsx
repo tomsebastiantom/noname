@@ -30,28 +30,30 @@ const SECTIONS = [
       { id: "content", label: "Content", href: "/admin/content", icon: "content" },
     ],
   },
-  {
-    label: "Account",
-    items: [
-      { id: "account", label: "My account", href: "/admin/settings/account", icon: "account" },
-    ],
-  },
 ];
+
+const ACCOUNT = {
+  id: "account",
+  label: "My account",
+  href: "/admin/settings/account",
+  icon: "account",
+};
 
 const PLATFORM_SECTIONS = [
   {
     label: "Platform",
     items: [
       { id: "platform.home", label: "Admin platform console", href: "/admin", icon: "platform" },
-      {
-        id: "platform.account",
-        label: "My account",
-        href: "/admin/platform/account",
-        icon: "account",
-      },
     ],
   },
 ];
+
+const PLATFORM_ACCOUNT = {
+  id: "platform.account",
+  label: "My account",
+  href: "/admin/platform/account",
+  icon: "account",
+};
 
 const NOTIFICATIONS: AdminShellNotifications = {
   unread: 2,
@@ -98,6 +100,8 @@ const BASE = {
   navigationOpen: false,
   menuButtonRef: createRef<HTMLButtonElement>(),
   notifications: NOTIFICATIONS,
+  accountLink: ACCOUNT,
+  platformConsole: false,
   profile: { displayName: "Ada Lovelace", email: "ada@example.com", role: "admin" },
   signedIn: true,
   onSignOut: vi.fn(),
@@ -237,7 +241,11 @@ describe("AdminTopBar", () => {
   });
 
   it("omits Notification settings and Open site on the platform account but keeps My account and sign-out", () => {
-    render({ sections: PLATFORM_SECTIONS });
+    render({
+      sections: PLATFORM_SECTIONS,
+      accountLink: PLATFORM_ACCOUNT,
+      platformConsole: true,
+    });
     act(() => buttonByLabel("Notifications, 2 unread").click());
     const panel = [...container.querySelectorAll('[role="dialog"]')].find(
       (dialog) => dialog.getAttribute("aria-label") === "Notifications",

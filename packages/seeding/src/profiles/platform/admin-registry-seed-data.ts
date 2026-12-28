@@ -88,6 +88,8 @@ export type AdminRouteSeed = {
   requiredAnyPermissions?: string[];
   requiredExtension?: string;
   nav: boolean;
+  /** Route lives in the top-bar profile menu, not the sidebar. */
+  profileMenu?: boolean;
   icon: string | null;
   system: boolean;
 };
@@ -327,6 +329,7 @@ type RouteInput = {
   permissionsFrom?: PermissionRule;
   requiredExtension?: string;
   nav?: boolean;
+  profileMenu?: boolean;
   system?: boolean;
   icon?: string;
 };
@@ -349,6 +352,7 @@ function routeFrom(input: RouteInput): AdminRouteSeed {
       : {}),
     ...(input.requiredExtension ? { requiredExtension: input.requiredExtension } : {}),
     nav: input.nav !== false,
+    ...(input.profileMenu ? { profileMenu: true } : {}),
     icon: input.icon ?? null,
     system: input.system === true,
   };
@@ -741,6 +745,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     order: 300,
     surface: "tenant",
     permissionsFrom: ACCOUNT_ROUTE,
+    profileMenu: true,
   }),
   routeFrom({
     key: "account.security",
@@ -824,6 +829,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_account,
     system: true,
+    profileMenu: true,
   }),
   routeFrom({
     key: "platform.language-fallback",

@@ -39,8 +39,8 @@
 > state/finality/reason validation/focus). Found a real defect: Refund is unreachable for real
 > orders because `canRefund` requires paid+fulfilled while the server only sets fulfilled from
 > status fulfilled and the state machine allows REFUND_ORDER only from paid; lane tests used an
-> impossible synthetic pair. Opened fix lane L137 (`lane/L137-order-refund-reachability`, worktree
-> L63, base `928028ad`) with the L131 worker; after merge, re-walk refund and remove the fixture.
+> impossible synthetic pair. Opened fix lane L138 (`lane/L138-order-refund-reachability`, worktree
+> L62, base `624a25e5`) with the L131 worker; after merge, re-walk refund and remove the fixture.
 > Walk: [WALK-L131-ORDER-DIALOG.md](../2026-12-28/WALK-L131-ORDER-DIALOG.md).
 >
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81

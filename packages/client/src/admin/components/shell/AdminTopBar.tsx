@@ -29,6 +29,8 @@ type AdminTopBarProps = {
   navigationOpen: boolean;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   notifications: AdminShellNotifications;
+  accountLink: AdminNavLink | null;
+  platformConsole: boolean;
   profile: {
     displayName: string | null;
     email: string | null;
@@ -45,26 +47,6 @@ type SearchResult = {
   icon?: string | null;
   run: () => void;
 };
-
-function accountEntry(sections: AdminNavSection[]): AdminNavLink | null {
-  for (const section of sections) {
-    for (const item of section.items) {
-      if (item.href === "/admin/settings/account" || item.href === "/admin/platform/account") {
-        return item;
-      }
-    }
-  }
-  return null;
-}
-
-/** Platform console routes live under `/admin/platform`; tenant manifests never carry them. */
-function isPlatformConsole(sections: AdminNavSection[]): boolean {
-  return sections.some((section) =>
-    section.items.some(
-      (item) => item.href === "/admin/platform" || item.href.startsWith("/admin/platform/"),
-    ),
-  );
-}
 
 function replaceCount(template: string, count: number): string {
   return template.replace("{count}", String(count));
@@ -91,6 +73,8 @@ export function AdminTopBar({
   navigationOpen,
   menuButtonRef,
   notifications,
+  accountLink,
+  platformConsole,
   profile,
   signedIn,
   onSignOut,
@@ -113,8 +97,7 @@ export function AdminTopBar({
       ? replaceCount(labels.notificationsUnreadAriaLabel, notifications.unread)
       : labels.notificationsLabel;
 
-  const account = accountEntry(sections);
-  const platformConsole = isPlatformConsole(sections);
+  const account = accountLink;
   // Personal notification preferences live in the tenant admin My account page. The platform
   // account page has no notification preferences, so a platform manifest gets no settings link
   // rather than one that points at a page without them.

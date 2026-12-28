@@ -34,6 +34,7 @@ import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   AdminManifestError,
   activeAdminNavId,
+  adminAccountLink,
   adminNavSections,
   adminPanelSpecForRender,
   loadAdminManifest,
@@ -456,6 +457,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           ...overlayAdminShellLabels(baseShellProps, manifest.shell),
           activeNav: activeAdminNavId(manifest, match) ?? "",
           sections: adminNavSections(manifest),
+          accountLink: adminAccountLink(manifest),
+          platformConsole: manifest.orgType === "platform",
         };
 
         const bootstrap = await fetchTenantBootstrap(storeSlug, headers);

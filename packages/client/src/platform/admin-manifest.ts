@@ -339,7 +339,7 @@ export interface AdminNavSection {
 }
 
 function isNavRoute(route: AdminManifestRoute): boolean {
-  return route.nav !== false && !route.path.includes(":");
+  return route.nav !== false && route.profileMenu !== true && !route.path.includes(":");
 }
 
 /**
@@ -404,6 +404,17 @@ export function adminNavSections(manifest: AdminManifest): AdminNavSection[] {
 /** Flat "what you can open" entries for the account page, straight from the manifest nav. */
 export function adminNavLinks(manifest: AdminManifest): AdminNavLink[] {
   return adminNavSections(manifest).flatMap((section) => section.items);
+}
+
+/**
+ * The caller's personal-account destination for the top-bar profile menu. Account is a profile-menu
+ * entry, not a sidebar section, so it is resolved from the manifest route (which stays deep-linkable)
+ * rather than from the sidebar navigation projection. A caller without that route has no My account.
+ */
+export function adminAccountLink(manifest: AdminManifest): AdminNavLink | null {
+  const route = manifest.routes.find((candidate) => candidate.profileMenu === true);
+  if (!route) return null;
+  return { id: route.id, label: route.title, href: route.path, icon: route.icon };
 }
 
 /**

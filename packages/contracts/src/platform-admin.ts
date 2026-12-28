@@ -283,6 +283,12 @@ export const adminRouteDataSchema = z.strictObject({
    * remains the single source of both route resolution and navigation membership.
    */
   nav: z.boolean().optional(),
+  /**
+   * `true` places the route in the signed-in profile menu instead of the sidebar. Account routes use
+   * it so My account has one destination without a duplicate sidebar group; the route stays
+   * resolvable in the manifest. Unlike `nav`, this is presentation and may move for system routes.
+   */
+  profileMenu: z.boolean().optional(),
   system: z.boolean(),
   /**
    * Extension that must be installed in the caller's org for this route to be visible. The server
@@ -308,6 +314,7 @@ export const adminRouteDraftSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
+  profileMenu: z.boolean().optional(),
   requiredExtension: z
     .string()
     .regex(/^[a-z][a-z0-9_-]{0,63}$/)
@@ -327,6 +334,7 @@ export const adminRouteSaveSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
+  profileMenu: z.boolean().optional(),
   requiredExtension: z
     .string()
     .regex(/^[a-z][a-z0-9_-]{0,63}$/)

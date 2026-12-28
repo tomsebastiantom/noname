@@ -4,6 +4,7 @@ import {
   AdminManifestError,
   AdminRouteResolutionError,
   activeAdminNavId,
+  adminAccountLink,
   adminNavSections,
   adminPanelSpecForRender,
   getAdminManifestState,
@@ -78,6 +79,11 @@ function manifest(overrides: Partial<AdminManifest> = {}): AdminManifest {
     ...PANEL_BASE,
     id: "10000000-0000-4000-8000-000000000005",
     title: "Agents",
+  };
+  const accountPanel = {
+    ...PANEL_BASE,
+    id: "10000000-0000-4000-8000-000000000006",
+    title: "My account",
   };
   return {
     generatedAt: "2026-12-17T00:00:00.000Z",
@@ -156,8 +162,18 @@ function manifest(overrides: Partial<AdminManifest> = {}): AdminManifest {
         order: 150,
         panelRef: agentsPanel.id,
       }),
+      route({
+        id: "12121212-1212-4121-8121-121212121212",
+        path: "/admin/settings/account",
+        title: "My account",
+        section: "Account",
+        order: 300,
+        icon: "account",
+        profileMenu: true,
+        panelRef: accountPanel.id,
+      }),
     ],
-    panels: [panel(), homePanel, routesPanel, workflowsPanel, authPanel, agentsPanel],
+    panels: [panel(), homePanel, routesPanel, workflowsPanel, authPanel, agentsPanel, accountPanel],
     ...overrides,
   };
 }
@@ -286,6 +302,25 @@ describe("admin manifest navigation", () => {
     expect(() => resolveAdminRoute(m, "/admin/platform")).toThrow(/not available/);
     expect(() => resolveAdminRoute(m, "/admin/platform/admin-routes")).toThrow(/not available/);
     expect(m.routes.every((entry) => entry.surface !== "platform")).toBe(true);
+  });
+
+  it("keeps the personal account route resolvable but out of the sidebar and available to the profile menu", () => {
+    const m = manifest();
+    const sections = adminNavSections(m);
+    expect(
+      sections
+        .flatMap((section) => section.items)
+        .some((item) => item.href === "/admin/settings/account"),
+    ).toBe(false);
+    expect(sections.map((section) => section.label)).not.toContain("Account");
+    expect(adminAccountLink(m)).toEqual({
+      id: "12121212-1212-4121-8121-121212121212",
+      label: "My account",
+      href: "/admin/settings/account",
+      icon: "account",
+    });
+    expect(adminAccountLink(manifest({ routes: [] }))).toBeNull();
+    expect(resolveAdminRoute(m, "/admin/settings/account").route.profileMenu).toBe(true);
   });
 });
 
