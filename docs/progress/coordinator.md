@@ -34,6 +34,15 @@
 > **In flight:** L133 flags (UX-FLAG-01/03) and L135 trust (UX-REPLAY-02, UX-INT-03, UX-ACCESS-02
 > verify recipe) concurrently; L134 agents/shell after them.
 >
+> **Progress 2026-12-28 07:45:** L131 order dialog walked with a temporary paid order fixture
+> (because fresh demo has no orders): cancel/fulfill dialogs PASS (amount/currency/item/resulting
+> state/finality/reason validation/focus). Found a real defect: Refund is unreachable for real
+> orders because `canRefund` requires paid+fulfilled while the server only sets fulfilled from
+> status fulfilled and the state machine allows REFUND_ORDER only from paid; lane tests used an
+> impossible synthetic pair. Opened fix lane L137 (`lane/L137-order-refund-reachability`, worktree
+> L63, base `928028ad`) with the L131 worker; after merge, re-walk refund and remove the fixture.
+> Walk: [WALK-L131-ORDER-DIALOG.md](../2026-12-28/WALK-L131-ORDER-DIALOG.md).
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

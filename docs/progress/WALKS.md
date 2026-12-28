@@ -458,3 +458,17 @@ tab was concurrently navigated by another session. Default Node upgraded 18.16.0
 | **L132 — UX-LAYOUT-01** | **PASS (live, route-bound layout)** — home detail shows Used by routes and Open visual editor; button opens `/?edit=true` and the editor loads with template home; Advanced is collapsed/read-only until Edit raw JSON opt-in. No-route and variant states not present in fresh demo; covered by tests and accepted follow-ups | l132-layout-detail.png, l132-layout-advanced.png, l132-layout-visual-editor.png |
 | **L132 — UX-LAYOUT-02** | **PASS** — shared searchable/paginated picker with None, human `Blue Sneakers · product` labels and en-US scope; route detail uses the same shared picker (No content entry, Clear content). Raw ids remain in list summaries outside the picker | l132-layout-content-picker.png, l132-routes-picker.png; ContentEntryPicker.test.tsx |
 | **Residuals** | Full verify clean re-run owed; no-route layout/variant and missing-locale states only test-covered; pre-existing direct data calls in LayoutEntryAdmin/PageEntryAdmin; PageEntryAdmin “unavailable” flash before resolve; preview file fields labelled not-validated; shared DSH browser contention; remote network/Postgres temporary outage earlier in the day | walk doc |
+
+### Results — L131 order consequence dialog (2026-12-28)
+
+Rows for [WALK-L131-ORDER-DIALOG](../2026-12-28/WALK-L131-ORDER-DIALOG.md); evidence in
+[walk-evidence](../2026-12-28/walk-evidence/). A temporary paid order fixture
+(`state_machine_instances id 7b3f1e2a-…401`, order:L132WALK-1, USD 25.00, one line) was inserted
+because the fresh demo had no orders.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-ORDER-01 cancel** | **PASS** — Cancel order dialog shows order ref, USD 25.00 amount/currency, item row, resulting Cancelled state, finality/no-refund sentence, required reason; empty submit shows the min-3 error; initial focus on Close; Escape restores focus to the trigger | l131-order-cancel-dialog.png |
+| **UX-ORDER-01 fulfill** | **PASS** — Mark fulfilled dialog shows ref/amount/currency/item, resulting Fulfilled state, finality, fulfillment fields | l131-order-fulfill-dialog.png |
+| **UX-ORDER-01 refund** | **BLOCKED (defect, L137)** — no Refund button for a real paid order: `canRefund` requires paid+fulfilled while the server sets fulfilled only from status fulfilled and the state machine allows REFUND_ORDER only from paid. Lane tests used an impossible synthetic detail. L137 fixes canRefund to the real transition; refund re-walk follows | walk doc |
+| **Dialog semantics** | **PASS** — alertdialog has `aria-labelledby`; role/name/title present; focus trap/restore covered by tests and live Escape | walk doc |
