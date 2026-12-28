@@ -57,7 +57,11 @@ const DETAIL = {
   evidenceLinks: [],
 };
 
-const FULFILLED_DETAIL = { ...DETAIL, fulfillmentStatus: "fulfilled" };
+const FULFILLED_DETAIL = {
+  ...DETAIL,
+  status: "fulfilled",
+  fulfillmentStatus: "fulfilled",
+};
 
 const PAGE = { items: [SUMMARY], nextCursor: null };
 
@@ -82,8 +86,6 @@ const SECOND_DETAIL = {
   evidenceRecords: [],
   evidenceLinks: [],
 };
-
-const SECOND_FULFILLED_DETAIL = { ...SECOND_DETAIL, fulfillmentStatus: "fulfilled" };
 
 const TWO_ORDER_PAGE = { items: [SUMMARY, SECOND_SUMMARY], nextCursor: null };
 
@@ -294,7 +296,7 @@ describe("OrdersAdmin consequence dialogs", () => {
   });
 
   it("names the refund amount and pending/refunded/paid outcomes, and sends the server-optional reason only when given", async () => {
-    mocks.loadOrderDetail.mockResolvedValue(FULFILLED_DETAIL);
+    mocks.loadOrderDetail.mockResolvedValue(DETAIL);
     await renderOrders();
     await selectOrder();
 
@@ -348,9 +350,21 @@ describe("OrdersAdmin consequence dialogs", () => {
     const texts = [...container.querySelectorAll("button")].map((element) =>
       element.textContent?.trim(),
     );
-    expect(texts).toContain(ordersAdminLabels.refundButtonLabel);
+    expect(texts).not.toContain(ordersAdminLabels.refundButtonLabel);
     expect(texts).not.toContain(ordersAdminLabels.cancelButtonLabel);
     expect(texts).not.toContain(ordersAdminLabels.fulfillButtonLabel);
+  });
+
+  it("offers the refund action for a real paid, unfulfilled order", async () => {
+    mocks.loadOrderDetail.mockResolvedValue(DETAIL);
+    await renderOrders();
+    await selectOrder();
+    const texts = [...container.querySelectorAll("button")].map((element) =>
+      element.textContent?.trim(),
+    );
+    expect(texts).toContain(ordersAdminLabels.refundButtonLabel);
+    expect(texts).toContain(ordersAdminLabels.cancelButtonLabel);
+    expect(texts).toContain(ordersAdminLabels.fulfillButtonLabel);
   });
 
   it("clears cancellation and fulfillment drafts on close and when another order is selected", async () => {
@@ -460,7 +474,7 @@ describe("OrdersAdmin consequence dialogs", () => {
   it("clears refund drafts when another order is selected and sends B's blank payload", async () => {
     mocks.loadOrdersAdmin.mockResolvedValue(TWO_ORDER_PAGE);
     mocks.loadOrderDetail.mockImplementation(async ({ orderId }: { orderId: string }) =>
-      orderId === SECOND_SUMMARY.id ? SECOND_FULFILLED_DETAIL : FULFILLED_DETAIL,
+      orderId === SECOND_SUMMARY.id ? SECOND_DETAIL : DETAIL,
     );
     mocks.refundOrder.mockResolvedValue({ ...SECOND_SUMMARY, status: "refund_pending" });
     await renderOrders();
@@ -498,7 +512,7 @@ describe("OrdersAdmin consequence dialogs", () => {
   });
 
   it("rejects an explicit zero or non-integer refund amount instead of submitting a full refund", async () => {
-    mocks.loadOrderDetail.mockResolvedValue(FULFILLED_DETAIL);
+    mocks.loadOrderDetail.mockResolvedValue(DETAIL);
     await renderOrders();
     await selectOrder();
     await click(button(ordersAdminLabels.refundButtonLabel));
@@ -531,7 +545,7 @@ describe("OrdersAdmin consequence dialogs", () => {
   });
 
   it("keeps a blank refund amount as the full-order default", async () => {
-    mocks.loadOrderDetail.mockResolvedValue(FULFILLED_DETAIL);
+    mocks.loadOrderDetail.mockResolvedValue(DETAIL);
     await renderOrders();
     await selectOrder();
     await click(button(ordersAdminLabels.refundButtonLabel));
