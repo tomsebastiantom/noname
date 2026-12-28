@@ -239,7 +239,11 @@ describe("AdminRoutesManager lists", () => {
     setState(STATE.panels, listState([capabilityPanel()]));
     await render();
 
-    expect(container.textContent).toContain(platformAdminManagerLabels.title);
+    const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
+      (node) => node.textContent?.trim() ?? "",
+    );
+    expect(headings).not.toContain(platformAdminManagerLabels.title);
+    expect(container.textContent).not.toContain(platformAdminManagerLabels.description);
     expect(container.textContent).toContain("Routes admin");
     expect(container.textContent).toContain("/admin/routes");
     expect(container.textContent).toContain("Routes panel");

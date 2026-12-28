@@ -894,7 +894,11 @@ describe("tenant AI & LLM console", () => {
     await renderTenant();
 
     const text = container.textContent ?? "";
-    expect(text).toContain("AI & LLM");
+    const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
+      (node) => node.textContent?.trim() ?? "",
+    );
+    expect(headings).not.toContain(TENANT_LABELS.title);
+    expect(text).not.toContain(TENANT_LABELS.description ?? "\u0000");
     expect(text).toContain("Providers");
     expect(text).toContain("Managed by the platform");
     // Orphan org provider with no base URL gets the dedicated default-endpoint label.
@@ -1760,7 +1764,11 @@ describe("platform LLM console", () => {
       org: { orgId: "org-1", policy: null, effective: EFFECTIVE, loadedAt: 1 },
     });
     const text = container.textContent ?? "";
-    expect(text).toContain("Platform LLM");
+    const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
+      (node) => node.textContent?.trim() ?? "",
+    );
+    expect(headings).not.toContain(PLATFORM_LABELS.title);
+    expect(text).not.toContain(PLATFORM_LABELS.description ?? "\u0000");
     expect(text).toContain("Platform providers");
     expect(text).toContain("Platform API keys");
     expect(text).toContain("Platform key");

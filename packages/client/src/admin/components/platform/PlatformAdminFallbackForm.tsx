@@ -3,13 +3,7 @@ import type { AdminComponentProps } from "@noname/catalog";
 import { useId, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
+import { Card, CardContent } from "../../../components/ui/card";
 import { Label } from "../../../components/ui/label";
 import type { PlatformAdminLanguageLoaded } from "../../../core/actions/user-preferences";
 import { ADMIN_STATE } from "../../../core/admin-state";
@@ -68,11 +62,7 @@ function PlatformAdminFallbackFields({
 
   return (
     <Card className="max-w-xl">
-      <CardHeader>
-        <CardTitle>{labels.title}</CardTitle>
-        {labels.description && <CardDescription>{labels.description}</CardDescription>}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-4 p-6">
         <p className="text-sm">{effective}</p>
 
         {selectable ? (

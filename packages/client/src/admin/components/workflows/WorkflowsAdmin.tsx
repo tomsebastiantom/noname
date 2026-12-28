@@ -108,13 +108,6 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
 
   return (
     <section className="space-y-5">
-      <header>
-        <h1 className="text-lg font-semibold">{labels.title}</h1>
-        {labels.description ? (
-          <p className="text-sm text-muted-foreground">{labels.description}</p>
-        ) : null}
-      </header>
-
       <nav className="flex flex-wrap gap-3 border-b border-border text-sm">
         <button
           type="button"

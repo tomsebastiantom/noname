@@ -2323,11 +2323,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{labels.title}</CardTitle>
-        {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-      </CardHeader>
-      <CardContent className="space-y-6">
+      <CardContent className="space-y-6 p-6">
         {loading || !loaded ? (
           <p className="text-sm text-muted-foreground">
             {loading ? labels.loadingLabel : labels.errorLabel}

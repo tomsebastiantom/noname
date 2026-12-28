@@ -1820,13 +1820,6 @@ export function AdminRoutesManager({ props }: Readonly<ComponentCtx<AdminRoutesM
 
   return (
     <section className="space-y-5">
-      <header>
-        <h1 className="text-lg font-semibold">{props.title}</h1>
-        {props.description ? (
-          <p className="text-sm text-muted-foreground">{props.description}</p>
-        ) : null}
-      </header>
-
       <div aria-live="polite" className="space-y-2">
         {busy ? <p className="text-sm text-muted-foreground">{props.busyLabel}</p> : null}
         {notice ? (

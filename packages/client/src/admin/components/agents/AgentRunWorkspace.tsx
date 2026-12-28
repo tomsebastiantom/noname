@@ -321,13 +321,7 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
 
   return (
     <div className="max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <CardTitle>{props.title}</CardTitle>
-          {props.description ? (
-            <CardDescription className="mt-1">{props.description}</CardDescription>
-          ) : null}
-        </div>
+      <div className="flex justify-end">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"

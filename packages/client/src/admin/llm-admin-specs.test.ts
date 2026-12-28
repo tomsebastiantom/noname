@@ -89,11 +89,14 @@ const PARITY: Array<{
   component: keyof typeof adminComponentSchemas;
   spec: unknown;
   files: string[];
+  /** The panel's title/description are page chrome; AdminShell renders them, not the component. */
+  pageChrome?: boolean;
 }> = [
   {
     name: "LlmSettingsAdmin",
     component: "LlmSettingsAdmin",
     spec: adminAiSpec,
+    pageChrome: true,
     files: [
       "packages/client/src/admin/components/integrations/LlmSettingsAdmin.tsx",
       "packages/client/src/admin/components/integrations/llm-admin-model.ts",
@@ -104,6 +107,7 @@ const PARITY: Array<{
     name: "PlatformLlmAdmin",
     component: "PlatformLlmAdmin",
     spec: adminPlatformLlmSpec,
+    pageChrome: true,
     files: [
       "packages/client/src/admin/components/platform/PlatformLlmAdmin.tsx",
       "packages/client/src/admin/components/integrations/llm-admin-model.ts",
@@ -114,6 +118,7 @@ const PARITY: Array<{
     name: "AgentCreateComposer",
     component: "AgentCreateComposer",
     spec: adminAgentCreateSpec,
+    pageChrome: true,
     files: [
       "packages/client/src/admin/components/agents/AgentCreateComposer.tsx",
       "packages/client/src/admin/components/agents/agent-workspace-model.ts",
@@ -316,7 +321,10 @@ describe("LLM admin specs", () => {
       expect(seedKeys, `${entry.name} seed↔schema`).toEqual(schemaKeys);
 
       const source = sourceOf(entry.files);
-      const unreferenced = schemaKeys.filter((key) => !new RegExp(`\\b${key}\\b`).test(source));
+      const pageChrome = entry.pageChrome ? new Set(["title", "description"]) : new Set<string>();
+      const unreferenced = schemaKeys.filter(
+        (key) => !pageChrome.has(key) && !new RegExp(`\\b${key}\\b`).test(source),
+      );
       expect(unreferenced, `${entry.name} unreferenced schema labels`).toEqual([]);
     }
   });

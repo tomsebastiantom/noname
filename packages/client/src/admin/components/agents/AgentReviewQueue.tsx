@@ -43,13 +43,7 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
 
   return (
     <div className="max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <CardTitle>{props.title}</CardTitle>
-          {props.description ? (
-            <p className="mt-1 text-sm text-muted-foreground">{props.description}</p>
-          ) : null}
-        </div>
+      <div className="flex justify-end">
         <Button type="button" size="sm" variant="outline" disabled={loading} onClick={refresh}>
           {loading ? props.refreshingLabel : props.refreshLabel}
         </Button>

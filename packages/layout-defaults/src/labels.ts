@@ -3663,9 +3663,6 @@ export const formsAdminLabels = {
   revisionColumnLabel: "Rev",
   editLabel: "Edit",
   shareLabel: "Share",
-  panelTitleFallback: "Forms",
-  panelDescriptionFallback:
-    "Author a form, publish it, and read what came back. A published form keeps its own field contract.",
   // The editor's settings form. `backToFieldsAction` is the logic view's return path — the field editor's own
   // "back to forms" is `backLabel`, and the two are different destinations.
   formTitleLabel: "Title",

@@ -134,7 +134,11 @@ describe("PlatformAdminFallbackForm", () => {
 
     expect(mocks.loadPlatformAdminLanguage).toHaveBeenCalledTimes(1);
     expect(store.get(ADMIN_STATE.platformLanguage.loaded)).toMatchObject(NO_FALLBACK);
-    expect(container.textContent).toContain(LABELS.title);
+    const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
+      (node) => node.textContent?.trim() ?? "",
+    );
+    expect(headings).not.toContain(LABELS.title);
+    expect(container.textContent).not.toContain(LABELS.description);
     expect(container.textContent).toContain(LABELS.effectiveNoneLabel);
     expect(container.textContent).toContain(LABELS.refreshNote);
 
@@ -246,12 +250,13 @@ describe("PlatformAdminFallbackForm", () => {
     });
     expect(mocks.savePlatformAdminLanguage).toHaveBeenCalledWith("fr-CA");
     expect(container.textContent).toContain(LABELS.savedMessage);
-    expect(container.textContent).toContain(LABELS.title);
+    expect(container.textContent).toContain(LABELS.saveLabel);
 
     await renderForm(FRENCH_LABELS);
     expect(container.textContent).toContain(FRENCH_LABELS.savedMessage);
     expect(container.textContent).not.toContain(LABELS.savedMessage);
-    expect(container.textContent).toContain(FRENCH_LABELS.title);
+    expect(container.textContent).toContain(FRENCH_LABELS.saveLabel);
+    expect(container.textContent).not.toContain(LABELS.saveLabel);
 
     // A subsequent edit clears the saved notice (useCatalogSubmit.reset on change).
     await act(async () => {

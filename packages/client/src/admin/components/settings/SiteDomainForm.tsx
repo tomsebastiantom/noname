@@ -2,13 +2,7 @@ import { siteDomainLabels as defaultSiteDomainLabels } from "@noname/layout-defa
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
+import { Card, CardContent } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -212,11 +206,7 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
 
   return (
     <Card className="max-w-xl">
-      <CardHeader>
-        <CardTitle>{labels.title}</CardTitle>
-        {labels.description && <CardDescription>{labels.description}</CardDescription>}
-      </CardHeader>
-      <CardContent>
+      <CardContent className="p-6">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="site-domain-slug">{labels.slugLabel}</Label>

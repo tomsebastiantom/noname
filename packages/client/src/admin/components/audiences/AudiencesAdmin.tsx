@@ -367,11 +367,7 @@ function AudiencesAdminBody({ props, canViewAnalytics }: AudiencesAdminBodyProps
       ) : null}
 
       <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-5 p-6">
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"

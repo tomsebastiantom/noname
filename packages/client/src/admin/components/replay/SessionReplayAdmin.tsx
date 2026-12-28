@@ -412,13 +412,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
 
           <div className="grid gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
             <Card className={selectedSession ? "hidden lg:block" : ""}>
-              <CardHeader>
-                <CardTitle>{labels.title}</CardTitle>
-                {labels.description ? (
-                  <CardDescription>{labels.description}</CardDescription>
-                ) : null}
-              </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-4 p-6">
                 <form
                   className="flex flex-wrap items-end gap-2"
                   onSubmit={(event) => {

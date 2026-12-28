@@ -4,13 +4,7 @@ import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
+import { Card, CardContent } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
@@ -92,11 +86,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsLabels>) {
   return (
     <AdminWriteScope state={write.state} onRetry={write.retry}>
       <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 p-6">
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"

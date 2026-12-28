@@ -4,13 +4,7 @@ import { useAdminRouteState } from "../../../auth/admin-access";
 import type { AuthProvider, AvatarVisibility } from "../../../auth/auth-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
+import { Card, CardContent } from "../../../components/ui/card";
 import type { AuthSettingsLoaded } from "../../../core/actions/auth";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
@@ -315,11 +309,7 @@ function AuthSettingsFormBody({ props }: AuthSettingsFormProps) {
 
   return (
     <Card className="max-w-3xl">
-      <CardHeader>
-        <CardTitle>{labels.title}</CardTitle>
-        {labels.description && <CardDescription>{labels.description}</CardDescription>}
-      </CardHeader>
-      <CardContent>
+      <CardContent className="p-6">
         <AuthSettingsFields
           key={loaded.loadedAt}
           loaded={loaded}

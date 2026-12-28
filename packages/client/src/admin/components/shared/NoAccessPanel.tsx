@@ -9,12 +9,10 @@ import type { ComponentCtx } from "../../../core/components/types";
 type NoAccessPanelProps = import("@noname/catalog").AdminComponentProps<"NoAccessPanel">;
 
 export function NoAccessPanel({ props }: ComponentCtx<NoAccessPanelProps>) {
-  const { title, description, hint } = props;
+  const { hint } = props;
   return (
     <section className="rounded-md border border-border bg-card p-6">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
-      {hint ? <p className="mt-1 text-sm text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </section>
   );
 }

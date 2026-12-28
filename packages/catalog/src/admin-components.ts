@@ -2546,8 +2546,6 @@ export const adminComponentSchemas = {
       revisionColumnLabel: z.string(),
       editLabel: z.string(),
       shareLabel: z.string(),
-      panelTitleFallback: z.string(),
-      panelDescriptionFallback: z.string(),
       formTitleLabel: z.string(),
       formDescriptionLabel: z.string(),
       notifyLabel: z.string(),

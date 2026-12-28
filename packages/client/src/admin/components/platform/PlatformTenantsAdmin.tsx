@@ -204,13 +204,6 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
 
   return (
     <section className="space-y-5">
-      <header>
-        <h1 className="text-lg font-semibold">{props.title}</h1>
-        {props.description ? (
-          <p className="text-sm text-muted-foreground">{props.description}</p>
-        ) : null}
-      </header>
-
       <div className="flex flex-wrap items-end gap-2">
         {canManagePlatform ? (
           <>

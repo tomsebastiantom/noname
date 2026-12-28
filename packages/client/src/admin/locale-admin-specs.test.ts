@@ -61,6 +61,8 @@ const PARITY: Array<{
   component: keyof typeof adminComponentSchemas;
   spec: unknown;
   files: string[];
+  /** The panel's title/description are page chrome; AdminShell renders them, not the component. */
+  pageChrome?: boolean;
 }> = [
   {
     name: "DisplayLanguageForm (tenant My account)",
@@ -79,6 +81,7 @@ const PARITY: Array<{
     component: "PlatformAdminFallbackForm",
     spec: adminPlatformLanguageSettingsSpec,
     files: ["packages/client/src/admin/components/platform/PlatformAdminFallbackForm.tsx"],
+    pageChrome: true,
   },
 ];
 
@@ -129,7 +132,10 @@ describe("account display-language specs", () => {
       expect(seedKeys, `${entry.name} seed↔schema`).toEqual(schemaKeys);
 
       const source = sourceOf(entry.files);
-      const unreferenced = schemaKeys.filter((key) => !new RegExp(`\\b${key}\\b`).test(source));
+      const pageChrome = entry.pageChrome ? new Set(["title", "description"]) : new Set<string>();
+      const unreferenced = schemaKeys.filter(
+        (key) => !pageChrome.has(key) && !new RegExp(`\\b${key}\\b`).test(source),
+      );
       expect(unreferenced, `${entry.name} unreferenced schema labels`).toEqual([]);
       // No component carries its own copy: the label props are the only place these strings exist.
       expect(source).not.toMatch(/fetch\s*\(/);

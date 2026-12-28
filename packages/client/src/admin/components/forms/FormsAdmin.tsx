@@ -487,19 +487,13 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   return (
     <section className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">{props.title ?? props.panelTitleFallback}</h1>
-          <p className="text-sm text-muted-foreground">
-            {props.description ?? props.panelDescriptionFallback}
-          </p>
-        </div>
-        {view !== "list" ? (
+      {view !== "list" ? (
+        <div className="flex justify-end">
           <Button variant="outline" onClick={() => setView("list")}>
             {props.backLabel}
           </Button>
-        ) : null}
-      </header>
+        </div>
+      ) : null}
 
       {noticeText ? (
         <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm" role="status">

@@ -64,18 +64,22 @@ const PARITY: Array<{
   files: string[];
   /** Props injected by the platform disclosure rather than seeded by the panel spec. */
   injected?: string[];
+  /** The panel's title/description are page chrome; AdminShell renders them, not the component. */
+  pageChrome?: boolean;
 }> = [
   {
     name: "PlatformTenantOnboarding",
     component: "PlatformTenantOnboarding",
     spec: adminPlatformOnboardingSpec,
     files: ["packages/client/src/admin/components/platform/PlatformTenantOnboarding.tsx"],
+    pageChrome: true,
   },
   {
     name: "PlatformTenantsAdmin",
     component: "PlatformTenantsAdmin",
     spec: adminPlatformSpec,
     files: ["packages/client/src/admin/components/platform/PlatformTenantsAdmin.tsx"],
+    pageChrome: true,
   },
   {
     name: "SiteLocalesForm",
@@ -83,6 +87,7 @@ const PARITY: Array<{
     spec: adminSiteLocalesSpec,
     files: ["packages/client/src/admin/components/settings/SiteLocalesForm.tsx"],
     injected: ["orgId"],
+    pageChrome: true,
   },
 ];
 
@@ -157,7 +162,10 @@ describe("locale onboarding admin specs", () => {
       expect(seedKeys, `${entry.name} seed↔schema`).toEqual(seededSchemaKeys);
 
       const source = sourceOf(entry.files);
-      const unreferenced = schemaKeys.filter((key) => !new RegExp(`\\b${key}\\b`).test(source));
+      const pageChrome = entry.pageChrome ? new Set(["title", "description"]) : new Set<string>();
+      const unreferenced = schemaKeys.filter(
+        (key) => !pageChrome.has(key) && !new RegExp(`\\b${key}\\b`).test(source),
+      );
       expect(unreferenced, `${entry.name} unreferenced schema labels`).toEqual([]);
     }
   });

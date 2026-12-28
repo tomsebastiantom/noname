@@ -301,13 +301,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <CardTitle>{props.title}</CardTitle>
-          {props.description ? (
-            <CardDescription className="mt-1">{props.description}</CardDescription>
-          ) : null}
-        </div>
+      <div className="flex justify-end">
         <Button asChild variant="ghost" size="sm">
           <a
             href={props.dashboardHref}

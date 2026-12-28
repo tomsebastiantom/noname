@@ -218,7 +218,9 @@ describe("PlatformTenantsAdmin", () => {
     expect(localeMocks.loadSiteLocales).toHaveBeenCalledWith("org-1");
     expect(container.textContent).toContain("Français (Canada)");
     // No `adminLanguage.siteLocalesLabels` on this manifest: the disclosure uses the shipped constants.
-    expect(container.textContent).toContain(siteLocalesLabels.title);
+    const disclosure = container.querySelector("#tenant-locales-org-1");
+    expect(disclosure?.textContent ?? "").not.toContain(siteLocalesLabels.title);
+    expect(container.textContent).toContain(siteLocalesLabels.enabledLocalesLabel);
     expect(container.textContent).toContain(siteLocalesLabels.saveLabel);
   });
 
@@ -243,7 +245,8 @@ describe("PlatformTenantsAdmin", () => {
 
     expect(container.querySelector("#tenant-locales-org-1")).not.toBeNull();
     expect(container.textContent).toContain("Langues");
-    expect(container.textContent).toContain("Choisissez les langues publiées par ce site.");
+    expect(container.textContent).toContain(FRENCH.enabledLocalesLabel);
+    expect(container.textContent).not.toContain(FRENCH.description);
     expect(container.textContent).toContain("Enregistrer les langues");
     expect(container.textContent).not.toContain("Save languages");
     expect(localeMocks.loadSiteLocales).toHaveBeenCalledWith("org-1");
@@ -253,14 +256,21 @@ describe("PlatformTenantsAdmin", () => {
     hoisted.manifest = {
       permissions: ["releases:platform_read", "releases:platform_write"],
       adminLanguage: {
-        siteLocalesLabels: { title: "Langues", saveLabel: "", unknownKey: "x" },
+        siteLocalesLabels: {
+          title: "Titre localisé",
+          enabledLocalesLabel: "Langues activées",
+          saveLabel: "",
+          unknownKey: "x",
+        },
       },
     };
     window.history.replaceState({}, "", "/admin/platform?tenant=org-1");
     seedRows();
     await renderAdmin();
 
-    expect(container.textContent).toContain("Langues");
+    expect(container.textContent).toContain("Langues activées");
+    const disclosure = container.querySelector("#tenant-locales-org-1");
+    expect(disclosure?.textContent ?? "").not.toContain("Titre localisé");
     // Missing/blank keys keep the shipped English fallback for that key.
     expect(container.textContent).toContain(siteLocalesLabels.saveLabel);
     expect(container.textContent).not.toContain("unknownKey");

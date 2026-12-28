@@ -282,13 +282,6 @@ export function PlatformTenantOnboarding({
 
   return (
     <section className="space-y-5">
-      <header>
-        <h1 className="text-lg font-semibold">{props.title}</h1>
-        {props.description ? (
-          <p className="text-sm text-muted-foreground">{props.description}</p>
-        ) : null}
-      </header>
-
       {!canCreate ? (
         <p role="alert" className="text-sm text-destructive">
           {props.noPermissionMessage}

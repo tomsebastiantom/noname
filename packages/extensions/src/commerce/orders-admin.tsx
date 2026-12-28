@@ -355,11 +355,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
         </button>
       </div>
       <section className="rounded-lg border bg-card p-5">
-        <h2 className="text-lg font-semibold">{props.title}</h2>
-        {props.description ? (
-          <p className="mt-1 text-sm text-muted-foreground">{props.description}</p>
-        ) : null}
-        <form className="mt-4 grid gap-3 md:grid-cols-3" onSubmit={applyFilters}>
+        <form className="grid gap-3 md:grid-cols-3" onSubmit={applyFilters}>
           <label className="grid gap-1 text-sm">
             <span>{props.searchLabel}</span>
             <input

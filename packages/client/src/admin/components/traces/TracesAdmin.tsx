@@ -222,11 +222,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>{labels.title}</CardTitle>
-          {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-6">
           <div className="max-h-[28rem] overflow-y-auto">
             {loading ? (
               <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
