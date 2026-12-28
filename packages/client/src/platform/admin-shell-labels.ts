@@ -5,7 +5,7 @@
  * fallback → base source) and carries them in `manifest.shell`. The shell layout keeps the dynamic
  * configuration (`navItems`, `nav`, `settings`, `activeNav`, …); only flat label props the base
  * shell already declares as strings are overlaid, so an older server/fixture without `shell` keeps
- * the base labels and a manifest can never introduce an unknown shell prop. `activeNav`/`sections`
+ * the base labels and a manifest can never introduce an unknown shell prop. `activeNav`/`navigation`
  * are computed from the manifest afterwards and always win.
  */
 type ShellProps = Record<string, unknown>;

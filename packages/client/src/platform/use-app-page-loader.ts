@@ -34,8 +34,7 @@ import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   AdminManifestError,
   activeAdminNavId,
-  adminAccountLink,
-  adminNavSections,
+  adminNavigationView,
   adminPanelSpecForRender,
   loadAdminManifest,
   resetAdminManifest,
@@ -456,8 +455,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           // overrides). An older server/fixture without `shell` keeps the base shell labels.
           ...overlayAdminShellLabels(baseShellProps, manifest.shell),
           activeNav: activeAdminNavId(manifest, match) ?? "",
-          sections: adminNavSections(manifest),
-          accountLink: adminAccountLink(manifest),
+          navigation: adminNavigationView(manifest),
           platformConsole: manifest.orgType === "platform",
         };
 

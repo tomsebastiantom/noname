@@ -12,19 +12,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../auth/agents", () => ({ fetchAgentReviewQueue: mocks.reviewQueue }));
 vi.mock("../../lib/api", () => ({ apiFetchDataParsed: mocks.overview }));
 
-const SECTIONS = [
-  {
-    label: "AI",
-    items: [{ href: "/admin/settings/agents" }],
-  },
-  {
-    label: "Settings",
-    items: [{ href: "/admin/settings/integrations" }],
-  },
-];
+const LINKS = [{ href: "/admin/settings/agents" }, { href: "/admin/settings/integrations" }];
 
-function Harness({ sections = SECTIONS }: { sections?: typeof SECTIONS }) {
-  const { badges } = useAdminWorkQueueCounts(sections, "home");
+function Harness({ links = LINKS }: { links?: typeof LINKS }) {
+  const { badges } = useAdminWorkQueueCounts(links, "home");
   return <output data-badges={JSON.stringify(badges)} />;
 }
 
@@ -84,9 +75,7 @@ describe("useAdminWorkQueueCounts", () => {
   });
 
   it("does not read a queue when its route is absent from the projected manifest", async () => {
-    act(() =>
-      root.render(<Harness sections={[{ label: "Navigation", items: [{ href: "/admin" }] }]} />),
-    );
+    act(() => root.render(<Harness links={[{ href: "/admin" }]} />));
     await settle();
     expect(mocks.reviewQueue).not.toHaveBeenCalled();
     expect(mocks.overview).not.toHaveBeenCalled();

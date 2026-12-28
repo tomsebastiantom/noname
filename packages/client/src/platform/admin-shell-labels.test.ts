@@ -4,7 +4,7 @@ import { overlayAdminShellLabels } from "./admin-shell-labels";
 /**
  * M3: the server resolves admin-UI shell labels (base shell labels + effective pack) into
  * `manifest.shell`; the client overlays them onto the shell layout's base props. The overlay must
- * never invent a prop, and the manifest-derived `activeNav`/`sections` are applied afterwards.
+ * never invent a prop, and the manifest-derived `activeNav`/`navigation` are applied afterwards.
  */
 describe("manifest shell label overlay", () => {
   const base = {
@@ -63,14 +63,14 @@ describe("manifest shell label overlay", () => {
     expect(overlayAdminShellLabels(base, {})).toBe(base);
   });
 
-  it("computes activeNav/sections after the overlay, so manifest authority always wins", () => {
+  it("computes activeNav/navigation after the overlay, so manifest authority always wins", () => {
     const shellProps: Record<string, unknown> = {
       ...overlayAdminShellLabels(base, { title: "Administration" }),
       activeNav: "route-id",
-      sections: [{ label: "Navigation", items: [] }],
+      navigation: { sidebar: [], profile: [] },
     };
     expect(shellProps.title).toBe("Administration");
     expect(shellProps.activeNav).toBe("route-id");
-    expect(shellProps.sections).toHaveLength(1);
+    expect(shellProps.navigation).toEqual({ sidebar: [], profile: [] });
   });
 });
