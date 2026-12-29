@@ -121,6 +121,8 @@ writes into.
 | D8 | Unarchive is an explicit transition to a non-serving state: flags to `inactive`, documents to `draft`. Publishing/activation is separate. | Restore directly to `active`/`published`; soft-delete flag; let generic update set any status. | Restoring an archived flag straight to active can expose traffic immediately. Making the destination non-serving avoids that surprise and gives the action its own history entry. | Change the destination and command mapping; history stays intact. |
 | D9 | Owner is explicit resource metadata; usage is a domain projection; stale is derived at read time. | Infer owner from last editor/creator; persist `stale=true`; use one universal usage count. | Ownership is accountability, not authorship. Usage semantics differ (flag evaluations versus content publication/read). Stored stale values drift. | Stop exposing the derived indicator; owner and usage facts remain. |
 | D10 | The shared layer defines the read shape, filter/cursor semantics, and a spec-driven history panel. It does not define storage. | Shared persistence module or generic API endpoint. | Domain-owned routes preserve authorization, indexes, and payload validation. Shared semantics keep the UI honest without coupling domains. | Remove the shared panel and each domain keeps its own endpoint. |
+| D11 (2026-12-29) | An active flag cannot be archived; it must be explicitly deactivated first (`active` → `inactive` → `archived`). Archiving an already archived flag is a no-op. The ordinary `updateFlag` may set only `active`/`inactive`, never `archived`; the editor shows Deactivate for active flags, Activate + Archive for inactive flags, and Unarchive for archived flags. | (A) allow archive of active flags as an implicit turn-off (Unleash/Flagsmith allow archive from the flag view); (B) archive atomically deactivates and then archives; (C) require explicit deactivation first, with archive and activation as separate transitions. | Owner review finding: an active flag must not be archived without an explicit turn-off. Keeping deactivate, archive, unarchive and activate as separate recorded transitions makes the lifecycle and history truthful and avoids an implicit kill switch. LaunchDarkly's default "ready to archive" lifecycle criteria require the flag to be inactive in critical environments and archived flags are served as the fallback value; the stricter explicit-off rule is safer for this product even though other tools allow archiving from the flag view. | Revert commit `e15ef73a`; active flags can be archived directly and `updateFlag` accepts `archived` again. Existing data needs no conversion. |
+| D12 (2026-12-29) | Inactive and archived flags show **Not serving** as their value summary in the list and detail. The stored default stays visible and editable in the editor. | (A) keep showing the stored default (`true` → "On"); (B) show "Off"; (C) use a neutral "Not serving" summary. | Inactive and archived flags are never evaluated or served; showing their stored default as "On" claimed a value they do not serve. "Off" is wrong for multivariate/percentage payloads, while "Not serving" is true for every flag type and the editor still exposes the configured default. | Revert commit `e15ef73a`; the value badge returns to the stored default. |
 
 ## 5. Data model
 
@@ -360,3 +362,63 @@ separate bounded stream; security audit, where present, is another system.**
 - **Stale false positives.** Expose reason and threshold; exclude archived items; do not act
   automatically. A flag or content item that has a deliberate long-lived purpose is reviewed, not
   deactivated by the indicator.
+
+## 11. Addendum — 2026-12-29: archive safety and inactive display
+
+**Status:** implemented and verified in `e15ef73a` (full `bun run verify`: 9,446 passed, 160 skipped,
+0 failed; live walk 12/12).
+**Context:** Owner review after the flags Slice A/B merge and this Slice D lifecycle. The owner
+reported two related problems: inactive flags displayed their stored default (`true` → "On") as if
+they were on, and an active flag could be archived without first being turned off. Both were treated
+as review findings (D11 and D12).
+
+### D11 — Archive only after deactivation
+
+- `POST /api/flags/:id/unarchive` still returns an archived flag to `inactive` (D8). From `inactive`
+  the operator may either **Activate** (ordinary `updateFlag` with `status: "active"`) or **Archive**.
+- Service `archive` refuses an `active` flag with `409 CONFLICT` ("Deactivate the flag before archiving
+  it"). The Postgres archive transaction re-checks the row under `FOR UPDATE` and the in-memory
+  adapter enforces the same rule, so a concurrent activation cannot slip through. Archiving an already
+  archived flag is an idempotent no-op and appends no revision/event.
+- The update contract distinguishes `FlagMutableStatus = "active" | "inactive"` from `FlagStatus`;
+  `UpdateFlagInput.status` and the admin `updateFlag` action use the narrower enum. Service `update`
+  rejects `status: "archived"` with `400 VALIDATION_ERROR` ("Archiving is a separate action; deactivate
+  the flag and then archive it"), so the archive rule cannot be bypassed through PUT.
+- Editor: active flags show **Deactivate flag** (and no Archive button); inactive flags show
+  **Activate flag** + **Archive flag**; archived flags show **Unarchive** only. Quick-toggle rules
+  are unchanged (active boolean flags only). New flat labels `deactivateFlagLabel` and
+  `deactivatingLabel` ship in the labels contract, catalog schema, seed spec and fr-CA pack.
+- Why: an active flag is being evaluated by serving. Archiving it directly silently changes the
+  evaluation outcome without an explicit off step. Separate, recorded transitions
+  (`updated` status inactive → `archived`) make the change history answer "who turned this off?" and
+  "who archived it?" separately. This matches the safety logic already chosen for unarchive (D8:
+  never resume serving implicitly).
+- OSS precedent checked: LaunchDarkly's default "ready to archive" flag lifecycle criteria require
+  Inactive status in all critical environments, and archived flags serve the fallback value defined in
+  code ([Archiving and restoring flags](https://launchdarkly.com/docs/home/flags/archive),
+  [Flag statuses](https://launchdarkly.com/docs/home/flags/flag-status)). Unleash and Flagsmith allow
+  archiving from the flag view and stop serving archived flags
+  ([Unleash archived flags](https://docs.getunleash.io/reference/archived-toggles),
+  [Flagsmith CLI update](https://flagsmith.github.io/flagsmith-cli/feature/update)); the tools are not
+  unanimous. Noname deliberately chooses the stricter explicit-deactivation rule.
+- Evidence: `packages/server/src/domains/flags/archive-lifecycle.test.ts`,
+  `history-integrity.test.ts`, `http/routes/evaluate-routes.test.ts`,
+  `client/src/admin/components/flags/FeatureFlagsAdmin.test.tsx`, plus the live walk
+  [WALK-FLAGS-ARCHIVE-AND-INACTIVE.md](../2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md) (API 409/400
+  probes, Deactivate → Archive → Unarchive → Activate cycle; fixture restored to active).
+- Rollback: revert `e15ef73a`. No schema migration or data conversion is involved; the `flag_status`
+  enum is unchanged.
+
+### D12 — Inactive/archived flags show "Not serving"
+
+- `flagValueSummary` returns `{ kind: "inactive" }` for `inactive` and `archived` flags instead of
+  their stored default. The list and detail render new flat label `notServingLabel` ("Not serving";
+  fr-CA "Non évalué"); the `Boolean`/`Multivariate`/`Percentage` type badge still shows the type and
+  the editor's **Default value** field still shows the configured default.
+- Why: the serving path loads only `active` flags, so an inactive or archived flag never evaluates or
+  serves a value. "On" next to "Inactive" was therefore false; "Not serving" is accurate for every
+  flag type, unlike "Off" which only makes sense for boolean payloads.
+- Evidence: `flags-model.test.ts` (summary kind), `FeatureFlagsAdmin.test.tsx` (row shows Not serving
+  and never On for inactive/archived with default true), label/catalog/seed/fr-CA parity tests, and
+  the live walk above.
+- Rollback: revert `e15ef73a`; the value badge returns to the stored default.
