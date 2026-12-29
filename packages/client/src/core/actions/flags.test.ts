@@ -172,6 +172,41 @@ describe("flag detail and history actions", () => {
     expect(state[ADMIN_STATE.flags.history]).toEqual([secondRecord]);
     expect(state[ADMIN_STATE.flags.historyNextCursor]).toBeNull();
   });
+
+  it("refreshes the first edit-history page after a mutation with unchanged filters", async () => {
+    const first = {
+      id: "rev-1",
+      orgId: FLAG.orgId,
+      flagId: FLAG.id,
+      revision: 1,
+      action: "created" as const,
+      actor: { type: "human", id: "alice" },
+      changes: [],
+      snapshot: {},
+      createdAt: "2026-12-29T15:00:00.000Z",
+    };
+    const second = {
+      ...first,
+      id: "rev-2",
+      revision: 2,
+      action: "updated" as const,
+      changes: [{ field: "description", before: "Old", after: "New" }],
+    };
+    hoisted.listFlagRevisions
+      .mockResolvedValueOnce({ items: [first], nextCursor: null })
+      .mockResolvedValueOnce({ items: [second, first], nextCursor: null });
+    const { state, setState } = captureState();
+
+    await flagActions.loadFlagRevisions({ flagId: FLAG.id }, setState);
+    // Same query again is a no-op setter; only an explicit mutation refresh reloads the page.
+    await flagActions.loadFlagRevisions({ flagId: FLAG.id }, setState);
+    expect(hoisted.listFlagRevisions).toHaveBeenCalledTimes(1);
+
+    await flagActions.refreshFlagRevisions({ flagId: FLAG.id }, setState);
+
+    expect(hoisted.listFlagRevisions).toHaveBeenCalledTimes(2);
+    expect(state[ADMIN_STATE.flags.revisions]).toEqual([second, first]);
+  });
 });
 
 describe("flag list filter actions", () => {

@@ -16,6 +16,7 @@ import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
 import { flagSearchPattern, normalizeFlagFilters } from "../filtering";
+import { valuesEqual } from "../canonical-value";
 import { validateTargeting } from "../flag-validation";
 import type {
   EvaluationRecord,
@@ -103,7 +104,7 @@ function changesBetween(before: FlagSnapshot | null, after: FlagSnapshot): Histo
     "owner",
   ];
   return fields
-    .filter((field) => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(after[field]))
+    .filter((field) => !valuesEqual(before?.[field] ?? null, after[field]))
     .map((field) => ({
       field,
       before: before ? (before[field] ?? null) : null,

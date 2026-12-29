@@ -171,4 +171,41 @@ describe("flag edit history, preview and lifecycle invariants", () => {
     const active = await service.getLifecycle("org-1", created.id);
     expect(active?.stale.reasons).toContain("owner_missing");
   });
+
+  it("treats reordered targeting keys as unchanged and records no spurious diff", async () => {
+    resetEvaluationThrottle();
+    const storage = createInMemoryFlagStorage();
+    const service = createFlagService(storage, { cursorCodec: codec });
+    const created = await service.create(
+      "org-1",
+      { key: "key_order", type: "boolean", defaultValue: false },
+      ALICE,
+    );
+    const reordered = [{ condition: { type: "always" as const }, value: false, priority: 0 }];
+
+    const same = await service.update("org-1", created.id, { targeting: reordered }, BOB);
+    expect(same.revision).toBe(1);
+    const afterNoop = await service.listRevisionsPage(
+      "org-1",
+      created.id,
+      {},
+      { limit: 50, position: null },
+    );
+    expect(afterNoop.items).toHaveLength(1);
+
+    await service.update(
+      "org-1",
+      created.id,
+      { description: "Changed only description", targeting: reordered },
+      BOB,
+    );
+    const history = await service.listRevisionsPage(
+      "org-1",
+      created.id,
+      {},
+      { limit: 50, position: null },
+    );
+    expect(history.items[0]?.revision).toBe(2);
+    expect(history.items[0]?.changes.map((change) => change.field)).toEqual(["description"]);
+  });
 });

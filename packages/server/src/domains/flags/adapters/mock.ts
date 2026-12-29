@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
 import { flagMatchesFilters } from "../filtering";
+import { valuesEqual } from "../canonical-value";
 import type {
   EvaluationRecord,
   FlagDTO,
@@ -37,7 +38,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
     const after = snapshot(flag, owners.get(flag.id) ?? null);
     const changes: HistoryChange[] = [];
     for (const field of new Set([...Object.keys(before ?? {}), ...Object.keys(after)])) {
-      if (JSON.stringify(before?.[field] ?? null) !== JSON.stringify(after[field] ?? null)) {
+      if (!valuesEqual(before?.[field] ?? null, after[field] ?? null)) {
         changes.push({
           field,
           before: before?.[field] ?? null,
@@ -144,7 +145,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
         revision: existing.revision + 1,
         updatedAt: new Date(),
       };
-      if (JSON.stringify(before) === JSON.stringify(snapshot(updated, owners.get(id) ?? null))) {
+      if (valuesEqual(before, snapshot(updated, owners.get(id) ?? null))) {
         return existing;
       }
       flags.set(id, updated);
@@ -189,7 +190,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
       const existing = await this.findById(orgId, id);
       if (!existing) throw new NotFoundError("Flag", id);
       const before = snapshot(existing, owners.get(id) ?? null);
-      if (JSON.stringify(before.owner ?? null) === JSON.stringify(owner)) return;
+      if (valuesEqual(before.owner ?? null, owner)) return;
       owners.set(id, owner);
       const updated = { ...existing, revision: existing.revision + 1, updatedAt: new Date() };
       flags.set(id, updated);

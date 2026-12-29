@@ -108,7 +108,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   useEffect(() => {
     if (!selectedId) return;
     const exec = executeRef.current;
-    void exec({ action: "loadFlagRevisions", params: { flagId: selectedId } });
+    void exec({ action: "refreshFlagRevisions", params: { flagId: selectedId } });
     void exec({ action: "loadFlagLifecycle", params: { flagId: selectedId } });
   }, [selectedId, selected?.updatedAt]);
 

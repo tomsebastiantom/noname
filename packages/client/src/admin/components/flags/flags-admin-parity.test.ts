@@ -91,6 +91,7 @@ describe("feature flags label / schema / spec / action parity", () => {
       "nextFlagHistoryPage",
       "previousFlagHistoryPage",
       "loadFlagRevisions",
+      "refreshFlagRevisions",
       "nextFlagRevisionsPage",
       "previousFlagRevisionsPage",
       "loadFlagLifecycle",

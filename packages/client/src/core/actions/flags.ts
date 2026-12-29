@@ -368,6 +368,17 @@ export const flagActions = {
     await pager.setQuery(revisionFiltersFrom(raw));
   }) satisfies CatalogActionHandler,
 
+  /**
+   * Refresh the current edit-history view after a mutation. `loadFlagRevisions` is a filter
+   * setter, so re-invoking it with the same query is correctly a no-op; a save must reload the
+   * first page while keeping the active filters.
+   */
+  refreshFlagRevisions: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    const pager = attachRevisionPager(setState, flagId);
+    await pager.loadFirst();
+  }) satisfies CatalogActionHandler,
+
   nextFlagRevisionsPage: (async (params, setState) => {
     const { flagId } = params as { flagId: string };
     const pager = attachRevisionPager(setState, flagId);
@@ -432,6 +443,7 @@ export const flagActions = {
     try {
       const lifecycle: ResourceLifecycle = await setFlagOwner(flagId);
       setState(ADMIN_STATE.flags.lifecycle, lifecycle);
+      await attachRevisionPager(setState, flagId).loadFirst();
     } catch (err) {
       setState(ADMIN_STATE.flags.lifecycleError, err instanceof Error ? err.message : String(err));
     } finally {
@@ -446,6 +458,7 @@ export const flagActions = {
     try {
       const lifecycle: ResourceLifecycle = await setFlagOwner(flagId, null);
       setState(ADMIN_STATE.flags.lifecycle, lifecycle);
+      await attachRevisionPager(setState, flagId).loadFirst();
     } catch (err) {
       setState(ADMIN_STATE.flags.lifecycleError, err instanceof Error ? err.message : String(err));
     } finally {

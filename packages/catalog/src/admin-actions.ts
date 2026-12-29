@@ -817,6 +817,10 @@ export const adminActionSchemas = {
     }),
     description: "Load the first page of one flag's edit history with filters",
   },
+  refreshFlagRevisions: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Refetch the current view of the selected flag's edit history after a mutation",
+  },
   nextFlagRevisionsPage: {
     params: z.object({ flagId: z.string().min(1) }),
     description: "Load the next cursor page of the selected flag's edit history",
