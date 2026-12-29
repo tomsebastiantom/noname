@@ -20,6 +20,7 @@ export type ResourceHistoryFilters = {
   to: string;
   actor: string;
   action: string;
+  changedField: string;
 };
 
 export type ResourceHistoryPanelProps = {
@@ -109,10 +110,10 @@ export function ResourceHistoryPanel({
   onUnarchive,
 }: ResourceHistoryPanelProps) {
   const [draft, setDraft] = useState(filters);
-  const { from, to, actor, action } = filters;
+  const { from, to, actor, action, changedField } = filters;
   useEffect(() => {
-    setDraft({ from, to, actor, action });
-  }, [from, to, actor, action]);
+    setDraft({ from, to, actor, action, changedField });
+  }, [from, to, actor, action, changedField]);
   return (
     <section className="space-y-4 border-t pt-4">
       <div className="space-y-1">
@@ -218,6 +219,15 @@ export function ResourceHistoryPanel({
             className="h-8 w-40"
             value={draft.action}
             onChange={(event) => setDraft({ ...draft, action: event.target.value })}
+          />
+        </label>
+        <label className="text-xs" htmlFor="resource-history-field">
+          <span className="block text-muted-foreground">{labels.editHistoryFieldFilterLabel}</span>
+          <Input
+            id="resource-history-field"
+            className="h-8 w-40"
+            value={draft.changedField}
+            onChange={(event) => setDraft({ ...draft, changedField: event.target.value })}
           />
         </label>
         <Button type="button" variant="outline" size="sm" onClick={() => onApplyFilters(draft)}>

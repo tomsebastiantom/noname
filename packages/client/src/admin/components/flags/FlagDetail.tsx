@@ -148,6 +148,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
     to: string;
     actor: string;
     action: string;
+    changedField: string;
   }): void {
     void execute({
       action: "loadFlagRevisions",
@@ -157,6 +158,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
         ...(next.to ? { to: next.to } : {}),
         ...(next.actor ? { actor: next.actor } : {}),
         ...(next.action ? { action: next.action } : {}),
+        ...(next.changedField ? { changedField: next.changedField } : {}),
       },
     });
   }
@@ -357,6 +359,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
             to: revisionFilters.to ?? "",
             actor: revisionFilters.actor ?? "",
             action: revisionFilters.action ?? "",
+            changedField: revisionFilters.changedField ?? "",
           }}
           hasPrevious={hasPreviousRevisions}
           hasNext={Boolean(revisionsNextCursor)}

@@ -12,6 +12,7 @@ export type ResourceHistoryLabels = {
   editHistoryToLabel: string;
   editHistoryActorFilterLabel: string;
   editHistoryActionFilterLabel: string;
+  editHistoryFieldFilterLabel: string;
   editHistoryApplyFiltersLabel: string;
   editHistoryClearFiltersLabel: string;
   editHistoryRevisionLabel: string;

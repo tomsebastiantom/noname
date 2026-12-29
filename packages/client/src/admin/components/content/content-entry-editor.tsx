@@ -190,6 +190,7 @@ export function ContentEntryEditor({
     to: "",
     actor: "",
     action: "",
+    changedField: "",
   });
   const [lifecycle, setLifecycle] = useState<ResourceLifecycle | null>(null);
   const [lifecycleSaving, setLifecycleSaving] = useState(false);
@@ -902,7 +903,13 @@ export function ContentEntryEditor({
               unarchiving={unarchiving}
               onApplyFilters={applyHistoryFilters}
               onClearFilters={() =>
-                applyHistoryFilters({ from: "", to: "", actor: "", action: "" })
+                applyHistoryFilters({
+                  from: "",
+                  to: "",
+                  actor: "",
+                  action: "",
+                  changedField: "",
+                })
               }
               onPrevious={() => {
                 if (historyIndex <= 0) return;

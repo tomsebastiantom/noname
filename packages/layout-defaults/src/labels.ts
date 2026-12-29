@@ -1745,6 +1745,7 @@ export const resourceHistoryLabels = {
   editHistoryToLabel: "To",
   editHistoryActorFilterLabel: "Actor ID",
   editHistoryActionFilterLabel: "Action",
+  editHistoryFieldFilterLabel: "Changed field",
   editHistoryApplyFiltersLabel: "Apply filters",
   editHistoryClearFiltersLabel: "Clear filters",
   editHistoryRevisionLabel: "Revision",

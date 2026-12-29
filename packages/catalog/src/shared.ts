@@ -14,6 +14,7 @@ export const resourceHistoryLabelsSchema = z.object({
   editHistoryToLabel: z.string(),
   editHistoryActorFilterLabel: z.string(),
   editHistoryActionFilterLabel: z.string(),
+  editHistoryFieldFilterLabel: z.string(),
   editHistoryApplyFiltersLabel: z.string(),
   editHistoryClearFiltersLabel: z.string(),
   editHistoryRevisionLabel: z.string(),

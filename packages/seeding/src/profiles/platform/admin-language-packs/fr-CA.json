@@ -1606,6 +1606,7 @@
         "editHistoryToLabel": "Au",
         "editHistoryActorFilterLabel": "ID de l'acteur",
         "editHistoryActionFilterLabel": "Action",
+        "editHistoryFieldFilterLabel": "Champ modifié",
         "editHistoryApplyFiltersLabel": "Appliquer les filtres",
         "editHistoryClearFiltersLabel": "Effacer les filtres",
         "editHistoryRevisionLabel": "Révision",
