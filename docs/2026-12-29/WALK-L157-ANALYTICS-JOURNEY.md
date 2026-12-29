@@ -6,8 +6,8 @@
 
 ## Revision and environment
 
-- Analytics workspace merged to `main` at `8e451d24`; follow-up fix `c25cb73f` for analytics ingest identity (see below).
-- Final passing run: `main` at `bd27448c` (includes `c25cb73f`); shared stack generation **34**, launcher started at `c623aadb` at 14:35:51 ET and healthy at 14:36:39 ET. The shared dev stack hot-reloads from the main worktree while other sessions continued committing; the passing run therefore exercised the tree containing `75f71f3a`→`c25cb73f` and the current main UI.
+- Analytics workspace merged to `main` at `8e451d24`; follow-up fix `c25cb73f` for analytics ingest identity (see below); independent-review fixes `792dfc0b`.
+- Final passing run (post-review): `main` at `792dfc0b`; shared stack generation **35**, launcher started at `c86d5e62` at 15:06:51 ET and healthy at 15:12:19 ET. The shared dev stack hot-reloads from the main worktree while other sessions commit; this passing run exercised the post-review tree including `792dfc0b`.
 - `freshReset`: **false** (no schema/seed change in this slice; admin registry was reseeded earlier for the new required Analytics panel labels).
 - Route: `http://yogastore.localhost:5173/admin/settings/analytics`.
 - Browser: Playwright Chromium (fallback path). The SDK intentionally excludes automated browsers in `packages/browser-sdk/src/core/privacy.ts`; the walk therefore sets the SDK's explicit Playwright test marker (`window.playwright = true`) and a normal Chrome user agent, otherwise no telemetry would be recorded and identity/recording checks would prove nothing. No product code is changed for the walk.
@@ -21,25 +21,25 @@ Setup: logged in at `/login` as `admin@zitadel.localhost` (demo admin), loaded t
 | Login as demo admin | PASS → `http://yogastore.localhost:5173/` |
 | Landing tab | `Overview & Events` is tab 1, `aria-selected=true`; tabs are `Overview & Events \| People & Journeys` |
 | Default window | `Last 7 days` visible |
-| Summary cards + chart | PASS; final pass observed `4,019` events, `91` sessions, `1` identified person; `Events over time` and `Top events` present |
-| Source filter | selecting `frontend` adds `?source=frontend`; summary changed `4,019 → 2,261`; event rows show `frontend` |
+| Summary cards + chart | PASS; final pass observed `4,181` events, `94` sessions, `1` identified person; `Events over time` and `Top events` present |
+| Source filter | selecting `frontend` adds `?source=frontend`; summary changed `4,181 → 2,381`; event rows show `frontend` |
 | Clear filters | removes `source=frontend` from URL |
-| Event-type filter | entering `page_view` + Apply adds `?type=page_view`; summary `185` events; stream shows `page_view` |
-| Date range | selecting `24h` adds `?range=24h`; summary `1,724` in 24h vs `4,019` in 7d |
+| Event-type filter | entering `page_view` + Apply adds `?type=page_view`; summary `194` events; stream shows `page_view` |
+| Date range | selecting `24h` adds `?range=24h`; summary `1,734` in 24h vs `4,181` in 7d |
 | Pagination | `Page 1 · 50 per page · newest first`; Next → page 2; Previous → page 1 |
 | Event properties | `Properties` disclosure opens readable JSON payload (`web_vital` / `LCP` observed) |
 | People tab | selected; `/api/analytics/people` returns `admin@zitadel.localhost` / `ZITADEL Admin` / `404321864576401444`; “Recent identified visitors” card rendered |
-| Person journey | selecting the recent visitor calls `/api/analytics/sessions` → person card, `7` sessions, recording badges and plain unrecorded session rows; selected `8404fc98-f698-4b7a-8c27-c9831633c333` with **Recording** |
-| Session timeline | selecting session loads `/api/analytics/events?order=asc` with **26 events**, oldest-first timestamps (`2026-12-29T19:43:09.615Z <= ...`) and timeline metadata |
+| Person journey | selecting the recent visitor calls `/api/analytics/sessions` → person card, `10` sessions, recording badges and plain unrecorded session rows; selected `70edcb0d-d60e-4366-bff3-7290d93e2f0c` with **Recording** |
+| Session timeline | selecting session loads `/api/analytics/events?order=asc` with **26 events**, oldest-first timestamps (`2026-12-29T20:53:37.985Z <= ...`) and timeline metadata |
 | Direct session lookup | searching the session UUID calls sessions + oldest-first events independent of the window; exactly one session returned, 26 events |
-| Replay handoff | `Open recording` href `/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333`; clicking opens `/admin/settings/replay?session=...` |
-| rrweb playback | `.rr-player` mounted with bounding box **700×656**; Replay detail showed `22 rrweb events` and its interaction timeline |
+| Replay handoff | `Open recording` href `/admin/settings/replay?session=70edcb0d-d60e-4366-bff3-7290d93e2f0c`; clicking opens `/admin/settings/replay?session=...` |
+| rrweb playback | `.rr-player` mounted with bounding box **700×656**; Replay detail showed `53 rrweb events` and its interaction timeline |
 | Browser health | 0 page errors; 0 console errors; 0 responses ≥500 on the passing run |
 
 Screenshots and machine-readable output: [`walk-evidence/`](walk-evidence/):
 `analytics-overview.png`, `analytics-filter-source.png`, `analytics-filter-type.png`, `analytics-properties.png`, `analytics-people-recent.png`, `analytics-person-journey.png`, `analytics-session-recorded.png`, `analytics-replay.png`, `analytics-walk-results.json`.
 
-Example replay URL from the pass: `http://yogastore.localhost:5173/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333` (dev data; retention may remove it later).
+Example replay URL from the pass: `http://yogastore.localhost:5173/admin/settings/replay?session=70edcb0d-d60e-4366-bff3-7290d93e2f0c` (dev data; retention may remove it later).
 
 ## Defect found and fixed during the walk
 
@@ -49,7 +49,7 @@ The first People run had no identified visitors. ClickHouse showed `373 user_ide
 
 ## Verification notes / honesty
 
-- Independent dual Standards+Spec code review has **not** been done; the owner's earlier instruction was no agents, so this round has self-review only. One self-review finding (a duplicated `AnalyticsSummary` server shape) was fixed before the merge; tests and the live walk found the ingest identity defect above. Per the operating contract an independent review is still owed before this is treated as fully reviewed.
-- Earlier walk attempts hit environment noise: stack restarts by another session, a transient Playwright response-body race, two momentary 502s during hot reload, and one `ERR_BLOB_OUT_OF_MEMORY`. The final clean rerun had none of these and is the evidence of record.
+- Independent Standards+Spec code review was completed on 2026-12-29 against the pinned analytics merge and ingest fix; findings, fixes and residuals are in [REVIEW-L157-ANALYTICS.md](REVIEW-L157-ANALYTICS.md) and commit `792dfc0b`.
+- Earlier walk attempts hit environment noise: stack restarts by another session, a transient Playwright response-body race, two momentary 502s during hot reload, and repeated Chromium `ERR_BLOB_OUT_OF_MEMORY` console entries under low free memory. The final clean post-review rerun had none of these and is the evidence of record.
 - No schema/migration change is in this slice; no Rancher or local infra fallback used. The shared stack was started once with `WRANGLER_REGISTRY_PATH` pointed at `.dsh/scratch/wrangler-registry` after Windows `EPERM` on Wrangler's user config registry; subsequent healthy runs were served by the shared stack and other sessions' restarts.
 - The unrelated inactive-instance/flags issue mentioned by the owner was left to the other agent and is not part of this walk.

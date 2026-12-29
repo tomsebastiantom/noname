@@ -1,5 +1,5 @@
 {
-  "url": "http://yogastore.localhost:5173/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333",
+  "url": "http://yogastore.localhost:5173/admin/settings/replay?session=70edcb0d-d60e-4366-bff3-7290d93e2f0c",
   "checks": [
     {
       "name": "login as demo admin",
@@ -19,7 +19,7 @@
     {
       "name": "summary cards and chart rendered",
       "ok": true,
-      "detail": "summary=4019 events/91 sessions/1 people"
+      "detail": "summary=4181 events/94 sessions/1 people"
     },
     {
       "name": "default last-7-days window is explicit",
@@ -34,7 +34,7 @@
     {
       "name": "source filter drives the summary",
       "ok": true,
-      "detail": "2261 frontend events vs 4019 before"
+      "detail": "2381 frontend events vs 4181 before"
     },
     {
       "name": "source filter drives the stream",
@@ -54,7 +54,7 @@
     {
       "name": "event-type filter drives the summary",
       "ok": true,
-      "detail": "185 page_view events"
+      "detail": "194 page_view events"
     },
     {
       "name": "event-type filter drives the stream",
@@ -69,7 +69,7 @@
     {
       "name": "date range updates the summary",
       "ok": true,
-      "detail": "1724 in 24h vs 4019 in 7d"
+      "detail": "1734 in 24h vs 4181 in 7d"
     },
     {
       "name": "pagination states page 1 and page size",
@@ -94,7 +94,7 @@
     {
       "name": "event properties open readable payload",
       "ok": true,
-      "detail": "{\n  \"name\": \"LCP\",\n  \"value\": 4988,\n  \"rating\": \"poor\",\n  \"delta\": 4988,\n  \"trac"
+      "detail": "{\n  \"traceId\": \"724a1e05e0dd8ea3198518384a1ccfc0\",\n  \"spanId\": \"62df053cf5941b6a"
     },
     {
       "name": "People & Journeys tab selected",
@@ -119,7 +119,7 @@
     {
       "name": "person search opens a person card",
       "ok": true,
-      "detail": "sessions=7"
+      "detail": "sessions=10"
     },
     {
       "name": "person sessions list gives a recording badge or plain session",
@@ -134,12 +134,12 @@
     {
       "name": "timeline is oldest-first",
       "ok": true,
-      "detail": "2026-12-29T19:43:09.615Z <= 2026-12-29T19:43:09.615Z"
+      "detail": "2026-12-29T20:53:37.985Z <= 2026-12-29T20:53:37.985Z"
     },
     {
       "name": "person has a recorded session to open",
       "ok": true,
-      "detail": "8404fc98-f698-4b7a-8c27-c9831633c333"
+      "detail": "70edcb0d-d60e-4366-bff3-7290d93e2f0c"
     },
     {
       "name": "direct session lookup finds the session",
@@ -159,12 +159,12 @@
     {
       "name": "recording link targets this session in Replay",
       "ok": true,
-      "detail": "/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333"
+      "detail": "/admin/settings/replay?session=70edcb0d-d60e-4366-bff3-7290d93e2f0c"
     },
     {
       "name": "Replay page opens the selected session",
       "ok": true,
-      "detail": "http://yogastore.localhost:5173/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333"
+      "detail": "http://yogastore.localhost:5173/admin/settings/replay?session=70edcb0d-d60e-4366-bff3-7290d93e2f0c"
     },
     {
       "name": "rrweb-player mounts for the selected recording",
@@ -174,7 +174,7 @@
     {
       "name": "Replay detail lists the recording's rrweb events",
       "ok": true,
-      "detail": "Session detail ZITADEL Admin <admin@zitadel.localhost> · 12/29/2026, 2:43:30 PM · 11s 22 rrweb events. 00:00 00:08 1x 2x 4x 8x skip inactive Timeline Jump to an interaction in"
+      "detail": "Session detail ZITADEL Admin <admin@zitadel.localhost> · 12/29/2026, 3:54:00 PM · 22s 53 rrweb events. 00:00 00:14 1x 2x 4x 8x skip inactive Timeline Jump to an interaction in"
     },
     {
       "name": "no page errors",
