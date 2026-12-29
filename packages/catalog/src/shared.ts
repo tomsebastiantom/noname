@@ -33,6 +33,10 @@ export const resourceHistoryLabelsSchema = z.object({
   staleReasonNotUpdatedLabel: z.string(),
   unarchiveLabel: z.string(),
   unarchivingLabel: z.string(),
+});
+
+/** Extra copy for document-backed history panels (content entries and layouts). */
+export const documentHistoryLabelsSchema = resourceHistoryLabelsSchema.extend({
   archiveLabel: z.string(),
   archivingLabel: z.string(),
   archiveConfirmMessage: z.string(),

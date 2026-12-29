@@ -135,6 +135,19 @@ function createStore(initial: { locales?: string[]; defaultLocale?: string } = {
       if (op) archiveOps.push(op);
       return clone(next);
     },
+    unarchiveDocument: async (orgId: string, id: string, op?: (typeof archiveOps)[number]) => {
+      const row = rows.get(id);
+      if (!row || row.orgId !== orgId) throw new Error(`no row ${id}`);
+      const next: DocumentDTO = {
+        ...row,
+        status: "draft",
+        revision: (row.revision ?? 1) + 1,
+        updatedAt: new Date(),
+      };
+      rows.set(id, next);
+      if (op) archiveOps.push(op);
+      return clone(next);
+    },
     listDocuments: async (orgId: string, filters: { type?: string } = {}) =>
       [...rows.values()]
         .filter((row) => row.orgId === orgId && (!filters.type || row.type === filters.type))
@@ -288,6 +301,33 @@ describe("localized content publishing", () => {
     const again = await content.archive(ORG, TYPE, created.id, audit);
     expect(again.status).toBe("archived");
     expect(archiveOps).toHaveLength(1);
+  });
+
+  it("stops serving archived content and never resumes serving from unarchive", async () => {
+    const { content, storage } = setup();
+    const created = await createEntry(content);
+    await content.publish(ORG, TYPE, created.id, {
+      locales: ["en-US"],
+      expectedRevision: 1,
+    });
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).not.toBeNull();
+    expect(await content.listPublished(ORG, TYPE, { locale: "en-US" })).toHaveLength(1);
+
+    await content.archive(ORG, TYPE, created.id, {
+      actorType: "human",
+      actorId: "user-reviewer",
+    });
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).toBeNull();
+    expect(await content.listPublished(ORG, TYPE, { locale: "en-US" })).toEqual([]);
+
+    const unarchived = await storage.unarchiveDocument(ORG, created.id, {
+      operation: "unarchive",
+      audit: { actorType: "human", actorId: "user-reviewer" },
+      payload: { opType: "lifecycle", action: "unarchive" },
+    });
+    expect(unarchived.status).toBe("draft");
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).toBeNull();
+    expect(await content.listPublished(ORG, TYPE, { locale: "en-US" })).toEqual([]);
   });
 
   it("does not bump the revision when a save is data-identical", async () => {

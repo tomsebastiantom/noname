@@ -79,7 +79,11 @@ vi.mock("../../../documents/document-ops", async (importOriginal) => {
 });
 
 import { ContentEntryEditor } from "./content-entry-editor";
-import { listDocumentOps } from "../../../documents/document-ops";
+import {
+  getDocumentLifecycle,
+  listDocumentOps,
+  setDocumentOwner,
+} from "../../../documents/document-ops";
 
 const LABELS = (() => {
   const spec = adminContentSpec as
@@ -514,6 +518,12 @@ describe("ContentEntryEditor locale tabs, shared section and dirty guard", () =>
       status: "archived",
       revision: 3,
     });
+    vi.mocked(getDocumentLifecycle).mockResolvedValueOnce({
+      owner: null,
+      archived: true,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: true, reasons: ["owner_missing"] },
+    });
     await act(async () => {
       archiveButton.click();
     });
@@ -527,6 +537,50 @@ describe("ContentEntryEditor locale tabs, shared section and dirty guard", () =>
     expect(labels).not.toContain(LABELS.saveDraftLabel);
     expect(labels).not.toContain(LABELS.publishLabel);
     expect(labels).not.toContain(LABELS.deleteLabel);
+    const readOnlyFieldset = container.querySelector("fieldset[disabled]");
+    expect(readOnlyFieldset).not.toBeNull();
+    expect(readOnlyFieldset?.querySelector("#title")).not.toBeNull();
+    expect(container.textContent).toContain(LABELS.unarchiveLabel);
+  });
+
+  it("keeps unsaved edits and shows no draft-save notice when the owner changes", async () => {
+    vi.mocked(setDocumentOwner).mockResolvedValueOnce({
+      owner: { type: "user", id: "user-1" },
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: false, reasons: [] },
+    });
+    vi.mocked(getDocumentLifecycle).mockResolvedValue({
+      owner: { type: "user", id: "user-1" },
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: false, reasons: [] },
+    });
+    api.getContentEntry.mockResolvedValueOnce({
+      ...baseEntry(),
+      revision: 3,
+      updatedAt: "2026-12-29T16:00:00.000Z",
+    });
+    await renderHarness("en-US");
+    await flush();
+
+    await act(async () => {
+      typeInto(titleInput(), "Unsaved draft title");
+    });
+    const assign = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.assignOwnerLabel,
+    );
+    if (!assign) throw new Error("assign owner button not found");
+    await act(async () => {
+      assign.click();
+    });
+    await flush();
+    await flush();
+
+    expect(vi.mocked(setDocumentOwner)).toHaveBeenCalledWith("e1", undefined);
+    expect(titleInput().value).toBe("Unsaved draft title");
+    expect(container.textContent).not.toContain(LABELS.entrySavedMessage);
+    expect(container.textContent).toContain("user-1");
   });
 
   it("shows the published locale and shared scope in history", async () => {

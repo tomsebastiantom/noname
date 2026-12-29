@@ -4,7 +4,7 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
-import type { ResourceHistoryLabels } from "./resource-history-labels";
+import type { ResourceHistoryLabels, ResourceHistoryPanelLabels } from "./resource-history-labels";
 
 export type ResourceHistoryEntry = {
   id: string;
@@ -26,7 +26,7 @@ export type ResourceHistoryFilters = {
 };
 
 export type ResourceHistoryPanelProps = {
-  labels: ResourceHistoryLabels;
+  labels: ResourceHistoryPanelLabels;
   previousLabel: string;
   nextLabel: string;
   entries: readonly ResourceHistoryEntry[];
@@ -39,6 +39,8 @@ export type ResourceHistoryPanelProps = {
   canWrite: boolean;
   unarchiving: boolean;
   archiving?: boolean;
+  /** Owner assign/clear in flight; keeps the owner buttons visible but disabled. */
+  ownerBusy?: boolean;
   onApplyFilters: (filters: ResourceHistoryFilters) => void;
   onClearFilters: () => void;
   onPrevious: () => void;
@@ -106,6 +108,7 @@ export function ResourceHistoryPanel({
   canWrite,
   unarchiving,
   archiving = false,
+  ownerBusy = false,
   onApplyFilters,
   onClearFilters,
   onPrevious,
@@ -138,10 +141,22 @@ export function ResourceHistoryPanel({
             </p>
             {canWrite ? (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={onAssignOwner}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={ownerBusy}
+                  onClick={onAssignOwner}
+                >
                   {labels.assignOwnerLabel}
                 </Button>
-                <Button type="button" variant="outline" size="sm" onClick={onClearOwner}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={ownerBusy}
+                  onClick={onClearOwner}
+                >
                   {labels.clearOwnerLabel}
                 </Button>
               </div>
@@ -184,7 +199,11 @@ export function ResourceHistoryPanel({
                 {unarchiving ? labels.unarchivingLabel : labels.unarchiveLabel}
               </Button>
             ) : null}
-            {!lifecycle.archived && canWrite && onArchive ? (
+            {!lifecycle.archived &&
+            canWrite &&
+            onArchive &&
+            labels.archiveLabel &&
+            labels.archivingLabel ? (
               <Button
                 type="button"
                 variant="outline"
@@ -284,7 +303,7 @@ export function ResourceHistoryPanel({
                   {labels.editHistoryActionLabel}: {actionText(entry.action)}
                 </Badge>
               </div>
-              {entry.scope ? (
+              {entry.scope && labels.editHistoryScopeLabel ? (
                 <p className="text-xs text-muted-foreground">
                   {labels.editHistoryScopeLabel}: {entry.scope}
                 </p>

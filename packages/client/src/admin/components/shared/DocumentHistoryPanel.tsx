@@ -1,4 +1,10 @@
-import type { DocumentOpDto, ResourceLifecycle, ResourceOwner } from "@noname/contracts";
+import type {
+  DocumentOpDto,
+  DocumentOpsDto,
+  ResourceLifecycle,
+  ResourceOwner,
+} from "@noname/contracts";
+import { documentPublishOpPayloadSchema } from "@noname/contracts";
 import { useEffect, useRef, useState } from "react";
 import {
   getDocumentLifecycle,
@@ -11,20 +17,24 @@ import {
   type ResourceHistoryEntry,
   type ResourceHistoryFilters,
 } from "./ResourceHistoryPanel";
-import type { ResourceHistoryLabels } from "./resource-history-labels";
+import type { DocumentHistoryLabels } from "./resource-history-labels";
 
-/** Callable prop shapes are interfaces: the hardcoded-copy guard scans TSX text for `> UpperCase`. */
+/** Callable props use call-signature interfaces so the TSX copy guard does not read arrow types as text. */
 interface DocumentCommand {
   (): Promise<unknown>;
 }
 
 interface ResourceChangedHandler {
-  (): Promise<void> | void;
+  (change: "owner" | "archive" | "unarchive"): Promise<void> | void;
+}
+
+interface MutationPerform {
+  (): Promise<void>;
 }
 
 export type DocumentHistoryPanelProps = {
   documentId: string;
-  labels: ResourceHistoryLabels;
+  labels: DocumentHistoryLabels;
   previousLabel: string;
   nextLabel: string;
   canWrite: boolean;
@@ -36,7 +46,7 @@ export type DocumentHistoryPanelProps = {
   archive: DocumentCommand;
   /** Domain-specific unarchive command. */
   unarchive: DocumentCommand;
-  /** Re-read the owner resource after a lifecycle mutation so the editor sees the new status/revision. */
+  /** Re-read the owner resource after a mutation so the editor sees the new status/revision. */
   onResourceChanged: ResourceChangedHandler;
 };
 
@@ -58,20 +68,19 @@ function historyQuery(filters: ResourceHistoryFilters) {
   };
 }
 
-function publishScope(op: DocumentOpDto, labels: ResourceHistoryLabels): string | undefined {
+function publishScope(op: DocumentOpDto, labels: DocumentHistoryLabels): string | undefined {
   if (op.operation !== "publish" || !op.payload) return undefined;
-  const rawLocales = op.payload.locales;
-  const locales = Array.isArray(rawLocales)
-    ? rawLocales.filter((value): value is string => typeof value === "string" && value.length > 0)
-    : [];
-  const shared = op.payload.sharedPublished === true;
+  const parsed = documentPublishOpPayloadSchema.safeParse(op.payload);
+  if (!parsed.success) return undefined;
+  const locales = (parsed.data.locales ?? []).filter((locale) => locale.length > 0);
+  const shared = parsed.data.sharedPublished === true;
   if (locales.length === 0 && !shared) return undefined;
   return [...locales, ...(shared ? [labels.editHistoryScopeSharedLabel] : [])].join(", ");
 }
 
 function toHistoryEntries(
   ops: readonly DocumentOpDto[],
-  labels: ResourceHistoryLabels,
+  labels: DocumentHistoryLabels,
 ): ResourceHistoryEntry[] {
   return ops.map((op) => {
     const scope = publishScope(op, labels);
@@ -118,6 +127,21 @@ export function DocumentHistoryPanel({
   const [mutation, setMutation] = useState<"owner" | "archive" | "unarchive" | null>(null);
   const requestRef = useRef(0);
 
+  function applyPage(page: DocumentOpsDto, stack: Array<string | null>, index: number): void {
+    setOps(page.items);
+    setNextCursor(page.nextCursor);
+    setCursors(stack);
+    setPageIndex(index);
+  }
+
+  function requestPage(cursor: string | null, activeFilters: ResourceHistoryFilters) {
+    return listDocumentOps(documentId, {
+      ...historyQuery(activeFilters),
+      order: "desc",
+      ...(cursor !== null ? { cursor } : {}),
+    });
+  }
+
   async function fetchPage(
     cursor: string | null,
     activeFilters: ResourceHistoryFilters,
@@ -128,16 +152,9 @@ export function DocumentHistoryPanel({
     setLoading(true);
     setError(null);
     try {
-      const page = await listDocumentOps(documentId, {
-        ...historyQuery(activeFilters),
-        order: "desc",
-        ...(cursor !== null ? { cursor } : {}),
-      });
+      const page = await requestPage(cursor, activeFilters);
       if (request !== requestRef.current) return;
-      setOps(page.items);
-      setNextCursor(page.nextCursor);
-      setCursors(stack);
-      setPageIndex(index);
+      applyPage(page, stack, index);
     } catch (cause) {
       if (request !== requestRef.current) return;
       setError(formatApiError(cause));
@@ -151,16 +168,10 @@ export function DocumentHistoryPanel({
     const request = ++requestRef.current;
     setLoading(true);
     setError(null);
-    void Promise.all([
-      listDocumentOps(documentId, { ...historyQuery(filters), order: "desc" }),
-      getDocumentLifecycle(documentId),
-    ])
+    void Promise.all([requestPage(null, filters), getDocumentLifecycle(documentId)])
       .then(([page, nextLifecycle]) => {
         if (request !== requestRef.current) return;
-        setOps(page.items);
-        setNextCursor(page.nextCursor);
-        setCursors([null]);
-        setPageIndex(0);
+        applyPage(page, [null], 0);
         setLifecycle(nextLifecycle);
       })
       .catch((cause) => {
@@ -175,13 +186,14 @@ export function DocumentHistoryPanel({
     };
   }, [documentId, filters, refreshKey]);
 
-  async function changeOwner(owner?: ResourceOwner | null): Promise<void> {
+  async function mutate(kind: "owner" | "archive" | "unarchive", perform: MutationPerform) {
     if (!canWrite || mutation) return;
-    setMutation("owner");
+    setMutation(kind);
     setError(null);
     try {
-      setLifecycle(await setDocumentOwner(documentId, owner));
-      await onResourceChanged();
+      await perform();
+      await onResourceChanged(kind);
+      if (kind !== "owner") setLifecycle(await getDocumentLifecycle(documentId));
       await fetchPage(null, filters, [null], 0);
     } catch (cause) {
       setError(formatApiError(cause));
@@ -190,20 +202,18 @@ export function DocumentHistoryPanel({
     }
   }
 
+  function changeOwner(owner?: ResourceOwner | null): Promise<void> {
+    return mutate("owner", async () => {
+      setLifecycle(await setDocumentOwner(documentId, owner));
+    });
+  }
+
   async function changeLifecycle(action: "archive" | "unarchive"): Promise<void> {
     if (!canWrite || mutation) return;
     if (action === "archive" && !window.confirm(labels.archiveConfirmMessage)) return;
-    setMutation(action);
-    setError(null);
-    try {
+    await mutate(action, async () => {
       await (action === "archive" ? archive() : unarchive());
-      await onResourceChanged();
-      await fetchPage(null, filters, [null], 0);
-    } catch (cause) {
-      setError(formatApiError(cause));
-    } finally {
-      setMutation(null);
-    }
+    });
   }
 
   return (
@@ -218,9 +228,10 @@ export function DocumentHistoryPanel({
       filters={filters}
       hasPrevious={pageIndex > 0}
       hasNext={Boolean(nextCursor)}
-      canWrite={canWrite && mutation === null}
+      canWrite={canWrite}
       unarchiving={mutation === "unarchive"}
       archiving={mutation === "archive"}
+      ownerBusy={mutation !== null}
       onApplyFilters={(next) => {
         setFilters(next);
       }}

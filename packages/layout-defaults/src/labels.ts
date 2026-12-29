@@ -1764,6 +1764,9 @@ export const resourceHistoryLabels = {
   staleReasonNotUpdatedLabel: "Not updated for the review window",
   unarchiveLabel: "Unarchive",
   unarchivingLabel: "Unarchiving…",
+};
+
+export const documentHistoryLabels = {
   archiveLabel: "Archive",
   archivingLabel: "Archiving…",
   archiveConfirmMessage: "Archive this item? It stops serving but is kept and can be unarchived.",
@@ -1789,6 +1792,7 @@ export const flagPreviewLabels = {
 
 export const contentAdminLabels = {
   ...resourceHistoryLabels,
+  ...documentHistoryLabels,
   ...draftPublishLabels,
   ...mediaFieldLabels,
   ...referenceFieldLabels,
@@ -1816,6 +1820,7 @@ export const contentAdminLabels = {
 export const layoutAdminLabels = {
   ...draftPublishLabels,
   ...resourceHistoryLabels,
+  ...documentHistoryLabels,
   ...documentFolderLabels,
   ...documentShareLabels,
   ...documentPublisherShareLabels,

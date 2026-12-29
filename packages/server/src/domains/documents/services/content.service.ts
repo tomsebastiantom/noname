@@ -1,10 +1,14 @@
 import { withWriteAudit } from "@noname/auth";
+import type { DocumentPublishOpPayload } from "@noname/contracts";
 import {
   buildDataPatchPayload,
   type DocumentOpEvent,
   jsonValuesEqual,
 } from "../../../kernel/documents/document-op-payload";
-import { documentHistoryAudit } from "../../../kernel/documents/document-history";
+import {
+  documentHistoryAudit,
+  documentLifecycleOp,
+} from "../../../kernel/documents/document-history";
 import type {
   AssetDTO,
   ContentContentOpts,
@@ -469,11 +473,12 @@ export function createContentService(
       if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const existing = await requireContentEntry(storage, orgId, type, id);
       if (existing.status === "archived") return decorateEntry(orgId, type, existing);
-      const archived = await storage.archiveDocument(orgId, existing.id, undefined, {
-        operation: "archive",
-        audit: documentHistoryAudit(audit),
-        payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpEvent,
-      });
+      const archived = await storage.archiveDocument(
+        orgId,
+        existing.id,
+        undefined,
+        documentLifecycleOp("archive", audit),
+      );
       return decorateEntry(orgId, type, archived);
     },
 
@@ -517,11 +522,7 @@ export function createContentService(
                 )
               : { orgId, id: existing.id, type, key: existing.key },
           },
-          {
-            operation: "publish",
-            audit: documentHistoryAudit(publishOptions.audit),
-            payload: { opType: "lifecycle", action: "publish" },
-          },
+          documentLifecycleOp("publish", publishOptions.audit),
         );
         if (options.onContentPublished) {
           await options.onContentPublished(orgId, type, id);
@@ -698,7 +699,7 @@ export function createContentService(
             action: "publish",
             locales: selected,
             sharedPublished,
-          },
+          } satisfies DocumentPublishOpPayload,
         },
       });
       if (options.onContentPublished) {
@@ -793,6 +794,10 @@ export function createContentService(
       const readsDraft =
         resolveOptions.environment === "preview" || resolveOptions.source === "draft";
       if (!schema) return row.data;
+      // Only a published entry may compose its live slices. Archiving and unarchiving leave the
+      // last published slices in `document_publications`, so the entry-level status is the gate
+      // that keeps archived content unserved and stops unarchive silently resuming it.
+      if (!readsDraft && row.status !== "published") return null;
 
       let sourceData: Record<string, unknown>;
       if (readsDraft) {

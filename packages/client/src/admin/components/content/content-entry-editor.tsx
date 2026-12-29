@@ -479,13 +479,19 @@ export function ContentEntryEditor({
     onBack();
   };
 
-  const refreshAfterLifecycleChange = async () => {
+  const refreshAfterLifecycleChange = async (change: "owner" | "archive" | "unarchive") => {
     if (!targetId) return;
     const next = await getContentEntry(target.type, targetId);
     if (!next) throw new Error(labels.entryNotFoundLabel);
+    if (change === "owner") {
+      // Owner transfer is metadata only: keep the unsaved draft values and dirty baseline intact.
+      setEntry(next);
+      return;
+    }
     if (schema) applySavedEntry(next);
     else setEntry(next);
-    setSuccess(next.status === "archived" ? labels.entryArchivedMessage : labels.entrySavedMessage);
+    if (change === "archive") setSuccess(labels.entryArchivedMessage);
+    else if (change === "unarchive") setSuccess(labels.entrySavedMessage);
     onSaved();
   };
 
@@ -668,90 +674,98 @@ export function ContentEntryEditor({
             </p>
           ) : null}
 
-          <div id="content-locale-panel" {...tabPanelProps} className="flex flex-col gap-6">
-            {sharedFields.length > 0 ? (
-              <section className="flex flex-col gap-4 rounded-lg border border-border p-4">
-                <div>
-                  <h2 className="text-base font-semibold">{labels.sharedFieldsHeading}</h2>
-                  <p className="text-sm text-muted-foreground">{labels.sharedFieldsDescription}</p>
-                </div>
-                {sharedFields.map((field) => (
-                  <ContentEntryFieldInput
-                    key={field.key}
-                    field={field}
-                    contentType={target.type}
-                    locale={locale}
-                    value={values[field.key] ?? ""}
-                    onChange={(next) => setValues((current) => ({ ...current, [field.key]: next }))}
-                    mediaLabels={labels}
-                    referenceLabels={labels}
-                    contentFieldLabels={labels}
-                    richTextLabels={labels}
-                    contentDocumentId={entry?.id ?? null}
-                  />
-                ))}
-              </section>
-            ) : null}
+          <fieldset disabled={archived} className="m-0 flex min-w-0 flex-col gap-6 border-0 p-0">
+            <div id="content-locale-panel" {...tabPanelProps} className="flex flex-col gap-6">
+              {sharedFields.length > 0 ? (
+                <section className="flex flex-col gap-4 rounded-lg border border-border p-4">
+                  <div>
+                    <h2 className="text-base font-semibold">{labels.sharedFieldsHeading}</h2>
+                    <p className="text-sm text-muted-foreground">
+                      {labels.sharedFieldsDescription}
+                    </p>
+                  </div>
+                  {sharedFields.map((field) => (
+                    <ContentEntryFieldInput
+                      key={field.key}
+                      field={field}
+                      contentType={target.type}
+                      locale={locale}
+                      value={values[field.key] ?? ""}
+                      onChange={(next) =>
+                        setValues((current) => ({ ...current, [field.key]: next }))
+                      }
+                      mediaLabels={labels}
+                      referenceLabels={labels}
+                      contentFieldLabels={labels}
+                      richTextLabels={labels}
+                      contentDocumentId={entry?.id ?? null}
+                    />
+                  ))}
+                </section>
+              ) : null}
 
-            {localizableFields.length > 0 ? (
-              <section className="flex flex-col gap-4 rounded-lg border border-border p-4">
-                <div>
-                  <h2 className="text-base font-semibold">
-                    {fillContentTemplate(labels.localeFieldsHeadingTemplate, {
-                      locale: localeName(locale),
-                    })}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">{labels.localeFieldsDescription}</p>
-                </div>
-                {localizableFields.map((field) => {
-                  const hint = fallbackHints[field.key];
-                  const hintText = hint
-                    ? fillContentTemplate(
-                        hint.preview
-                          ? labels.localizableFallbackTemplate
-                          : labels.localizableFallbackEmptyTemplate,
-                        {
-                          locale: localeName(locale),
-                          fallbackLocale: localeName(hint.fallbackLocale),
-                          preview: previewValue(hint.preview),
-                        },
-                      )
-                    : null;
-                  return (
-                    <div key={field.key} className="flex flex-col gap-1">
-                      <ContentEntryFieldInput
-                        field={field}
-                        contentType={target.type}
-                        locale={locale}
-                        value={values[field.key] ?? ""}
-                        onChange={(next) =>
-                          setValues((current) => ({ ...current, [field.key]: next }))
-                        }
-                        mediaLabels={labels}
-                        referenceLabels={labels}
-                        contentFieldLabels={labels}
-                        richTextLabels={labels}
-                        contentDocumentId={entry?.id ?? null}
-                      />
-                      {hintText ? (
-                        <p className="text-xs text-muted-foreground">{hintText}</p>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </section>
-            ) : null}
-          </div>
+              {localizableFields.length > 0 ? (
+                <section className="flex flex-col gap-4 rounded-lg border border-border p-4">
+                  <div>
+                    <h2 className="text-base font-semibold">
+                      {fillContentTemplate(labels.localeFieldsHeadingTemplate, {
+                        locale: localeName(locale),
+                      })}
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      {labels.localeFieldsDescription}
+                    </p>
+                  </div>
+                  {localizableFields.map((field) => {
+                    const hint = fallbackHints[field.key];
+                    const hintText = hint
+                      ? fillContentTemplate(
+                          hint.preview
+                            ? labels.localizableFallbackTemplate
+                            : labels.localizableFallbackEmptyTemplate,
+                          {
+                            locale: localeName(locale),
+                            fallbackLocale: localeName(hint.fallbackLocale),
+                            preview: previewValue(hint.preview),
+                          },
+                        )
+                      : null;
+                    return (
+                      <div key={field.key} className="flex flex-col gap-1">
+                        <ContentEntryFieldInput
+                          field={field}
+                          contentType={target.type}
+                          locale={locale}
+                          value={values[field.key] ?? ""}
+                          onChange={(next) =>
+                            setValues((current) => ({ ...current, [field.key]: next }))
+                          }
+                          mediaLabels={labels}
+                          referenceLabels={labels}
+                          contentFieldLabels={labels}
+                          richTextLabels={labels}
+                          contentDocumentId={entry?.id ?? null}
+                        />
+                        {hintText ? (
+                          <p className="text-xs text-muted-foreground">{hintText}</p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </section>
+              ) : null}
+            </div>
 
-          <DocumentAccessFields
-            folderFieldId="content-entry-tags"
-            folderInput={folderInput}
-            onFolderInputChange={setFolderInput}
-            labels={labels}
-            documentId={entry?.id ?? undefined}
-            showShare={canManageAccess && !isNew}
-            folderAccess={folderAccess}
-          />
+            <DocumentAccessFields
+              folderFieldId="content-entry-tags"
+              folderInput={folderInput}
+              onFolderInputChange={setFolderInput}
+              labels={labels}
+              documentId={entry?.id ?? undefined}
+              showShare={canManageAccess && !isNew}
+              folderAccess={folderAccess}
+            />
+          </fieldset>
 
           {!isNew && schema && targetId ? (
             <DocumentHistoryPanel
@@ -760,6 +774,7 @@ export function ContentEntryEditor({
               previousLabel={labels.previousLabel}
               nextLabel={labels.nextLabel}
               canWrite={canWrite}
+              archiveAllowed={!dirty && !busy}
               refreshKey={entry?.updatedAt}
               archive={() => archiveContentEntry(target.type, targetId)}
               unarchive={() => unarchiveDocument(targetId)}

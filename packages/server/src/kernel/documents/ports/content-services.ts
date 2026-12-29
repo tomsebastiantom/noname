@@ -79,7 +79,7 @@ export interface ContentDocumentService {
     opts?: ContentContentOpts,
   ): Promise<ContentEntryDTO>;
   deleteById(orgId: string, type: string, id: string, audit?: WriteAudit): Promise<void>;
-  /** Archive content with a lifecycle op; unarchive returns it to draft. */
+  /** Archive content with a lifecycle op; unarchive is the generic document route (returns to draft). */
   archive(orgId: string, type: string, id: string, audit?: WriteAudit): Promise<ContentEntryDTO>;
   /**
    * Publishes a localized content entry: shared changes go live once for every published locale and

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { adminLayoutSpec } from "@noname/layout-defaults/specs";
+import type { DocumentOpsDto, ResourceLifecycle } from "@noname/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,12 +11,12 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   execute: vi.fn(async () => undefined),
   fetchScopeCollections: vi.fn(async () => ({ items: [], nextCursor: null })),
-  listDocumentOps: vi.fn(async (documentId: string) => ({
+  listDocumentOps: vi.fn(async (documentId: string): Promise<DocumentOpsDto> => ({
     documentId,
     items: [],
     nextCursor: null,
   })),
-  getDocumentLifecycle: vi.fn(async () => ({
+  getDocumentLifecycle: vi.fn(async (): Promise<ResourceLifecycle> => ({
     owner: null,
     archived: false,
     usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
@@ -459,6 +460,9 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
     }
 
     expect(container.textContent).toContain(LABELS.archivedNotice);
+    expect(container.querySelector("fieldset[disabled]")).not.toBeNull();
+    expect(container.querySelector("#specJson")?.getAttribute("readonly")).not.toBeNull();
+    expect(container.querySelector("#specJson")?.getAttribute("aria-readonly")).toBe("true");
     const buttons = [...container.querySelectorAll("button")].map((b) => b.textContent);
     expect(buttons).not.toContain(LABELS.saveLabel);
     expect(buttons).not.toContain(LABELS.saveChangesLabel);

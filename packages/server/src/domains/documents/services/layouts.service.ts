@@ -8,9 +8,11 @@ import {
 import {
   buildLayoutDataPatchPayload,
   buildSpecPatchPayload,
-  type DocumentOpEvent,
 } from "../../../kernel/documents/document-op-payload";
-import { documentHistoryAudit } from "../../../kernel/documents/document-history";
+import {
+  documentHistoryAudit,
+  documentLifecycleOp,
+} from "../../../kernel/documents/document-history";
 import type {
   DocumentDTO,
   DocumentOpLog,
@@ -395,11 +397,7 @@ export function createLayoutService(
                 spec: layoutData.spec,
               },
         },
-        {
-          operation: "publish",
-          audit: documentHistoryAudit(audit),
-          payload: { opType: "lifecycle", action: "publish" } satisfies DocumentOpEvent,
-        },
+        documentLifecycleOp("publish", audit),
       );
       return published as unknown as LayoutDTO;
     },
@@ -411,11 +409,12 @@ export function createLayoutService(
       if (!isPublished(existing) && orgMayOwnLayout(existing.key)) {
         throw new ValidationError("status", "Only published layouts can be archived");
       }
-      const archived = await storage.archiveDocument(orgId, id, undefined, {
-        operation: "archive",
-        audit: documentHistoryAudit(audit),
-        payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpEvent,
-      });
+      const archived = await storage.archiveDocument(
+        orgId,
+        id,
+        undefined,
+        documentLifecycleOp("archive", audit),
+      );
       const entity = toLayoutEntity(existing as LayoutDTO);
       entity.archive(audit);
       flushEvents(entity);
@@ -444,7 +443,12 @@ export function createLayoutService(
         effectiveSegment,
         environment,
       );
-      return row ? toResolved(row) : null;
+      if (!row) return null;
+      // Live public reads resolve only a published row. Archived rows and unarchived (draft) rows
+      // stop serving until a separate publish; the visual editor and signed page previews opt in
+      // to the unpublished working row explicitly.
+      if (environment === "live" && !options?.allowUnpublished && !isPublished(row)) return null;
+      return toResolved(row);
     },
   };
 }

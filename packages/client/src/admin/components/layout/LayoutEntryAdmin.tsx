@@ -35,7 +35,7 @@ import {
 import { unarchiveDocument } from "../../../documents/document-ops";
 import { archiveLayout } from "../../../documents/layout-entries";
 import { DocumentHistoryPanel } from "../shared/DocumentHistoryPanel";
-import type { ResourceHistoryLabels } from "../shared/resource-history-labels";
+import type { DocumentHistoryLabels } from "../shared/resource-history-labels";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AdminPageActions } from "../shared/AdminPageSlots";
 import { AdminListState } from "../shared/AdminListState";
@@ -49,7 +49,7 @@ type LayoutEntryConfig = {
   segment: string;
 };
 
-type LayoutEntryLabels = ResourceHistoryLabels & {
+type LayoutEntryLabels = DocumentHistoryLabels & {
   title: string;
   description: string | null;
   saveLabel: string;
@@ -545,6 +545,10 @@ function LayoutEntryDetailFields({
   const [folderInput, setFolderInput] = useState(loaded.folderInput);
   const status = loaded.status;
   const archived = status === "archived";
+  const dirty =
+    specJson !== loaded.specJson ||
+    contentRef !== loaded.contentRef ||
+    folderInput !== loaded.folderInput;
   const saveLabel =
     status === "published" ? (labels.saveChangesLabel ?? labels.saveLabel) : labels.saveLabel;
   const folderAccess: FolderAccessState = loaded.sessionUnavailable
@@ -682,7 +686,7 @@ function LayoutEntryDetailFields({
             <Button
               type="button"
               title={labels.openVisualEditorHint}
-              disabled={openingVisualEditor}
+              disabled={openingVisualEditor || archived}
               aria-busy={openingVisualEditor ? true : undefined}
               onClick={() => void openVisualEditor(primaryRoute)}
             >
@@ -741,51 +745,53 @@ function LayoutEntryDetailFields({
         }}
         className="flex w-full flex-col gap-4"
       >
-        <ContentEntryPicker
-          id="contentRef"
-          pickerKey="layout-detail"
-          value={contentRef}
-          onChange={setContentRef}
-          locale={defaultLocale}
-          labels={labels}
-        />
+        <fieldset disabled={archived} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          <ContentEntryPicker
+            id="contentRef"
+            pickerKey="layout-detail"
+            value={contentRef}
+            onChange={setContentRef}
+            locale={defaultLocale}
+            labels={labels}
+          />
 
-        <DocumentAccessFields
-          folderFieldId="layout-entry-folder"
-          folderInput={folderInput}
-          onFolderInputChange={setFolderInput}
-          labels={labels}
-          documentId={layoutId ?? undefined}
-          showShare={loaded.canManageAccess}
-          folderAccess={folderAccess}
-        />
+          <DocumentAccessFields
+            folderFieldId="layout-entry-folder"
+            folderInput={folderInput}
+            onFolderInputChange={setFolderInput}
+            labels={labels}
+            documentId={layoutId ?? undefined}
+            showShare={loaded.canManageAccess}
+            folderAccess={folderAccess}
+          />
 
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">{labels.advancedTitle}</summary>
-          <div className="mt-3 flex flex-col gap-2">
-            <p className="text-xs text-muted-foreground">{labels.advancedHint}</p>
-            <p className="text-xs text-muted-foreground">{labels.specJsonReadOnlyHint}</p>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={jsonEditable}
-                onChange={(event) => setJsonEditable(event.target.checked)}
+          <details className="rounded-md border border-border p-3">
+            <summary className="cursor-pointer text-sm font-medium">{labels.advancedTitle}</summary>
+            <div className="mt-3 flex flex-col gap-2">
+              <p className="text-xs text-muted-foreground">{labels.advancedHint}</p>
+              <p className="text-xs text-muted-foreground">{labels.specJsonReadOnlyHint}</p>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={jsonEditable && !archived}
+                  onChange={(event) => setJsonEditable(event.target.checked)}
+                />
+                {labels.editJsonLabel}
+              </label>
+              <Label htmlFor="specJson">{labels.specJsonLabel}</Label>
+              <textarea
+                id="specJson"
+                value={specJson}
+                readOnly={!jsonEditable || archived}
+                onChange={(event) => setSpecJson(event.target.value)}
+                rows={24}
+                spellCheck={false}
+                aria-readonly={!jsonEditable || archived}
+                className="min-h-[320px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed"
               />
-              {labels.editJsonLabel}
-            </label>
-            <Label htmlFor="specJson">{labels.specJsonLabel}</Label>
-            <textarea
-              id="specJson"
-              value={specJson}
-              readOnly={!jsonEditable}
-              onChange={(event) => setSpecJson(event.target.value)}
-              rows={24}
-              spellCheck={false}
-              aria-readonly={!jsonEditable}
-              className="min-h-[320px] w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed"
-            />
-          </div>
-        </details>
+            </div>
+          </details>
+        </fieldset>
 
         {displayError && (
           <Alert variant="destructive">
@@ -835,11 +841,12 @@ function LayoutEntryDetailFields({
           previousLabel={labels.previousLabel}
           nextLabel={labels.nextLabel}
           canWrite={canWrite && !loaded.sessionUnavailable}
-          archiveAllowed={status === "published"}
+          archiveAllowed={status === "published" && !dirty && !saving && !publishing}
           refreshKey={loaded.updatedAt}
           archive={() => archiveLayout(layoutId)}
           unarchive={() => unarchiveDocument(layoutId)}
-          onResourceChanged={async () => {
+          onResourceChanged={async (change) => {
+            if (change === "owner") return;
             await execute({
               action: "loadLayoutAdmin",
               params: { templateName, segment },

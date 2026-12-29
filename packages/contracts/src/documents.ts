@@ -286,6 +286,16 @@ export const documentOpDtoSchema = z.object({
 
 export type DocumentOpDto = z.infer<typeof documentOpDtoSchema>;
 
+/** Publish lifecycle payload stored in `document_ops`: which locale/shared slices went live. */
+export const documentPublishOpPayloadSchema = z.object({
+  opType: z.literal("lifecycle"),
+  action: z.literal("publish"),
+  locales: z.array(z.string()).optional(),
+  sharedPublished: z.boolean().optional(),
+});
+
+export type DocumentPublishOpPayload = z.infer<typeof documentPublishOpPayloadSchema>;
+
 export const documentOpsDtoSchema = z.strictObject({
   ...cursorPageSchema(documentOpDtoSchema).shape,
   documentId: z.string(),
