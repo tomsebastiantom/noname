@@ -4,6 +4,7 @@ import {
   lazyCursorCodecFromEnv,
   pageCursorFingerprint,
 } from "../../kernel/http/pagination";
+import { normalizeFlagFilters } from "./filtering";
 import type {
   EvaluationCursorPosition,
   EvaluationFilters,
@@ -28,17 +29,19 @@ const MICROSECOND_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function flagListFingerprint(filters: FlagFilters): string {
+  const normalized = normalizeFlagFilters(filters);
   return pageCursorFingerprint({
     filters: {
-      status: filters.status ?? null,
-      type: filters.type ?? null,
+      q: normalized.q ?? null,
+      status: normalized.status ?? null,
+      type: normalized.type ?? null,
       // An absent filter and an explicit `schemaId IS NULL` filter are different queries.
       schemaId:
-        filters.schemaId === undefined
+        normalized.schemaId === undefined
           ? { any: true }
-          : filters.schemaId === null
+          : normalized.schemaId === null
             ? { isNull: true }
-            : { eq: filters.schemaId },
+            : { eq: normalized.schemaId },
     },
     sort: FLAG_LIST_SORT,
   });

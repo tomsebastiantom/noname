@@ -49,6 +49,7 @@ type AnalyticsEventsLabels = {
   description: string | null;
   replayPath: string;
   loadingLabel: string;
+  retryLabel: string;
   sessionsLoadingLabel: string;
   timelineLoadingLabel: string;
   peopleLoadingLabel: string;
@@ -734,7 +735,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
               itemCount={events.length}
               hasFilters={activeEventFilters}
               loadingLabel={labels.loadingLabel}
-              retryLabel={labels.applyFiltersLabel}
+              retryLabel={labels.retryLabel}
               onRetry={() => void refresh()}
               emptyMessage={labels.emptyEvents}
               noMatchesMessage={labels.emptyEventsFiltered}
@@ -777,7 +778,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
               error={recentPeopleError}
               itemCount={recentPeople.length}
               loadingLabel={labels.peopleLoadingLabel}
-              retryLabel={labels.applyFiltersLabel}
+              retryLabel={labels.retryLabel}
               onRetry={() => void refresh()}
               emptyMessage={labels.emptyRecentPeopleLabel}
             >
@@ -855,7 +856,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
               error={sessionsError}
               itemCount={sessions.length}
               loadingLabel={labels.sessionsLoadingLabel}
-              retryLabel={labels.applyFiltersLabel}
+              retryLabel={labels.retryLabel}
               onRetry={() => void refresh()}
               emptyMessage={labels.emptySessions}
               pagination={sessionsPager()}
@@ -933,7 +934,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
                 error={timelineError}
                 itemCount={timelineEvents.length}
                 loadingLabel={labels.timelineLoadingLabel}
-                retryLabel={labels.applyFiltersLabel}
+                retryLabel={labels.retryLabel}
                 onRetry={() => void refresh()}
                 emptyMessage={labels.emptyTimelineLabel}
                 pagination={timelinePager()}

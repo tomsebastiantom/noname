@@ -1,6 +1,8 @@
 import {
   evaluationListQuerySchema,
   type FlagDto,
+  flagCountQuerySchema,
+  flagCountSchema,
   flagDtoSchema,
   flagListQuerySchema,
   flagsRoutes,
@@ -33,6 +35,10 @@ const FLAG: FlagDto = {
 describe("flag route descriptors", () => {
   it("carries method, path and response together", () => {
     expect(flagsRouteTable.list).toMatchObject({ method: "GET", path: "/api/flags" });
+    expect(flagsRouteTable.count).toMatchObject({
+      method: "GET",
+      path: "/api/flags/count",
+    });
     expect(flagsRouteTable.byId.method).toBe("GET");
     expect(flagsRouteTable.byId.response.safeParse(FLAG).success).toBe(true);
   });
@@ -40,6 +46,7 @@ describe("flag route descriptors", () => {
   it("derives the paths from the descriptors", () => {
     // One declaration: the convenience map cannot spell a path the table does not name.
     expect(flagsRoutes.list).toBe(flagsRouteTable.list.path);
+    expect(flagsRoutes.count).toBe(flagsRouteTable.count.path);
     expect(flagsRoutes.public).toBe(flagsRouteTable.publicList.path);
   });
 
@@ -79,5 +86,22 @@ describe("flag route descriptors", () => {
         from: "2026-11-30T10:00:00.000Z",
       }).success,
     ).toBe(true);
+  });
+
+  it("accepts trimmed q and the schemaId UUID/empty form, and rejects oversize or malformed values", () => {
+    expect(flagListQuerySchema.parse({ q: "  checkout  " }).q).toBe("checkout");
+    expect(flagListQuerySchema.parse({ q: "   " }).q).toBe("");
+    expect(flagListQuerySchema.safeParse({ q: "x".repeat(101) }).success).toBe(false);
+    expect(
+      flagListQuerySchema.safeParse({ schemaId: "00000000-0000-4000-8000-000000000001" }).success,
+    ).toBe(true);
+    expect(flagListQuerySchema.safeParse({ schemaId: "" }).success).toBe(true);
+    expect(flagListQuerySchema.safeParse({ schemaId: "not-a-uuid" }).success).toBe(false);
+    expect(flagCountQuerySchema.safeParse({ q: "checkout", status: "active" }).success).toBe(true);
+    expect(flagCountQuerySchema.safeParse({ limit: "50" }).success).toBe(false);
+    expect(flagCountQuerySchema.safeParse({ cursor: "x" }).success).toBe(false);
+    expect(flagCountSchema.safeParse({ total: 1_000 }).success).toBe(true);
+    expect(flagCountSchema.safeParse({ total: -1 }).success).toBe(false);
+    expect(flagCountSchema.safeParse({ total: 1, extra: true }).success).toBe(false);
   });
 });

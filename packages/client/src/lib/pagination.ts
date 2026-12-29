@@ -75,10 +75,17 @@ export interface CursorPageFetch<Q> {
 
 export type CursorPageFetcher<T, Q> = (request: CursorPageFetch<Q>) => Promise<CursorPage<T>>;
 
+export type CursorTotalFetcher<Q> = (request: {
+  query: Q;
+  signal: AbortSignal;
+}) => Promise<number>;
+
 export interface CursorPagerOptions<T, Q> {
   query: Q;
   /** Existing client API call; it receives the query and cursor and must parse the page. */
   fetchPage: CursorPageFetcher<T, Q>;
+  /** Optional separate count read, loaded in the same request generation as the page. */
+  fetchTotal?: CursorTotalFetcher<Q>;
   /** Omit to use the endpoint default. */
   limit?: number;
   /** Override query equality when the query contains non-plain values. */
@@ -89,6 +96,8 @@ export interface CursorPagerState<T, Q = unknown> {
   readonly query: Q;
   readonly items: readonly T[];
   readonly nextCursor: string | null;
+  /** The filter-scoped total when the endpoint exposes a separate count read; otherwise null. */
+  readonly total: number | null;
   readonly currentCursor: string | null;
   /** Cursors of earlier pages, oldest first; includes `null` for the first page. */
   readonly previousCursors: readonly (string | null)[];
@@ -143,6 +152,7 @@ type RequestPlan =
  */
 export class CursorPager<T, Q = unknown> {
   private readonly fetchPage: CursorPageFetcher<T, Q>;
+  private readonly fetchTotal: CursorTotalFetcher<Q> | undefined;
   private readonly limit: number | undefined;
   private readonly customQueryKey: ((query: Q) => string) | undefined;
   private state: CursorPagerState<T, Q>;
@@ -155,6 +165,7 @@ export class CursorPager<T, Q = unknown> {
 
   constructor(options: CursorPagerOptions<T, Q>) {
     this.fetchPage = options.fetchPage;
+    this.fetchTotal = options.fetchTotal;
     this.limit = options.limit;
     this.customQueryKey = options.queryKey;
     this.queryKey = this.keyFor(options.query);
@@ -162,6 +173,7 @@ export class CursorPager<T, Q = unknown> {
       query: options.query,
       items: [],
       nextCursor: null,
+      total: null,
       currentCursor: null,
       previousCursors: [],
       pageIndex: 0,
@@ -267,6 +279,7 @@ export class CursorPager<T, Q = unknown> {
         query,
         items: [],
         nextCursor: null,
+        total: null,
         currentCursor: null,
         previousCursors: [],
         pageIndex: 0,
@@ -284,12 +297,17 @@ export class CursorPager<T, Q = unknown> {
     }
 
     try {
-      const page = await this.fetchPage({
-        query,
-        cursor,
-        signal: controller.signal,
-        ...(this.limit !== undefined ? { limit: this.limit } : {}),
-      });
+      const [page, total] = await Promise.all([
+        this.fetchPage({
+          query,
+          cursor,
+          signal: controller.signal,
+          ...(this.limit !== undefined ? { limit: this.limit } : {}),
+        }),
+        this.fetchTotal
+          ? this.fetchTotal({ query, signal: controller.signal })
+          : Promise.resolve(null),
+      ]);
       if (this.disposed || generation !== this.generation) return false;
 
       if (plan.kind === "reset") {
@@ -297,6 +315,7 @@ export class CursorPager<T, Q = unknown> {
           query,
           items: page.items,
           nextCursor: page.nextCursor,
+          total: total ?? null,
           currentCursor: null,
           previousCursors: [],
           pageIndex: 0,
@@ -309,6 +328,7 @@ export class CursorPager<T, Q = unknown> {
           ...this.state,
           items: page.items,
           nextCursor: page.nextCursor,
+          total: total ?? this.state.total,
           loading: false,
           refreshing: false,
           error: null,
@@ -319,6 +339,7 @@ export class CursorPager<T, Q = unknown> {
           ...this.state,
           items: page.items,
           nextCursor: page.nextCursor,
+          total: total ?? this.state.total,
           currentCursor: plan.target,
           previousCursors,
           pageIndex: previousCursors.length,
@@ -332,6 +353,7 @@ export class CursorPager<T, Q = unknown> {
           ...this.state,
           items: page.items,
           nextCursor: page.nextCursor,
+          total: total ?? this.state.total,
           currentCursor: plan.target,
           previousCursors,
           pageIndex: previousCursors.length,

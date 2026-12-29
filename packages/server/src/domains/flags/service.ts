@@ -4,6 +4,7 @@ import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { flushEvents } from "../../platform/aggregate-root";
 import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
+import { normalizeFlagFilters } from "./filtering";
 import { requireFlag } from "./flag-guards";
 import { normalizeTargeting, validateFlagDefaultValue, validateFlagKey } from "./flag-validation";
 import {
@@ -84,16 +85,21 @@ export function createFlagService(
     },
 
     async list(orgId, filters) {
-      return storage.list(orgId, filters);
+      return storage.list(orgId, normalizeFlagFilters(filters));
     },
 
     async listPage(orgId, filters, page) {
-      const rows = await storage.listPage(orgId, filters, page);
+      const normalized = normalizeFlagFilters(filters);
+      const rows = await storage.listPage(orgId, normalized, page);
       return pageFromRows(rows, page.limit, (row) => [row.key, row.id] as const, {
         codec: codec(),
         kind: FLAG_LIST_CURSOR_KIND,
-        fingerprint: flagListFingerprint(filters),
+        fingerprint: flagListFingerprint(normalized),
       });
+    },
+
+    async count(orgId, filters) {
+      return storage.count(orgId, normalizeFlagFilters(filters));
     },
 
     get: (orgId, id) => requireFlag(storage, orgId, id),

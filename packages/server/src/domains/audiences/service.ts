@@ -28,14 +28,25 @@ import {
   audienceDefinitionListFingerprint,
   audienceVersionListFingerprint,
 } from "./pagination";
-import type { AudienceService, AudienceStorage } from "./ports";
+import type { AudienceEnabledLocalesReader, AudienceService, AudienceStorage } from "./ports";
 import { evaluateCondition, validateDefinitionVersion } from "./rules";
 
 export function createAudienceService(
   storage: AudienceStorage,
   activityTypes: ActivityTypeRegistry = createActivityTypeRegistry(),
-  options: { cursorCodec?: CursorCodec } = {},
+  options: {
+    cursorCodec?: CursorCodec;
+    readEnabledLocales: AudienceEnabledLocalesReader;
+  },
 ): AudienceService {
+  async function requireEnabledLocale(orgId: string, locale: string): Promise<void> {
+    if (!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(locale))
+      throw new ValidationError("locale", "invalid locale");
+    const enabledLocales = await options.readEnabledLocales(orgId);
+    if (!enabledLocales.includes(locale))
+      throw new ValidationError("locale", `locale '${locale}' is not enabled for this tenant`);
+  }
+
   return {
     activityTypes,
     async createDefinition(orgId, key, actorId) {
@@ -138,8 +149,7 @@ export function createAudienceService(
         input.pageKey.includes("..")
       )
         throw new ValidationError("pageKey", "invalid normalized page key");
-      if (input.locale != null && !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(input.locale))
-        throw new ValidationError("locale", "invalid locale");
+      if (input.locale != null) await requireEnabledLocale(orgId, input.locale);
       if (
         !input.schemaId ||
         !input.variantId ||
@@ -172,7 +182,12 @@ export function createAudienceService(
         fingerprint: audienceBindingListFingerprint(orgId, key),
       });
     },
-    activateBinding(orgId, key, version, actorId) {
+    async activateBinding(orgId, key, version, actorId) {
+      const binding = await storage.getBinding(orgId, key, version);
+      if (!binding) throw new NotFoundError("Audience binding", "missing");
+      if (binding.status !== "draft")
+        throw new ConflictError("Only a draft binding can be activated");
+      if (binding.locale != null) await requireEnabledLocale(orgId, binding.locale);
       return storage.activateBinding(orgId, key, version, new Date(), actorId);
     },
     async processActivity(activity: DomainActivity) {

@@ -26,10 +26,11 @@ import {
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
-import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { flattenFoldersForSelect } from "../../folder-tree";
 import { useAdminManifest } from "../../../platform/admin-manifest";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable } from "../shared/DataTable";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
 import { RegistryCard } from "./registry-card";
@@ -139,19 +140,38 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
   }
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
+    return (
+      <AdminListState
+        loading
+        itemCount={0}
+        loadingLabel={labels.loadingLabel}
+        emptyMessage={labels.emptyRegistryMessage}
+      >
+        {null}
+      </AdminListState>
+    );
   }
 
   return (
     <div className="space-y-6">
-      {(loadError ?? tasksError ?? registryError) ? (
+      {loadError ? (
         <Alert variant="destructive">
-          <AlertDescription>{loadError ?? tasksError ?? registryError}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{loadError}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void execute({ action: "loadAgentsAdmin" })}
+            >
+              {labels.retryLabel}
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
       {error ? (
         <Alert variant="destructive">
-          <AlertDescription>{mergeCatalogError(error, loadError)}</AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
       {success ? (
@@ -230,6 +250,8 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
         registryNextCursor={registryNextCursor}
         registryCursors={registryCursors}
         loading={registryLoading}
+        error={registryError ?? null}
+        onRetry={() => void execute({ action: "loadAgentsAdmin" })}
         onNextRegistryPage={nextRegistryPage}
         onPreviousRegistryPage={previousRegistryPage}
       />
@@ -245,14 +267,15 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
               <AlertDescription>{labels.tasksForbiddenLabel}</AlertDescription>
             </Alert>
           ) : (
-            <>
-              <DataTable
-                columns={columns}
-                rows={tasks}
-                rowKey={(row) => row.id}
-                emptyMessage={labels.emptyTasksMessage}
-              />
-              {tasks.length > 0 || tasksCursors.length > 1 ? (
+            <AdminListState
+              loading={tasksLoading}
+              error={tasksError ?? null}
+              itemCount={tasks.length}
+              loadingLabel={labels.loadingLabel}
+              retryLabel={labels.retryLabel}
+              onRetry={() => void execute({ action: "loadAgentsAdmin" })}
+              emptyMessage={labels.emptyTasksMessage}
+              pagination={
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Button
                     type="button"
@@ -273,8 +296,10 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                     {labels.nextLabel}
                   </Button>
                 </div>
-              ) : null}
-            </>
+              }
+            >
+              <DataTable columns={columns} rows={tasks} rowKey={(row) => row.id} />
+            </AdminListState>
           )}
         </CardContent>
       </Card>

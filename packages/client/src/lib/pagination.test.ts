@@ -292,4 +292,48 @@ describe("CursorPager", () => {
     expect(pager.getState().error).toBeInstanceOf(Error);
     expect((pager.getState().error as Error).message).toBe("next failed");
   });
+
+  it("loads an optional total in the same generation and ignores a stale count", async () => {
+    const pageRequests: Array<ReturnType<typeof deferred<CursorPage<Row>>>> = [];
+    const totalRequests: Array<ReturnType<typeof deferred<number>>> = [];
+    const fetchTotal = vi.fn(
+      (_request: { query: { q: string }; signal: AbortSignal }) => {
+        const pending = deferred<number>();
+        totalRequests.push(pending);
+        return pending.promise;
+      },
+    );
+    const pager = new CursorPager<Row, { q: string }>({
+      query: { q: "a" },
+      fetchPage: async () => {
+        const pending = deferred<CursorPage<Row>>();
+        pageRequests.push(pending);
+        return pending.promise;
+      },
+      fetchTotal,
+    });
+
+    const first = pager.setQuery({ q: "a" });
+    pageRequests[0]!.resolve({ items: [{ id: "a" }], nextCursor: null });
+    totalRequests[0]!.resolve(10);
+    await expect(first).resolves.toBe(true);
+    expect(pager.getState().total).toBe(10);
+    expect(fetchTotal).toHaveBeenCalledTimes(1);
+    expect(fetchTotal.mock.calls[0]?.[0].query).toEqual({ q: "a" });
+
+    const fresh = pager.setQuery({ q: "b" });
+    const stale = pager.setQuery({ q: "c" });
+    pageRequests[1]!.resolve({ items: [{ id: "stale" }], nextCursor: null });
+    totalRequests[1]!.resolve(999);
+    pageRequests[2]!.resolve({ items: [{ id: "fresh" }], nextCursor: null });
+    totalRequests[2]!.resolve(2);
+
+    await expect(fresh).resolves.toBe(false);
+    await expect(stale).resolves.toBe(true);
+    expect(pager.getState()).toMatchObject({
+      query: { q: "c" },
+      items: [{ id: "fresh" }],
+      total: 2,
+    });
+  });
 });

@@ -18,6 +18,7 @@ import { Label } from "../../../components/ui/label";
 import type { CatalogSubmit } from "../../../core/use-catalog-submit";
 import type { FolderCatalogEntry, FolderSelectOption } from "../../folder-tree";
 import { indentFolderLabel } from "../../folder-tree";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import { UserIdentity } from "../shared/UserIdentity";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
@@ -41,6 +42,8 @@ type RegistryCardProps = {
   registryNextCursor: string | null | undefined;
   registryCursors: Array<string | null>;
   loading: boolean;
+  error: string | null;
+  onRetry: () => void;
   onNextRegistryPage: () => void;
   onPreviousRegistryPage: () => void;
 };
@@ -64,6 +67,8 @@ export function RegistryCard({
   registryNextCursor,
   registryCursors,
   loading,
+  error,
+  onRetry,
   onNextRegistryPage,
   onPreviousRegistryPage,
 }: RegistryCardProps) {
@@ -195,34 +200,39 @@ export function RegistryCard({
           {pending ? labels.registeringLabel : labels.registerLabel}
         </Button>
 
-        <DataTable
-          columns={registryColumns}
-          rows={registry}
-          rowKey={(row) => row.id}
+        <AdminListState
+          loading={loading}
+          error={error}
+          itemCount={registry.length}
+          loadingLabel={labels.loadingLabel}
+          retryLabel={labels.retryLabel}
+          onRetry={onRetry}
           emptyMessage={labels.emptyRegistryMessage}
-        />
-        {registry.length > 0 || registryCursors.length > 1 ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loading || registryCursors.length <= 1}
-              onClick={onPreviousRegistryPage}
-            >
-              {labels.previousLabel}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loading || !registryNextCursor}
-              onClick={onNextRegistryPage}
-            >
-              {labels.nextLabel}
-            </Button>
-          </div>
-        ) : null}
+          pagination={
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || registryCursors.length <= 1}
+                onClick={onPreviousRegistryPage}
+              >
+                {labels.previousLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || !registryNextCursor}
+                onClick={onNextRegistryPage}
+              >
+                {labels.nextLabel}
+              </Button>
+            </div>
+          }
+        >
+          <DataTable columns={registryColumns} rows={registry} rowKey={(row) => row.id} />
+        </AdminListState>
 
         {registry.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2">

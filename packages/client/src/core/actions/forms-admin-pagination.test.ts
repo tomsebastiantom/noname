@@ -153,7 +153,7 @@ describe("forms list pagination", () => {
     expect(state[STATE.list]).toEqual([formRow()]);
     expect(state[STATE.listNextCursor]).toBe("cursor-2");
     expect(state[STATE.listCursors]).toEqual([null]);
-    expect(state[STATE.error]).toBeTruthy();
+    expect(state[STATE.listError]).toBeTruthy();
     expect(listCalls).toBe(2);
   });
 
@@ -185,7 +185,7 @@ describe("forms list pagination", () => {
     expect(state[STATE.list]).toEqual([second]);
     expect(state[STATE.listNextCursor]).toBe("cursor-3");
     expect(state[STATE.listCursors]).toEqual([null, "cursor-2"]);
-    expect(state[STATE.error]).toBeTruthy();
+    expect(state[STATE.listError]).toBeTruthy();
   });
 });
 

@@ -15,6 +15,8 @@ import { isMissingRoute, loadWorkflow, loadWorkflowRuns } from "../../../core/wo
 import { formatApiError } from "../../../lib/api";
 import { CursorPager } from "../../../lib/pagination";
 import { navigateApp } from "../../../platform/app-navigation";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 import {
   definitionForRun,
   describeExportExpiry,
@@ -145,6 +147,13 @@ export function RunHistory({
   const missing = pageState.error !== null && isMissingRoute(pageState.error);
   const error = pageState.error !== null && !missing ? formatApiError(pageState.error) : null;
   const loading = pageState.loading;
+  const hasFilters = Boolean(workflowIdFilter || statusFilter);
+  const clearFilters = () => {
+    setWorkflowId("");
+    setWorkflowIdFilter("");
+    setStatus("");
+    setStatusFilter("");
+  };
 
   // First load, and only the new first page when the applied filters change.
   useEffect(() => {
@@ -296,78 +305,110 @@ export function RunHistory({
         </button>
       </form>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {missing ? (
         <div className="rounded border border-amber-600/40 bg-amber-50 p-3 text-sm">
           <p className="font-medium">{labels.missingRunListTitle}</p>
           <p className="mt-1 text-muted-foreground">{labels.missingRunListDescription}</p>
         </div>
-      ) : null}
-      {!missing && (pageState.items.length > 0 || loading) ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <button
-            type="button"
-            className="underline disabled:opacity-40"
-            disabled={pageState.previousCursors.length === 0 || loading}
-            onClick={() => void pager.previous()}
-          >
-            {labels.previousLabel}
-          </button>
-          <button
-            type="button"
-            className="underline disabled:opacity-40"
-            disabled={pageState.nextCursor === null || loading}
-            onClick={() => void pager.next()}
-          >
-            {labels.nextPageLabel}
-          </button>
-        </div>
-      ) : null}
-      {!missing && !loading && error === null && pageState.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{labels.noRunsLabel}</p>
-      ) : null}
-      {!missing && pageState.items.length > 0 ? (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left">
-              <th className="py-1">{labels.statusColumnHeader}</th>
-              <th className="py-1">{labels.workflowColumnHeader}</th>
-              <th className="py-1">{labels.stepColumnHeader}</th>
-              <th className="py-1">{labels.startedColumnHeader}</th>
-              <th className="py-1">{labels.parkedUntilColumnHeader}</th>
-              <th className="py-1" />
-            </tr>
-          </thead>
-          <tbody>
-            {pageState.items.map((run) => (
-              <tr key={run.id} className="border-t border-border align-top">
-                <td className={`py-1 ${STATUS_TONE_CLASS[runStatusTone(run.status)]}`}>
-                  {run.status}
-                </td>
-                <td className="py-1">
-                  {run.name} <span className="text-xs text-muted-foreground">v{run.version}</span>
-                  {run.error ? <p className="text-xs text-destructive">{run.error}</p> : null}
-                </td>
-                <td className="py-1 font-mono text-xs">{run.currentStep ?? "—"}</td>
-                <td className="py-1 text-xs text-muted-foreground">{localTime(run.startedAt)}</td>
-                <td className="py-1 text-xs text-muted-foreground">
-                  {run.status === "waiting" ? localTime(run.nextStepAt) : localTime(run.finishedAt)}
-                </td>
-                <td className="py-1 text-right">
-                  <button
-                    type="button"
-                    className="text-xs underline"
-                    onClick={() => void openRun(run.id)}
-                  >
-                    {labels.openLabel}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-
+      ) : (
+        <AdminListState
+          loading={loading}
+          error={error}
+          itemCount={pageState.items.length}
+          hasFilters={hasFilters}
+          loadingLabel={labels.loadingRunsLabel}
+          retryLabel={labels.retryLabel}
+          onRetry={() => void pager.loadFirst()}
+          emptyMessage={labels.noRunsLabel}
+          noMatchesMessage={labels.noMatchingRunsLabel}
+          clearFiltersLabel={labels.clearFiltersLabel}
+          onClearFilters={clearFilters}
+          pagination={
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <button
+                type="button"
+                className="underline disabled:opacity-40"
+                disabled={pageState.previousCursors.length === 0 || loading}
+                onClick={() => void pager.previous()}
+              >
+                {labels.previousLabel}
+              </button>
+              <button
+                type="button"
+                className="underline disabled:opacity-40"
+                disabled={pageState.nextCursor === null || loading}
+                onClick={() => void pager.next()}
+              >
+                {labels.nextPageLabel}
+              </button>
+            </div>
+          }
+        >
+          <DataTable
+            rows={[...pageState.items]}
+            rowKey={(run) => run.id}
+            columns={[
+              {
+                key: "status",
+                header: labels.statusColumnHeader,
+                cell: (run) => (
+                  <span className={STATUS_TONE_CLASS[runStatusTone(run.status)]}>{run.status}</span>
+                ),
+              },
+              {
+                key: "workflow",
+                header: labels.workflowColumnHeader,
+                cell: (run) => (
+                  <>
+                    {run.name} <span className="text-xs text-muted-foreground">v{run.version}</span>
+                    {run.error ? <p className="text-xs text-destructive">{run.error}</p> : null}
+                  </>
+                ),
+              },
+              {
+                key: "step",
+                header: labels.stepColumnHeader,
+                cell: (run) => (
+                  <span className="font-mono text-xs">{run.currentStep ?? "\u2014"}</span>
+                ),
+              },
+              {
+                key: "started",
+                header: labels.startedColumnHeader,
+                cell: (run) => (
+                  <span className="text-xs text-muted-foreground">{localTime(run.startedAt)}</span>
+                ),
+              },
+              {
+                key: "parked",
+                header: labels.parkedUntilColumnHeader,
+                cell: (run) => (
+                  <span className="text-xs text-muted-foreground">
+                    {run.status === "waiting"
+                      ? localTime(run.nextStepAt)
+                      : localTime(run.finishedAt)}
+                  </span>
+                ),
+              },
+              {
+                key: "open",
+                header: labels.openLabel,
+                cell: (run) => (
+                  <span className="flex justify-end">
+                    <button
+                      type="button"
+                      className="text-xs underline"
+                      onClick={() => void openRun(run.id)}
+                    >
+                      {labels.openLabel}
+                    </button>
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </AdminListState>
+      )}
       {detailLoading ? (
         <p className="text-sm text-muted-foreground">{labels.loadingRunLabel}</p>
       ) : null}

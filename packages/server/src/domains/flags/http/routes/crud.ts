@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   evaluationListQuerySchema,
+  flagCountQuerySchema,
   flagListQuerySchema,
   flagsRouteTable,
   publicFlagListQuerySchema,
@@ -27,10 +28,34 @@ import {
   PUBLIC_FLAG_LIST_CURSOR_KIND,
   publicFlagListFingerprint,
 } from "../../pagination";
-import type { CreateFlagInput, EvaluationFilters, FlagFilters, UpdateFlagInput } from "../../ports";
+import type {
+  CreateFlagInput,
+  EvaluationFilters,
+  FlagFilters,
+  FlagStatus,
+  FlagType,
+  UpdateFlagInput,
+} from "../../ports";
 import type { FlagRouteDeps } from "./deps";
 
 const LIST_PAGE = { defaultLimit: 50, maxLimit: 200 } as const;
+
+function flagFiltersFromQuery(data: {
+  status?: FlagStatus;
+  type?: FlagType;
+  schemaId?: string;
+  q?: string;
+}): FlagFilters {
+  const q = data.q?.trim();
+  return {
+    ...(data.status !== undefined ? { status: data.status } : {}),
+    ...(data.type !== undefined ? { type: data.type } : {}),
+    ...(data.schemaId !== undefined
+      ? { schemaId: data.schemaId === "" ? null : data.schemaId }
+      : {}),
+    ...(q ? { q } : {}),
+  };
+}
 
 /** Re-raise page-field failures with their named codes and other domain failures as ValidationError. */
 function rejectQuery(
@@ -107,13 +132,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const orgId = getOrgId(c);
     const parsed = flagListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) rejectQuery(c, parsed.error.issues, "flags query");
-    const filters: FlagFilters = {
-      ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
-      ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
-      ...(parsed.data.schemaId !== undefined
-        ? { schemaId: parsed.data.schemaId === "" ? null : parsed.data.schemaId }
-        : {}),
-    };
+    const filters = flagFiltersFromQuery(parsed.data);
     const request = parsePageRequest<CursorPosition>(c, {
       codec: cursorCodec(),
       kind: FLAG_LIST_CURSOR_KIND,
@@ -125,6 +144,16 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
       position: request.position === null ? null : assertFlagCursorPosition(request.position),
     });
     return ok(c, parseWire(flagsRouteTable.list.response, page, "flags list"));
+  });
+
+  routes.get("/count", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    const parsed = flagCountQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "flags count query");
+    const total = await service.count(orgId, flagFiltersFromQuery(parsed.data));
+    return ok(c, parseWire(flagsRouteTable.count.response, { total }, "flags count"));
   });
 
   routes.get("/:id", async (c) => {

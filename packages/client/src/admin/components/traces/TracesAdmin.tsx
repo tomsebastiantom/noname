@@ -16,12 +16,14 @@ import type { ComponentCtx } from "../../../core/components/types";
 import type { TraceSpanDto, TraceSummaryDto } from "../../../data/traces";
 import { jaegerTraceUrl } from "../../../lib/trace-url";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 type TracesAdminLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  retryLabel: string;
   loadFailedMessage: string;
   detailLoadFailedMessage: string;
   traceNotFoundMessage: string;
@@ -205,12 +207,6 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
 
   return (
     <div className="space-y-6">
-      {loadError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
-      ) : null}
-
       <AdminPageActions>
         <Button
           type="button"
@@ -225,18 +221,22 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
       <Card>
         <CardContent className="p-6">
           <div className="max-h-[28rem] overflow-y-auto">
-            {loading ? (
-              <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-            ) : traces.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{labels.empty}</p>
-            ) : (
+            <AdminListState
+              loading={loading}
+              error={loadError}
+              itemCount={traces.length}
+              loadingLabel={labels.loadingLabel}
+              retryLabel={labels.retryLabel}
+              onRetry={() => void handleRefresh()}
+              emptyMessage={labels.empty}
+            >
               <DataTable
                 columns={traceColumns}
                 rows={traces}
                 rowKey={(row) => row.traceId}
                 onRowClick={(row) => void handleSelectTrace(row)}
               />
-            )}
+            </AdminListState>
           </div>
         </CardContent>
       </Card>

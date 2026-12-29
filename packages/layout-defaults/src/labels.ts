@@ -1374,6 +1374,7 @@ export const integrationsOAuthLabels = {
 
 export const usersAdminLabels = {
   loadingLabel: "Loading team members…",
+  retryLabel: "Retry",
   previousLabel: "Previous",
   nextLabel: "Next",
   inviteButtonLabel: "Invite member",
@@ -1487,7 +1488,7 @@ export const sessionReplayAdminLabels = {
   searchLabel: "Search",
   clearSearchLabel: "Clear",
   identifiedMidSessionLabel: "Identified mid-session",
-  anonymousVisitorLabel: "No identified user",
+  anonymousVisitorLabel: "Anonymous visitor",
   expandSessionsLabel: "Sessions",
   collapseSessionsLabel: "Hide",
   storageColumnHeader: "Storage",
@@ -1607,6 +1608,7 @@ export const sessionReplayAdminLabels = {
 
 export const analyticsEventsAdminLabels = {
   loadingLabel: "Loading analytics…",
+  retryLabel: "Retry",
   sessionsLoadingLabel: "Loading sessions…",
   timelineLoadingLabel: "Loading events…",
   peopleLoadingLabel: "Loading people…",
@@ -1667,7 +1669,7 @@ export const analyticsEventsAdminLabels = {
   sourceColumnHeader: "Source",
   sessionColumnHeader: "Session",
   countColumnHeader: "Count",
-  anonymousVisitorLabel: "Anonymous visitor",
+  anonymousVisitorLabel: "No identified user",
   propertiesLabel: "Properties",
   pageInfoEventsTemplate: "Page {page} · {count} per page · newest first",
   pageInfoSessionsTemplate: "Page {page} · {count} per page",
@@ -1954,10 +1956,18 @@ export const pageEntryAdminLabels = {
 
 export const featureFlagsAdminLabels = {
   loadingLabel: "Loading flags…",
-  empty: "No flags yet.",
+  retryLabel: "Retry",
+  empty: "No feature flags yet",
   onLabel: "On",
   offLabel: "Off",
   togglingLabel: "Saving…",
+  searchLabel: "Search flags",
+  searchPlaceholder: "Search keys and descriptions",
+  allLabel: "All",
+  clearFiltersLabel: "Clear filters",
+  firstPageLabel: "First",
+  pageSummaryTemplate: "Showing {start}–{end} of {total} · Page {page} of {pages}",
+  noMatchesLabel: "No flags match these filters",
   previousLabel: "Previous",
   nextLabel: "Next",
   editLabel: "Edit",
@@ -2126,7 +2136,6 @@ export const audiencesAdminLabels = {
   bindingsDescription:
     "Bindings select published finite layouts for a normalized page/route and optional locale. Membership never depends on these request fields.",
   pageKeyPlaceholder: "/products",
-  localePlaceholder: "en-US (optional)",
   noLayoutVariantsMessage: "No published layout variants are available.",
   noGoalEventsMessage: "No registered outcome events are available.",
   allLocalesLabel: "all locales",
@@ -2173,6 +2182,12 @@ export const audiencesAdminLabels = {
   layoutOptionsLoadingLabel: "Loading layouts…",
   layoutOptionsErrorLabel: "Layouts could not be loaded.",
   layoutNoMatchesLabel: "No layouts match.",
+  localeAllOptionLabel: "All locales",
+  localeOptionsLoadingLabel: "Loading locales…",
+  localeOptionsErrorLabel:
+    "Enabled locales could not be loaded. Bindings can still target all locales.",
+  localeOptionsEmptyLabel:
+    "No locales are enabled for this site yet. Bindings can only target all locales.",
 };
 
 /** The platform onboarding route; seeded on the tenant console link and its fallback for older panels. */
@@ -2498,6 +2513,7 @@ export const adminOverviewLabels = {
 
 export const tracesAdminLabels = {
   loadingLabel: "Loading traces…",
+  retryLabel: "Retry",
   empty: "No traces recorded yet.",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
@@ -2606,6 +2622,7 @@ export const scopeAdminLabels = {
 
 export const agentsAdminLabels = {
   loadingLabel: "Loading agents…",
+  retryLabel: "Retry",
   previousLabel: "Previous",
   nextLabel: "Next",
   forbiddenLabel: "Agents require content draft access.",
@@ -2668,6 +2685,8 @@ export const workflowsAdminLabels = {
   loadingWorkflowsLabel: "Loading workflows...",
   emptyWorkflowsLabel: "No workflows yet. Create one to get started.",
   noMatchingWorkflowsLabel: "No workflows match these filters.",
+  clearFiltersLabel: "Clear filters",
+  retryLabel: "Retry",
   searchLabel: "Search",
   searchWorkflowPlaceholder: "Name or trigger",
   statusFilterAnyLabel: "Any status",
@@ -3015,6 +3034,8 @@ export const workflowsAdminLabels = {
   previousLabel: "Previous",
   nextPageLabel: "Next",
   noRunsLabel: "No runs yet.",
+  loadingRunsLabel: "Loading runs…",
+  noMatchingRunsLabel: "No runs match these filters.",
   stepColumnHeader: "Step",
   startedColumnHeader: "Started",
   parkedUntilColumnHeader: "Parked until / finished",
@@ -3898,6 +3919,8 @@ export const formsAdminLabels = {
   formUrlPlaceholder: formFieldControlLabels.formUrlPlaceholder,
   formSelectPlaceholder: formFieldControlLabels.formSelectPlaceholder,
   empty: "No forms yet. Create one to start collecting answers.",
+  loadingLabel: "Loading forms…",
+  retryLabel: "Retry",
   newFormLabel: "New form",
   newFormTitleLabel: "Form title",
   createLabel: "Create",

@@ -369,11 +369,7 @@ export const adminAiSpec = adminPanelSpec(["loadLlmSettings", "llmSettings"], {
   },
 });
 
-export const adminFlagsSpec = adminPanelSpec(["loadFlags", "flagsAdmin"], {
-  loadFlags: {
-    type: "MountAction",
-    props: specProps({ action: "listFlags" }, {}),
-  },
+export const adminFlagsSpec = adminPanelSpec(["flagsAdmin"], {
   flagsAdmin: {
     type: "FeatureFlagsAdmin",
     props: panelProps(

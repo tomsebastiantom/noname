@@ -45,6 +45,26 @@ describe("flag reads are bounded", () => {
     expect(queries[0]?.params).toContain(26);
   });
 
+  it("uses one escaped case-insensitive predicate for list and count", async () => {
+    const { storage, queries } = offlineAdapter();
+    const filters = { q: "50%_\\" };
+    const escaped = "%50\\%\\_\\\\%";
+
+    await storage.listPage("org-1", filters, { limit: 50, position: null });
+    await storage.count("org-1", filters);
+
+    const listSql = queries[0]?.sql ?? "";
+    expect(listSql).toMatch(/ilike/i);
+    expect(listSql).toMatch(/"key".*ilike/i);
+    expect(listSql).toMatch(/"description".*ilike/i);
+    expect(queries[0]?.params).toContain(escaped);
+    const countSql = queries[1]?.sql ?? "";
+    expect(countSql).toMatch(/count\(\*\)/i);
+    expect(countSql).toMatch(/from "flags"/i);
+    expect(queries[1]?.params).toContain(escaped);
+    expect(queries[1]?.params).toContain("org-1");
+  });
+
   it("keeps the legacy internal list read bounded to its adapter page", async () => {
     const { storage, queries } = offlineAdapter();
 

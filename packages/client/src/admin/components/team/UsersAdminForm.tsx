@@ -10,6 +10,7 @@ import { Card, CardContent } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import { PagerButtons } from "../shared/PagerButtons";
 import { useRowDrawer } from "../shared/use-row-drawer";
@@ -98,10 +99,17 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
     },
   ];
 
-  const displayError = loadError ?? null;
-
   if (loading) {
-    return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
+    return (
+      <AdminListState
+        loading
+        itemCount={0}
+        loadingLabel={labels.loadingLabel}
+        emptyMessage={labels.emptyTableMessage}
+      >
+        {null}
+      </AdminListState>
+    );
   }
 
   return (
@@ -121,45 +129,49 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
                   {labels.inviteButtonLabel}
                 </Button>
               </div>
-              <DataTable
-                columns={columns}
-                rows={users}
-                rowKey={(row) => row.userId}
+              <AdminListState
+                loading={loading}
+                error={loadError}
+                itemCount={users.length}
+                loadingLabel={labels.loadingLabel}
+                retryLabel={labels.retryLabel}
+                onRetry={() => void execute({ action: "loadScopeAdmin" })}
                 emptyMessage={labels.emptyTableMessage}
-                rowLabel={(row) => `${labels.manageRowLabel} ${row.email}`}
-                rowOpens="dialog"
-                onRowClick={(row, opener) => {
-                  setPanelNotice(null);
-                  openRow(row.userId, opener);
-                }}
-              />
-              <div className="mt-4">
-                <PagerButtons
-                  previousLabel={labels.previousLabel}
-                  nextLabel={labels.nextLabel}
-                  previousDisabled={loading || !hasPreviousPage}
-                  nextDisabled={loading || !nextCursor}
-                  onPrevious={() =>
-                    void execute({
-                      action: "changeTeamUsersPage",
-                      params: { direction: "previous" },
-                    })
-                  }
-                  onNext={() =>
-                    void execute({ action: "changeTeamUsersPage", params: { direction: "next" } })
-                  }
+                pagination={
+                  <PagerButtons
+                    previousLabel={labels.previousLabel}
+                    nextLabel={labels.nextLabel}
+                    previousDisabled={loading || !hasPreviousPage}
+                    nextDisabled={loading || !nextCursor}
+                    onPrevious={() =>
+                      void execute({
+                        action: "changeTeamUsersPage",
+                        params: { direction: "previous" },
+                      })
+                    }
+                    onNext={() =>
+                      void execute({ action: "changeTeamUsersPage", params: { direction: "next" } })
+                    }
+                  />
+                }
+              >
+                <DataTable
+                  columns={columns}
+                  rows={users}
+                  rowKey={(row) => row.userId}
+                  rowLabel={(row) => `${labels.manageRowLabel} ${row.email}`}
+                  rowOpens="dialog"
+                  onRowClick={(row, opener) => {
+                    setPanelNotice(null);
+                    openRow(row.userId, opener);
+                  }}
                 />
-              </div>
+              </AdminListState>
             </CardContent>
           </Card>
         </div>
       </AdminWriteScope>
 
-      {displayError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{displayError}</AlertDescription>
-        </Alert>
-      ) : null}
       {panelNotice ? (
         <Alert>
           <AlertDescription>{panelNotice}</AlertDescription>
