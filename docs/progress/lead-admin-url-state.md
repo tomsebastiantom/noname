@@ -1,10 +1,10 @@
 # lead-admin-url-state — shared URL state and app deep links
 
-**State:** independent review follow-up fixes implemented; final gates done; ready to squash-merge
-**Branch / SHA:** `lane/L148-url-state-review-fixes` @ `77421764` (review fix `b4f8378b`; main base `e28751cb`; feature merged at `e1ff74df`)
+**State:** independent review follow-up fixes merged to `main` and pushed (`738c554a`)
+**Branch / SHA:** `main` @ `738c554a` (squash of `lane/L148-url-state-review-fixes` @ `6cc06b77`; reviewed feature merged at `e1ff74df`)
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** `packages/client/src/platform/app-navigation.ts`, `app-url-state.ts`, and admin/public URL-state consumers
-**Updated:** 2026-12-29T20:18:14Z
+**Updated:** 2026-12-29T20:25:00Z
 
 ## Done
 
@@ -37,13 +37,12 @@
 
 ## In flight
 
-- Nothing in code; commit this progress update, squash-merge the reviewed fix onto `main`, push, and
-  record the merge SHA.
+- Nothing. The review-fix commit is on `main`; live walk remains owner-deferred.
 
 ## Next
 
 1. Owner runs the combined live walk later from [WALK-ADMIN-URL-STATE.md](../2026-12-29/WALK-ADMIN-URL-STATE.md).
-2. Commit this progress update, squash-merge to `main`, push, and release L148.
+2. Owner runs the combined live walk later; no further code action on this lane.
 
 ## Self-review (two axes; no sub-agents per owner instruction)
 
@@ -145,6 +144,5 @@ artefacts recorded under Gates.
 
 ## Resume here
 
-> On `lane/L148-url-state-review-fixes` (@ `77421764`): commit this progress update, squash-merge to
-> `main`, push, release L148, and record the final merge SHA. The owner runs the combined live walk
-> later from `docs/2026-12-29/WALK-ADMIN-URL-STATE.md`; live walk stays pending.
+> Merged to `main` at `738c554a`. The owner runs the combined live walk later from
+> `docs/2026-12-29/WALK-ADMIN-URL-STATE.md`; live walk stays pending by owner instruction.
