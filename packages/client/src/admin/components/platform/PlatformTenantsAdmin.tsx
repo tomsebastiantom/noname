@@ -22,6 +22,7 @@ import { AdminPageActions } from "../shared/AdminPageSlots";
 import { AdminListState } from "../shared/AdminListState";
 import type { ComponentCtx } from "../../../core/components/types";
 import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
+import { useAppQueryParam } from "../../../platform/app-url-state";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
 import { SiteLocalesForm } from "../settings/SiteLocalesForm";
 
@@ -148,10 +149,8 @@ function purgeText(props: PlatformTenantsAdminProps, purge: PurgeSummary): strin
 }
 
 /** `?tenant=<orgId>` opens that tenant's Languages disclosure once the row is loaded. */
-function tenantFromLocation(): string | null {
-  if (typeof window === "undefined") return null;
-  const tenant = new URLSearchParams(window.location.search).get("tenant");
-  return tenant?.trim() ? tenant.trim() : null;
+function normalizeTenant(raw: string | null): string | null {
+  return raw?.trim() || null;
 }
 
 type ManifestWithSiteLocalesLabels = {
@@ -200,7 +199,9 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const [releaseId, setReleaseId] = useState("");
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [domainOrgId, setDomainOrgId] = useState<string | null>(null);
-  const [localesOrgId, setLocalesOrgId] = useState<string | null>(tenantFromLocation);
+  const [localesOrgId, setLocalesOrgId] = useAppQueryParam("tenant", {
+    normalize: normalizeTenant,
+  });
 
   const run = (action: string, params?: Record<string, unknown>) =>
     void execute({ action, ...(params ? { params } : {}) });

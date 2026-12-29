@@ -30,6 +30,7 @@ import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
+import { navigateApp, useAppLocation } from "../../../platform/app-navigation";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AdminPageActions, AdminPageToolbar } from "../shared/AdminPageSlots";
 import { AdminListState } from "../shared/AdminListState";
@@ -549,7 +550,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
           rows={[...state.items]}
           rowKey={(row) => row.id}
           onRowClick={(row) => {
-            window.location.href = `/admin/routes/${encodeURIComponent(row.id)}`;
+            navigateApp(`/admin/routes/${encodeURIComponent(row.id)}`);
           }}
           columns={[
             {
@@ -803,7 +804,7 @@ function RouteEditor({
         contentRef: contentRef || null,
       });
       if (!route) {
-        window.location.href = `/admin/routes/${encodeURIComponent(saved.id)}`;
+        navigateApp(`/admin/routes/${encodeURIComponent(saved.id)}`);
         return;
       }
       setRoute(saved);
@@ -1054,7 +1055,7 @@ function RouteEditor({
 
 function PageEntryAdminBody({ props }: PageEntryAdminProps) {
   const labels = props;
-  const pathname = window.location.pathname;
+  const pathname = useAppLocation().pathname;
   const isNew = isNewRoutePath(pathname);
   const routeId = isNew ? "" : routeIdFromPath(pathname);
 

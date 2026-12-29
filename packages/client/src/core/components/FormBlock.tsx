@@ -33,6 +33,7 @@ import { FormPasswordGate } from "./forms/FormPasswordGate";
 import { HoneypotControl } from "./forms/field-controls";
 import { FormFieldView } from "./forms/field-view";
 import { buildPages, fieldAnswers, pageIndexOf, pruneHiddenAnswers } from "./forms/render-model";
+import { getAppLocation } from "../../platform/app-navigation";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
 
@@ -115,8 +116,8 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 
   const slug = useMemo(() => {
     if (props.formSlug) return props.formSlug;
-    if (!props.slugFromPath || typeof window === "undefined") return "";
-    const segments = window.location.pathname.split("/").filter(Boolean);
+    if (!props.slugFromPath) return "";
+    const segments = getAppLocation().pathname.split("/").filter(Boolean);
     return segments[segments.length - 1] ?? "";
   }, [props.formSlug, props.slugFromPath]);
 
@@ -125,13 +126,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
    * decisions and nothing else — the same slug, the same published revision, the same `forms.submit`. Read once: a
    * visitor who lands on `?mode=embed` stays embedded for the life of the page.
    */
-  const presentation = useMemo(
-    () =>
-      typeof window === "undefined"
-        ? formPresentationFromSearch("")
-        : formPresentationFromSearch(window.location.search),
-    [],
-  );
+  const presentation = useMemo(() => formPresentationFromSearch(getAppLocation().search), []);
 
   /**
    * Whether this document is inside a frame, and the only origin it may post to.

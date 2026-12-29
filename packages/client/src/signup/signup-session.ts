@@ -1,3 +1,6 @@
+import { appLocationHref, getAppLocation, navigateApp } from "../platform/app-navigation";
+import { appQueryValue, withAppQuery } from "../platform/app-url-state";
+
 /**
  * The signup session's client-side memory — no network.
  *
@@ -83,10 +86,9 @@ export function forgetVerificationToken(): void {
 
 /** The `?token=` the verification email carries. Read once, then removed from the URL (it is a credential). */
 export function takeVerificationTokenFromUrl(): string | null {
-  const url = new URL(window.location.href);
-  const token = url.searchParams.get("token");
+  const location = getAppLocation();
+  const token = appQueryValue(location, "token");
   if (!token) return null;
-  url.searchParams.delete("token");
-  window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+  navigateApp(appLocationHref(withAppQuery(location, { token: null })), { replace: true });
   return token;
 }

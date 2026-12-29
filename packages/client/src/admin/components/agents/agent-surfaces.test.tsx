@@ -62,9 +62,10 @@ vi.mock("../../../platform/admin-manifest", () => ({
   }),
 }));
 
-vi.mock("../../../platform/app-navigation", () => ({
-  navigateApp: hoisted.navigateApp,
-}));
+vi.mock("../../../platform/app-navigation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../platform/app-navigation")>();
+  return { ...actual, navigateApp: hoisted.navigateApp };
+});
 
 vi.mock("../../../data/page-address", () => ({
   isReservedPageAddress: (path: string) =>
@@ -344,6 +345,11 @@ beforeEach(() => {
   hoisted.execute.mockClear();
   hoisted.set.mockClear();
   hoisted.navigateApp.mockClear();
+  hoisted.navigateApp.mockImplementation((path: string, options?: { replace?: boolean }) => {
+    if (options?.replace) window.history.replaceState(null, "", path);
+    else window.history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
   hoisted.resolvePageAddress.mockReset();
   hoisted.resolvePageAddress.mockResolvedValue(null);
   hoisted.listEnabledContentLocales.mockReset();

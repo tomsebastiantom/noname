@@ -26,16 +26,12 @@ import { isReservedPageAddress, resolvePageAddress } from "../../../data/page-ad
 import { formatRouteLocaleOption, normalizeRoutePathInput } from "../../../data/routing-entries";
 import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { ADMIN_AGENT_REVIEW_PATH, useAdminManifest } from "../../../platform/admin-manifest";
-import { navigateApp } from "../../../platform/app-navigation";
+import { navigateApp, useAppLocation } from "../../../platform/app-navigation";
+import { appQueryValue } from "../../../platform/app-url-state";
 import { fillTemplate, modelKey } from "../integrations/llm-admin-model";
 import type { AgentCreateComposerLabels } from "./agent-create-labels";
 import { authorityLine, draftKindLabelFor, startBlockReason } from "./agent-workspace-model";
 import { suggestPageAddress } from "./page-address-suggestion";
-
-function queryValue(search: string, key: string): string | null {
-  const value = new URLSearchParams(search).get(key);
-  return value?.trim() ? value : null;
-}
 
 const SELECT_CLASS =
   "flex h-9 w-full max-w-md rounded-md border border-input bg-transparent px-3 py-1 text-sm";
@@ -54,9 +50,13 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   const catalog = useCatalogSubmit();
   const manifest = useAdminManifest();
 
-  const search = typeof window === "undefined" ? "" : window.location.search;
-  const agentType = useMemo(() => queryValue(search, "agentType") ?? "site_builder", [search]);
-  const initialPrompt = useMemo(() => queryValue(search, "prompt") ?? "", [search]);
+  const location = useAppLocation();
+  const agentType = useMemo(
+    () => appQueryValue(location, "agentType")?.trim() || "site_builder",
+    [location],
+  );
+  const promptQuery = appQueryValue(location, "prompt");
+  const initialPrompt = useMemo(() => (promptQuery?.trim() ? promptQuery : ""), [promptQuery]);
   const loadParams = useMemo(() => ({ agentType }), [agentType]);
   useMountAction("loadAgentCreate", loadParams);
 
@@ -81,6 +81,11 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
     string | null | undefined;
 
   const [prompt, setPrompt] = useState(initialPrompt);
+  // A different deep link (Back/Forward or a shared URL) is a new starting prompt; typing in the
+  // form changes only local state, so this never interrupts an edit.
+  useEffect(() => {
+    setPrompt(initialPrompt);
+  }, [initialPrompt]);
   const [mode, setMode] = useState<"drafts" | "review">("drafts");
   const [modelKeyChoice, setModelKeyChoice] = useState<string | null>(null);
   const [credentialChoice, setCredentialChoice] = useState<string | null>(null);

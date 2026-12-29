@@ -4,6 +4,8 @@ import { hostShellLabels } from "@noname/layout-defaults";
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthBar } from "./core/components/AuthBar";
+import { appLocationHref, getAppLocation } from "./platform/app-navigation";
+import { withAppQuery } from "./platform/app-url-state";
 import { initBrowserObservability } from "./platform/browser-observability";
 import { CatalogUiShell } from "./platform/catalog-ui-shell";
 import { SurfaceBoundary } from "./platform/surface-boundary";
@@ -27,9 +29,7 @@ function appShellClassName(template: string, lockViewport?: boolean): string {
 
 /** Current URL without the preview override — the "exit preview" target. */
 function exitPreviewHref(): string {
-  const url = new URL(window.location.href);
-  url.searchParams.delete("previewAudience");
-  return `${url.pathname}${url.search}${url.hash}`;
+  return appLocationHref(withAppQuery(getAppLocation(), { previewAudience: null }));
 }
 
 /** Leave the preview environment: the cookie is HttpOnly, so the server clears it. */
@@ -248,7 +248,7 @@ function App() {
 
 const root = document.getElementById("root");
 if (root) {
-  if (window.location.pathname === "/auth/callback") {
+  if (getAppLocation().pathname === "/auth/callback") {
     import("./auth/callback-page").then(({ AuthCallbackPage }) => {
       createRoot(root).render(<AuthCallbackPage />);
     });

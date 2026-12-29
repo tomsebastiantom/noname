@@ -1,13 +1,41 @@
-/** Client-side navigation without full document reload (admin / platform routes). */
+/** Client-side navigation and the one location store every URL-state reader subscribes to. */
 
 import { useSyncExternalStore } from "react";
 
-export function getAppLocationPath(): string {
-  return window.location.pathname + window.location.search;
+export type AppLocation = {
+  readonly pathname: string;
+  readonly search: string;
+  readonly hash: string;
+};
+
+const EMPTY_LOCATION: AppLocation = { pathname: "", search: "", hash: "" };
+
+let cachedLocation: AppLocation = EMPTY_LOCATION;
+let cachedHref = "";
+
+/**
+ * The current app-relative location as a stable snapshot.
+ *
+ * `useSyncExternalStore` requires the same object until the URL changes, so the cache is keyed
+ * by the complete href (path + query + hash).
+ */
+export function getAppLocation(): AppLocation {
+  if (typeof window === "undefined") return EMPTY_LOCATION;
+  const { pathname, search, hash } = window.location;
+  const href = `${pathname}${search}${hash}`;
+  if (href !== cachedHref) {
+    cachedHref = href;
+    cachedLocation = { pathname, search, hash };
+  }
+  return cachedLocation;
+}
+
+export function appLocationHref(location: AppLocation): string {
+  return `${location.pathname}${location.search}${location.hash}`;
 }
 
 export function navigateApp(path: string, options?: { replace?: boolean }): void {
-  if (path === getAppLocationPath()) return;
+  if (path === appLocationHref(getAppLocation())) return;
   if (options?.replace) {
     history.replaceState(null, "", path);
   } else {
@@ -21,20 +49,12 @@ export function subscribeAppLocation(onStoreChange: () => void): () => void {
   return () => window.removeEventListener("popstate", onStoreChange);
 }
 
-export function getPathname(): string {
-  return window.location.pathname;
+/** Subscribe an admin component to the complete app location through one shared store. */
+export function useAppLocation(): AppLocation {
+  return useSyncExternalStore(subscribeAppLocation, getAppLocation, () => EMPTY_LOCATION);
 }
 
-export function getAppSearch(): string {
-  return window.location.search;
-}
-
-/** Subscribe an admin component to pathname changes made by `navigateApp` or browser history. */
+/** Pathname-only convenience over the same location store. */
 export function useAppPathname(): string {
-  return useSyncExternalStore(subscribeAppLocation, getPathname, getPathname);
-}
-
-/** Subscribe an admin component to search-parameter changes made by `navigateApp` or browser history. */
-export function useAppSearch(): string {
-  return useSyncExternalStore(subscribeAppLocation, getAppSearch, getAppSearch);
+  return useAppLocation().pathname;
 }

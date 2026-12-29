@@ -29,7 +29,7 @@ import {
   setDraftName,
 } from "../../../core/workflows/model";
 import { saveDraftCommand } from "../../../core/workflows/save-command";
-import { navigateApp } from "../../../platform/app-navigation";
+import { navigateApp, useAppLocation } from "../../../platform/app-navigation";
 import { RunHistory } from "./RunHistory";
 import { WorkflowAiPanel } from "./WorkflowAiPanel";
 import { WorkflowBuilder } from "./WorkflowBuilder";
@@ -72,7 +72,7 @@ export function WorkflowEditorAdmin({
   const aiLoading = useStateValue<boolean>(ADMIN_STATE.workflows.aiLoading) ?? false;
 
   // The route parameter: `/admin/workflows/:workflowId` (or `/new`).
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
+  const pathname = useAppLocation().pathname;
   const workflowId = useMemo(() => {
     const match = /^\/admin\/workflows\/([^/]+)$/.exec(pathname);
     return match ? decodeURIComponent(match[1] ?? "") : "";

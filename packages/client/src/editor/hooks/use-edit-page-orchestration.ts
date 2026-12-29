@@ -2,6 +2,7 @@ import type { Spec } from "@json-render/core";
 import type { ComponentRegistry } from "@json-render/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clearSession } from "../../auth/session";
+import { appLocationHref, getAppLocation } from "../../platform/app-navigation";
 import { activateEditorDevtools, releaseEditorDevtools } from "../activate-editor-devtools";
 import { useLayoutCollab } from "../collab/use-layout-collab";
 import {
@@ -78,7 +79,7 @@ export function useEditPageOrchestration({
     // The code, not the wording: a message is not a contract (CON-04).
     if (loadErrorCode !== "UNAUTHORIZED") return;
     clearSession();
-    const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+    const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
     window.location.href = `/login?redirect=${redirect}`;
   }, [loadErrorCode]);
 

@@ -1,6 +1,6 @@
 import { FLAG_LIST_DEFAULT_LIMIT, MAX_FLAG_SEARCH_LENGTH } from "@noname/contracts";
 import { useActions, useStateValue } from "@json-render/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -14,7 +14,8 @@ import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import type { FlagRow } from "../../../data/flags";
 import { fillLabelTemplate } from "../../../lib/label-template";
 import { useDebouncedValue } from "../../../lib/use-debounced-value";
-import { navigateApp, useAppSearch } from "../../../platform/app-navigation";
+import { appLocationHref, getAppLocation } from "../../../platform/app-navigation";
+import { useAppUrlState } from "../../../platform/app-url-state";
 import { AdminListState } from "../shared/AdminListState";
 import { AdminPageToolbar } from "../shared/AdminPageSlots";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
@@ -22,11 +23,11 @@ import { FlagDetail } from "./FlagDetail";
 import { flagStatusText, flagTypeText, flagValueText } from "./flag-display";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
 import {
-  buildFlagListPath,
   clearFlagListFilters,
   flagsPagerQuery,
   hasFlagListFilters,
   parseFlagListFilters,
+  serializeFlagListFilters,
   type FlagsListFilters,
 } from "./flags-url";
 import {
@@ -51,38 +52,40 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
   const { execute } = useActions();
 
   // URL-owned filters survive reload/Back; the opaque cursor stays in CursorPager history.
-  const search = useAppSearch();
-  const filters = useMemo(() => parseFlagListFilters(search), [search]);
+  const [filters, setFilters] = useAppUrlState<FlagsListFilters>({
+    parse: parseFlagListFilters,
+    serialize: serializeFlagListFilters,
+  });
   const pagerQuery = useMemo(() => flagsPagerQuery(filters), [filters]);
   useMountAction("listFlags", { ...pagerQuery });
   const [searchDraft, setSearchDraft] = useState(filters.q);
   useEffect(() => setSearchDraft(filters.q), [filters.q]);
   const debouncedSearch = useDebouncedValue(searchDraft.trim(), SEARCH_DEBOUNCE_MS);
-  const applyFilters = useCallback((next: FlagsListFilters) => {
-    navigateApp(
-      buildFlagListPath(
-        window.location.pathname,
-        window.location.search,
-        next,
-        window.location.hash,
-      ),
-      { replace: true },
-    );
-  }, []);
+  // A URL-driven q change (Back, a shared link, Enter) supersedes a pending local debounce. The
+  // flag is derived from the previous rendered URL so an older timer cannot write the old q back.
+  const previousUrlQRef = useRef(filters.q);
+  const urlQChanged = previousUrlQRef.current !== filters.q;
+  const applyFilters = useCallback(
+    (next: FlagsListFilters) => {
+      setFilters(next, { replace: true });
+    },
+    [setFilters],
+  );
   useEffect(() => {
-    if (debouncedSearch === filters.q) return;
+    if (urlQChanged) {
+      previousUrlQRef.current = filters.q;
+      return;
+    }
+    // Only the settled draft may write. A URL change also changes filters.q while debouncedSearch
+    // may still hold an older draft; that stale value must not undo the newer state.
+    if (debouncedSearch !== searchDraft.trim() || debouncedSearch === filters.q) return;
     applyFilters({ ...filters, q: debouncedSearch });
-  }, [applyFilters, debouncedSearch, filters]);
+  }, [applyFilters, debouncedSearch, filters, searchDraft, urlQChanged]);
   useEffect(() => {
-    const canonical = buildFlagListPath(
-      window.location.pathname,
-      window.location.search,
-      filters,
-      window.location.hash,
-    );
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (canonical !== current) navigateApp(canonical, { replace: true });
-  }, [filters]);
+    const current = getAppLocation();
+    const canonical = serializeFlagListFilters(filters, current);
+    if (canonical !== appLocationHref(current)) setFilters(filters, { replace: true });
+  }, [filters, setFilters]);
 
   const flags = (useStateValue(ADMIN_STATE.flags.flags) as FlagRow[] | undefined) ?? [];
   const selectedId = useStateValue(ADMIN_STATE.flags.selectedId) as string | null | undefined;

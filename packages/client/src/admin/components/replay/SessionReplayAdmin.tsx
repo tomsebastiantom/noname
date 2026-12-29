@@ -24,6 +24,7 @@ import type {
   ReplaySessionSummary,
   ReplayStorageStatus,
 } from "../../../data/session-replay";
+import { useAppQueryParam } from "../../../platform/app-url-state";
 import { ReplayPlayer } from "./ReplayPlayer";
 import { AdminListState } from "../shared/AdminListState";
 
@@ -93,19 +94,6 @@ function formatDuration(session: ReplaySessionSummary, labels: SessionReplayLabe
     return fillTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
   }
   return fillTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
-}
-
-function readSessionIdFromUrl(): string | null {
-  if (typeof window === "undefined") return null;
-  return new URLSearchParams(window.location.search).get("session");
-}
-
-function writeSessionIdToUrl(sessionId: string | null): void {
-  if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  if (sessionId) url.searchParams.set("session", sessionId);
-  else url.searchParams.delete("session");
-  window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function RetentionControls({
@@ -332,21 +320,13 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const [activeSearch, setActiveSearch] = useState<string | undefined>(undefined);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [requestedSessionId, setRequestedSessionId] = useState<string | null>(() =>
-    readSessionIdFromUrl(),
-  );
+  const [requestedSessionId, setRequestedSessionId] = useAppQueryParam("session");
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
 
   // The action context changes identity on every dispatch; keep a stable handle for URL-driven effects.
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const autoLoadKeyRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    const onPopState = () => setRequestedSessionId(readSessionIdFromUrl());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   // A session in the URL is the single source of the player selection: deep links, the back button and row clicks
   // all converge here instead of each doing their own fetch.
@@ -420,13 +400,11 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   }
 
   function openSession(sessionItem: ReplaySessionSummary) {
-    writeSessionIdToUrl(sessionItem.sessionId);
     setRequestedSessionId(sessionItem.sessionId);
     setCopiedSessionId(null);
   }
 
   function closeSession() {
-    writeSessionIdToUrl(null);
     setRequestedSessionId(null);
     setCopiedSessionId(null);
   }

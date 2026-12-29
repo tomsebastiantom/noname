@@ -31,7 +31,8 @@ import { formatRouteLocaleOption, routePreviewHref } from "../../../data/routing
 import { formatApiError } from "../../../lib/api";
 import { fillLabelTemplate } from "../../../lib/label-template";
 import { ADMIN_AGENT_REVIEW_PATH, useAdminManifest } from "../../../platform/admin-manifest";
-import { navigateApp } from "../../../platform/app-navigation";
+import { type AppLocation, navigateApp } from "../../../platform/app-navigation";
+import { useAppUrlState } from "../../../platform/app-url-state";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentRunWorkspaceLabels } from "./agent-run-labels";
 import {
@@ -42,6 +43,21 @@ import {
   runStatusLabel,
 } from "./agent-workspace-model";
 import { stepStatusLabel } from "./orchestrate-output";
+
+type AgentRunUrlState = { runId: string; requestReview: boolean };
+
+function parseAgentRunUrl(location: AppLocation): AgentRunUrlState {
+  return {
+    runId: runIdFromAdminRunPath(location.pathname),
+    requestReview: reviewRequestedFromSearch(location.search),
+  };
+}
+
+function serializeAgentRunUrl(value: AgentRunUrlState): string {
+  return `/admin/agents/runs/${encodeURIComponent(value.runId)}${
+    value.requestReview ? "?requestReview=1" : ""
+  }`;
+}
 
 /**
  * The dedicated agent workspace (`/admin/agents/runs/:runId`, RFC §9.2/§9.3).
@@ -57,10 +73,12 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
   const catalog = useCatalogSubmit();
   const manifest = useAdminManifest();
 
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname;
-  const search = typeof window === "undefined" ? "" : window.location.search;
-  const runId = useMemo(() => runIdFromAdminRunPath(pathname), [pathname]);
-  const requestReviewOnLoad = useMemo(() => reviewRequestedFromSearch(search), [search]);
+  const [runLocation, setRunLocation] = useAppUrlState<AgentRunUrlState>({
+    parse: parseAgentRunUrl,
+    serialize: serializeAgentRunUrl,
+  });
+  const runId = runLocation.runId;
+  const requestReviewOnLoad = runLocation.requestReview;
   const loadParams = useMemo(() => ({ runId }), [runId]);
   useMountAction("loadAgentRunWorkspace", loadParams);
 
@@ -158,14 +176,12 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
         setAutoReviewError(null);
         // One-shot intent: drop the hand-off flag after a successful request so a later refresh cannot
         // reinterpret it as a new request once the open request has resolved.
-        if (typeof window !== "undefined") {
-          window.history.replaceState(null, "", `/admin/agents/runs/${encodeURIComponent(runId)}`);
-        }
+        setRunLocation((current) => ({ ...current, requestReview: false }), { replace: true });
       })
       .catch((error: unknown) => {
         setAutoReviewError(error instanceof Error ? error.message : String(error));
       });
-  }, [requestReviewOnLoad, review, runId, runSettled]);
+  }, [requestReviewOnLoad, review, runId, runSettled, setRunLocation]);
 
   const checkPageRoute = useCallback(() => {
     if (!pageAddressPath || !pageAddressLocale) {

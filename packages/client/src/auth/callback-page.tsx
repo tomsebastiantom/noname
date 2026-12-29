@@ -1,14 +1,16 @@
 import { authCallbackLabels } from "@noname/layout-defaults";
 import { useEffect, useState } from "react";
+import { getAppLocation } from "../platform/app-navigation";
+import { appQueryValue } from "../platform/app-url-state";
 import { completeOAuthCallback } from "./idp-login";
 
 export function AuthCallbackPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const oauthError = params.get("error");
+    const location = getAppLocation();
+    const code = appQueryValue(location, "code");
+    const oauthError = appQueryValue(location, "error");
 
     if (oauthError) {
       setError(oauthError);
