@@ -1,9 +1,9 @@
 # Slice D trust and lifecycle — RFC + implementation
 
-**State:** implementation complete in working tree; application `verify` and build green; commit + live walk pending
-**Branch / base:** `main` at `8e451d24` (local, includes merged L157); implementation uncommitted
+**State:** implemented, committed, application `verify` + build green, live walk completed with fixes
+**Branch / base:** `main` at `4717a68c` (shared tree; other lanes also committed during this work)
 **Owns:** `docs/2026-12-28/RFC-SLICE-D-TRUST-AND-LIFECYCLE.md`, the 2026-12 README entry, this ledger
-**Updated:** 2026-12-29T11:10:00-05:00
+**Updated:** 2026-12-29T15:40:00-05:00
 
 ## Decision reached
 
@@ -43,17 +43,31 @@
 - Host/infra CLI tests are no longer part of the application verify gate: `bun run test` covers
   `packages`, `bun run test:scripts` covers `scripts`. The `scripts/dev-cli.test.mjs` lease test
   passed alone (1.3s) but had timed out inside a parallel full run.
-- Application `bun run verify`: 9,437 pass / 159 skip / 0 fail across 1,272 files; contracts,
-  lint (3,141 files), format (3,211 files) and all package typechecks green. Log:
-  `.dsh/scratch/2026-12-29-slice-d/verify-app-2.log`.
-- Production `bun run build`: all packages exit 0; log
-  `.dsh/scratch/2026-12-29-slice-d/build-2.log`.
+- Flags/content implementation commits: `a3e25480` (Slice D), `0c8b40e8` (history refresh after
+  save + order-insensitive jsonb diff), `94449255` (changed-field filter), `c623aadb` (explicit
+  Activate after unarchive), `2104b33e` (document lifecycle timestamp), `bd27448c` (content
+  publish source revision + owner refresh), `fa9048ef` (skip data-identical content revisions),
+  `05a64041` (newest-first content history + entry refresh after owner change), `00ee7b5b`
+  (implicit default replay order). `3cb078f0` removed the misplaced server root-config test.
+- Live walk via `internal_browser_*` in `docs/2026-12-29/WALK-SLICE-D.md`; stack generation 33
+  started at `94449255`, later fixes loaded by watchers; fresh reset done. Final stack restart was
+  generation 35 at `c86d5e62`; reopening the sidebar guest after that restart returned "no page
+  appeared within 10 s" while API/edge/client and client proxy were 200, so no post-restart smoke.
+- Final application `bun run verify` (after `00ee7b5b`): **9,446 pass / 160 skip / 0 fail** across
+  1,273 files; contracts, lint (3,144 files), format (3,214 files) and all typechecks green. Log:
+  `.dsh/scratch/2026-12-29-slice-d/verify-final2.log`.
+- Production `bun run build` on working-tree `4717a68c`: all packages exit 0; log
+  `.dsh/scratch/2026-12-29-slice-d/build-final.log`.
+- The shared checkout has a concurrent writer; the lifecycle fix was recommited excluding their
+  staged runtime-cache renames (`2104b33e`). Their later flags/analytics commits are in HEAD but
+  were not authored or reviewed here.
 
 ## Resume
 
-Next: commit only this task's paths, reset+migrate+seed so the seeded layouts carry the new required
-labels, restart the stack on the new head, and run the live flags/content walk
-(edit → filtered history → preview with zero new evaluation rows → archive/unarchive →
-explicit activation/publish → owner/usage/stale). Then push and record evidence. Start from
-`8e451d24` plus the working tree; read
-`docs/2026-12-28/RFC-SLICE-D-TRUST-AND-LIFECYCLE.md`.
+Next: owner review of the remaining gaps in `docs/2026-12-29/WALK-SLICE-D.md` (LayoutEntryAdmin
+not wired to the shared panel; no content archive route/UI; publish scope not shown in the panel),
+then re-run the live walk on a clean head. After a stack restart the sidebar guest failed to
+attach ("no page appeared within 10 s") although `bun run env status --json` reported all services
+healthy and `/health` + `/api/tenants/resolve/yogastore` returned 200; reopen the DSH Browser tab
+before retrying. Start from `4717a68c`; read
+`docs/2026-12-29/WALK-SLICE-D.md`.
