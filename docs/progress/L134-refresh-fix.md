@@ -1,11 +1,11 @@
 # L134 refresh-fix — review-queue refresh from nested handler state
 
 **State:** fixed and committed; full client suite + scoped typecheck/lint/format green; coordinator merge/full gates/live re-walk owed
-**Branch / SHA:** `lane/L134-review-refresh-fix` @ `ea0b3e450c4db6d128bc087bf5bcd23f24158e91` (code + tests; this ledger commit follows)
-**Base:** `6a5bb6f57c56cfb36b5a271be968103699c5c900` (`origin/main` after L134 merge)
+**Branch / SHA:** `lane/L134-review-refresh-fix` @ `af942d4117b73d9f2532c31d2f9a956093d8e119` (code + tests; this ledger commit follows)
+**Base:** `fc7f4a383be1c013bb544b8100cbac106a9682ea` (`origin/main` after the L134 refresh-fix rebase)
 **Worktree / reservation:** `C:\Workspace\noname-lane-L61`, `L134FIX`
 **Owns:** `packages/client/src/core/actions/agent-workspace.ts`, `agent-workspace.test.ts`, this file
-**Updated:** 2026-12-28T19:10:00-05:00
+**Updated:** 2026-12-28T19:20:00-05:00
 
 ## Root cause (measured on run 2026-12-26-admin-ux-rollout stack gen 11)
 
@@ -74,7 +74,7 @@ shape and kept the skip green.
 | Scoped typecheck | `bun run --filter @noname/client typecheck` | 0 | 836 files, no type errors; `.dsh/scratch/L134/client-typecheck-refresh.txt` |
 | Lint | `bun lint --no-script packages/client/src/core/actions/agent-workspace.ts packages/client/src/core/actions/agent-workspace.test.ts` | 0 | 0 problems |
 | Format check | `bun fmt --no-script --check <same two files>` | 0 | both formatted |
-| Parent-red | same test file against `6a5bb6f5` with only `agent-workspace.ts` reverted | 1 | 4 fail / 30 pass; `.dsh/scratch/L134/refresh-parent-red.txt` |
+| Parent-red | same test file against parent `fc7f4a38` with only `agent-workspace.ts` reverted | 1 | 4 fail / 30 pass; `.dsh/scratch/L134/refresh-parent-red.txt` |
 | Not run (coordinator) | full `bun run verify`, `bun run build`, stack/DB/browser/live walk, merge | — | — |
 
 Parent-red cases (4): loaded-workspace same-run-id test; apply queue reload; historical
@@ -95,7 +95,7 @@ Separately, the 50-open-request bound on `listOpenReviewRequests(orgId, 50)` rem
 
 ## Resume here
 
-> Branch from `ea0b3e450c4db6d128bc087bf5bcd23f24158e91` (this ledger commit follows) on
+> Branch from `af942d4117b73d9f2532c31d2f9a956093d8e119` (this ledger commit follows) on
 > `lane/L134-review-refresh-fix`. Coordinator: review/merge then full verify/build and re-walk the
 > live reproduction on the merged SHA. Start at
 > `packages/client/src/core/actions/agent-workspace.ts` `refreshLoadedSurfaces` /
