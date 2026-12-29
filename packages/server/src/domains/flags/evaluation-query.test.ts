@@ -7,8 +7,9 @@ async function seedFlag(
   storage: ReturnType<typeof createInMemoryFlagStorage>,
   key: string,
   defaultValue = false,
+  orgId = "org-1",
 ) {
-  return storage.create("org-1", {
+  return storage.create(orgId, {
     key,
     type: "boolean",
     description: "",
@@ -42,6 +43,26 @@ describe("flag evaluation reads and writes", () => {
     now += 101;
     await service.evaluate("org-1", {});
     expect(listActive).toHaveBeenCalledTimes(2);
+  });
+
+  it("bounds the active flag cache by org and reloads an evicted org", async () => {
+    const storage = createInMemoryFlagStorage();
+    await seedFlag(storage, "alpha", false, "org-1");
+    await seedFlag(storage, "beta", false, "org-2");
+    const listActive = vi.spyOn(storage, "listActive");
+    const service = createFlagService(storage, {
+      activeFlagCacheTtlMs: 1_000,
+      activeFlagCacheMaxEntries: 1,
+    });
+
+    const first = await service.evaluate("org-1", {});
+    const second = await service.evaluate("org-2", {});
+    const firstAgain = await service.evaluate("org-1", {});
+
+    expect(listActive).toHaveBeenCalledTimes(3);
+    expect(first.map((entry) => entry.flagKey)).toEqual(["alpha"]);
+    expect(second.map((entry) => entry.flagKey)).toEqual(["beta"]);
+    expect(firstAgain.map((entry) => entry.flagKey)).toEqual(["alpha"]);
   });
 
   it("targets only the requested keys and records only those evaluations", async () => {

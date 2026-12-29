@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes + archive/display follow-ups committed (`e15ef73a`), live-verified (12/12), full verify green (9,446 pass / 0 fail)
-**Branch / SHA:** main `e15ef73a` (contained in later main commits by other lanes; current main at reading time `00ee7b5b`); Slice B `6f49d19a`; Slice A `b03c85a1`
+**State:** review — P2 follow-up round in lane worktree `C:\Workspace\noname-lane-L69` (`lane/L149-flags-p2`) from `origin/main` `890f63f7`; item 1 (cache bound) independent reviews CLEAN (Standards/Spec CLEAN, DDD 95/100 A), ready to commit/merge/live-walk; items 2–5 pending
+**Branch / SHA:** lane `lane/L149-flags-p2` based on `890f63f7`, uncommitted item 1 changes; prior Slice A/B merged at `b03c85a1` / `6f49d19a` and review fixes at `e15ef73a`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T15:20:00-05:00
+**Updated:** 2026-12-29T16:06:09-05:00
 
 ## Done
 
@@ -39,14 +39,15 @@
 
 ## In flight
 
-- Review fixes are committed and live-verified; a separate full-suite `bun run verify` on `e15ef73a` has not been run by this session yet (a full verify for the later main head was observed running by another lane). Push of main is also pending because local main carries 20 unpushed commits from multiple lanes.
-- Full `bun run verify` ran on the quiet machine against current main head `c86d5e62` (contains `e15ef73a`): exit 0 — contracts, lint, format and typecheck clean; **9,446 pass, 160 skip, 0 fail, 44,008 expect, 1,273 files (370.23s)**.
-- Push remains pending: local main is ahead of `origin/main` by ~21 commits, most of them from other lanes; `git fetch origin` hung on network at the last attempt.
+- P2 round active in `C:\Workspace\noname-lane-L69` on `lane/L149-flags-p2` (base `890f63f7`). Item 1 (cache bound) implementation is in the working tree; review round 1 findings were fixed and need re-review before commit/merge/live walk. Items 2–5 are not started.
+- Item 1 changed `kernel/runtime/org-ttl-cache.ts` and its test, plus `domains/flags/service.ts` and `evaluation-query.test.ts`; `docs/progress/lead-flags-scale-ab.md` is the ledger.
+- Per-item merge, full gate, and live walk for this P2 round are still pending; no claim is made yet.
 
 ## Next
 
-1. Run full `bun run verify` on a quiet machine for the current main head containing `e15ef73a`; then (when integration lease allows) push main and record the result.
-2. Remaining P2 follow-ups (not fixed this round): cache retention bound/LRU/sweep; cross-replica fanout invalidation test (at-most-once Redis + 30s TTL is the documented bound); narrow consumer-owned agent flag-summary port; de-duplicate wire→domain filter mapper; share LIKE-escape helper with forms/runtime; split URL/debounce/filter state out of `FeatureFlagsAdmin`; real Postgres integration fixture for flag list/count; per-merge live walk evidence for historical `b03c85a1`/`6f49d19a` cannot be recreated now that main has moved.
+1. Re-run independent Standards/Spec/DDD review on the fixed item 1 diff; record verdicts. Then commit item 1 on `lane/L149-flags-p2`, sync `main`/`origin/main`, merge with required gates, run the item's live walk on the merged head, and sync latest `main` before continuing.
+2. Implement the remaining P2 items in order: (2) filter mapping + LIKE-escape de-duplication, (3) remote Redis-fanout invalidation test, (4) real Postgres flag list/count integration fixture (DB gate), (5) narrow consumer-owned agent flag read port. Each gets its own review/fix/merge/live-walk/sync cycle.
+3. Do not touch other lanes' uncommitted files in the shared checkout; all lane work stays in `C:\Workspace\noname-lane-L69`.
 
 ## Decisions
 
@@ -58,6 +59,7 @@
 | 2026-12-29 | Targeted evaluation and batch reads | (A) load the roster and filter in memory; (B) cache targeted sets too; (C) one org-scoped active `key IN (...)` read for targeted calls, one roster/cache load for batches, and write only the evaluated rows. Precedent: LaunchDarkly/Unleash targeted flag stores and batch evaluation APIs. | **C** | Bounded work per request, keeps the cache to the evaluate-all path, and prevents unrelated flags from producing evaluation records. Rollback: revert the commit. |
 | 2026-12-29 | Archive requires the flag to be off first | (A) allow archive of active flags (current; matches Unleash/Flagsmith UI but is an implicit turn-off); (B) archive atomically deactivates then archives; (C) require inactive before archive, separate Deactivate/Activate actions, reject `status=archived` through update. Precedent: LaunchDarkly's ready-to-archive lifecycle criteria default to "Inactive" in critical environments and archived flags serve fallback values. | **C** | The owner's review finding: an active flag must not be archived without an explicit turn-off; keeping archive and activation as separate transitions makes the history truthful and prevents an implicit kill switch. Rollback: revert the commit. |
 | 2026-12-29 | Inactive flags show "Not serving" | (A) show stored default ("On" for default true) as before; (B) show "Off"; (C) show a neutral "Not serving" value summary for inactive/archived flags, keeping the stored default in the editor. | **C** | Inactive/archived flags are never evaluated; "Not serving" is true for every flag type (boolean, multivariate, percentage) while the editor still exposes the stored default. Rollback: revert the commit. |
+| 2026-12-29 | Active-flag cache memory bound | (A) TTL only with an unbounded Map; (B) add an external LRU/TTL cache dependency (`lru-cache`); (C) require `maxEntries` in `OrgTtlCache`, prune expired entries lazily on get/store, refresh Map recency on hit, evict LRU over the cap, remove the `versions` map and fence stale loads by in-flight promise identity registered before the load starts; flags service uses a fixed 256-org default and a test-only service option. In-repo precedent: `domains/analytics/replay-availability-cache.ts`; external `lru-cache` separates TTL freshness from memory bounds. | **C** | TTL bounds freshness, not retention; a bounded Map removes process-lifetime growth without a new dependency; a fixed production default keeps the bound simple, while kernel callers choose their own bound. Registering the load promise before invoking the loader also closes synchronous re-entrant invalidation. Rollback: revert the cache-bound commit. |
 
 ## P2 follow-up notes (why / how) — 2026-12-29
 
@@ -152,6 +154,43 @@ composition; `FeatureFlagsAdmin` still mixes URL/debounce/filter state with rend
 `useFlagListState` hook); cursor-mismatch tests cover only `q`, not every filter; historical per-merge
 live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 
+## P2 follow-up implementation round — 2026-12-29
+
+Owner instruction: implement the five P2 follow-ups in the suggested order, in a separate worktree;
+after each implementation run an independent code review, fix findings, merge to `main`, run a live
+walk on the merged head, then sync the latest `main` before continuing.
+
+1. **Cache bound (independent reviews CLEAN; commit/merge/live-walk pending):** `OrgTtlCache` requires a positive integer `maxEntries`; entries are
+   pruned for expiry on get/store and evicted LRU when over the cap; the old `versions` map is removed
+   and stale in-flight loads are fenced by comparing the current in-flight promise identity. The flags
+   service uses a fixed 256-org default in production; `activeFlagCacheMaxEntries` / TTL on
+   `FlagServiceOptions` are test seams only (not threaded through `createFlagDomain`).
+   Acceptance: a cached org beyond the cap is evicted and reloaded; expired entries are pruned before
+   eviction; an invalidated in-flight load cannot repopulate or evict a newer cached org; invalid
+   bounds throw; existing single-flight/TTL/invalidation behavior stays green. Parent comparison:
+   13 added cases fail on `890f63f7` (`org-ttl-cache.test.ts` + `evaluation-query.test.ts`; 8 existing
+   cases pass), and the fixed change passes 21/21 (90 expect). Review round 1 (Standards/Spec NOT CLEAN,
+   P2 only; DDD CLEAN 94/100 A) found the synchronous re-entrant invalidation gap, missing store-time
+   prune/TTL-boundary/cleanup-fence coverage, and the overstated configuration seam; fixes: register the
+   load promise before invoking the loader, add the regression tests below, and relabel the service
+   options as test seams. Decision: bounded LRU with lazy expiry; alternative was TTL-only (no retention
+   bound) or adding an external cache library (new dependency, unnecessary here). In-repo precedent:
+   `domains/analytics/replay-availability-cache.ts` (bounded Map + LRU/TTL); external `lru-cache`
+   semantics separate freshness from memory cap. Rollback: revert this item's commit.
+   The 13 added cases that fail on parent, named individually: `OrgTtlCache > evicts the least
+   recently used org when the entry cap is reached`; `OrgTtlCache > prunes expired entries before
+   applying the entry cap`; `OrgTtlCache > prunes expired entries when a load finishes, before evicting
+   a live entry`; `OrgTtlCache > expires exactly at the TTL boundary and respects the entry cap`;
+   `OrgTtlCache > does not let an invalidated in-flight load evict a newer cached org`; `OrgTtlCache >
+   does not cache a load whose storage invalidates its org synchronously`; `OrgTtlCache > keeps a newer
+   same-org load in flight when a stale load settles`; `OrgTtlCache > rejects an invalid maxEntries
+   bound (0)`; `… (-1)`; `… (1.5)`; `… (NaN)`; `… (Infinity)`; and `flag evaluation reads and writes >
+   bounds the active flag cache by org and reloads an evicted org`.
+2. Filter/LIKE de-duplication: pending.
+3. Remote Redis-fanout invalidation test: pending.
+4. Real Postgres flag list/count integration fixture: pending.
+5. Narrow agent flag read port: pending.
+
 ## Gates
 
 | Gate | Command | Exit | Counts |
@@ -177,6 +216,13 @@ live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 | Follow-up contracts/lint/format | `bun run check:contracts`; `bun run lint`; `bun run format:check` | 0 | wire names 0; lint 3144 files; format 3214 files |
 | Live walk inactive/archive | Playwright fallback, stack gen 34 (`e15ef73a` source) | pass | 12/12; report `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md` |
 | Full verify after review fixes | `bun run verify` on main head `c86d5e62` (contains `e15ef73a`) | 0 | contracts/lint/format/typecheck clean; 9446 pass, 160 skip, 0 fail, 44008 expect, 1273 files, 370.23s |
+| P2 item 1 cache focused tests | `bun --no-env-file test packages/server/src/kernel/runtime/org-ttl-cache.test.ts packages/server/src/domains/flags/evaluation-query.test.ts` | 0 | 21 pass, 0 fail, 90 expect, 2 files |
+| P2 item 1 cache parent comparison | same test command with parent-source `org-ttl-cache.ts`/`service.ts` restored from `890f63f7` | 1 (expected failing tests) | 13 fail, 8 pass, 85 expect, 2 files; all 13 added cases fail on parent |
+| P2 item 1 server typecheck | `bun --filter @noname/server typecheck` | 0 | 1,243 files clean |
+| P2 item 1 lint | `bun run lint` | 0 | 3,146 files, no problems |
+| P2 item 1 format | `bun run format:check` | 0 | 3,216 files formatted |
+| P2 item 1 contracts | `bun run check:contracts` | 0 | routes 460, responders 438, validated 367, wire-named declarations 0 (baseline 0) |
+| P2 item 1 broader flags/kernel tests | `bun --no-env-file test --timeout=30000 packages/server/src/domains/flags packages/server/src/kernel/runtime` | 0 | 196 pass, 6 skip, 0 fail, 682 expect, 34 files |
 
 ## Evidence
 
@@ -185,6 +231,8 @@ live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 - Independent review evidence (2026-12-29): all three reviewers returned NOT clean; no P0, two P1s, one hard naming standard violation, several P2s. Fixes are in commit `e15ef73a` and described above. The earlier self-review is explicitly not the independent review.
 - Live walk after follow-up fixes: 12/12 PASS on stack generation 34 (running worktree at `e15ef73a`), including API refusals 409/400 and the full Deactivate→Archive→Unarchive→Activate cycle; fixture restored to active default true. See `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md`.
 - Environmental notes: other sessions repeatedly ran resets/restarts/full tests in the same checkout; two earlier `bun run verify` runs had only timeout failures on unrelated repo-scan/CLI tests. A clean rerun after those jobs stopped passed. Concurrent admin-registry seeding briefly created duplicate navigation menus; the database was reset again, and the final live walk ran on a freshly seeded healthy stack.
+- P2 item 1 review round 1 (2026-12-29): independent read-only Standards (`cache-standards`), Spec (`cache-spec`), and DDD (`cache-ddd`) reviewers on the uncommitted diff against `890f63f7`. Standards NOT CLEAN, no P0/P1 (P2: synchronous re-entrant invalidation gap, ledger evidence/state, test strength, seam wording); Spec NOT CLEAN, no P0/P1 (P2: store-time prune/TTL-boundary/cleanup-fence tests missing, seam reachability); DDD CLEAN 94/100 A (P2: seam wording, scan cost, inFlight concurrency).
+- P2 item 1 re-review after fixes (2026-12-29): Standards CLEAN (after naming the 13 parent-failing cases and using the defined `review` State value), Spec CLEAN (all four findings resolved; no new issues), DDD CLEAN 95/100 A (P2 accepted residuals: `pruneExpired` scans at most the bounded entries on get; in-flight loads are not counted in the cap and are bounded by concurrency; loader must not re-enter `get` for the same org). Independent reviewers read-only; they did not execute tests.
 
 ## Blockers
 
@@ -192,4 +240,4 @@ live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 
 ## Resume here
 
-> Review round fixes are committed on `main` as `e15ef73a` (contained in later main heads). Read `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` and `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md`. Next: run full `bun run verify` for the current main head on a quiet machine, record result here, and push when the integration lease permits. Remaining P2s are listed under Next.
+> Work in `C:\Workspace\noname-lane-L69` on `lane/L149-flags-p2` from `890f63f7`; item 1 cache-bound diff is uncommitted in that worktree. Next command: `bun --no-env-file test packages/server/src/kernel/runtime/org-ttl-cache.test.ts packages/server/src/domains/flags/evaluation-query.test.ts` (expect 21 pass). After review re-check, commit item 1, sync latest `origin/main`, merge with gates, run the live walk, and sync `main` before item 2. Other lanes' uncommitted files in the shared checkout must not be staged.
