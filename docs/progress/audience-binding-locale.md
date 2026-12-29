@@ -1,7 +1,7 @@
 # audience-binding-locale — audience binding locale selector
 
-**State:** implemented, reviewed, final gates green; merge pending. Live walk requested (evidence owed).
-**Branch / SHA:** `lane/L66-audience-binding-locale`, worktree slot L66 in `C:/Workspace/noname-lane-L67`; reviewed code at `da49b06d` on base `7f6d5fcd` (docs follow on the branch: walk request and ledger rename).
+**State:** MERGED to `main` at `70e7e8bc`; live walk requested (evidence owed).
+**Branch / SHA:** `lane/L66-audience-binding-locale`, worktree slot L66 in `C:/Workspace/noname-lane-L67`; reviewed code at `da49b06d`; docs through `70e7e8bc`; base `7f6d5fcd`.
 **Wave:** owner-requested follow-up (admin UX run `2026-12-26-admin-ux-rollout`)
 **Owns:** audience binding authoring (client), audience locale policy (server)
 **Updated:** 2026-12-29T04:45:00Z (America/New_York 23:45)
@@ -27,18 +27,17 @@
 
 ## In flight
 
-- Merge `lane/L66-audience-binding-locale` into `main` once the shared main worktree stops
-  carrying uncommitted edits to `packages/catalog/src/admin-components.ts` /
-  `packages/layout-defaults/src/labels.ts` (another active lane owns those edits right now).
-- Then: re-run `bun run seed:admin-registry`, claim/complete walk `W-20261228-007` from merged
-  `main` at a clean stack SHA, and attach evidence.
+- Live walk `W-20261228-007` (`AUDIENCE-BINDING-LOCALE`) is requested and **not yet run**; the
+  shared main worktree is currently on the flags branch and the stack runs old SHA `56074db4`.
+- Before claiming: check out `main` (`70e7e8bc`), re-run `bun run seed:admin-registry`, and
+  ensure/restart the stack at that SHA.
 
 ## Next
 
-1. Merge after checking `git -C C:\Workspace\noname status --short` shows no dirty overlap with
-   the branch paths; use `git merge --ff-only lane/L66-audience-binding-locale` from main.
-2. `bun run seed:admin-registry`, then walk `/admin/settings/audiences` per the walk doc.
-3. Record the merged SHA, stack generation, seed result and walk outcome in this ledger.
+1. Move the shared worktree back to `main` at `70e7e8bc` when the flags lane releases it, then
+   run `bun run seed:admin-registry` (required labels) and ensure/restart the stack.
+2. Claim walk `W-20261228-007` and run the checks in the walk doc; save screenshots/evidence.
+3. Complete the walk with `--result passed|failed|blocked` and add the outcome here.
 
 ## Decisions
 
@@ -98,16 +97,15 @@
 
 ## Blockers
 
-- Merge waits on the shared main worktree's active uncommitted edits overlapping
-  `packages/catalog/src/admin-components.ts` and `packages/layout-defaults/src/labels.ts`
-  (another lane's flags work). No code blocker.
+- Live walk is owed: the shared `C:/Workspace/noname` worktree is currently on
+  `feat/flags-scale-ab` (not `main`), and the running stack still reports generation 15 at old
+  SHA `56074db4`. Code merge is complete; no code blocker.
 
 ## Resume here
 
-> Branch from `main` `7f6d5fcd` + this branch. Read
-> [WALK-AUDIENCE-BINDING-LOCALES.md](../2026-12-29/WALK-AUDIENCE-BINDING-LOCALES.md). First check
-> `git -C C:\Workspace\noname status --short` for overlap, then
-> `git -C C:\Workspace\noname merge --ff-only lane/L66-audience-binding-locale`; run
-> `bun run seed:admin-registry`; claim walk `W-20261228-007` from the merged stack and record
-> evidence. Tests: `bun test packages/server/src/domains/audiences` and
-> `bun test packages/client/src/admin/components/audiences` in the lane worktree.
+> Main is `70e7e8bc` (lane merged). Read
+> [WALK-AUDIENCE-BINDING-LOCALES.md](../2026-12-29/WALK-AUDIENCE-BINDING-LOCALES.md). Move the
+> shared worktree back to `main`, run `bun run seed:admin-registry`, ensure/restart the stack at
+> that SHA, then claim `W-20261228-007` and complete the walk with evidence. Tests:
+> `bun test packages/server/src/domains/audiences` and
+> `bun test packages/client/src/admin/components/audiences` in `C:/Workspace/noname-lane-L67`.

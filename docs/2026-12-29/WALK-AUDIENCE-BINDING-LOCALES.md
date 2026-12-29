@@ -3,6 +3,7 @@
 **Date:** 2026-12-29 (America/New_York)
 **Status:** REQUESTED — live walk evidence owed
 **Walk queue:** `W-20261228-007` (`AUDIENCE-BINDING-LOCALE`)
+**Merged main SHA:** `70e7e8bc`
 **Lane:** `lane/L66-audience-binding-locale` (worktree slot L66); progress ledger
 `docs/progress/audience-binding-locale.md`; reviewed code at `da49b06d`
 **Surface:** Admin → Settings → Audiences (`/admin/settings/audiences`), “Published experience bindings” card
