@@ -994,6 +994,11 @@ export const contentRouteTable = {
     path: "/api/documents/:type/:id/publish",
     response: contentPublishResultDtoSchema,
   },
+  archive: {
+    method: "PUT",
+    path: "/api/documents/:type/:id/archive",
+    response: contentEntryDtoSchema,
+  },
   remove: {
     method: "DELETE",
     path: "/api/documents/:type/:id",

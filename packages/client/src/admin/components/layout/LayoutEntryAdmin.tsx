@@ -32,6 +32,10 @@ import {
   normalizeLayoutTemplateName,
   parseSpecJson,
 } from "../../layout-entries";
+import { unarchiveDocument } from "../../../documents/document-ops";
+import { archiveLayout } from "../../../documents/layout-entries";
+import { DocumentHistoryPanel } from "../shared/DocumentHistoryPanel";
+import type { ResourceHistoryLabels } from "../shared/resource-history-labels";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AdminPageActions } from "../shared/AdminPageSlots";
 import { AdminListState } from "../shared/AdminListState";
@@ -45,7 +49,7 @@ type LayoutEntryConfig = {
   segment: string;
 };
 
-type LayoutEntryLabels = {
+type LayoutEntryLabels = ResourceHistoryLabels & {
   title: string;
   description: string | null;
   saveLabel: string;
@@ -518,12 +522,14 @@ function LayoutEntryDetailFields({
   templateName,
   segment,
   loadError,
+  canWrite,
 }: {
   loaded: LayoutDetailLoaded;
   labels: LayoutEntryLabels;
   templateName: string;
   segment: string;
   loadError: string | null | undefined;
+  canWrite: boolean;
 }) {
   const { run, executeAction, error, success } = useCatalogSubmit();
   const { execute } = useActions();
@@ -538,6 +544,7 @@ function LayoutEntryDetailFields({
   const [contentRef, setContentRef] = useState(loaded.contentRef);
   const [folderInput, setFolderInput] = useState(loaded.folderInput);
   const status = loaded.status;
+  const archived = status === "archived";
   const saveLabel =
     status === "published" ? (labels.saveChangesLabel ?? labels.saveLabel) : labels.saveLabel;
   const folderAccess: FolderAccessState = loaded.sessionUnavailable
@@ -591,7 +598,7 @@ function LayoutEntryDetailFields({
   }
 
   async function onPublish() {
-    if (!layoutId) return;
+    if (!layoutId || archived) return;
 
     await run(
       async () => {
@@ -612,7 +619,7 @@ function LayoutEntryDetailFields({
   }
 
   async function handleSave() {
-    if (!layoutId) return;
+    if (!layoutId || archived) return;
 
     await run(
       async () => {
@@ -793,25 +800,53 @@ function LayoutEntryDetailFields({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="submit"
-            variant={canOpenVisualEditor ? "outline" : "default"}
-            disabled={saving || publishing}
-          >
-            {saving ? labels.savingLabel : saveLabel}
-          </Button>
-          {loaded.canPublish && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving || publishing}
-              onClick={() => void onPublish()}
-            >
-              {publishing ? labels.publishingLabel : labels.publishLabel}
-            </Button>
+          {archived ? (
+            <Alert>
+              <AlertDescription>{labels.archivedNotice}</AlertDescription>
+            </Alert>
+          ) : (
+            <>
+              <Button
+                type="submit"
+                variant={canOpenVisualEditor ? "outline" : "default"}
+                disabled={saving || publishing}
+              >
+                {saving ? labels.savingLabel : saveLabel}
+              </Button>
+              {loaded.canPublish && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving || publishing}
+                  onClick={() => void onPublish()}
+                >
+                  {publishing ? labels.publishingLabel : labels.publishLabel}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </form>
+
+      {layoutId ? (
+        <DocumentHistoryPanel
+          documentId={layoutId}
+          labels={labels}
+          previousLabel={labels.previousLabel}
+          nextLabel={labels.nextLabel}
+          canWrite={canWrite && !loaded.sessionUnavailable}
+          archiveAllowed={status === "published"}
+          refreshKey={loaded.updatedAt}
+          archive={() => archiveLayout(layoutId)}
+          unarchive={() => unarchiveDocument(layoutId)}
+          onResourceChanged={async () => {
+            await execute({
+              action: "loadLayoutAdmin",
+              params: { templateName, segment },
+            });
+          }}
+        />
+      ) : null}
     </section>
   );
 }
@@ -820,10 +855,12 @@ function LayoutDetail({
   labels,
   templateName,
   segment,
+  canWrite,
 }: {
   labels: LayoutEntryLabels;
   templateName: string;
   segment: string;
+  canWrite: boolean;
 }) {
   const loadParams = useMemo(() => ({ templateName, segment }), [templateName, segment]);
   useMountAction("loadLayoutAdmin", loadParams);
@@ -858,17 +895,25 @@ function LayoutDetail({
       templateName={templateName}
       segment={segment}
       loadError={loadError}
+      canWrite={canWrite}
     />
   );
 }
 
-function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
+function LayoutEntryAdminBody({ props, canWrite }: LayoutEntryAdminProps & { canWrite: boolean }) {
   const labels = props;
   const location = useAppLocation();
   const segment = layoutSegmentFromSearch(location.search, props.segment);
   const templateName = layoutTemplateFromPath(location.pathname);
   if (!templateName) return <LayoutsList labels={labels} />;
-  return <LayoutDetail labels={labels} templateName={templateName} segment={segment} />;
+  return (
+    <LayoutDetail
+      labels={labels}
+      templateName={templateName}
+      segment={segment}
+      canWrite={canWrite}
+    />
+  );
 }
 
 /**
@@ -897,7 +942,7 @@ export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
         </Alert>
       ) : null}
       <AdminWriteScope state={writeState} onRetry={retrySession}>
-        <LayoutEntryAdminBody {...props} />
+        <LayoutEntryAdminBody {...props} canWrite={writeState === "allowed"} />
       </AdminWriteScope>
     </>
   );

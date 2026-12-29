@@ -1,4 +1,4 @@
-import type { ContentEntryDto, ResourceLifecycle } from "@noname/contracts";
+import type { ContentEntryDto } from "@noname/contracts";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ContentEntryFieldInput } from "../../../components/content/content-entry-field-input";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -6,6 +6,7 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import {
   CONTENT_DEFAULT_LOCALE,
+  archiveContentEntry,
   type ContentPublishResult,
   type ContentTypeSchema,
   createContentEntry,
@@ -21,20 +22,10 @@ import {
 } from "../../../documents/content-entries";
 import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
-import {
-  type DocumentOpRow,
-  getDocumentLifecycle,
-  listDocumentOps,
-  setDocumentOwner,
-  unarchiveDocument,
-} from "../../../documents/document-ops";
+import { unarchiveDocument } from "../../../documents/document-ops";
 import { formatCollectionId, parseCollectionId } from "../../document-folder";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
-import {
-  ResourceHistoryPanel,
-  type ResourceHistoryEntry,
-  type ResourceHistoryFilters,
-} from "../shared/ResourceHistoryPanel";
+import { DocumentHistoryPanel } from "../shared/DocumentHistoryPanel";
 import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
   fillContentTemplate,
@@ -135,15 +126,6 @@ function publishResultMessage(
   return parts.join(" ");
 }
 
-function contentHistoryQuery(filters: ResourceHistoryFilters) {
-  return {
-    ...(filters.from ? { from: `${filters.from}T00:00:00.000Z` } : {}),
-    ...(filters.to ? { to: `${filters.to}T23:59:59.999Z` } : {}),
-    ...(filters.actor ? { actor: filters.actor } : {}),
-    ...(filters.action ? { action: filters.action } : {}),
-  };
-}
-
 export function ContentEntryEditor({
   target,
   labels,
@@ -179,23 +161,6 @@ export function ContentEntryEditor({
   const [success, setSuccess] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
-  const [history, setHistory] = useState<DocumentOpRow[]>([]);
-  const [historyNextCursor, setHistoryNextCursor] = useState<string | null>(null);
-  const [historyCursors, setHistoryCursors] = useState<Array<string | null>>([null]);
-  const [historyIndex, setHistoryIndex] = useState(0);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [historyFilters, setHistoryFilters] = useState<ResourceHistoryFilters>({
-    from: "",
-    to: "",
-    actor: "",
-    action: "",
-    changedField: "",
-  });
-  const [lifecycle, setLifecycle] = useState<ResourceLifecycle | null>(null);
-  const [lifecycleSaving, setLifecycleSaving] = useState(false);
-  const [unarchiving, setUnarchiving] = useState(false);
-  const historyRequestRef = useRef(0);
 
   const loadedKeyRef = useRef<string | null>(null);
   const targetKey =
@@ -204,6 +169,7 @@ export function ContentEntryEditor({
   const loadKey = `${targetKey}:${loadNonce}`;
   const dirty = phase === "ready" && !valuesEqual(values, baseline);
   const busy = saving || publishing || deleting;
+  const archived = entry?.status === "archived";
 
   // Load the editor once per entry/type; locale changes reuse the raw draft and publication data.
   useEffect(() => {
@@ -299,67 +265,6 @@ export function ContentEntryEditor({
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
-  const fetchHistoryPage = async (
-    cursor: string | null,
-    filters: ResourceHistoryFilters,
-    stack: Array<string | null>,
-    index: number,
-  ) => {
-    if (!targetId) return;
-    const request = ++historyRequestRef.current;
-    setHistoryLoading(true);
-    setHistoryError(null);
-    try {
-      const page = await listDocumentOps(targetId, {
-        ...contentHistoryQuery(filters),
-        order: "desc",
-        ...(cursor !== null ? { cursor } : {}),
-      });
-      if (request !== historyRequestRef.current) return;
-      setHistory(page.items);
-      setHistoryNextCursor(page.nextCursor);
-      setHistoryCursors(stack);
-      setHistoryIndex(index);
-    } catch (cause) {
-      if (request !== historyRequestRef.current) return;
-      setHistoryError(formatApiError(cause));
-    } finally {
-      if (request === historyRequestRef.current) setHistoryLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (phase !== "ready" || !targetId) return;
-    const request = ++historyRequestRef.current;
-    setHistoryLoading(true);
-    setHistoryError(null);
-    void Promise.all([
-      listDocumentOps(targetId, {
-        ...contentHistoryQuery(historyFilters),
-        order: "desc",
-      }),
-      getDocumentLifecycle(targetId),
-    ])
-      .then(([page, nextLifecycle]) => {
-        if (request !== historyRequestRef.current) return;
-        setHistory(page.items);
-        setHistoryNextCursor(page.nextCursor);
-        setHistoryCursors([null]);
-        setHistoryIndex(0);
-        setLifecycle(nextLifecycle);
-      })
-      .catch((cause) => {
-        if (request !== historyRequestRef.current) return;
-        setHistoryError(formatApiError(cause));
-      })
-      .finally(() => {
-        if (request === historyRequestRef.current) setHistoryLoading(false);
-      });
-    return () => {
-      if (request === historyRequestRef.current) historyRequestRef.current += 1;
-    };
-  }, [phase, targetId, entry?.updatedAt, historyFilters]);
-
   // Guard a real page unload/refresh while edits are unsaved.
   useEffect(() => {
     if (!dirty) return;
@@ -440,7 +345,7 @@ export function ContentEntryEditor({
   };
 
   const saveDraft = async (): Promise<ContentEntryDto | null> => {
-    if (!schema || busy) return null;
+    if (!schema || busy || archived) return null;
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -487,7 +392,7 @@ export function ContentEntryEditor({
   };
 
   const openPublishDialog = async () => {
-    if (target.kind !== "entry" || busy || !canPublish) return;
+    if (target.kind !== "entry" || busy || archived || !canPublish) return;
     setPublishError(null);
     let current = entry;
     if (dirty) {
@@ -526,7 +431,7 @@ export function ContentEntryEditor({
   };
 
   const deleteEntry = async () => {
-    if (target.kind !== "entry" || !entry || deleting) return;
+    if (target.kind !== "entry" || !entry || deleting || archived) return;
     setDeleting(true);
     setError(null);
     try {
@@ -574,73 +479,14 @@ export function ContentEntryEditor({
     onBack();
   };
 
-  const historyEntries: ResourceHistoryEntry[] = history.map((op) => ({
-    id: op.id,
-    revision:
-      op.operation === "publish"
-        ? (op.sourceRevision ?? op.documentRevision ?? op.serverVersion)
-        : (op.documentRevision ?? op.serverVersion),
-    actor: { type: op.actorType, id: op.actorId },
-    createdAt: op.createdAt,
-    action: op.operation,
-    changes: op.changes,
-  }));
-
-  const applyHistoryFilters = (next: ResourceHistoryFilters) => {
-    setHistoryCursors([null]);
-    setHistoryIndex(0);
-    setHistoryFilters(next);
-  };
-
-  const assignOwner = async () => {
+  const refreshAfterLifecycleChange = async () => {
     if (!targetId) return;
-    setLifecycleSaving(true);
-    setHistoryError(null);
-    try {
-      setLifecycle(await setDocumentOwner(targetId));
-      const refreshed = await getContentEntry(target.type, targetId);
-      if (refreshed) setEntry(refreshed);
-      await fetchHistoryPage(null, historyFilters, [null], 0);
-    } catch (cause) {
-      setHistoryError(formatApiError(cause));
-    } finally {
-      setLifecycleSaving(false);
-    }
-  };
-
-  const clearOwner = async () => {
-    if (!targetId) return;
-    setLifecycleSaving(true);
-    setHistoryError(null);
-    try {
-      setLifecycle(await setDocumentOwner(targetId, null));
-      const refreshed = await getContentEntry(target.type, targetId);
-      if (refreshed) setEntry(refreshed);
-      await fetchHistoryPage(null, historyFilters, [null], 0);
-    } catch (cause) {
-      setHistoryError(formatApiError(cause));
-    } finally {
-      setLifecycleSaving(false);
-    }
-  };
-
-  const unarchiveCurrent = async () => {
-    if (target.kind !== "entry" || !entry || unarchiving) return;
-    setUnarchiving(true);
-    setHistoryError(null);
-    try {
-      await unarchiveDocument(entry.id);
-      const next = await getContentEntry(target.type, target.id);
-      if (!next) throw new Error(labels.entryNotFoundLabel);
-      if (schema) applySavedEntry(next);
-      else setEntry(next);
-      setSuccess(labels.entrySavedMessage);
-      onSaved();
-    } catch (cause) {
-      setHistoryError(formatApiError(cause));
-    } finally {
-      setUnarchiving(false);
-    }
+    const next = await getContentEntry(target.type, targetId);
+    if (!next) throw new Error(labels.entryNotFoundLabel);
+    if (schema) applySavedEntry(next);
+    else setEntry(next);
+    setSuccess(next.status === "archived" ? labels.entryArchivedMessage : labels.entrySavedMessage);
+    onSaved();
   };
 
   const editableFields = schema?.fields.filter((field) => isEditableField(field.type)) ?? [];
@@ -720,37 +566,44 @@ export function ContentEntryEditor({
           className="flex min-w-0 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
+            if (archived) return;
             void saveDraft();
           }}
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant={isNew ? "default" : "outline"} disabled={busy}>
-              {saving
-                ? labels.savingLabel
-                : isNew
-                  ? labels.createDraftLabel
-                  : labels.saveDraftLabel}
-            </Button>
-            {canPublish && !isNew ? (
+          {archived ? (
+            <Alert>
+              <AlertDescription>{labels.archivedNotice}</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" variant={isNew ? "default" : "outline"} disabled={busy}>
+                {saving
+                  ? labels.savingLabel
+                  : isNew
+                    ? labels.createDraftLabel
+                    : labels.saveDraftLabel}
+              </Button>
+              {canPublish && !isNew ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  disabled={busy || !entry?.publication}
+                  onClick={() => void openPublishDialog()}
+                >
+                  {publishing ? labels.publishingLabel : labels.publishLabel}
+                </Button>
+              ) : null}
               <Button
                 type="button"
-                variant="default"
-                disabled={busy || !entry?.publication}
-                onClick={() => void openPublishDialog()}
+                variant="outline"
+                className="ml-auto text-destructive"
+                disabled={busy || isNew}
+                onClick={() => void deleteEntry()}
               >
-                {publishing ? labels.publishingLabel : labels.publishLabel}
+                {deleting ? labels.deletingLabel : labels.deleteLabel}
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              className="ml-auto text-destructive"
-              disabled={busy || isNew}
-              onClick={() => void deleteEntry()}
-            >
-              {deleting ? labels.deletingLabel : labels.deleteLabel}
-            </Button>
-          </div>
+            </div>
+          )}
 
           {error ? (
             <Alert variant="destructive">
@@ -900,48 +753,17 @@ export function ContentEntryEditor({
             folderAccess={folderAccess}
           />
 
-          {!isNew && schema ? (
-            <ResourceHistoryPanel
+          {!isNew && schema && targetId ? (
+            <DocumentHistoryPanel
+              documentId={targetId}
               labels={labels}
               previousLabel={labels.previousLabel}
               nextLabel={labels.nextLabel}
-              entries={historyEntries}
-              lifecycle={lifecycle}
-              loading={historyLoading || lifecycleSaving}
-              error={historyError}
-              filters={historyFilters}
-              hasPrevious={historyIndex > 0}
-              hasNext={Boolean(historyNextCursor)}
               canWrite={canWrite}
-              unarchiving={unarchiving}
-              onApplyFilters={applyHistoryFilters}
-              onClearFilters={() =>
-                applyHistoryFilters({
-                  from: "",
-                  to: "",
-                  actor: "",
-                  action: "",
-                  changedField: "",
-                })
-              }
-              onPrevious={() => {
-                if (historyIndex <= 0) return;
-                const cursor = historyCursors[historyIndex - 1] ?? null;
-                void fetchHistoryPage(
-                  cursor,
-                  historyFilters,
-                  historyCursors.slice(0, historyIndex),
-                  historyIndex - 1,
-                );
-              }}
-              onNext={() => {
-                if (!historyNextCursor) return;
-                const stack = [...historyCursors.slice(0, historyIndex + 1), historyNextCursor];
-                void fetchHistoryPage(historyNextCursor, historyFilters, stack, historyIndex + 1);
-              }}
-              onAssignOwner={() => void assignOwner()}
-              onClearOwner={() => void clearOwner()}
-              onUnarchive={() => void unarchiveCurrent()}
+              refreshKey={entry?.updatedAt}
+              archive={() => archiveContentEntry(target.type, targetId)}
+              unarchive={() => unarchiveDocument(targetId)}
+              onResourceChanged={refreshAfterLifecycleChange}
             />
           ) : null}
 

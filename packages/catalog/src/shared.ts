@@ -33,6 +33,12 @@ export const resourceHistoryLabelsSchema = z.object({
   staleReasonNotUpdatedLabel: z.string(),
   unarchiveLabel: z.string(),
   unarchivingLabel: z.string(),
+  archiveLabel: z.string(),
+  archivingLabel: z.string(),
+  archiveConfirmMessage: z.string(),
+  archivedNotice: z.string(),
+  editHistoryScopeLabel: z.string(),
+  editHistoryScopeSharedLabel: z.string(),
 });
 
 /** Copy for the write-free evaluate-as-subject preview on the flags surface. */

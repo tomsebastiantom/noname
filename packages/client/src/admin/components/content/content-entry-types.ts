@@ -31,6 +31,7 @@ export type ContentEntryAdminLabels = DocumentAccessLabels &
     loadingLabel: string;
     entryCreatedMessage: string;
     entrySavedMessage: string;
+    entryArchivedMessage: string;
     entryPublishedMessage: string;
     entryDeletedMessage: string;
     deleteConfirmMessage: string;

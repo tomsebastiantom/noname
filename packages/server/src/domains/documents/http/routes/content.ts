@@ -265,4 +265,30 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
       ),
     );
   });
+
+  routes.put("/:type/:id/archive", async (c) => {
+    const orgId = getOrgId(c);
+    const entryId = c.req.param("id");
+    const denied = await denyUnlessDocumentWrite(
+      c,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+      authorization,
+      storage,
+      orgId,
+      entryId,
+    );
+    if (denied) return denied;
+    const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const { type, id } = c.req.param();
+    const archived = await content.archive(orgId, type, id, auditFromContext(c, actor));
+    return ok(
+      c,
+      parseWire(
+        contentRouteTable.archive.response,
+        redactAuthProviderSecrets(archived),
+        "archived content entry",
+      ),
+    );
+  });
 }

@@ -13,6 +13,8 @@ export type ResourceHistoryEntry = {
   createdAt: string;
   action: string;
   changes: HistoryChange[];
+  /** Optional domain detail, e.g. the locale/shared scope a publish applied. */
+  scope?: string;
 };
 
 export type ResourceHistoryFilters = {
@@ -36,12 +38,14 @@ export type ResourceHistoryPanelProps = {
   hasNext: boolean;
   canWrite: boolean;
   unarchiving: boolean;
+  archiving?: boolean;
   onApplyFilters: (filters: ResourceHistoryFilters) => void;
   onClearFilters: () => void;
   onPrevious: () => void;
   onNext: () => void;
   onAssignOwner: () => void;
   onClearOwner: () => void;
+  onArchive?: () => void;
   onUnarchive: () => void;
 };
 
@@ -101,12 +105,14 @@ export function ResourceHistoryPanel({
   hasNext,
   canWrite,
   unarchiving,
+  archiving = false,
   onApplyFilters,
   onClearFilters,
   onPrevious,
   onNext,
   onAssignOwner,
   onClearOwner,
+  onArchive,
   onUnarchive,
 }: ResourceHistoryPanelProps) {
   const [draft, setDraft] = useState(filters);
@@ -176,6 +182,17 @@ export function ResourceHistoryPanel({
                 onClick={onUnarchive}
               >
                 {unarchiving ? labels.unarchivingLabel : labels.unarchiveLabel}
+              </Button>
+            ) : null}
+            {!lifecycle.archived && canWrite && onArchive ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={archiving}
+                onClick={onArchive}
+              >
+                {archiving ? labels.archivingLabel : labels.archiveLabel}
               </Button>
             ) : null}
           </div>
@@ -267,6 +284,11 @@ export function ResourceHistoryPanel({
                   {labels.editHistoryActionLabel}: {actionText(entry.action)}
                 </Badge>
               </div>
+              {entry.scope ? (
+                <p className="text-xs text-muted-foreground">
+                  {labels.editHistoryScopeLabel}: {entry.scope}
+                </p>
+              ) : null}
               {entry.changes.length === 0 ? null : (
                 <dl className="space-y-1 text-sm">
                   {entry.changes.map((change) => (

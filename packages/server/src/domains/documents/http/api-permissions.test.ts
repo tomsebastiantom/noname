@@ -117,6 +117,25 @@ function testApp(authorization: AuthorizationPort) {
   };
   const content = {
     updateById: vi.fn(async () => ({ id: "entry-1" })),
+    archive: vi.fn(async () => ({
+      id: "entry-1",
+      orgId: "org-1",
+      type: "product",
+      key: "entry-1",
+      version: 1,
+      revision: 2,
+      schemaVersion: 1,
+      segment: "default",
+      environment: "live",
+      snapshotId: null,
+      status: "archived",
+      baseVersion: null,
+      data: {},
+      meta: {},
+      collectionId: null,
+      createdAt: new Date("2026-11-30T10:00:00.000Z"),
+      updatedAt: new Date("2026-11-30T10:00:00.000Z"),
+    })),
     listEntriesPage: vi.fn(async () => ({ items: [], nextCursor: null })),
     search: vi.fn(async () => []),
     findById: vi.fn(async () => null),
@@ -304,5 +323,38 @@ describe("documents API permission guards", () => {
       fromVersion: 1,
       limit: 51,
     });
+  });
+
+  it("archives content for an editor with document access and attributes the actor", async () => {
+    const { app, content } = testApp(mockAuthorization());
+
+    const res = await app.request("/api/documents/product/entry-1/archive", {
+      method: "PUT",
+      headers: {
+        "x-org-id": "org-1",
+        Authorization: `Bearer ${editorToken()}`,
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { status: string } }).data.status).toBe("archived");
+    expect(content.archive).toHaveBeenCalledWith(
+      "org-1",
+      "product",
+      "entry-1",
+      expect.objectContaining({ actorType: "human", actorId: "user-editor" }),
+    );
+  });
+
+  it("refuses anonymous content archive without calling the service", async () => {
+    const { app, content } = testApp(mockAuthorization());
+
+    const res = await app.request("/api/documents/product/entry-1/archive", {
+      method: "PUT",
+      headers: { "x-org-id": "org-1" },
+    });
+
+    expect(res.status).toBe(401);
+    expect(content.archive).not.toHaveBeenCalled();
   });
 });

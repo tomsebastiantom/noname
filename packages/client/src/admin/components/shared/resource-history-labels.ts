@@ -31,4 +31,10 @@ export type ResourceHistoryLabels = {
   staleReasonNotUpdatedLabel: string;
   unarchiveLabel: string;
   unarchivingLabel: string;
+  archiveLabel: string;
+  archivingLabel: string;
+  archiveConfirmMessage: string;
+  archivedNotice: string;
+  editHistoryScopeLabel: string;
+  editHistoryScopeSharedLabel: string;
 };

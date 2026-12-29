@@ -18,6 +18,7 @@ const SOURCE_FILES = [
   "flag-display.ts",
   "flags-model.ts",
   "../shared/ResourceHistoryPanel.tsx",
+  "../shared/DocumentHistoryPanel.tsx",
 ] as const;
 
 /**

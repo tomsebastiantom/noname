@@ -375,6 +375,18 @@ export async function publishContentEntry(
   );
 }
 
+/** Archive a content entry (keeps the row and history; stops serving). */
+export async function archiveContentEntry(
+  contentType: string,
+  id: string,
+): Promise<ContentEntryDto> {
+  return apiFetchDataParsed(
+    fillPath(contentRouteTable.archive, { type: contentType, id }),
+    contentRouteTable.archive.response,
+    { method: "PUT" },
+  );
+}
+
 export async function createContentEntry(input: {
   contentType: string;
   schema: ContentTypeSchema;

@@ -465,6 +465,18 @@ export function createContentService(
       return decorateEntry(orgId, type, updated);
     },
 
+    async archive(orgId, type, id, audit) {
+      if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
+      const existing = await requireContentEntry(storage, orgId, type, id);
+      if (existing.status === "archived") return decorateEntry(orgId, type, existing);
+      const archived = await storage.archiveDocument(orgId, existing.id, undefined, {
+        operation: "archive",
+        audit: documentHistoryAudit(audit),
+        payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpEvent,
+      });
+      return decorateEntry(orgId, type, archived);
+    },
+
     async deleteById(orgId, type, id, audit) {
       if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const existing = await requireContentEntry(storage, orgId, type, id);
