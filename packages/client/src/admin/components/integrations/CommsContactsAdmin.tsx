@@ -1,7 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import type { CommsContactRow, CommsObserveReport } from "../../../auth/notifications-settings";
-import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
   Card,
@@ -15,11 +14,14 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 
 type CommsContactsLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  retryLabel: string;
   forbiddenLabel: string;
   emptyLabel: string;
   refreshLabel: string;
@@ -123,12 +125,6 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
-        {loadError ? (
-          <Alert variant="destructive">
-            <AlertDescription>{loadError}</AlertDescription>
-          </Alert>
-        ) : null}
-
         {observe?.mode === "observe" ? (
           <div className="rounded-md border bg-muted/30 p-3 text-sm">
             <p className="font-medium">{labels.observeTitle}</p>
@@ -146,125 +142,145 @@ function CommsContactsAdminBody({ props }: ComponentCtx<CommsContactsLabels>) {
           </div>
         ) : null}
 
-        {loading ? (
-          <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-        ) : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{labels.emptyLabel}</p>
-        ) : (
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-sm">
-              <thead className="border-b bg-muted/40 text-left">
-                <tr>
-                  <th className="px-3 py-2 font-medium">{labels.columns.person}</th>
-                  <th className="px-3 py-2 font-medium">{labels.columns.channels}</th>
-                  <th className="px-3 py-2 font-medium">{labels.columns.marketing}</th>
-                  <th className="px-3 py-2 font-medium">{labels.columns.suppressed}</th>
-                  <th className="px-3 py-2 font-medium">{labels.columns.when}</th>
-                  <th className="px-3 py-2 font-medium">{labels.columns.actions}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
+        <AdminListState
+          loading={loading}
+          error={loadError}
+          itemCount={rows.length}
+          loadingLabel={labels.loadingLabel}
+          retryLabel={labels.retryLabel}
+          onRetry={reloadContacts}
+          emptyMessage={labels.emptyLabel}
+          pagination={
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || cursors.length <= 1}
+                onClick={goPrevious}
+              >
+                {labels.previousPageLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || !page?.nextCursor}
+                onClick={goNext}
+              >
+                {labels.nextPageLabel}
+              </Button>
+            </div>
+          }
+        >
+          <DataTable
+            rows={rows}
+            rowKey={(row) => row.id}
+            columns={[
+              {
+                key: "person",
+                header: labels.columns.person,
+                cell: (row) => (
+                  <div>
+                    <div>{row.email ?? row.phone ?? row.userId ?? row.id}</div>
+                    {row.email && row.phone ? (
+                      <div className="text-xs text-muted-foreground">{row.phone}</div>
+                    ) : null}
+                  </div>
+                ),
+              },
+              {
+                key: "channels",
+                header: labels.columns.channels,
+                cell: (row) => channelsOf(row),
+              },
+              {
+                key: "marketing",
+                header: labels.columns.marketing,
+                cell: (row) => row.marketingConsent,
+              },
+              {
+                key: "suppressed",
+                header: labels.columns.suppressed,
+                cell: (row) => suppressionOf(row),
+              },
+              {
+                key: "when",
+                header: labels.columns.when,
+                cell: (row) => (
+                  <span className="whitespace-nowrap">{formatWhen(row.createdAt)}</span>
+                ),
+              },
+              {
+                key: "actions",
+                header: labels.columns.actions,
+                cell: (row) => {
                   const rowDecision = decision && decision.contactId === row.id ? decision : null;
                   return (
-                    <tr key={row.id} className="border-b align-top last:border-0">
-                      <td className="px-3 py-2">
-                        <div>{row.email ?? row.phone ?? row.userId ?? row.id}</div>
-                        {row.email && row.phone ? (
-                          <div className="text-xs text-muted-foreground">{row.phone}</div>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2">{channelsOf(row)}</td>
-                      <td className="px-3 py-2">{row.marketingConsent}</td>
-                      <td className="px-3 py-2">{suppressionOf(row)}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{formatWhen(row.createdAt)}</td>
-                      <td className="px-3 py-2">
+                    <div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={loading}
+                        onClick={() =>
+                          void executeAction("explainCommsContact", {
+                            contactId: row.id,
+                            channel: row.phone ? "sms" : "email",
+                            purpose: "marketing",
+                          })
+                        }
+                      >
+                        {labels.explainLabel}
+                      </Button>
+                      {rowDecision ? (
+                        <p
+                          className={
+                            rowDecision.ok
+                              ? "mt-2 text-xs text-muted-foreground"
+                              : "mt-2 text-xs text-destructive"
+                          }
+                        >
+                          {rowDecision.ok
+                            ? labels.decisionAllowedLabel
+                            : `${labels.decisionBlockedLabel}: ${rowDecision.reason ?? "\u2014"}`}
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex gap-2">
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
                           disabled={loading}
                           onClick={() =>
-                            void executeAction("explainCommsContact", {
+                            void executeAction("withdrawCommsConsent", {
                               contactId: row.id,
-                              channel: row.phone ? "sms" : "email",
-                              purpose: "marketing",
                             })
                           }
                         >
-                          {labels.explainLabel}
+                          {labels.unsubscribeLabel}
                         </Button>
-                        {rowDecision ? (
-                          <p
-                            className={
-                              rowDecision.ok
-                                ? "mt-2 text-xs text-muted-foreground"
-                                : "mt-2 text-xs text-destructive"
-                            }
-                          >
-                            {rowDecision.ok
-                              ? labels.decisionAllowedLabel
-                              : `${labels.decisionBlockedLabel}: ${rowDecision.reason ?? "—"}`}
-                          </p>
-                        ) : null}
-                        <div className="mt-2 flex gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={loading}
-                            onClick={() =>
-                              void executeAction("withdrawCommsConsent", {
-                                contactId: row.id,
-                              })
-                            }
-                          >
-                            {labels.unsubscribeLabel}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={loading}
-                            onClick={() =>
-                              void executeAction("deleteCommsContact", {
-                                contactId: row.id,
-                              })
-                            }
-                          >
-                            {labels.deleteLabel}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={loading}
+                          onClick={() =>
+                            void executeAction("deleteCommsContact", {
+                              contactId: row.id,
+                            })
+                          }
+                        >
+                          {labels.deleteLabel}
+                        </Button>
+                      </div>
+                    </div>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {!loading && (rows.length > 0 || cursors.length > 1) ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loading || cursors.length <= 1}
-              onClick={goPrevious}
-            >
-              {labels.previousPageLabel}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loading || !page?.nextCursor}
-              onClick={goNext}
-            >
-              {labels.nextPageLabel}
-            </Button>
-          </div>
-        ) : null}
+                },
+              },
+            ]}
+          />
+        </AdminListState>
       </CardContent>
     </Card>
   );

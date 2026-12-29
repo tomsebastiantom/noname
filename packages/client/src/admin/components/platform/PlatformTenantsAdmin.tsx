@@ -19,6 +19,7 @@ import {
 } from "../../../core/actions/platform";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
 import type { ComponentCtx } from "../../../core/components/types";
 import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
@@ -187,6 +188,10 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const rows = (useStateValue(ADMIN_STATE.platform.rows) as Record<string, RowState> | null) ?? {};
   const loading = useStateValue(ADMIN_STATE.platform.loading) as boolean | null;
   const error = errorText(props, useStateValue(ADMIN_STATE.platform.error) as string | null);
+  const listError = errorText(
+    props,
+    useStateValue(ADMIN_STATE.platform.listError) as string | null,
+  );
   const notice = useStateValue(ADMIN_STATE.platform.notice) as PlatformNotice | null;
   const promoteResult = useStateValue(ADMIN_STATE.platform.promoteResult) as string | null;
   const history = useStateValue(ADMIN_STATE.platform.history) as HistoryEvent[] | null;
@@ -251,14 +256,15 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
 
       {displayNotice ? <p className="text-sm text-muted-foreground">{displayNotice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {tenants === null ? (
-        <p className="text-sm text-muted-foreground">{props.loadingLabel}</p>
-      ) : null}
-      {tenants?.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{props.emptyLabel}</p>
-      ) : null}
-
-      {tenants && tenants.length > 0 ? (
+      <AdminListState
+        loading={Boolean(loading)}
+        error={listError}
+        itemCount={(tenants ?? []).filter((tenant) => tenant.status !== "deleted").length}
+        loadingLabel={props.loadingLabel}
+        retryLabel={props.retryLabel}
+        onRetry={() => run("loadPlatformTenants")}
+        emptyMessage={props.emptyLabel}
+      >
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left">
@@ -272,7 +278,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
             </tr>
           </thead>
           <tbody>
-            {tenants
+            {(tenants ?? [])
               // Retired tenants stay hidden: the "show retired" toggle this filter was written for was never
               // wired to any control, so the flag was always false. Add the control before relaxing the filter.
               .filter((tenant) => tenant.status !== "deleted")
@@ -437,7 +443,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
               })}
           </tbody>
         </table>
-      ) : null}
+      </AdminListState>
 
       {history && history.length > 0 ? (
         <section className="space-y-1">

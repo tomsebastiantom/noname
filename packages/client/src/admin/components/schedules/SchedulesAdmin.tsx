@@ -6,6 +6,8 @@ import { SCHEDULE_ERROR_CODES, type ScheduleNotice } from "../../../core/actions
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 
 /**
  * Schedules panel — scheduled work the platform can do, and when it does it.
@@ -74,6 +76,11 @@ function errorText(props: SchedulesAdminProps, error: string | null): string | n
   }
 }
 
+function lastRunSummary(props: SchedulesAdminProps, lastRun: ScheduleView["lastRun"]): string {
+  if (!lastRun) return props.lastRunNeverLabel;
+  return `${lastRun.status} · ${lastRun.items ?? 0} ${props.itemCountLabel} · ${lastRun.dryRun ? props.lastRunDryLabel : props.lastRunLiveLabel}`;
+}
+
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();
   const adminManifest = useAdminManifest();
@@ -89,6 +96,10 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
   } | null;
   const loading = useStateValue(ADMIN_STATE.schedules.loading) as boolean | null;
   const error = errorText(props, useStateValue(ADMIN_STATE.schedules.error) as string | null);
+  const listError = errorText(
+    props,
+    useStateValue(ADMIN_STATE.schedules.listError) as string | null,
+  );
   const notice = useStateValue(ADMIN_STATE.schedules.notice) as ScheduleNotice | null;
 
   const [definition, setDefinition] = useState("");
@@ -103,6 +114,26 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
   const definitions = data?.definitions ?? [];
   const nextCursor = data?.nextCursor ?? null;
   const hasPreviousPage = (data?.pageCursors?.length ?? 1) > 1;
+  const pager = (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <button
+        type="button"
+        className="underline disabled:opacity-40"
+        disabled={Boolean(loading) || !hasPreviousPage}
+        onClick={() => run("previousSchedulePage")}
+      >
+        {props.previousPageLabel}
+      </button>
+      <button
+        type="button"
+        className="underline disabled:opacity-40"
+        disabled={Boolean(loading) || !nextCursor}
+        onClick={() => run("nextSchedulePage")}
+      >
+        {props.nextPageLabel}
+      </button>
+    </div>
+  );
 
   return (
     <section className="space-y-5">
@@ -173,22 +204,6 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
         <button type="button" className="text-sm underline" onClick={() => run("loadSchedules")}>
           {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
-        <button
-          type="button"
-          className="text-sm underline disabled:opacity-40"
-          disabled={Boolean(loading) || !hasPreviousPage}
-          onClick={() => run("previousSchedulePage")}
-        >
-          {props.previousPageLabel}
-        </button>
-        <button
-          type="button"
-          className="text-sm underline disabled:opacity-40"
-          disabled={Boolean(loading) || !nextCursor}
-          onClick={() => run("nextSchedulePage")}
-        >
-          {props.nextPageLabel}
-        </button>
       </form>
 
       {definition ? (
@@ -201,107 +216,122 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
 
       {displayNotice ? <p className="text-sm text-muted-foreground">{displayNotice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {data === null ? <p className="text-sm text-muted-foreground">{props.loadingLabel}</p> : null}
-      {data && schedules.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{props.emptyLabel}</p>
-      ) : null}
-
-      {schedules.length > 0 ? (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left">
-              <th className="py-1">{props.definitionColumnHeader}</th>
-              <th className="py-1">{props.patternColumnHeader}</th>
-              <th className="py-1">{props.stateColumnHeader}</th>
-              <th className="py-1">{props.lastRunColumnHeader}</th>
-              <th className="py-1">{props.actionsColumnHeader}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {schedules.map((schedule) => (
-              <tr key={schedule.id} className="border-t border-border align-top">
-                <td className="py-1">
+      <AdminListState
+        loading={Boolean(loading)}
+        error={listError}
+        itemCount={schedules.length}
+        loadingLabel={props.loadingLabel}
+        retryLabel={props.retryLabel}
+        onRetry={() => run("loadSchedules")}
+        emptyMessage={props.emptyLabel}
+        pagination={pager}
+      >
+        <DataTable
+          rows={schedules}
+          rowKey={(schedule) => schedule.id}
+          columns={[
+            {
+              key: "definition",
+              header: props.definitionColumnHeader,
+              cell: (schedule) => (
+                <span className="flex flex-wrap items-baseline gap-2">
                   <span className="font-medium">{schedule.definition}</span>
                   {schedule.label ? (
-                    <span className="ml-2 text-xs text-muted-foreground">{schedule.label}</span>
+                    <span className="text-xs text-muted-foreground">{schedule.label}</span>
                   ) : null}
                   {!schedule.available ? (
-                    <span className="ml-2 text-xs text-destructive">{props.noHandlerLabel}</span>
+                    <span className="text-xs text-destructive">{props.noHandlerLabel}</span>
                   ) : null}
-                </td>
-                <td className="py-1">
-                  {canManagePlatform ? (
-                    <input
-                      className="w-28 rounded border border-border px-1 py-0.5 text-xs"
-                      defaultValue={schedule.pattern}
-                      onBlur={(event) => {
-                        const next = event.target.value.trim();
-                        if (next && next !== schedule.pattern) {
-                          run("setSchedulePattern", { id: schedule.id, pattern: next });
-                        }
-                      }}
-                    />
-                  ) : (
-                    schedule.pattern
-                  )}
-                </td>
-                <td className="py-1 text-xs">
+                </span>
+              ),
+            },
+            {
+              key: "pattern",
+              header: props.patternColumnHeader,
+              cell: (schedule) =>
+                canManagePlatform ? (
+                  <input
+                    className="w-28 rounded border border-border px-1 py-0.5 text-xs"
+                    defaultValue={schedule.pattern}
+                    onBlur={(event) => {
+                      const next = event.target.value.trim();
+                      if (next && next !== schedule.pattern) {
+                        run("setSchedulePattern", { id: schedule.id, pattern: next });
+                      }
+                    }}
+                  />
+                ) : (
+                  schedule.pattern
+                ),
+            },
+            {
+              key: "state",
+              header: props.stateColumnHeader,
+              cell: (schedule) => (
+                <span className="text-xs">
                   {schedule.paused ? props.pausedLabel : props.activeLabel}
-                  {schedule.dryRun ? ` · ${props.dryRunIndicatorLabel}` : ""}
-                </td>
-                <td className="py-1 text-xs text-muted-foreground">
-                  {schedule.lastRun
-                    ? `${schedule.lastRun.status} · ${schedule.lastRun.items ?? 0} ${props.itemCountLabel} · ${schedule.lastRun.dryRun ? props.lastRunDryLabel : props.lastRunLiveLabel}`
-                    : props.lastRunNeverLabel}
-                </td>
-                <td className="py-1">
-                  {canManagePlatform ? (
-                    <>
-                      <button
-                        type="button"
-                        className="text-xs underline"
-                        onClick={() => run("runSchedule", { id: schedule.id })}
-                      >
-                        {props.runNowLabel}
-                      </button>
-                      <button
-                        type="button"
-                        className="ml-2 text-xs underline"
-                        onClick={() =>
-                          run("pauseSchedule", { id: schedule.id, paused: !schedule.paused })
-                        }
-                      >
-                        {schedule.paused ? props.resumeLabel : props.pauseLabel}
-                      </button>
-                      <button
-                        type="button"
-                        className="ml-2 text-xs underline"
-                        onClick={() =>
-                          run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })
-                        }
-                      >
-                        {schedule.dryRun ? props.goLiveLabel : props.dryRunLabel}
-                      </button>
-                      <button
-                        type="button"
-                        className="ml-2 text-xs underline"
-                        onClick={() =>
-                          run("deleteSchedule", {
-                            id: schedule.id,
-                            confirmMessage: props.deleteConfirmMessage,
-                          })
-                        }
-                      >
-                        {props.deleteLabel}
-                      </button>
-                    </>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
+                  {schedule.dryRun ? ` \u00b7 ${props.dryRunIndicatorLabel}` : ""}
+                </span>
+              ),
+            },
+            {
+              key: "lastRun",
+              header: props.lastRunColumnHeader,
+              cell: (schedule) => (
+                <span className="text-xs text-muted-foreground">
+                  {lastRunSummary(props, schedule.lastRun)}
+                </span>
+              ),
+            },
+            {
+              key: "actions",
+              header: props.actionsColumnHeader,
+              cell: (schedule) =>
+                canManagePlatform ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="text-xs underline"
+                      onClick={() => run("runSchedule", { id: schedule.id })}
+                    >
+                      {props.runNowLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs underline"
+                      onClick={() =>
+                        run("pauseSchedule", { id: schedule.id, paused: !schedule.paused })
+                      }
+                    >
+                      {schedule.paused ? props.resumeLabel : props.pauseLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs underline"
+                      onClick={() =>
+                        run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })
+                      }
+                    >
+                      {schedule.dryRun ? props.goLiveLabel : props.dryRunLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs underline"
+                      onClick={() =>
+                        run("deleteSchedule", {
+                          id: schedule.id,
+                          confirmMessage: props.deleteConfirmMessage,
+                        })
+                      }
+                    >
+                      {props.deleteLabel}
+                    </button>
+                  </div>
+                ) : null,
+            },
+          ]}
+        />
+      </AdminListState>
     </section>
   );
 }

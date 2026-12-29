@@ -304,13 +304,13 @@ describe("shipped admin language packs", () => {
     expect(onboarding.stepNotificationTemplatesLabel).toBe("Configuration de vos notifications");
     expect(Object.keys(onboarding).sort()).toEqual(onboardingTranslatable);
     // Full panels: the three language panels, L2's onboarding panel, the tenant Languages form,
-    // and the whole platform console panel (`platformTenants` 55 + `schedules` 52 = 107 labels).
+    // and the whole platform console panel. L146 added a Retry label to each list.
     const platformVocabulary = vocabulary.panels["admin_panel.admin_platform"] ?? {};
     const platformTranslatableCount = Object.values(platformVocabulary).reduce(
       (total, props) => total + Object.values(props).filter((kind) => kind === "string").length,
       0,
     );
-    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(110);
+    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(112);
     for (const key of [
       PLATFORM_ACCOUNT_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,

@@ -124,9 +124,9 @@ export function AdminListState({
           className,
         )}
       >
-        <p className="text-sm text-muted-foreground">
+        <div className="text-sm text-muted-foreground">
           {phase === "noMatches" ? noMatchesMessage : emptyMessage}
-        </p>
+        </div>
         {phase === "empty" && emptyAction ? emptyAction : null}
         {phase === "noMatches" && onClearFilters && clearFiltersLabel ? (
           <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>

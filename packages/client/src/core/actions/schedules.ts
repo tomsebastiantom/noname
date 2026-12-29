@@ -46,7 +46,7 @@ function mirrorScheduleState(): void {
             ...(state.currentCursor === null ? [] : [state.currentCursor]),
           ],
   } satisfies ScheduleListState);
-  scheduleSink(STATE.error, state.error ? messageOf(state.error) : null);
+  scheduleSink(STATE.listError, state.error ? messageOf(state.error) : null);
 }
 
 function messageOf(error: unknown): string {
@@ -109,13 +109,13 @@ export type ScheduleNotice =
 
 async function loadSchedules(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
-  setState(STATE.error, null);
+  setState(STATE.listError, null);
   try {
     const pager = attachSchedulePager(setState);
     // First load starts at page one; a refresh (mount, write or explicit reload) keeps the current
     // page and history. The shared pager preserves them on failure and stores the error.
     await applyPagerQuery(pager, {}, "reload");
-    setState(STATE.error, pager.getState().error ? SCHEDULE_ERROR_CODES.load : null);
+    setState(STATE.listError, pager.getState().error ? SCHEDULE_ERROR_CODES.load : null);
   } finally {
     setState(STATE.loading, false);
   }
@@ -126,11 +126,11 @@ async function changeSchedulePage(
   setState: (path: string, value: unknown) => void,
 ): Promise<void> {
   setState(STATE.loading, true);
-  setState(STATE.error, null);
+  setState(STATE.listError, null);
   try {
     const pager = attachSchedulePager(setState);
     await (direction === "next" ? pager.next() : pager.previous());
-    setState(STATE.error, pager.getState().error ? SCHEDULE_ERROR_CODES.load : null);
+    setState(STATE.listError, pager.getState().error ? SCHEDULE_ERROR_CODES.load : null);
   } finally {
     setState(STATE.loading, false);
   }

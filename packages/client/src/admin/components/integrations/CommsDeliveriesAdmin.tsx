@@ -16,6 +16,8 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 
 type CommsDeliveriesLabels = {
   title: string;
@@ -23,6 +25,8 @@ type CommsDeliveriesLabels = {
   loadingLabel: string;
   forbiddenLabel: string;
   emptyLabel: string;
+  noMatchingLabel: string;
+  clearFiltersLabel: string;
   refreshLabel: string;
   previousPageLabel: string;
   nextPageLabel: string;
@@ -79,10 +83,6 @@ function DeliveriesTable({
     }
   }
 
-  if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">{labels.emptyLabel}</p>;
-  }
-
   return (
     <div className="space-y-3">
       {error ? (
@@ -90,56 +90,60 @@ function DeliveriesTable({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="overflow-x-auto rounded-md border">
-        <table className="w-full text-sm">
-          <thead className="border-b bg-muted/40 text-left">
-            <tr>
-              <th className="px-3 py-2 font-medium">{labels.columns.when}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.status}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.to}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.subject}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.trigger}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.attempts}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.engagement}</th>
-              <th className="px-3 py-2 font-medium">{labels.columns.actions}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} className="border-b last:border-0">
-                <td className="px-3 py-2 whitespace-nowrap">{formatWhen(row.createdAt)}</td>
-                <td className="px-3 py-2">{row.status}</td>
-                <td className="px-3 py-2">{row.toAddress}</td>
-                <td className="px-3 py-2 max-w-[200px] truncate">{row.subject ?? "—"}</td>
-                <td className="px-3 py-2">{row.trigger ?? row.templateId ?? "—"}</td>
-                <td className="px-3 py-2">{row.attemptCount}</td>
-                <td className="px-3 py-2 text-xs text-muted-foreground">
-                  {formatEngagement(row.events)}
-                </td>
-                <td className="px-3 py-2">
-                  {row.status === "failed" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={loading || retryingId === row.id}
-                      onClick={() => void handleRetry(row.id)}
-                    >
-                      {retryingId === row.id ? labels.retryingLabel : labels.retryLabel}
-                    </Button>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        rows={rows}
+        rowKey={(row) => row.id}
+        columns={[
+          {
+            key: "when",
+            header: labels.columns.when,
+            cell: (row) => <span className="whitespace-nowrap">{formatWhen(row.createdAt)}</span>,
+          },
+          { key: "status", header: labels.columns.status, cell: (row) => row.status },
+          { key: "to", header: labels.columns.to, cell: (row) => row.toAddress },
+          {
+            key: "subject",
+            header: labels.columns.subject,
+            cell: (row) => (
+              <span className="block max-w-[200px] truncate">{row.subject ?? "\u2014"}</span>
+            ),
+          },
+          {
+            key: "trigger",
+            header: labels.columns.trigger,
+            cell: (row) => row.trigger ?? row.templateId ?? "\u2014",
+          },
+          { key: "attempts", header: labels.columns.attempts, cell: (row) => row.attemptCount },
+          {
+            key: "engagement",
+            header: labels.columns.engagement,
+            cell: (row) => (
+              <span className="text-xs text-muted-foreground">{formatEngagement(row.events)}</span>
+            ),
+          },
+          {
+            key: "actions",
+            header: labels.columns.actions,
+            cell: (row) =>
+              row.status === "failed" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loading || retryingId === row.id}
+                  onClick={() => void handleRetry(row.id)}
+                >
+                  {retryingId === row.id ? labels.retryingLabel : labels.retryLabel}
+                </Button>
+              ) : (
+                "\u2014"
+              ),
+          },
+        ]}
+      />
     </div>
   );
 }
-
 function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>) {
   const labels = props;
   const { executeAction } = useCatalogSubmit();
@@ -186,12 +190,6 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
-        {loadError ? (
-          <Alert variant="destructive">
-            <AlertDescription>{loadError}</AlertDescription>
-          </Alert>
-        ) : null}
-
         <div className="flex items-center gap-2">
           <label htmlFor="delivery-status-filter" className="text-sm font-medium">
             {labels.statusFilterLabel}
@@ -214,35 +212,46 @@ function CommsDeliveriesAdminBody({ props }: ComponentCtx<CommsDeliveriesLabels>
           </select>
         </div>
 
-        {loading ? (
-          <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-        ) : (
-          <>
-            <DeliveriesTable labels={labels} rows={rows} loading={loading} onRefresh={reload} />
-            {rows.length > 0 || cursors.length > 1 ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={loading || cursors.length <= 1}
-                  onClick={goPrevious}
-                >
-                  {labels.previousPageLabel}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={loading || !page?.nextCursor}
-                  onClick={goNext}
-                >
-                  {labels.nextPageLabel}
-                </Button>
-              </div>
-            ) : null}
-          </>
-        )}
+        <AdminListState
+          loading={loading}
+          error={loadError}
+          itemCount={rows.length}
+          hasFilters={statusFilter !== ""}
+          loadingLabel={labels.loadingLabel}
+          retryLabel={labels.retryLabel}
+          onRetry={reload}
+          emptyMessage={labels.emptyLabel}
+          noMatchesMessage={labels.noMatchingLabel}
+          clearFiltersLabel={labels.clearFiltersLabel}
+          onClearFilters={() => {
+            setStatusFilter("");
+            void executeAction("loadCommsDeliveries", {});
+          }}
+          pagination={
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || cursors.length <= 1}
+                onClick={goPrevious}
+              >
+                {labels.previousPageLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading || !page?.nextCursor}
+                onClick={goNext}
+              >
+                {labels.nextPageLabel}
+              </Button>
+            </div>
+          }
+        >
+          <DeliveriesTable labels={labels} rows={rows} loading={loading} onRefresh={reload} />
+        </AdminListState>
       </CardContent>
     </Card>
   );

@@ -1508,6 +1508,7 @@ function SubmissionsView({
   onRetryPresets: () => void;
 }) {
   const items = page?.items ?? [];
+  const hasFilters = Boolean(status || search.trim() || tagFilter.trim() || fromDate || toDate);
   const counts = page?.counts ?? null;
   const retention = page?.retention ?? null;
   const [preset, setPreset] = useState("");
@@ -1840,20 +1841,41 @@ function SubmissionsView({
         </Button>
       </form>
 
-      {error ? (
-        <p
-          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
-          role="alert"
-        >
-          {error}
-        </p>
-      ) : null}
-      {loading ? <p className="text-sm text-muted-foreground">…</p> : null}
-      {!loading && items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{props.noSubmissionsLabel}</p>
-      ) : null}
-
-      {items.length > 0 ? (
+      <AdminListState
+        loading={loading}
+        error={error}
+        itemCount={items.length}
+        hasFilters={hasFilters}
+        loadingLabel={props.loadingSubmissionsLabel}
+        retryLabel={props.retryAction}
+        onRetry={onApplyFilter}
+        emptyMessage={props.noSubmissionsLabel}
+        noMatchesMessage={props.noMatchingSubmissionsLabel}
+        clearFiltersLabel={props.clearFilterAction}
+        onClearFilters={onClearFilter}
+        pagination={
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || !hasPreviousPage}
+              onClick={onPreviousPage}
+            >
+              {props.previousPageLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading || !hasNextPage}
+              onClick={onNextPage}
+            >
+              {props.nextPageLabel}
+            </Button>
+          </div>
+        }
+      >
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left">
@@ -1958,33 +1980,10 @@ function SubmissionsView({
             </tbody>
           </table>
         </div>
-      ) : null}
-      {items.length > 0 || hasPreviousPage ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={loading || !hasPreviousPage}
-            onClick={onPreviousPage}
-          >
-            {props.previousPageLabel}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={loading || !hasNextPage}
-            onClick={onNextPage}
-          >
-            {props.nextPageLabel}
-          </Button>
-        </div>
-      ) : null}
+      </AdminListState>
     </div>
   );
 }
-
 /**
  * The password gate's control (RFC-FORM-003 §5.3).
  *

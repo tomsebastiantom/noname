@@ -74,6 +74,8 @@ export const ADMIN_STATE = {
     list: "/admin/schedules/list",
     loading: "/admin/schedules/loading",
     error: "/admin/schedules/error",
+    /** The schedule-list read failure, kept separate from write-action errors. */
+    listError: "/admin/schedules/listError",
     notice: "/admin/schedules/notice",
   },
   platform: {
@@ -81,6 +83,8 @@ export const ADMIN_STATE = {
     rows: "/admin/platform/rows",
     loading: "/admin/platform/loading",
     error: "/admin/platform/error",
+    /** The tenant-list read failure, kept separate from operator action errors. */
+    listError: "/admin/platform/listError",
     notice: "/admin/platform/notice",
     promoteResult: "/admin/platform/promoteResult",
     history: "/admin/platform/history",
