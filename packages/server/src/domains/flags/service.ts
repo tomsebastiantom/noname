@@ -18,6 +18,13 @@ import {
 } from "./pagination";
 import type { FlagDTO, FlagService, FlagStorage, HistoryActor, ResourceOwner } from "./ports";
 
+/**
+ * Safety TTL for the per-org active-flag cache. Cross-replica invalidation uses the at-most-once
+ * Redis event-bus fanout (no outbox/replay). A lost flag-change message can leave another replica
+ * serving the prior active-flag roster until the cached entry expires. The TTL is anchored when
+ * the roster is stored, so a lost message plus an in-flight load that began before the remote
+ * write can extend observed staleness by that load's duration.
+ */
 const DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS = 30_000;
 /** Cap retained active-flag rosters per API process; hot orgs stay through LRU refresh. */
 const DEFAULT_ACTIVE_FLAG_CACHE_MAX_ENTRIES = 256;

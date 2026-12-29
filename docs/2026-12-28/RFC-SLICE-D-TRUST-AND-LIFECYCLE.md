@@ -422,3 +422,21 @@ as review findings (D11 and D12).
   and never On for inactive/archived with default true), label/catalog/seed/fr-CA parity tests, and
   the live walk above.
 - Rollback: revert `e15ef73a`; the value badge returns to the stored default.
+
+## 12. Addendum — 2026-12-29: evaluation cache cross-replica staleness bound
+
+- The per-org active-flag evaluation cache is process-local. Writes invalidate the local replica
+  synchronously and publish `flag.created` / `flag.updated` / `flag.archived` on the Redis
+  event-bus fanout; other replicas subscribe through `registerFlagCacheInvalidation`.
+- Cross-replica delivery is **at-most-once**: if Redis is unavailable or a message is lost, there
+  is no outbox or replay. The cache safety TTL (default 30,000 ms) is anchored when a roster is
+  stored; an entry expires 30s after that. A read after expiry reloads from storage. A lost message
+  can leave another replica serving the prior roster until expiry, and an in-flight load that began
+  before the remote write can extend observed staleness by that load's duration. The TTL is a
+  compile-time default with test-only seams, not a deployment setting; changing it requires a code
+  change.
+- Evidence: `packages/server/src/domains/flags/cache-invalidation-fanout.test.ts` proves a
+  remote-origin `flag.updated` message invalidates the local cache; on a real local flag update the
+  cache invalidates once and this process's own echoed message is ignored; `cache-invalidation.test.ts`
+  covers the local created/updated/archived events.
+- Rollback: none required for runtime behaviour; revert the item-3 test/comment/docs commit.
