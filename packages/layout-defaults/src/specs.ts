@@ -429,17 +429,14 @@ export const adminTracesSpec = adminPanelSpec(["loadTraces", "tracesAdmin"], {
   },
 });
 
-export const adminAnalyticsSpec = adminPanelSpec(["loadAnalytics", "analyticsAdmin"], {
-  loadAnalytics: {
-    type: "MountAction",
-    props: specProps({ action: "loadAnalyticsAdmin" }, {}),
-  },
+export const adminAnalyticsSpec = adminPanelSpec(["analyticsAdmin"], {
   analyticsAdmin: {
     type: "AnalyticsEventsAdmin",
     props: panelProps(
-      {},
+      // URL state selects the tab and the record; the replay route is the existing page that owns playback.
+      { replayPath: "/admin/settings/replay" },
       "Analytics",
-      "Browse tracked storefront events and summary counts by event type.",
+      "Explore tracked events, then open a person's sessions and event timeline. Recordings open in Replay.",
       analyticsEventsAdminLabels,
     ),
   },

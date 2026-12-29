@@ -277,4 +277,180 @@ describe("ClickHouse analytics dimensions", () => {
     await expect(storage.deleteReplayChunkEvents("org-1", ["already-gone"])).resolves.toBe(0);
     expect(clickhouseClient.command).not.toHaveBeenCalled();
   });
+
+  it("pages an oldest-first timeline with the mirror keyset and excludes replay bookkeeping on request", async () => {
+    clickhouseClient.query.mockResolvedValue({ json: vi.fn(async () => []) });
+    const storage = createClickHouseAnalyticsStorage();
+
+    await storage.query({
+      orgId: "org-1",
+      sessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      order: "asc",
+      excludeEventTypes: ["session_replay.chunk"],
+      limit: 101,
+      cursor: {
+        lastTimestamp: "2026-08-01T12:00:00.000Z",
+        eventId: sampleEvent.eventId,
+      },
+    });
+
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain("event_type NOT IN {excludeEventTypes:Array(String)}");
+    expect(call.query).toContain(
+      "(timestamp, toString(event_id)) > (toDateTime64({cursorTimestamp:String}, 3), {cursorEventId:String})",
+    );
+    expect(call.query).toContain("ORDER BY timestamp ASC, toString(event_id) ASC LIMIT 101");
+    expect(call.query_params).toMatchObject({
+      excludeEventTypes: ["session_replay.chunk"],
+      cursorTimestamp: "2026-08-01 12:00:00.000",
+    });
+  });
+
+  it("summarizes events, sessions and people from the same filtered WHERE as the explorer", async () => {
+    const storage = createClickHouseAnalyticsStorage();
+    clickhouseClient.query
+      .mockResolvedValueOnce({
+        json: vi.fn(async () => [{ totalEvents: "12", totalSessions: "4", totalPeople: "3" }]),
+      })
+      .mockResolvedValueOnce({
+        json: vi.fn(async () => [{ start: "2026-12-07T10:00:00.000Z", count: "12" }]),
+      });
+
+    await expect(
+      storage.summarize({
+        orgId: "org-1",
+        eventType: "page_view",
+        excludeEventTypes: ["session_replay.chunk"],
+        from: new Date("2026-12-07T00:00:00.000Z"),
+        to: new Date("2026-12-08T00:00:00.000Z"),
+      }),
+    ).resolves.toEqual({
+      totalEvents: 12,
+      totalSessions: 4,
+      totalPeople: 3,
+      buckets: [{ start: "2026-12-07T10:00:00.000Z", count: 12 }],
+    });
+
+    const totalsCall = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    const seriesCall = clickhouseClient.query.mock.calls[1]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(totalsCall.query).toContain("uniqExactIf(toString(session_id)");
+    expect(totalsCall.query).toContain("event_type NOT IN {excludeEventTypes:Array(String)}");
+    expect(totalsCall.query_params).toMatchObject({
+      orgId: "org-1",
+      eventType: "page_view",
+      nilSessionId: "00000000-0000-0000-0000-000000000000",
+      excludeEventTypes: ["session_replay.chunk"],
+    });
+    expect(seriesCall.query).toContain("toStartOfHour(timestamp)");
+    expect(seriesCall.query).toContain("event_type NOT IN {excludeEventTypes:Array(String)}");
+  });
+
+  it("lists a person's sessions including unrecorded ones and marks the recorded sessions", async () => {
+    clickhouseClient.query.mockResolvedValue({
+      json: vi.fn(async () => [
+        {
+          sessionId: "s2",
+          firstTimestamp: "2026-12-04 11:00:00.000",
+          lastTimestamp: "2026-12-04 11:10:00.000",
+          eventCount: "4",
+          chunkCount: "1",
+        },
+        {
+          sessionId: "s1",
+          firstTimestamp: "2026-12-04 10:00:00.000",
+          lastTimestamp: "2026-12-04 10:05:00.000",
+          eventCount: "5",
+          chunkCount: "0",
+        },
+      ]),
+    });
+    const storage = createClickHouseAnalyticsStorage();
+
+    await expect(
+      storage.listAnalyticsSessions({
+        orgId: "org-1",
+        userId: "user-1",
+        from: new Date("2026-12-01T00:00:00.000Z"),
+        to: new Date("2026-12-08T00:00:00.000Z"),
+        limit: 3,
+        cursor: { lastTimestamp: "2026-12-04T11:00:00.000Z", sessionId: "s2" },
+      }),
+    ).resolves.toEqual([
+      {
+        sessionId: "s2",
+        firstTimestamp: "2026-12-04T11:00:00.000Z",
+        lastTimestamp: "2026-12-04T11:10:00.000Z",
+        eventCount: 4,
+        hasRecording: true,
+      },
+      {
+        sessionId: "s1",
+        firstTimestamp: "2026-12-04T10:00:00.000Z",
+        lastTimestamp: "2026-12-04T10:05:00.000Z",
+        eventCount: 5,
+        hasRecording: false,
+      },
+    ]);
+
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain("minIf(timestamp, event_type != 'session_replay.chunk')");
+    expect(call.query).toContain("countIf(event_type = 'session_replay.chunk')");
+    expect(call.query).toContain("JSONExtractString(meta, 'userId') = {userId:String}");
+    expect(call.query).toContain("WHERE eventCount > 0");
+    expect(call.query).toContain("ORDER BY lastTimestamp DESC, sessionId DESC");
+    expect(call.query_params).toMatchObject({
+      orgId: "org-1",
+      userId: "user-1",
+      limit: 3,
+      cursorAt: "2026-12-04 11:00:00.000",
+      cursorSessionId: "s2",
+    });
+  });
+
+  it("summarizes identified people with sessions and first/last seen", async () => {
+    clickhouseClient.query.mockResolvedValue({
+      json: vi.fn(async () => [
+        {
+          userId: "maria",
+          firstSeen: "2026-12-01 09:00:00.000",
+          lastSeen: "2026-12-07 10:05:00.000",
+          sessionCount: "3",
+          eventCount: "12",
+        },
+      ]),
+    });
+    const storage = createClickHouseAnalyticsStorage();
+
+    await expect(
+      storage.listAnalyticsPeople({ orgId: "org-1", userId: "maria", limit: 1 }),
+    ).resolves.toEqual([
+      {
+        userId: "maria",
+        firstSeen: "2026-12-01T09:00:00.000Z",
+        lastSeen: "2026-12-07T10:05:00.000Z",
+        sessionCount: 3,
+        eventCount: 12,
+      },
+    ]);
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain("JSONExtractString(meta, 'userId') != ''");
+    expect(call.query).toContain("event_type != 'session_replay.chunk'");
+    expect(call.query).toContain("uniqExact(session_id) AS sessionCount");
+    expect(call.query_params).toMatchObject({ orgId: "org-1", userId: "maria", limit: 1 });
+  });
 });

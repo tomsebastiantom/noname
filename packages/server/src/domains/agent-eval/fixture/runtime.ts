@@ -579,6 +579,15 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
       async aggregate() {
         return unsupported("analytics.aggregate");
       },
+      async summarize() {
+        return unsupported("analytics.summarize");
+      },
+      async listAnalyticsSessions() {
+        return unsupported("analytics.listAnalyticsSessions");
+      },
+      async listAnalyticsPeople() {
+        return unsupported("analytics.listAnalyticsPeople");
+      },
       async conversionRates() {
         return unsupported("analytics.conversionRates");
       },
