@@ -41,6 +41,8 @@ export interface DocumentOpLog {
     actor?: string;
     action?: string;
     changedField?: string;
+    /** Ascending is the replay order; descending is the history read. */
+    order?: "asc" | "desc";
     limit?: number;
   }): Promise<DocumentOpDTO[]>;
 }

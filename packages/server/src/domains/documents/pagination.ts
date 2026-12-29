@@ -19,6 +19,7 @@ export type DocumentOpsCursorPosition = readonly [serverVersion: number];
 export const DOCUMENT_ASSETS_CURSOR_KIND = "documents.assets";
 export const DOCUMENT_SNAPSHOTS_CURSOR_KIND = "documents.snapshots";
 export const DOCUMENT_OPS_CURSOR_KIND = "documents.ops";
+export const DOCUMENT_OPS_HISTORY_CURSOR_KIND = "documents.history";
 export const STOREFRONT_CONTENT_CURSOR_KIND = "documents.storefront-content";
 export const LAYOUT_VERSIONS_CURSOR_KIND = "documents.layout-versions";
 export const INBOUND_REFS_CURSOR_KIND = "documents.ref-backrefs";
@@ -78,6 +79,7 @@ export function documentOpsFingerprint(filter: {
   actor?: string;
   action?: string;
   changedField?: string;
+  order?: "asc" | "desc";
 }): string {
   return pageCursorFingerprint({
     filters: {
@@ -89,6 +91,7 @@ export function documentOpsFingerprint(filter: {
       actor: filter.actor ?? null,
       action: filter.action ?? null,
       changedField: filter.changedField ?? null,
+      order: filter.order ?? "asc",
     },
     sort: DOCUMENT_OPS_SORT,
   });

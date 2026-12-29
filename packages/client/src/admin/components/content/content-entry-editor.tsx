@@ -312,6 +312,7 @@ export function ContentEntryEditor({
     try {
       const page = await listDocumentOps(targetId, {
         ...contentHistoryQuery(filters),
+        order: "desc",
         ...(cursor !== null ? { cursor } : {}),
       });
       if (request !== historyRequestRef.current) return;
@@ -333,7 +334,10 @@ export function ContentEntryEditor({
     setHistoryLoading(true);
     setHistoryError(null);
     void Promise.all([
-      listDocumentOps(targetId, contentHistoryQuery(historyFilters)),
+      listDocumentOps(targetId, {
+        ...contentHistoryQuery(historyFilters),
+        order: "desc",
+      }),
       getDocumentLifecycle(targetId),
     ])
       .then(([page, nextLifecycle]) => {
@@ -594,6 +598,8 @@ export function ContentEntryEditor({
     setHistoryError(null);
     try {
       setLifecycle(await setDocumentOwner(targetId));
+      const refreshed = await getContentEntry(target.type, targetId);
+      if (refreshed) setEntry(refreshed);
       await fetchHistoryPage(null, historyFilters, [null], 0);
     } catch (cause) {
       setHistoryError(formatApiError(cause));
@@ -608,6 +614,8 @@ export function ContentEntryEditor({
     setHistoryError(null);
     try {
       setLifecycle(await setDocumentOwner(targetId, null));
+      const refreshed = await getContentEntry(target.type, targetId);
+      if (refreshed) setEntry(refreshed);
       await fetchHistoryPage(null, historyFilters, [null], 0);
     } catch (cause) {
       setHistoryError(formatApiError(cause));

@@ -15,6 +15,7 @@ import type { DocumentsRouteDeps } from "../../deps";
 import {
   assertDocumentOpsCursorPosition,
   DOCUMENT_OPS_CURSOR_KIND,
+  DOCUMENT_OPS_HISTORY_CURSOR_KIND,
   type DocumentOpsCursorPosition,
   documentOpsFingerprint,
   lazyDocumentsCursorCodec,
@@ -112,6 +113,7 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       actor: actorFilter,
       action,
       changedField,
+      order = "asc",
     } = parsed.data;
     if (action && !DOCUMENT_HISTORY_ACTIONS.has(action)) {
       throw new ValidationError("action", `unknown document history action '${action}'`);
@@ -126,10 +128,11 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       ...(actorFilter ? { actor: actorFilter } : {}),
       ...(action ? { action } : {}),
       ...(changedField ? { changedField } : {}),
+      order,
     });
     const request = parsePageRequest<DocumentOpsCursorPosition>(c, {
       codec,
-      kind: DOCUMENT_OPS_CURSOR_KIND,
+      kind: order === "desc" ? DOCUMENT_OPS_HISTORY_CURSOR_KIND : DOCUMENT_OPS_CURSOR_KIND,
       fingerprint,
       defaultLimit: 50,
       maxLimit: 200,
@@ -145,12 +148,13 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       ...(actorFilter ? { actor: actorFilter } : {}),
       ...(action ? { action } : {}),
       ...(changedField ? { changedField } : {}),
+      order,
       ...(decoded ? { cursorVersion: decoded[0] } : {}),
       limit: request.limit + 1,
     });
     const page = pageFromRows(ops, request.limit, (row) => [row.serverVersion] as const, {
       codec,
-      kind: DOCUMENT_OPS_CURSOR_KIND,
+      kind: order === "desc" ? DOCUMENT_OPS_HISTORY_CURSOR_KIND : DOCUMENT_OPS_CURSOR_KIND,
       fingerprint,
     });
 

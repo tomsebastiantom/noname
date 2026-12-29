@@ -21,6 +21,7 @@ export async function listDocumentOps(
     actor?: string;
     action?: string;
     changedField?: string;
+    order?: "asc" | "desc";
     limit?: number;
     cursor?: string | null;
   },
@@ -35,6 +36,7 @@ export async function listDocumentOps(
       actor: opts?.actor,
       action: opts?.action,
       changedField: opts?.changedField,
+      order: opts?.order,
     },
   );
   return apiFetchDataParsed(path, documentOpRouteTable.documentOps.response);

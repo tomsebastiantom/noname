@@ -13,6 +13,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  lt,
   lte,
   ne,
   or,
@@ -1817,7 +1818,11 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         conditions.push(gte(documentOps.serverVersion, input.fromVersion));
       }
       if (input.cursorVersion !== undefined) {
-        conditions.push(gt(documentOps.serverVersion, input.cursorVersion));
+        conditions.push(
+          input.order === "desc"
+            ? lt(documentOps.serverVersion, input.cursorVersion)
+            : gt(documentOps.serverVersion, input.cursorVersion),
+        );
       }
       if (input.from) conditions.push(gte(documentOps.created_at, input.from));
       if (input.to) conditions.push(lte(documentOps.created_at, input.to));
@@ -1851,7 +1856,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         .select()
         .from(documentOps)
         .where(and(...conditions))
-        .orderBy(asc(documentOps.serverVersion))
+        .orderBy(
+          input.order === "desc" ? desc(documentOps.serverVersion) : asc(documentOps.serverVersion),
+        )
         .limit(limit);
 
       return rows.map(mapDocumentOp);

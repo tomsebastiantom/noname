@@ -305,6 +305,8 @@ const optionalVersion = z.preprocess(
 /** Query contract of the edit-log page: optional `from_version` filter + shared page fields. */
 export const documentOpsQuerySchema = z.strictObject({
   from_version: optionalVersion,
+  /** Replay reads default to ascending `serverVersion`; history reads request newest-first. */
+  order: z.enum(["asc", "desc"]).optional(),
   ...historyFilterQueryFields,
   ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
 });

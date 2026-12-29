@@ -65,12 +65,25 @@ function app(ops = OPS, documentType = "layout") {
   const storage = {
     findDocumentById: vi.fn(async () => ({ ...DOCUMENT, type: documentType })),
     listDocumentOps: vi.fn(
-      async (input: { fromVersion?: number; cursorVersion?: number; limit?: number }) =>
-        ops
+      async (input: {
+        fromVersion?: number;
+        cursorVersion?: number;
+        order?: "asc" | "desc";
+        limit?: number;
+      }) =>
+        [...ops]
+          .sort((a, b) =>
+            input.order === "desc"
+              ? b.serverVersion - a.serverVersion
+              : a.serverVersion - b.serverVersion,
+          )
           .filter(
             (op) =>
               (input.fromVersion === undefined || op.serverVersion >= input.fromVersion) &&
-              (input.cursorVersion === undefined || op.serverVersion > input.cursorVersion),
+              (input.cursorVersion === undefined ||
+                (input.order === "desc"
+                  ? op.serverVersion < input.cursorVersion
+                  : op.serverVersion > input.cursorVersion)),
           )
           .slice(0, input.limit ?? 50),
     ),
@@ -209,6 +222,27 @@ describe("GET /document/:id/ops cursor pages", () => {
         to: expect.any(Date),
       }),
     );
+  });
+
+  it("pages newest-first history with order=desc and keeps replay cursors separate", async () => {
+    const { routes } = app();
+    const first = await getPage(routes, "order=desc&limit=2");
+    expect(first.items.map((op) => op.serverVersion)).toEqual([3, 2]);
+    expect(first.nextCursor).toEqual(expect.any(String));
+
+    const rest = await getPage(
+      routes,
+      `order=desc&limit=2&cursor=${encodeURIComponent(first.nextCursor!)}`,
+    );
+    expect(rest.items.map((op) => op.serverVersion)).toEqual([1]);
+    expect(rest.nextCursor).toBeNull();
+
+    const asc = await getPage(routes, "limit=2");
+    const mixed = await routes.request(
+      `/document/doc-1/ops?order=desc&limit=2&cursor=${encodeURIComponent(asc.nextCursor!)}`,
+    );
+    expect(mixed.status).toBe(400);
+    expect(await mixed.json()).toMatchObject({ code: "INVALID_CURSOR" });
   });
 });
 
