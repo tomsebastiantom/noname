@@ -1006,6 +1006,7 @@ describe("admin navigation label vocabulary and pilot pack", () => {
     // labelable. A pack may not target the structural group.
     expect(vocabulary.navigation?.primary).toBe(false);
     expect(vocabulary.navigation?.settings).toBe(true);
+    expect(vocabulary.navigation?.targeting).toBe(true);
     expect(vocabulary.navigation?.orders).toBe(true);
     expect(vocabulary.navigation?.["platform.account"]).toBe(true);
 

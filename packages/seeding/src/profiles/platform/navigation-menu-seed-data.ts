@@ -71,9 +71,10 @@ function group(
 }
 
 /**
- * The static admin sidebar tree before extension contributions. Group array order reproduces the
- * old sidebar section order (primary work, platform console, settings, AI, observability); the
- * Account section is gone because the account routes belong to `admin.profile`.
+ * The static admin sidebar tree before extension contributions. Group order is the owner-approved
+ * sidebar IA: primary work, AI, Targeting (audiences + feature flags), Observability, Settings
+ * last; Platform is a separate console group (pruned for tenant callers). The Account section is
+ * gone because the account routes belong to `admin.profile`.
  */
 function coreSidebarNodes(): NavigationMenuSeedNode[] {
   return [
@@ -85,31 +86,33 @@ function coreSidebarNodes(): NavigationMenuSeedNode[] {
       link("workflows", "admin_route.workflows", 50, "workflow"),
       link("layout", "admin_route.layout", 60, "layout"),
     ]),
-    group("platform", "Platform", 20, [
-      link("platform.home", "admin_route.platform.home", 10, "platform"),
-      link("platform.admin-routes", "admin_route.platform.admin-routes", 20, "panels"),
-      link("platform.llm", "admin_route.platform.llm", 30, "ai"),
-      link("platform.language-fallback", "admin_route.platform.language-fallback", 50, "language"),
-    ]),
-    group("settings", "Settings", 100, [
-      link("auth", "admin_route.auth", 100, "auth"),
-      link("languages", "admin_route.languages", 105, "language"),
-      link("domain", "admin_route.domain", 110, "domain"),
-      link("integrations", "admin_route.integrations", 120, "integration"),
-      link("access", "admin_route.access", 130, "access"),
-      link("audiences", "admin_route.audiences", 160, "audience"),
-    ]),
-    group("ai", "AI", 170, [
+    group("ai", "AI", 20, [
       // The group id `ai` and the route key `ai` are different identities; the link node id is
       // `ai-llm` so node ids remain unique across the platform org's menus (label-pack keys).
       link("ai-llm", "admin_route.ai", 170, "ai"),
       link("agents", "admin_route.agents", 180, "agent"),
     ]),
-    group("observability", "Observability", 200, [
-      link("analytics", "admin_route.analytics", 200, "analytics"),
+    group("targeting", "Targeting", 30, [
+      link("audiences", "admin_route.audiences", 160, "audience"),
       link("flags", "admin_route.flags", 210, "flag"),
+    ]),
+    group("observability", "Observability", 40, [
+      link("analytics", "admin_route.analytics", 200, "analytics"),
       link("replay", "admin_route.replay", 220, "replay"),
       link("traces", "admin_route.traces", 230, "trace"),
+    ]),
+    group("settings", "Settings", 50, [
+      link("auth", "admin_route.auth", 100, "auth"),
+      link("languages", "admin_route.languages", 105, "language"),
+      link("domain", "admin_route.domain", 110, "domain"),
+      link("integrations", "admin_route.integrations", 120, "integration"),
+      link("access", "admin_route.access", 130, "access"),
+    ]),
+    group("platform", "Platform", 60, [
+      link("platform.home", "admin_route.platform.home", 10, "platform"),
+      link("platform.admin-routes", "admin_route.platform.admin-routes", 20, "panels"),
+      link("platform.llm", "admin_route.platform.llm", 30, "ai"),
+      link("platform.language-fallback", "admin_route.platform.language-fallback", 50, "language"),
     ]),
   ];
 }

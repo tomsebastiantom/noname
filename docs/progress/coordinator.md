@@ -177,6 +177,15 @@
 > `noname-backlog-coordinator` and `noname-issue-loop` skills (`6a5bb6f5`). Remaining original rows:
 > 118 P2/P3, plus UX-DISC-01; L134 + rider UX-AGENT-06 closed (4 rows). Next recommended lane L145.
 >
+> **Progress 2026-12-28 20:55 — UX-GEN-03 grouping:** Owner confirmed the 2026-12-26 IA grouping
+> (primary work flat; AI; Targeting = Audiences + Feature flags; Observability = Analytics/Session
+> replay/Traces; Settings last; Platform separate). Because it is small, the **coordinator made the
+> change directly** (no worker agent): canonical navigation seed + fr-CA `Ciblage` + seed tests.
+> Focused 33 pass / 0 fail, platform seed tests 84 / 0, parent-red 3 fail / 30 pass, seeding
+> typecheck/lint/format green. `L145` is **partial**: UX-GEN-03 implemented; UX-GEN-04 (Routes/
+> Layouts/Content headers/cross-links) and UX-GEN-06 (page frame/width) remain open. Full verify/
+> build and live sidebar walk are owed at the next wave gate (owner direction batches full gates).
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

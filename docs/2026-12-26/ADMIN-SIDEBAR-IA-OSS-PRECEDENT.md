@@ -1,6 +1,7 @@
 # Admin sidebar IA — OSS precedent and a better grouping rule
 
-**Status:** research/recommendation only. No code, route, seed, contract or test changed.
+**Status:** accepted by the owner on 2026-12-28 and the grouping implemented by the coordinator in
+the `UX-GEN-03` seed change (`docs/progress/L145.md`); `UX-GEN-04` and `UX-GEN-06` remain open.
 **Date:** 2026-12-26. **Baseline:** `main` at `199074a4`.
 **Supersedes:** the **grouping recommendation** in UX-GEN-03 of the 2026-12-25 admin UX set. The
 underlying finding (the sidebar's labels do not describe the work) stands; the proposed

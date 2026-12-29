@@ -347,17 +347,19 @@ describe("platform navigation_menu seed", () => {
     expect(primary).not.toHaveProperty("label");
     expect(sidebar.map((node) => node.id)).toEqual([
       "primary",
-      "platform",
-      "settings",
       "ai",
+      "targeting",
       "observability",
+      "settings",
+      "platform",
     ]);
     expect(sidebar.map((node) => (node.kind === "group" ? (node.label ?? null) : null))).toEqual([
       null,
-      "Platform",
-      "Settings",
       "AI",
+      "Targeting",
       "Observability",
+      "Settings",
+      "Platform",
     ]);
     expect(profile.map((node) => node.id)).toEqual(["account", "platform.account"]);
     expect(profile.every((node) => node.kind === "link")).toBe(true);
@@ -585,6 +587,21 @@ describe("platform navigation_menu seed", () => {
       label: "Orders",
       target: { kind: "adminRoute", routeId: adminSeedUuid(ORG, "admin_route.orders") },
     });
+    expect(sidebar.nodes.map((node) => node.id)).toEqual([
+      "primary",
+      "ai",
+      "targeting",
+      "observability",
+      "settings",
+    ]);
+    const childIds = (id: string): string[] => {
+      const node = sidebar.nodes.find((candidate) => candidate.id === id);
+      return node?.kind === "group" ? node.children.map((child) => child.id) : [];
+    };
+    expect(childIds("ai")).toEqual(["ai-llm", "agents"]);
+    expect(childIds("targeting")).toEqual(["audiences", "flags"]);
+    expect(childIds("observability")).toEqual(["analytics", "replay", "traces"]);
+    expect(childIds("settings")).toEqual(["auth", "languages", "domain", "integrations", "access"]);
     // The platform group is surface-filtered for a tenant caller.
     expect(sidebar.nodes.map((node) => node.id)).not.toContain("platform");
     const profile = manifest.navigation?.menus.find((menu) => menu.id === "admin.profile");
