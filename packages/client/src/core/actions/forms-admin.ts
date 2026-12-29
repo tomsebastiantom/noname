@@ -228,7 +228,7 @@ const formsPager = new ActionPager<FormAdminRow, FormsListQuery>(
     setState(STATE.listNextCursor, state.nextCursor);
     setState(STATE.listCursors, pageCursors(state));
     setState(STATE.loading, state.loading);
-    setState(STATE.error, state.error ? messageOf(state.error) : null);
+    setState(STATE.listError, state.error ? messageOf(state.error) : null);
   },
 );
 

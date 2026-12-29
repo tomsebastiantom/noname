@@ -2683,6 +2683,8 @@ export const adminComponentSchemas = {
       title: z.string().optional(),
       description: z.string().nullable().optional(),
       empty: z.string(),
+      loadingLabel: z.string(),
+      retryLabel: z.string(),
       newFormLabel: z.string(),
       newFormTitleLabel: z.string(),
       createLabel: z.string(),

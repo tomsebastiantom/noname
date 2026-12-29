@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 import type {
   FormAdminField,
   FormAdminRow,
@@ -114,6 +116,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const listCursors = useStateValue<Array<string | null>>(ADMIN_STATE.forms.listCursors) ?? [null];
   const loading = useStateValue<boolean>(ADMIN_STATE.forms.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.forms.error);
+  const listError = useStateValue<string | null>(ADMIN_STATE.forms.listError) ?? null;
   const notice = useStateValue<string | null>(ADMIN_STATE.forms.notice);
   const page = useStateValue<FormSubmissionPage | null>(ADMIN_STATE.forms.submissions);
   const submissionCursors = useStateValue<Array<string | null>>(
@@ -522,6 +525,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           props={props}
           forms={forms}
           loading={loading}
+          error={listError}
+          onRetry={() => run("loadFormsAdmin")}
           nextCursor={listNextCursor}
           hasPrevious={listCursors.length > 1}
           onNext={nextFormsPage}
@@ -843,6 +848,8 @@ function Listview({
   props,
   forms,
   loading,
+  error,
+  onRetry,
   nextCursor,
   hasPrevious,
   onNext,
@@ -860,6 +867,8 @@ function Listview({
   props: FormsAdminProps;
   forms: FormAdminRow[];
   loading: boolean;
+  error: string | null;
+  onRetry: () => void;
   nextCursor: string | null;
   hasPrevious: boolean;
   onNext: () => void;
@@ -906,83 +915,95 @@ function Listview({
         </Button>
       </div>
 
-      {loading ? <p className="text-sm text-muted-foreground">…</p> : null}
-      {!loading && forms.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{props.empty}</p>
-      ) : null}
-
-      {forms.length > 0 ? (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left">
-              <tr>
-                <th className="px-3 py-2 font-medium">{props.formTitleColumnLabel}</th>
-                <th className="px-3 py-2 font-medium">{props.formSlugColumnLabel}</th>
-                <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
-                <th className="px-3 py-2 font-medium">{props.revisionColumnLabel}</th>
-                <th className="px-3 py-2 font-medium" />
-              </tr>
-            </thead>
-            <tbody>
-              {forms.map((form) => (
-                <tr key={form.id} className="border-t border-border align-middle">
-                  <td className="px-3 py-2">{form.definition.title}</td>
-                  <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{form.slug}</td>
-                  <td className="px-3 py-2">
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                      {statusText(props, form.status)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">{form.revision}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      <Button size="sm" variant="outline" onClick={() => onEdit(form)}>
-                        {props.editLabel}
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => onPublish(form)}>
-                        {props.publishLabel}
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => onSubmissions(form)}>
-                        {props.submissionsLabel}
-                      </Button>
-                      {form.status === "published" ? (
-                        <Button size="sm" variant="outline" onClick={() => onShare(form)}>
-                          {props.shareLabel}
-                        </Button>
-                      ) : null}
-                      {form.status === "published" ? (
-                        <Button size="sm" variant="ghost" onClick={() => onArchive(form)}>
-                          {props.archiveLabel}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-      {forms.length > 0 || hasPrevious ? (
-        <div className="flex items-center justify-end gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!hasPrevious || loading}
-            onClick={onPrevious}
-          >
-            {props.previousPageLabel}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={nextCursor === null || loading}
-            onClick={onNext}
-          >
-            {props.nextPageLabel}
-          </Button>
-        </div>
-      ) : null}
+      <AdminListState
+        loading={loading}
+        error={error}
+        itemCount={forms.length}
+        loadingLabel={props.loadingLabel}
+        retryLabel={props.retryLabel}
+        onRetry={onRetry}
+        emptyMessage={props.empty}
+        pagination={
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!hasPrevious || loading}
+              onClick={onPrevious}
+            >
+              {props.previousPageLabel}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={nextCursor === null || loading}
+              onClick={onNext}
+            >
+              {props.nextPageLabel}
+            </Button>
+          </div>
+        }
+      >
+        <DataTable
+          rows={forms}
+          rowKey={(form) => form.id}
+          columns={[
+            {
+              key: "title",
+              header: props.formTitleColumnLabel,
+              cell: (form) => form.definition.title,
+            },
+            {
+              key: "slug",
+              header: props.formSlugColumnLabel,
+              cell: (form) => (
+                <span className="font-mono text-xs text-muted-foreground">{form.slug}</span>
+              ),
+            },
+            {
+              key: "status",
+              header: props.statusLabel,
+              cell: (form) => (
+                <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                  {statusText(props, form.status)}
+                </span>
+              ),
+            },
+            {
+              key: "revision",
+              header: props.revisionColumnLabel,
+              cell: (form) => form.revision,
+            },
+            {
+              key: "actions",
+              header: "",
+              cell: (form) => (
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => onEdit(form)}>
+                    {props.editLabel}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onPublish(form)}>
+                    {props.publishLabel}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onSubmissions(form)}>
+                    {props.submissionsLabel}
+                  </Button>
+                  {form.status === "published" ? (
+                    <Button size="sm" variant="outline" onClick={() => onShare(form)}>
+                      {props.shareLabel}
+                    </Button>
+                  ) : null}
+                  {form.status === "published" ? (
+                    <Button size="sm" variant="ghost" onClick={() => onArchive(form)}>
+                      {props.archiveLabel}
+                    </Button>
+                  ) : null}
+                </div>
+              ),
+            },
+          ]}
+        />
+      </AdminListState>
     </div>
   );
 }

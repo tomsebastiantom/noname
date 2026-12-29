@@ -13,6 +13,8 @@ export const ADMIN_STATE = {
     listCursors: "/admin/forms/listCursors",
     loading: "/admin/forms/loading",
     error: "/admin/forms/error",
+    /** The form-list read failure, kept separate from write-action `error` so Retry reloads the list. */
+    listError: "/admin/forms/listError",
     notice: "/admin/forms/notice",
     submissions: "/admin/forms/submissions",
     /** Cursor history from the submissions CursorPager (`[null]` is page one). */

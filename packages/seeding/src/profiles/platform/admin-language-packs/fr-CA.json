@@ -516,6 +516,8 @@
         "title": "Formulaires",
         "description": "Créez un formulaire, publiez-le et lisez ce qui a été renvoyé. Un formulaire publié conserve son propre contrat de champs : le modifier ne réinterprète jamais une réponse déjà donnée.",
         "empty": "Aucun formulaire pour le moment.",
+        "loadingLabel": "Chargement des formulaires…",
+        "retryLabel": "Réessayer",
         "newFormLabel": "Nouveau formulaire",
         "createLabel": "Créer",
         "saveLabel": "Enregistrer",

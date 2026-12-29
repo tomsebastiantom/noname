@@ -3837,6 +3837,8 @@ export const formsAdminLabels = {
   formUrlPlaceholder: formFieldControlLabels.formUrlPlaceholder,
   formSelectPlaceholder: formFieldControlLabels.formSelectPlaceholder,
   empty: "No forms yet. Create one to start collecting answers.",
+  loadingLabel: "Loading forms…",
+  retryLabel: "Retry",
   newFormLabel: "New form",
   newFormTitleLabel: "Form title",
   createLabel: "Create",
