@@ -693,7 +693,40 @@ export const adminActionSchemas = {
     description: "Return to the previously visited replay session page",
   },
   loadAnalyticsAdmin: {
-    description: "Load recent analytics events and event-type aggregations",
+    params: z
+      .object({
+        tab: z.enum(["events", "people"]).optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
+        eventType: z.string().optional(),
+        eventSource: z.enum(["frontend", "server"]).optional(),
+        /** A verified user id or an email the server resolves through the identity directory. */
+        query: z.string().optional(),
+        session: z.string().optional(),
+        pageSize: z.union([z.literal(25), z.literal(50), z.literal(100)]).optional(),
+        includeInternal: z.boolean().optional(),
+      })
+      .optional(),
+    description:
+      "Load the Analytics overview, or a person's sessions and one session's event timeline",
+  },
+  nextAnalyticsEventsPage: {
+    description: "Load the next page of analytics events in the current filtered stream",
+  },
+  previousAnalyticsEventsPage: {
+    description: "Return to the previous page of analytics events",
+  },
+  nextAnalyticsSessionsPage: {
+    description: "Load the next page of a person's analytics sessions",
+  },
+  previousAnalyticsSessionsPage: {
+    description: "Return to the previous page of a person's analytics sessions",
+  },
+  nextAnalyticsTimelinePage: {
+    description: "Load the next page of the selected session's event timeline",
+  },
+  previousAnalyticsTimelinePage: {
+    description: "Return to the previous page of the selected session's event timeline",
   },
   loadTracesAdmin: {
     description: "Load recent distributed traces for this org",

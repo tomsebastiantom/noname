@@ -2,8 +2,10 @@ import type { Queue } from "bullmq";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import {
+  ANALYTICS_SESSIONS_CURSOR_KIND,
   ANALYTICS_EVENTS_CURSOR_KIND,
   analyticsEventsFingerprint,
+  analyticsSessionsFingerprint,
   lazyAnalyticsCursorCodec,
 } from "./pagination";
 import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
@@ -147,6 +149,27 @@ export function createAnalyticsService(
 
     async aggregate(filters) {
       return storage.aggregate(filters);
+    },
+
+    async summarize(filters) {
+      return storage.summarize(filters);
+    },
+
+    async listAnalyticsSessions(filters, page) {
+      const rows = await storage.listAnalyticsSessions({
+        ...filters,
+        limit: page.limit + 1,
+        ...(page.position ? { cursor: page.position } : {}),
+      });
+      return pageFromRows(rows, page.limit, (row) => [row.lastTimestamp, row.sessionId] as const, {
+        codec: cursorCodec,
+        kind: ANALYTICS_SESSIONS_CURSOR_KIND,
+        fingerprint: analyticsSessionsFingerprint(filters),
+      });
+    },
+
+    async listAnalyticsPeople(filters) {
+      return storage.listAnalyticsPeople(filters);
     },
 
     async conversionRates(filters) {

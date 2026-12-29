@@ -6,7 +6,10 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import type {
   AnalyticsEventDTO,
   AnalyticsGroupBy,
+  AnalyticsPersonSummary,
+  AnalyticsSessionSummary,
   AnalyticsStorage,
+  EventQueryFilters,
   ReplaySessionIdentity,
   ReplayUserFilter,
   SegmentEventsInput,
@@ -247,6 +250,7 @@ function sessionIdForRow(value: string | null | undefined): string {
 }
 
 const NIL_SESSION_ID = "00000000-0000-0000-0000-000000000000";
+const REPLAY_CHUNK_EVENT_TYPE = "session_replay.chunk";
 
 /** A sweep reads one org's replay rows in one pass; the cap keeps a pathological org from OOM-ing the API. */
 const REPLAY_ROW_SCAN_LIMIT = 200_000;
@@ -269,6 +273,92 @@ function userMatchConditions(filter: ReplayUserFilter): {
     params.userEmail = filter.userEmail.toLowerCase();
   }
   return { sql: parts.join(" OR "), params };
+}
+
+type EventConditionFilters = Omit<EventQueryFilters, "order" | "cursor" | "limit">;
+
+/**
+ * The one WHERE builder for every event read.
+ *
+ * Events, summaries and breakdowns used to grow their own partial filter lists; a filter could then move a chart
+ * and leave its table behind. Every dimension now travels through this function, and the route's
+ * `excludeEventTypes` is the only storage-internal exclusion (replay chunk bookkeeping).
+ */
+function eventFilterConditions(filters: EventConditionFilters): {
+  conditions: string[];
+  params: Record<string, unknown>;
+} {
+  const conditions: string[] = [];
+  const params: Record<string, unknown> = {};
+  if (filters.orgId) {
+    conditions.push("org_id = {orgId:String}");
+    params.orgId = filters.orgId;
+  }
+  if (filters.eventType) {
+    conditions.push("event_type = {eventType:String}");
+    params.eventType = filters.eventType;
+  }
+  if (filters.eventSource) {
+    conditions.push("event_source = {eventSource:String}");
+    params.eventSource = filters.eventSource;
+  }
+  if (filters.excludeEventTypes && filters.excludeEventTypes.length > 0) {
+    conditions.push("event_type NOT IN {excludeEventTypes:Array(String)}");
+    params.excludeEventTypes = filters.excludeEventTypes;
+  }
+  if (filters.from) {
+    conditions.push("timestamp >= {from:DateTime64(3)}");
+    params.from = toClickHouseTimestamp(filters.from);
+  }
+  if (filters.to) {
+    conditions.push("timestamp <= {to:DateTime64(3)}");
+    params.to = toClickHouseTimestamp(filters.to);
+  }
+  if (filters.sessionId) {
+    conditions.push("session_id = {sessionId:String}");
+    params.sessionId = filters.sessionId;
+  }
+  if (filters.sessionIds && filters.sessionIds.length > 0) {
+    conditions.push("session_id IN {sessionIds:Array(String)}");
+    params.sessionIds = filters.sessionIds;
+  }
+  if (filters.schemaId) {
+    conditions.push("schema_id = {schemaId:String}");
+    params.schemaId = filters.schemaId;
+  }
+  if (filters.variantId) {
+    conditions.push("variant_id = {variantId:String}");
+    params.variantId = filters.variantId;
+  }
+  if (filters.audienceKey) {
+    conditions.push("audience_key = {audienceKey:String}");
+    params.audienceKey = filters.audienceKey;
+  }
+  if (filters.audienceDefinitionVersion != null) {
+    conditions.push("audience_type_version = {audienceDefinitionVersion:UInt32}");
+    params.audienceDefinitionVersion = filters.audienceDefinitionVersion;
+  }
+  if (filters.bindingId) {
+    conditions.push("binding_id = {bindingId:String}");
+    params.bindingId = filters.bindingId;
+  }
+  if (filters.bindingVersion != null) {
+    conditions.push("binding_version = {bindingVersion:UInt32}");
+    params.bindingVersion = filters.bindingVersion;
+  }
+  if (filters.decisionId) {
+    conditions.push("decision_id = {decisionId:String}");
+    params.decisionId = filters.decisionId;
+  }
+  if (filters.pageKey) {
+    conditions.push("page_key = {pageKey:String}");
+    params.pageKey = filters.pageKey;
+  }
+  if (filters.locale) {
+    conditions.push("locale = {locale:String}");
+    params.locale = filters.locale;
+  }
+  return { conditions, params };
 }
 
 function toRow(e: AnalyticsEventDTO) {
@@ -359,64 +449,27 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
     },
 
     async query(filters) {
-      const conditions: string[] = [];
-      if (filters.orgId) conditions.push(`org_id = {orgId:String}`);
-      if (filters.eventType) conditions.push(`event_type = {eventType:String}`);
-      if (filters.eventSource) conditions.push(`event_source = {eventSource:String}`);
-      if (filters.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
-      if (filters.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
-      if (filters.sessionId) conditions.push(`session_id = {sessionId:String}`);
-      if (filters.sessionIds && filters.sessionIds.length > 0) {
-        conditions.push(`session_id IN {sessionIds:Array(String)}`);
-      }
-      if (filters.schemaId) conditions.push(`schema_id = {schemaId:String}`);
-      if (filters.variantId) conditions.push(`variant_id = {variantId:String}`);
-      if (filters.audienceKey) conditions.push(`audience_key = {audienceKey:String}`);
-      if (filters.audienceDefinitionVersion != null) {
-        conditions.push(`audience_type_version = {audienceDefinitionVersion:UInt32}`);
-      }
-      if (filters.bindingId) conditions.push(`binding_id = {bindingId:String}`);
-      if (filters.bindingVersion != null)
-        conditions.push(`binding_version = {bindingVersion:UInt32}`);
-      if (filters.decisionId) conditions.push(`decision_id = {decisionId:String}`);
-      if (filters.pageKey) conditions.push(`page_key = {pageKey:String}`);
-      if (filters.locale) conditions.push(`locale = {locale:String}`);
+      const { conditions, params } = eventFilterConditions(filters);
+      const ascending = filters.order === "asc";
+      const direction = ascending ? "ASC" : "DESC";
       if (filters.cursor) {
         // Self-contained composite keyset over `(timestamp, event_id)`; the tuple comparison
-        // matches the ORDER BY exactly and does not re-read the boundary row.
+        // matches the ORDER BY exactly and does not re-read the boundary row. An oldest-first
+        // timeline uses the mirror comparison; the cursor fingerprint also carries the order.
         conditions.push(
-          `(timestamp, toString(event_id)) < (toDateTime64({cursorTimestamp:String}, 3), {cursorEventId:String})`,
+          `(timestamp, toString(event_id)) ${ascending ? ">" : "<"} (toDateTime64({cursorTimestamp:String}, 3), {cursorEventId:String})`,
         );
+        params.cursorTimestamp = toClickHouseTimestamp(filters.cursor.lastTimestamp);
+        params.cursorEventId = filters.cursor.eventId;
       }
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
       const limit = filters.limit ?? 100;
 
       const rs = await state.client!.query({
-        query: `SELECT * FROM analytics_events ${where} ORDER BY timestamp DESC, toString(event_id) DESC LIMIT ${limit}`,
+        query: `SELECT * FROM analytics_events ${where} ORDER BY timestamp ${direction}, toString(event_id) ${direction} LIMIT ${limit}`,
         format: "JSONEachRow",
-        query_params: {
-          orgId: filters.orgId,
-          eventType: filters.eventType,
-          eventSource: filters.eventSource,
-          from: filters.from?.toISOString().replace("T", " ").replace("Z", ""),
-          to: filters.to?.toISOString().replace("T", " ").replace("Z", ""),
-          sessionId: filters.sessionId,
-          sessionIds: filters.sessionIds,
-          schemaId: filters.schemaId,
-          variantId: filters.variantId,
-          audienceKey: filters.audienceKey,
-          audienceDefinitionVersion: filters.audienceDefinitionVersion,
-          bindingId: filters.bindingId,
-          bindingVersion: filters.bindingVersion,
-          decisionId: filters.decisionId,
-          pageKey: filters.pageKey,
-          locale: filters.locale,
-          cursorTimestamp: filters.cursor
-            ? toClickHouseTimestamp(filters.cursor.lastTimestamp)
-            : undefined,
-          cursorEventId: filters.cursor?.eventId,
-        },
+        query_params: params,
       });
       const rows = await rs.json<Record<string, unknown>>();
       return rows.map((r: Record<string, unknown>) => fromRow(r));
@@ -424,10 +477,8 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
 
     async aggregate(filters) {
       const groupCol = aggregateGroupColumn(filters.groupBy);
-
-      const conditions = [`org_id = {orgId:String}`];
-      if (filters.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
-      if (filters.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
+      const { conditions, params } = eventFilterConditions(filters);
+      params.limit = filters.limit ?? 20;
 
       const rs = await state.client!.query({
         query: `
@@ -441,17 +492,191 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
           LIMIT {limit:UInt32}
         `,
         format: "JSONEachRow",
-        query_params: {
-          orgId: filters.orgId,
-          from: filters.from?.toISOString().replace("T", " ").replace("Z", ""),
-          to: filters.to?.toISOString().replace("T", " ").replace("Z", ""),
-          limit: filters.limit ?? 20,
-        },
+        query_params: params,
       });
       const rows = await rs.json<{ key: string | null; count: string }>();
       return rows.map((r: { key: string | null; count: string }) => ({
         key: coerceScalarString(r.key, "null"),
         count: Number(r.count),
+      }));
+    },
+
+    async summarize(filters) {
+      const { conditions, params } = eventFilterConditions(filters);
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+      const totals = await state.client!.query({
+        query: `
+          SELECT
+            count() AS totalEvents,
+            uniqExactIf(toString(session_id), session_id != {nilSessionId:String}) AS totalSessions,
+            uniqExactIf(JSONExtractString(meta, 'userId'), JSONExtractString(meta, 'userId') != '') AS totalPeople
+          FROM analytics_events
+          ${where}
+        `,
+        format: "JSONEachRow",
+        query_params: { ...params, nilSessionId: NIL_SESSION_ID },
+      });
+      const [totalRow] = await totals.json<{
+        totalEvents: string;
+        totalSessions: string;
+        totalPeople: string;
+      }>();
+
+      // The smallest useful bucket for the selected window: hourly for a day or two, daily otherwise.
+      // All-time (no bounds) is daily, which matches the table's 90-day TTL and stays bounded.
+      const spanMs =
+        filters.from && filters.to
+          ? Math.max(0, filters.to.getTime() - filters.from.getTime())
+          : Number.POSITIVE_INFINITY;
+      const bucketFn = spanMs <= 2 * 86_400_000 ? "toStartOfHour" : "toStartOfDay";
+      const series = await state.client!.query({
+        query: `
+          SELECT
+            formatDateTime(${bucketFn}(timestamp), '%Y-%m-%dT%H:%i:%s.000Z', 'UTC') AS start,
+            count() AS count
+          FROM analytics_events
+          ${where}
+          GROUP BY start
+          ORDER BY start
+        `,
+        format: "JSONEachRow",
+        query_params: params,
+      });
+      const bucketRows = await series.json<{ start: string; count: string }>();
+
+      return {
+        totalEvents: Number(totalRow?.totalEvents ?? 0),
+        totalSessions: Number(totalRow?.totalSessions ?? 0),
+        totalPeople: Number(totalRow?.totalPeople ?? 0),
+        buckets: bucketRows.map((row) => ({ start: String(row.start), count: Number(row.count) })),
+      };
+    },
+
+    async listAnalyticsSessions(options) {
+      const conditions = [`org_id = {orgId:String}`, `session_id != {nilSessionId:String}`];
+      const params: Record<string, unknown> = {
+        orgId: options.orgId,
+        nilSessionId: NIL_SESSION_ID,
+      };
+      if (options.from) {
+        conditions.push(`timestamp >= {from:DateTime64(3)}`);
+        params.from = toClickHouseTimestamp(options.from);
+      }
+      if (options.to) {
+        conditions.push(`timestamp <= {to:DateTime64(3)}`);
+        params.to = toClickHouseTimestamp(options.to);
+      }
+      if (options.sessionId) {
+        conditions.push(`session_id = {sessionId:String}`);
+        params.sessionId = options.sessionId;
+      }
+      if (options.userId) {
+        // A person's sessions are the sessions where any event carries the verified actor — the same
+        // membership rule replay uses, without trusting a browser-supplied email or id.
+        conditions.push(
+          `session_id IN (SELECT session_id FROM analytics_events WHERE org_id = {orgId:String} AND session_id != {nilSessionId:String} AND JSONExtractString(meta, 'userId') = {userId:String})`,
+        );
+        params.userId = options.userId;
+      }
+
+      let cursorClause = "";
+      if (options.cursor) {
+        cursorClause = `AND (lastTimestamp < toDateTime64({cursorAt:String}, 3) OR (lastTimestamp = toDateTime64({cursorAt:String}, 3) AND sessionId < {cursorSessionId:String}))`;
+        params.cursorAt = toClickHouseTimestamp(options.cursor.lastTimestamp);
+        params.cursorSessionId = options.cursor.sessionId;
+      }
+      params.limit = options.limit;
+
+      const rs = await state.client!.query({
+        query: `
+          SELECT * FROM (
+            SELECT
+              toString(session_id) AS sessionId,
+              minIf(timestamp, event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS firstTimestamp,
+              maxIf(timestamp, event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS lastTimestamp,
+              countIf(event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS eventCount,
+              countIf(event_type = '${REPLAY_CHUNK_EVENT_TYPE}') AS chunkCount
+            FROM analytics_events
+            WHERE ${conditions.join(" AND ")}
+            GROUP BY session_id
+          )
+          WHERE eventCount > 0 ${cursorClause}
+          ORDER BY lastTimestamp DESC, sessionId DESC
+          LIMIT {limit:UInt32}
+        `,
+        format: "JSONEachRow",
+        query_params: params,
+      });
+      const rows = await rs.json<{
+        sessionId: string;
+        firstTimestamp: string;
+        lastTimestamp: string;
+        eventCount: string;
+        chunkCount: string;
+      }>();
+      return rows.map<AnalyticsSessionSummary>((row) => ({
+        sessionId: String(row.sessionId),
+        firstTimestamp: fromClickHouseTimestamp(String(row.firstTimestamp)),
+        lastTimestamp: fromClickHouseTimestamp(String(row.lastTimestamp)),
+        eventCount: Number(row.eventCount),
+        hasRecording: Number(row.chunkCount) > 0,
+      }));
+    },
+
+    async listAnalyticsPeople(filters) {
+      const conditions = [
+        "org_id = {orgId:String}",
+        "event_type != 'session_replay.chunk'",
+        "session_id != {nilSessionId:String}",
+        "JSONExtractString(meta, 'userId') != ''",
+      ];
+      const params: Record<string, unknown> = {
+        orgId: filters.orgId,
+        nilSessionId: NIL_SESSION_ID,
+      };
+      if (filters.from) {
+        conditions.push("timestamp >= {from:DateTime64(3)}");
+        params.from = toClickHouseTimestamp(filters.from);
+      }
+      if (filters.to) {
+        conditions.push("timestamp <= {to:DateTime64(3)}");
+        params.to = toClickHouseTimestamp(filters.to);
+      }
+      if (filters.userId) {
+        conditions.push("JSONExtractString(meta, 'userId') = {userId:String}");
+        params.userId = filters.userId;
+      }
+      params.limit = filters.limit ?? 20;
+      const rs = await state.client!.query({
+        query: `
+          SELECT
+            JSONExtractString(meta, 'userId') AS userId,
+            min(timestamp) AS firstSeen,
+            max(timestamp) AS lastSeen,
+            uniqExact(session_id) AS sessionCount,
+            count() AS eventCount
+          FROM analytics_events
+          WHERE ${conditions.join(" AND ")}
+          GROUP BY userId
+          ORDER BY lastSeen DESC, userId ASC
+          LIMIT {limit:UInt32}
+        `,
+        format: "JSONEachRow",
+        query_params: params,
+      });
+      const rows = await rs.json<{
+        userId: string;
+        firstSeen: string;
+        lastSeen: string;
+        sessionCount: string;
+        eventCount: string;
+      }>();
+      return rows.map<AnalyticsPersonSummary>((row) => ({
+        userId: String(row.userId),
+        firstSeen: fromClickHouseTimestamp(String(row.firstSeen)),
+        lastSeen: fromClickHouseTimestamp(String(row.lastSeen)),
+        sessionCount: Number(row.sessionCount),
+        eventCount: Number(row.eventCount),
       }));
     },
 

@@ -2,6 +2,7 @@ import type {
   AggregationResult,
   AnalyticsEvent,
   AnalyticsEventSource,
+  AnalyticsSummary as ContractAnalyticsSummary,
   AudienceBindingPerformance,
   AudiencePerformanceSampleStatus,
   AudiencePerformanceSummary,
@@ -45,6 +46,10 @@ export interface EventQueryFilters extends Partial<ExperienceAttributionDimensio
   orgId?: string;
   eventType?: string;
   eventSource?: AnalyticsEventSource;
+  /** Excluded event type prefixes? Exact event types are enough for storage bookkeeping. */
+  excludeEventTypes?: string[];
+  /** Oldest-first is used by a session timeline; the explorer keeps newest-first. */
+  order?: "asc" | "desc";
   from?: Date;
   to?: Date;
   sessionId?: string;
@@ -133,6 +138,19 @@ export type AnalyticsGroupBy =
 export interface AggregationFilters {
   orgId: string;
   groupBy?: AnalyticsGroupBy;
+  eventType?: string;
+  eventSource?: AnalyticsEventSource;
+  excludeEventTypes?: string[];
+  sessionId?: string;
+  schemaId?: string;
+  variantId?: string;
+  audienceKey?: string;
+  audienceDefinitionVersion?: number;
+  bindingId?: string;
+  bindingVersion?: number;
+  decisionId?: string;
+  pageKey?: string;
+  locale?: string;
   from?: Date;
   to?: Date;
   limit?: number;
@@ -154,6 +172,9 @@ export interface AnalyticsStorage {
   ingestBatch(events: AnalyticsEventDTO[]): Promise<void>;
   query(filters: EventQueryFilters): Promise<AnalyticsEventDTO[]>;
   aggregate(filters: AggregationFilters): Promise<AggregationResult[]>;
+  summarize(filters: AggregationFilters): Promise<AnalyticsStorageSummary>;
+  listAnalyticsSessions(options: ListAnalyticsSessionsOptions): Promise<AnalyticsSessionSummary[]>;
+  listAnalyticsPeople(filters: AnalyticsPeopleFilters): Promise<AnalyticsPersonSummary[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   /**
@@ -185,6 +206,49 @@ export interface SegmentEventsInput {
   limit?: number;
 }
 
+/** The storage read behind the contract summary; the route adds the previous-period comparison. */
+export type AnalyticsStorageSummary = Omit<ContractAnalyticsSummary, "comparison">;
+
+/** A browser session's activity footprint, independent of whether replay stored anything for it. */
+export interface AnalyticsSessionSummary {
+  sessionId: string;
+  firstTimestamp: string;
+  lastTimestamp: string;
+  eventCount: number;
+  hasRecording: boolean;
+}
+
+export interface AnalyticsPersonSummary {
+  userId: string;
+  firstSeen: string;
+  lastSeen: string;
+  sessionCount: number;
+  eventCount: number;
+}
+
+export interface ListAnalyticsSessionsOptions {
+  orgId: string;
+  userId?: string;
+  sessionId?: string;
+  from?: Date;
+  to?: Date;
+  limit: number;
+  cursor?: AnalyticsSessionCursor;
+}
+
+export interface AnalyticsPeopleFilters {
+  orgId: string;
+  userId?: string;
+  from?: Date;
+  to?: Date;
+  limit?: number;
+}
+
+export interface AnalyticsSessionCursor {
+  lastTimestamp: string;
+  sessionId: string;
+}
+
 export interface AnalyticsService {
   track(orgId: string, input: TrackEventInput): Promise<{ eventId: string; accepted: boolean }>;
   trackBatch(
@@ -200,6 +264,12 @@ export interface AnalyticsService {
     page: AnalyticsEventPageQuery,
   ): Promise<CursorPage<AnalyticsEventDTO>>;
   aggregate(filters: AggregationFilters): Promise<AggregationResult[]>;
+  summarize(filters: AggregationFilters): Promise<AnalyticsStorageSummary>;
+  listAnalyticsSessions(
+    filters: Omit<ListAnalyticsSessionsOptions, "limit" | "cursor">,
+    page: { limit: number; position: AnalyticsSessionCursor | null },
+  ): Promise<CursorPage<AnalyticsSessionSummary>>;
+  listAnalyticsPeople(filters: AnalyticsPeopleFilters): Promise<AnalyticsPersonSummary[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   listReplaySessionRefs(

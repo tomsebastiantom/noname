@@ -17,12 +17,16 @@ import type { EventQueryFilters, ReplayUserFilter } from "./ports";
  */
 export type AnalyticsEventCursorPosition = readonly [lastTimestamp: string, eventId: string];
 export type ReplaySessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
+export type AnalyticsSessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
 
 export const ANALYTICS_EVENTS_CURSOR_KIND = "analytics.events";
 export const ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND = "analytics.replay.sessions";
+export const ANALYTICS_SESSIONS_CURSOR_KIND = "analytics.people.sessions";
 
-const EVENTS_SORT = "timestamp:desc,eventId:desc";
+const EVENTS_SORT_DESC = "timestamp:desc,eventId:desc";
+const EVENTS_SORT_ASC = "timestamp:asc,eventId:asc";
 const REPLAY_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
+const ANALYTICS_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
 
 function isoOrNull(value: Date | undefined): string | null {
   return value ? value.toISOString() : null;
@@ -37,6 +41,7 @@ export function analyticsEventsFingerprint(
       orgId: filters.orgId ?? null,
       eventType: filters.eventType ?? null,
       eventSource: filters.eventSource ?? null,
+      excludeEventTypes: filters.excludeEventTypes ?? null,
       from: isoOrNull(filters.from),
       to: isoOrNull(filters.to),
       sessionId: filters.sessionId ?? null,
@@ -51,7 +56,7 @@ export function analyticsEventsFingerprint(
       pageKey: filters.pageKey ?? null,
       locale: filters.locale ?? null,
     },
-    sort: EVENTS_SORT,
+    sort: filters.order === "asc" ? EVENTS_SORT_ASC : EVENTS_SORT_DESC,
   });
 }
 
@@ -70,6 +75,24 @@ export function replaySessionsFingerprint(filters: {
       to: isoOrNull(filters.to ?? undefined),
     },
     sort: REPLAY_SESSIONS_SORT,
+  });
+}
+
+/** Fingerprint of the people session page: identity/session scope, dates, and last-activity ordering. */
+export function analyticsSessionsFingerprint(filters: {
+  userId?: string | null;
+  sessionId?: string | null;
+  from?: Date | null;
+  to?: Date | null;
+}): string {
+  return pageCursorFingerprint({
+    filters: {
+      userId: filters.userId ?? null,
+      sessionId: filters.sessionId ?? null,
+      from: isoOrNull(filters.from ?? undefined),
+      to: isoOrNull(filters.to ?? undefined),
+    },
+    sort: ANALYTICS_SESSIONS_SORT,
   });
 }
 
@@ -99,6 +122,21 @@ export function assertAnalyticsEventCursorPosition(
 export function assertReplaySessionCursorPosition(
   raw: readonly unknown[],
 ): ReplaySessionCursorPosition {
+  if (
+    raw.length !== 2 ||
+    !isCursorTimestamp(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    raw[1].length === 0 ||
+    raw[1].length > 128
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+export function assertAnalyticsSessionCursorPosition(
+  raw: readonly unknown[],
+): AnalyticsSessionCursorPosition {
   if (
     raw.length !== 2 ||
     !isCursorTimestamp(raw[0]) ||

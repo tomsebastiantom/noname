@@ -1,6 +1,7 @@
 import { PERMISSIONS, zitadelProjectRolesClaimKey } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { UserIdentityResolver } from "../../../kernel/auth/user-identity";
 import { orgMiddleware } from "../../../platform/org";
 import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
 import type { AnalyticsEventDTO, AnalyticsService } from "../ports";
@@ -29,6 +30,11 @@ function testApp(
   service: AnalyticsService,
   replayStorage: ReplayBlobStorage | null = null,
   getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"] = async () => [],
+  identity: UserIdentityResolver = {
+    resolve: async () => null,
+    resolveMany: async () => ({}),
+    findIdByEmail: async () => null,
+  },
 ) {
   const app = new Hono();
   app.use("*", orgMiddleware);
@@ -37,11 +43,7 @@ function testApp(
     createAnalyticsRoutes(service, replayStorage, getAudiencePerformance, {
       // These tests are about authorization, so identity and retention are constants: a directory lookup here would reach
       // ZITADEL for no reason and make the test depend on the IdP being down quickly.
-      identity: {
-        resolve: async () => null,
-        resolveMany: async () => ({}),
-        findIdByEmail: async () => null,
-      },
+      identity,
       retention: {
         get: async () => ({
           retentionDays: 30,
@@ -140,6 +142,46 @@ describe("analytics read auth", () => {
     expect(listEvents).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), {
       limit: 5,
       position: null,
+    });
+  });
+
+  it("GET /events excludes replay chunk rows by default and resolves the verified actor for display", async () => {
+    const eventWithActor: AnalyticsEventDTO = {
+      ...sampleEvent,
+      eventType: "page_view",
+      meta: { userId: "user-1", url: "https://shop.example/checkout" },
+    };
+    const listEvents = vi.fn(async () => ({ items: [eventWithActor], nextCursor: null }));
+    const identity: UserIdentityResolver = {
+      resolve: vi.fn(async () => null),
+      resolveMany: vi.fn(async () => ({
+        "user-1": { userId: "user-1", email: "maria@example.com", displayName: "Maria" },
+      })),
+      findIdByEmail: vi.fn(async () => null),
+    };
+    const app = testApp(replayService({ listEvents }), null, async () => [], identity);
+    const res = await app.request("/api/analytics/events", {
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "x-org-id": "org-1",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(listEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        excludeEventTypes: ["session_replay.chunk"],
+        order: "desc",
+      }),
+      { limit: 50, position: null },
+    );
+    expect(identity.resolveMany).toHaveBeenCalledWith("org-1", ["user-1"]);
+    const body = (await res.json()) as {
+      data: { items: Array<{ userEmail: string | null; userDisplayName: string | null }> };
+    };
+    expect(body.data.items[0]).toMatchObject({
+      userEmail: "maria@example.com",
+      userDisplayName: "Maria",
     });
   });
 
@@ -342,6 +384,235 @@ describe("analytics read auth", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('[{"type":2}]');
     expect(getChunk).toHaveBeenCalledWith("replays/org-1/s1/c.json");
+  });
+
+  it("GET /summary uses the same filters as the explorer and compares the previous window", async () => {
+    const current = {
+      totalEvents: 12,
+      totalSessions: 4,
+      totalPeople: 3,
+      buckets: [{ start: "2026-12-07T00:00:00.000Z", count: 12 }],
+    };
+    const previous = { totalEvents: 8, totalSessions: 3, totalPeople: 2, buckets: [] };
+    const summarize = vi.fn().mockResolvedValueOnce(current).mockResolvedValueOnce(previous);
+    const app = testApp(replayService({ summarize }));
+    const res = await app.request(
+      "/api/analytics/summary?eventType=page_view&includeInternal=false&from=2026-12-01T00:00:00.000Z&to=2026-12-08T00:00:00.000Z",
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          "x-org-id": "org-1",
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        totalEvents: number;
+        comparison: { totalEvents: number; from: string; to: string };
+      };
+    };
+    expect(body.data).toMatchObject({ totalEvents: 12, comparison: { totalEvents: 8 } });
+    expect(summarize).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        orgId: "org-1",
+        eventType: "page_view",
+        excludeEventTypes: ["session_replay.chunk"],
+        from: new Date("2026-12-01T00:00:00.000Z"),
+        to: new Date("2026-12-08T00:00:00.000Z"),
+      }),
+    );
+    expect(summarize).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        orgId: "org-1",
+        from: new Date("2026-11-23T23:59:59.999Z"),
+        to: new Date("2026-11-30T23:59:59.999Z"),
+      }),
+    );
+  });
+
+  it("GET /summary requires analytics permission", async () => {
+    const summarize = vi.fn();
+    const app = testApp(replayService({ summarize }));
+    const res = await app.request("/api/analytics/summary", {
+      headers: {
+        Authorization: `Bearer ${editorToken}`,
+        "x-org-id": "org-1",
+      },
+    });
+    expect(res.status).toBe(403);
+    expect(summarize).not.toHaveBeenCalled();
+  });
+
+  it("GET /sessions resolves an email, lists the person's sessions and returns the directory profile", async () => {
+    const session = {
+      sessionId: "sess-1",
+      firstTimestamp: "2026-12-04T12:00:00.000Z",
+      lastTimestamp: "2026-12-04T12:10:00.000Z",
+      eventCount: 4,
+      hasRecording: true,
+    };
+    const listAnalyticsSessions = vi.fn(async () => ({ items: [session], nextCursor: null }));
+    const listAnalyticsPeople = vi.fn(async () => [
+      {
+        userId: "user-1",
+        firstSeen: "2026-12-01T00:00:00.000Z",
+        lastSeen: "2026-12-07T10:05:00.000Z",
+        sessionCount: 3,
+        eventCount: 12,
+      },
+    ]);
+    const identity: UserIdentityResolver = {
+      resolve: vi.fn(async () => ({
+        userId: "user-1",
+        email: "maria@example.com",
+        displayName: "Maria",
+      })),
+      resolveMany: vi.fn(async () => ({})),
+      findIdByEmail: vi.fn(async () => "user-1"),
+    };
+    const app = testApp(
+      replayService({
+        listAnalyticsSessions,
+        loadReplaySessionIdentities: vi.fn(async () => ({
+          "sess-1": { userId: "user-1", identifiedMidSession: false },
+        })),
+        listAnalyticsPeople,
+      }),
+      null,
+      async () => [],
+      identity,
+    );
+    const res = await app.request(
+      "/api/analytics/sessions?user=maria@example.com&from=2026-12-01T00:00:00.000Z&to=2026-12-08T00:00:00.000Z",
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          "x-org-id": "org-1",
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(identity.findIdByEmail).toHaveBeenCalledWith("org-1", "maria@example.com");
+    expect(listAnalyticsSessions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        userId: "user-1",
+        sessionId: undefined,
+        from: new Date("2026-12-01T00:00:00.000Z"),
+        to: new Date("2026-12-08T00:00:00.000Z"),
+      }),
+      expect.objectContaining({ limit: 20, position: null }),
+    );
+    const body = (await res.json()) as {
+      data: {
+        items: Array<{ userId: string | null; identifiedMidSession: boolean }>;
+        person: {
+          userId: string;
+          userEmail: string | null;
+          userDisplayName: string | null;
+          sessionCount: number;
+        } | null;
+      };
+    };
+    expect(body.data.items[0]).toMatchObject({
+      userId: "user-1",
+      identifiedMidSession: false,
+    });
+    expect(body.data.person).toMatchObject({
+      userId: "user-1",
+      userEmail: "maria@example.com",
+      userDisplayName: "Maria",
+      sessionCount: 3,
+    });
+  });
+
+  it("GET /sessions treats a direct session lookup as independent of the date window", async () => {
+    const listAnalyticsSessions = vi.fn(async () => ({
+      items: [
+        {
+          sessionId: "sess-1",
+          firstTimestamp: "2026-12-04T12:00:00.000Z",
+          lastTimestamp: "2026-12-04T12:10:00.000Z",
+          eventCount: 1,
+          hasRecording: false,
+        },
+      ],
+      nextCursor: null,
+    }));
+    const app = testApp(
+      replayService({
+        listAnalyticsSessions,
+        loadReplaySessionIdentities: vi.fn(async () => ({})),
+        listAnalyticsPeople: vi.fn(async () => []),
+      }),
+    );
+    const res = await app.request(
+      "/api/analytics/sessions?sessionId=sess-1&from=2026-12-01T00:00:00.000Z&to=2026-12-08T00:00:00.000Z",
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          "x-org-id": "org-1",
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(listAnalyticsSessions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        sessionId: "sess-1",
+        userId: undefined,
+        from: undefined,
+        to: undefined,
+      }),
+      expect.objectContaining({ limit: 20 }),
+    );
+  });
+
+  it("GET /people returns recent identified visitors with directory profiles", async () => {
+    const listAnalyticsPeople = vi.fn(async () => [
+      {
+        userId: "user-1",
+        firstSeen: "2026-12-01T00:00:00.000Z",
+        lastSeen: "2026-12-07T10:05:00.000Z",
+        sessionCount: 3,
+        eventCount: 12,
+      },
+    ]);
+    const identity: UserIdentityResolver = {
+      resolve: vi.fn(async () => null),
+      resolveMany: vi.fn(async () => ({
+        "user-1": { userId: "user-1", email: "maria@example.com", displayName: "Maria" },
+      })),
+      findIdByEmail: vi.fn(async () => null),
+    };
+    const app = testApp(replayService({ listAnalyticsPeople }), null, async () => [], identity);
+    const res = await app.request(
+      "/api/analytics/people?from=2026-12-01T00:00:00.000Z&to=2026-12-08T00:00:00.000Z",
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          "x-org-id": "org-1",
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(listAnalyticsPeople).toHaveBeenCalledWith({
+      orgId: "org-1",
+      from: new Date("2026-12-01T00:00:00.000Z"),
+      to: new Date("2026-12-08T00:00:00.000Z"),
+      limit: 10,
+    });
+    const body = (await res.json()) as {
+      data: { items: Array<{ userId: string; userEmail: string | null; sessionCount: number }> };
+    };
+    expect(body.data.items[0]).toMatchObject({
+      userId: "user-1",
+      userEmail: "maria@example.com",
+      sessionCount: 3,
+    });
   });
 
   it("admin role includes analytics:view permission", () => {

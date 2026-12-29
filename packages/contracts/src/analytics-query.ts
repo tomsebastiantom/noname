@@ -32,6 +32,9 @@ export const analyticsEventSchema = experienceAttributionDimensionsSchema.extend
   sessionId: z.string(),
   schemaId: z.string().nullable(),
   variantId: z.string().nullable(),
+  /** Directory-resolved presentation fields for the verified `meta.userId`; null when unresolved. */
+  userEmail: z.string().nullable().optional(),
+  userDisplayName: z.string().nullable().optional(),
   meta: z.record(z.string(), z.unknown()),
 });
 
@@ -52,19 +55,20 @@ const optionalVersionDimension = z.preprocess(
     .optional(),
 );
 
+/** Query-string booleans arrive as `"true"`/`"false"`; an omitted flag keeps the historical include-all read. */
+const optionalBooleanQuery = z.preprocess(
+  emptyQueryValue,
+  z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+);
+
 /**
- * Query contract of `GET /api/analytics/events`: domain filters + shared `limit`/`cursor`.
- *
- * Strict on purpose: the old `offset` (and every other stray page parameter) is a 400, not a
- * silently ignored compatibility knob. Filters participate in the cursor fingerprint.
+ * The event filters every analytics read shares: the explorer, its summary, and the breakdowns.
+ * Keeping one shape here is what makes a filter chip mean the same thing on every card.
  */
-export const analyticsEventsQuerySchema = z.strictObject({
-  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
-  /**
-   * Accepted but never trusted: tenancy always comes from the authenticated request context.
-   * Kept in the shape so a caller that echoes its org id is not rejected for an unrelated filter.
-   */
-  orgId: z.string().optional(),
+const eventFilterFields = {
   eventType: optionalDimension,
   eventSource: z.preprocess(emptyQueryValue, z.enum(["server", "frontend"]).optional()),
   from: optionalDimension,
@@ -79,6 +83,29 @@ export const analyticsEventsQuerySchema = z.strictObject({
   decisionId: optionalDimension,
   pageKey: optionalDimension,
   locale: optionalDimension,
+  /**
+   * Replay chunk rows are storage bookkeeping, not visitor activity. HTTP reads exclude them unless this
+   * is true; direct adapter reads used by replay collection omit the flag and therefore still see them.
+   */
+  includeInternal: optionalBooleanQuery,
+};
+
+/**
+ * Query contract of `GET /api/analytics/events`: domain filters + shared `limit`/`cursor`.
+ *
+ * Strict on purpose: the old `offset` (and every other stray page parameter) is a 400, not a
+ * silently ignored compatibility knob. Filters participate in the cursor fingerprint.
+ */
+export const analyticsEventsQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+  /**
+   * Accepted but never trusted: tenancy always comes from the authenticated request context.
+   * Kept in the shape so a caller that echoes its org id is not rejected for an unrelated filter.
+   */
+  orgId: z.string().optional(),
+  ...eventFilterFields,
+  /** Timeline reads ask for oldest-first; the explorer keeps the newest-first default. */
+  order: z.preprocess(emptyQueryValue, z.enum(["asc", "desc"]).optional()),
 });
 
 export type AnalyticsEventsQuery = z.infer<typeof analyticsEventsQuerySchema>;
@@ -120,9 +147,102 @@ export type AggregationResult = z.infer<typeof aggregationResultSchema>;
 export type ConversionResult = z.infer<typeof conversionResultSchema>;
 export type SegmentEventsResult = z.infer<typeof segmentEventsResultSchema>;
 
+export const analyticsSummaryQuerySchema = z.strictObject({ ...eventFilterFields });
+
+const analyticsSummaryCountsSchema = z.object({
+  totalEvents: z.number().int().nonnegative(),
+  totalSessions: z.number().int().nonnegative(),
+  totalPeople: z.number().int().nonnegative(),
+});
+
+export const analyticsSummarySchema = analyticsSummaryCountsSchema.extend({
+  buckets: z.array(
+    z.object({
+      start: z.string(),
+      count: z.number().int().nonnegative(),
+    }),
+  ),
+  comparison: analyticsSummaryCountsSchema
+    .extend({
+      from: z.string(),
+      to: z.string(),
+    })
+    .nullable(),
+});
+
+export const analyticsPersonSchema = z.object({
+  userId: z.string(),
+  userEmail: z.string().nullable(),
+  userDisplayName: z.string().nullable(),
+  firstSeen: z.string(),
+  lastSeen: z.string(),
+  sessionCount: z.number().int().nonnegative(),
+  eventCount: z.number().int().nonnegative(),
+});
+
+export const analyticsSessionSchema = z.object({
+  sessionId: z.string(),
+  firstTimestamp: z.string(),
+  lastTimestamp: z.string(),
+  eventCount: z.number().int().nonnegative(),
+  userId: z.string().nullable(),
+  identifiedMidSession: z.boolean(),
+  hasRecording: z.boolean(),
+});
+
+/** Query contract of `GET /api/analytics/sessions`: one person (id/email) or one session, plus the shared page fields. */
+export const analyticsSessionsQuerySchema = z
+  .strictObject({
+    user: optionalDimension,
+    sessionId: optionalDimension,
+    from: optionalDimension,
+    to: optionalDimension,
+    ...pageQueryFields({ defaultLimit: 20, maxLimit: 50 }),
+  })
+  .refine((value) => value.user !== undefined || value.sessionId !== undefined, {
+    message: "user or sessionId is required",
+    path: ["user"],
+  });
+
+export const analyticsSessionsSchema = z.strictObject({
+  ...cursorPageSchema(analyticsSessionSchema).shape,
+  person: analyticsPersonSchema.nullable(),
+});
+
+export const analyticsRecentPeopleQuerySchema = z.strictObject({
+  from: optionalDimension,
+  to: optionalDimension,
+});
+
+export const analyticsRecentPeopleSchema = z.object({
+  items: z.array(analyticsPersonSchema),
+});
+
+export type AnalyticsSummaryQuery = z.infer<typeof analyticsSummaryQuerySchema>;
+export type AnalyticsSummary = z.infer<typeof analyticsSummarySchema>;
+export type AnalyticsPerson = z.infer<typeof analyticsPersonSchema>;
+export type AnalyticsSession = z.infer<typeof analyticsSessionSchema>;
+export type AnalyticsSessionsQuery = z.infer<typeof analyticsSessionsQuerySchema>;
+export type AnalyticsRecentPeopleQuery = z.infer<typeof analyticsRecentPeopleQuerySchema>;
+
 /** The query routes, as descriptors. */
 export const analyticsQueryRouteTable = {
   events: { method: "GET", path: "/api/analytics/events", response: analyticsEventsSchema },
+  summary: {
+    method: "GET",
+    path: "/api/analytics/summary",
+    response: analyticsSummarySchema,
+  },
+  sessions: {
+    method: "GET",
+    path: "/api/analytics/sessions",
+    response: analyticsSessionsSchema,
+  },
+  recentPeople: {
+    method: "GET",
+    path: "/api/analytics/people",
+    response: analyticsRecentPeopleSchema,
+  },
   aggregations: {
     method: "GET",
     path: "/api/analytics/aggregations",
@@ -182,6 +302,9 @@ export const analyticsIngestRouteTable = {
 /** The query surface's paths, beside its shapes (CON-01). */
 export const analyticsQueryRoutes = {
   events: analyticsQueryRouteTable.events.path,
+  summary: analyticsQueryRouteTable.summary.path,
+  sessions: analyticsQueryRouteTable.sessions.path,
+  recentPeople: analyticsQueryRouteTable.recentPeople.path,
   aggregations: analyticsQueryRouteTable.aggregations.path,
   conversions: analyticsQueryRouteTable.conversions.path,
   segmentEvents: analyticsQueryRouteTable.segmentEvents.path,
