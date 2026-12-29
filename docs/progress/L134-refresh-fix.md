@@ -87,8 +87,9 @@ the draft card still says the apply needs `content:draft_write` and the reject i
 `You cannot reject this draft`. The editor has `content:draft_write`; the actual blocker is the
 missing review gate (`canReview:false`, so server projects `canApprove:false`/`canApply:false`).
 This is a copy/disabled-reason projection clarity gap in `AgentDraftReview`/queue labels, separate
-from the refresh defect and not changed here. Leave to L157 (agent policy/run surfaces) or a
-targeted copy follow-up; it does not affect the refresh fix or permissions.
+from the refresh defect and not changed here. Recorded as `UX-DISC-01` in
+`docs/2026-12-25/ADMIN-UX-ISSUE-REGISTER.md` (owner: lead; standalone copy follow-up or attached to
+`UX-AGENT-07`); it does not affect the refresh fix or permissions.
 
 Separately, the 50-open-request bound on `listOpenReviewRequests(orgId, 50)` remains documented in
 `docs/progress/L134.md` (counts reflect returned rows; a >50 backlog needs a server count endpoint).

@@ -90,7 +90,8 @@ On the editor starter's Waiting row, the disabled-reason copy says
 `You can apply: Content ✗ (needs content:draft_write)` / `Apply is disabled: requires
 content:draft_write.` even though the starter has content write and only lacks the review gate.
 The correct waiting message and disabled actions are present, and `Request changes` is absent; the
-misleading kind-permission reason was already recorded as a residual in the L134 review notes.
+misleading kind-permission reason is recorded as `UX-DISC-01` in the issue register
+(`docs/progress/L134-refresh-fix.md` records the mechanism; owner: lead).
 
 ### Evidence files
 

@@ -103,3 +103,13 @@ for the full finding and precedent.
   or trust is compromised", not "production is down".
 - No code change is implied by this register. Implementation needs its own lane, spec, tests,
   reviews and live walk.
+
+## Implementation discoveries
+
+These rows were found during implementation or live verification; they are not part of the
+original 138-ID research count and need their own lane or an explicit attachment before code
+changes.
+
+| ID | Surface | Priority | Finding | Next move / owner |
+|---|---|---|---|---|
+| UX-DISC-01 | Agents review queue | P3 | A run starter without the review gate sees `Apply is disabled: requires content:draft_write` and `needs content:draft_write` on a waiting row even when they hold content write; the missing gate is review authority. The waiting message and disabled actions are correct. | Owner: lead. Fix in a standalone copy follow-up or attach to `UX-AGENT-07`; adjust the disabled-reason copy in `AgentDraftReview` to name the review gate first, with flat labels/fr-CA/tests. |
