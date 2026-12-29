@@ -76,3 +76,26 @@ URL: `http://yogastore.localhost:5173/admin/layout/home`
   (`content-entry-editor.test.tsx`), not re-walked live.
 - Screenshot capture was not used; evidence is the rendered page text/URLs and in-page API/DOM state
   from `internal_browser_eval` / `internal_browser_snapshot`.
+
+## Follow-up walk — archived read-only API and layout publish refresh (generation 39 at `93e57015`)
+
+- Layout `/admin/layout/home`, baseline Published, history Revision 5. Set an in-page no-reload
+  marker, clicked **Save & publish**. Marker survived; header stayed **Published**; alert
+  **"Layout published. Site and login will use the new spec on next load."**; history refreshed in
+  place with **Revision 6 publish** and **Revision 6 update** (usage 3). No reload required.
+- Layout archive → API checks against the real stack:
+  - `PUT /api/documents/layout/19b909ce-d130-43a8-8f6b-5b438819d841` (valid spec body) → **409**,
+    `code: "CONFLICT"`, details `{ status: "archived" }`;
+  - `PUT /api/documents/layout/…/publish` → **409** same code/details; row remained `archived`.
+  - Unarchive → `draft`; Save & publish (no reload marker) → API/UI `published`, edge schema serves
+    home (not the no-access fallback), history immediately showed Revision 8 publish/update and
+    Revision 7 unarchive.
+- Content `Blue Sneakers`: baseline Published; Archive → UI archived/read-only and storefront list
+  empty. API checks:
+  - `PUT /api/documents/product/851d3da5-d479-43c6-8731-b7ccffb44d51` (body `{title:…}`) → **409**
+    `CONFLICT` with archived details;
+  - `PUT …/publish` (valid locale body) → **409** same; row stayed `archived`.
+  - Unarchive → `draft`; the publish dialog reported "Nothing to publish. There are no draft
+    changes." (no changed draft). Restored serving with explicit API publish
+    (`{locales:["en-US"], expectedRevision:9}`) → **200**, status `published`, revision 9,
+    storefront list contains the entry again.
