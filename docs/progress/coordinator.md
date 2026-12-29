@@ -185,6 +185,13 @@
 > typecheck/lint/format green. `L145` is **partial**: UX-GEN-03 implemented; UX-GEN-04 (Routes/
 > Layouts/Content headers/cross-links) and UX-GEN-06 (page frame/width) remain open. Full verify/
 > build and live sidebar walk are owed at the next wave gate (owner direction batches full gates).
+> **Update:** UX-GEN-03 live walk `W-20261228-004` / `WS-20261228-004` **passed** on fresh-reset
+> stack `a0fdd487` generation 13 (Playwright fallback): manifest + UI confirmed primary (Orders in
+> primary), AI, Targeting (Audiences + Feature flags), Observability (Analytics/Replay/Traces),
+> Settings last; platform group pruned, no Account group, profile My account; fr-CA
+> IA/Ciblage/Observabilité/Paramètres; no errors. Evidence
+> [WALK-L145-SIDEBAR-GROUPING.md](../2026-12-28/WALK-L145-SIDEBAR-GROUPING.md). Full verify/build
+> for `a0fdd487` still owed at the next wave gate; L145 UX-GEN-04/06 remain open.
 >
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract

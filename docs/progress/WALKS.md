@@ -534,3 +534,16 @@ json-render snapshot via flat `state[path]`). Defect fix merged `c61ba136` (tag
 |---|---|---|
 | **UX-GEN-18, UX-AGENT-01, UX-AGENT-02, UX-AGENT-06** | **PASS** — top bar Needs review 3 (review route from manifest.routes, no sidebar review link/route in navigation); Agents landing 3; queue Needs 1/Waiting 0/Ready 2 for admin and Waiting 1 for editor; preview/diff/provenance; editor has no Request changes and disabled Approve/Apply/Reject; after Request changes each action GETs /api/agents/reviews 200 and top-bar/badge/actionables fall 3→2→1→0 without Refresh/navigation, entry disappears at zero; bell unchanged; no page errors. | `l134-final-*.png`; `l134-walk-final.out`; issue register `UX-DISC-01` for starter disabled copy residual |
 | **Residuals** | 50-open-request bound; Request changes is terminal rejection (no revision loop); UX-DISC-01 starter disabled-reason copy; registry catalogue-prop warnings affect many pre-existing components, not L134-specific. | L134 and refresh-fix ledgers |
+
+### Results — UX-GEN-03 owner-approved sidebar grouping (L145 partial, 2026-12-28)
+
+Rows for [WALK-L145-SIDEBAR-GROUPING](../2026-12-28/WALK-L145-SIDEBAR-GROUPING.md); walk
+`W-20261228-004`/`WS-20261228-004` **passed** on fresh-reset stack `a0fdd487` generation 13
+(Playwright fallback). Commit `a0fdd487`; focused seed tests 33 / 0, platform seed tests 84 / 0,
+parent-red 3 fail / 30 pass; seeding typecheck/lint/format green. Full verify/build batched to the
+next wave gate (not run for this small commit).
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-GEN-03** | **PASS** — tenant sidebar renders primary work flat (Dashboard, Routes, Content, Forms, Workflows, Layouts, Orders), AI (AI & LLM, Agents), Targeting (Audiences, Feature flags), Observability (Analytics, Session replay, Traces), Settings last; platform group pruned; no Account group; profile My account once; fr-CA labels IA / Ciblage / Observabilité / Paramètres; no page/console errors. | `l145-sidebar-grouping-en.png`, `l145-sidebar-grouping-profile.png`, `l145-sidebar-grouping-fr-ca.png`; `l145-grouping-walk.out` |
+| **L145 remaining** | UX-GEN-04 (Routes/Layouts/Content headers/cross-links) and UX-GEN-06 (page frame/width) remain open; not started by this small direct coordinator change. | L145 ledger |
