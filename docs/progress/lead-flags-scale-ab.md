@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes and archive/display follow-ups applied in the working tree (commit pending)
-**Branch / SHA:** main (working tree based on current main); Slice B commit `6f49d19a`; Slice A `b03c85a1`
+**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes + archive/display follow-ups committed (`e15ef73a`) and live-verified (12/12)
+**Branch / SHA:** main `e15ef73a` (contained in later main commits by other lanes; current main at reading time `00ee7b5b`); Slice B `6f49d19a`; Slice A `b03c85a1`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T15:05:00-05:00
+**Updated:** 2026-12-29T15:10:00-05:00
 
 ## Done
 
@@ -33,14 +33,16 @@
   - Inactive/archived flags were rendered as their stored default (`true` → "On") although they are never evaluated/served. `flagValueSummary` now returns `{kind:"inactive"}`; list and detail show new `notServingLabel` ("Not serving"; fr-CA "Non évalué"); editor still shows the stored default. Labels contract, catalog schema, seed spec and fr-CA updated; parity tests pass.
   - Archiving an active flag is now refused at both service and storage (row-locked Postgres transaction + mock): error "Deactivate the flag before archiving it"; archiving an already archived flag is a no-op. `updateFlag` can no longer set `archived` (new `flagMutableStatusSchema` active/inactive; service rejects archived with ValidationError; client/catalog types tightened). Editor: active flags show **Deactivate flag** (`updateFlag` status inactive), inactive flags show Activate + Archive, archived flags show Unarchive; no Archive button on active flags. New labels `deactivateFlagLabel`/`deactivatingLabel` with fr-CA ("Désactiver l'indicateur"/"Désactivation…"). Tests: `archive-lifecycle.test.ts`, updated `history-integrity.test.ts`, UI deactivate/not-serving/archive-dialog tests updated to inactive fixtures.
   - OSS precedent checked: LaunchDarkly's "ready to archive" lifecycle criteria default to Inactive in critical environments and archived flags serve fallback values; Unleash/Flagsmith allow archive from the flag view and stop serving archived flags. Chosen stricter safe rule: explicit deactivation first is required in this product.
+- Review fixes + follow-ups committed to `main` at **`e15ef73a`** (34 files). Live walk on that commit's live dev stack: **12/12 PASS** — API refuses active archive (409 CONFLICT), updateFlag archived (400 VALIDATION_ERROR), active editor has Deactivate/no Archive, inactive shows "Not serving" + Activate+Archive, archive succeeds only after deactivation, archived shows Unarchive/no Archive, unarchive → inactive, activate restores active default true. Evidence: `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md` + three screenshots.
+- Stack note: stack metadata reported `c623aadb` (started by another lane before this fix), but the local API/client dev watchers were serving the current worktree; the new labels/buttons and 409/400 guards were directly observed. `admin_flags` panel was re-seeded to revision 8 with the new flat labels. A restart at the exact commit SHA was not performed.
 
 ## In flight
 
-- Review fixes + archive/display follow-ups are verified by focused tests, typecheck, contracts, lint and format; commit, full-suite run and merged-main live walk remain.
+- Review fixes are committed and live-verified; a separate full-suite `bun run verify` on `e15ef73a` has not been run by this session yet (a full verify for the later main head was observed running by another lane). Push of main is also pending because local main carries 20 unpushed commits from multiple lanes.
 
 ## Next
 
-1. Commit the review/follow-up fixes, run full `bun run verify`, restart/re-verify the stack at the merged SHA, and live-walk the flags page (inactive/archived display, Deactivate→Archive, active has no Archive button, labels visible).
+1. Run full `bun run verify` on a quiet machine for the current main head containing `e15ef73a`; then (when integration lease allows) push main and record the result.
 2. Remaining P2 follow-ups (not fixed this round): cache retention bound/LRU/sweep; cross-replica fanout invalidation test (at-most-once Redis + 30s TTL is the documented bound); narrow consumer-owned agent flag-summary port; de-duplicate wire→domain filter mapper; share LIKE-escape helper with forms/runtime; split URL/debounce/filter state out of `FeatureFlagsAdmin`; real Postgres integration fixture for flag list/count; per-merge live walk evidence for historical `b03c85a1`/`6f49d19a` cannot be recreated now that main has moved.
 
 ## Decisions
@@ -72,11 +74,19 @@
 | Final full verify on Slice B | `bun run verify` on `6f49d19a` | 0 | contracts, lint, format, typecheck clean; 9577 pass, 159 skip, 0 fail, 43858 expect, 1273 files in 228.34s |
 | Merged-main per-merge gates | `bun run typecheck`; `bun run check:contracts`; `bun run lint`; focused flags tests | 0 | 139 pass, 0 fail, 962 expect, 19 files |
 | Live flags walk | Playwright fallback on stack `8b0c6455` gen 24 | pass | 19/19 checks; screenshots under `docs/2026-12-29/walk-evidence/`; report `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` |
+| Independent review | 3 fresh read-only subagents (`standards-reviewer`, `spec-reviewer`, `ddd-reviewer`) pinned to `b03c85a1` / `6f49d19a` | — | NOT clean, no P0; 2 P1 correctness defects (`schemaId IS NULL` on Postgres; `/evaluate-batch` ignored `keys`), naming violation `TenantTtlCache`, P2s recorded above |
+| Review fixes focused tests | `bun --no-env-file test` over flags/agent/client/contracts/seeding | 0 | 136 pass, 0 fail, 672 expect, 15 files |
+| Follow-up focused tests | same focused set after display/archive changes | 0 | 112 pass, 0 fail, 897 expect, 13 files; then 67 pass, 0 fail, 506 expect, 7 files after `FlagUpdateInput` type correction |
+| Follow-up typecheck | `bun run typecheck` (full), then `bun --filter @noname/client typecheck` | 0 | all workspaces initial clean; client 852 files clean after fixing `FlagListFilters` vs `FlagUpdateInput` status type |
+| Follow-up contracts/lint/format | `bun run check:contracts`; `bun run lint`; `bun run format:check` | 0 | wire names 0; lint 3144 files; format 3214 files |
+| Live walk inactive/archive | Playwright fallback, stack gen 34 (`e15ef73a` source) | pass | 12/12; report `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md` |
 
 ## Evidence
 
 - Stack at `dd85346e`: generation 19, api/edge/client healthy, HTTP 200 for API `/ready`, edge `/health`, client `/`; admin registry seed updated/published 9 panels, routes unchanged 42.
 - Final live walk at `8b0c6455` generation 24: PASS 19/19 (toolbar, seeded row, hidden single-page pager, list+count, debounced/Enter search, no-match Clear, reload URL, Clear, status/type filters, Back preservation, zero API/console errors). See `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` and three screenshots.
+- Independent review evidence (2026-12-29): all three reviewers returned NOT clean; no P0, two P1s, one hard naming standard violation, several P2s. Fixes are in commit `e15ef73a` and described above. The earlier self-review is explicitly not the independent review.
+- Live walk after follow-up fixes: 12/12 PASS on stack generation 34 (running worktree at `e15ef73a`), including API refusals 409/400 and the full Deactivate→Archive→Unarchive→Activate cycle; fixture restored to active default true. See `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md`.
 - Environmental notes: other sessions repeatedly ran resets/restarts/full tests in the same checkout; two earlier `bun run verify` runs had only timeout failures on unrelated repo-scan/CLI tests. A clean rerun after those jobs stopped passed. Concurrent admin-registry seeding briefly created duplicate navigation menus; the database was reset again, and the final live walk ran on a freshly seeded healthy stack.
 
 ## Blockers
@@ -85,4 +95,4 @@
 
 ## Resume here
 
-> Round complete. `origin/main` is at `8b0c6455`, containing Slice A (`b03c85a1`), the contract-ratchet fix (`4633365f`), and Slice B (`6f49d19a`). Read `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` for live evidence. Slice C/D remain separate/unapproved; the Slice D RFC analysis in this worktree is not part of this round.
+> Review round fixes are committed on `main` as `e15ef73a` (contained in later main heads). Read `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` and `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md`. Next: run full `bun run verify` for the current main head on a quiet machine, record result here, and push when the integration lease permits. Remaining P2s are listed under Next.
