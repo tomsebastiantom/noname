@@ -10,6 +10,8 @@ export const TRACE_ERROR_CODES = {
   detail: "traces.detailLoadFailed",
 } as const;
 
+let detailRequestToken = 0;
+
 export const tracesActions = {
   loadTracesAdmin: (async (_params, setState) => {
     setState(ADMIN_STATE.traces.loading, true);
@@ -17,12 +19,9 @@ export const tracesActions = {
     try {
       const traces = await fetchTraces(50, "1h");
       setState(ADMIN_STATE.traces.traces, traces);
-      setState(ADMIN_STATE.traces.selectedTraceId, null);
-      setState(ADMIN_STATE.traces.detailSpans, []);
     } catch (err) {
       setState(ADMIN_STATE.traces.error, actionError(err, TRACE_ERROR_CODES.load));
       setState(ADMIN_STATE.traces.traces, []);
-      setState(ADMIN_STATE.traces.detailSpans, []);
     } finally {
       setState(ADMIN_STATE.traces.loading, false);
     }
@@ -31,11 +30,13 @@ export const tracesActions = {
   loadTraceDetail: (async (params, setState) => {
     const traceId = String((params as { traceId?: string }).traceId ?? "");
     if (!traceId) return;
+    const requestToken = ++detailRequestToken;
     setState(ADMIN_STATE.traces.selectedTraceId, traceId);
     setState(ADMIN_STATE.traces.detailLoading, true);
     setState(ADMIN_STATE.traces.detailError, null);
     try {
       const detail = await fetchTraceDetail(traceId);
+      if (requestToken !== detailRequestToken) return;
       if (!detail) {
         setState(ADMIN_STATE.traces.detailError, TRACE_ERROR_CODES.notFound);
         setState(ADMIN_STATE.traces.detailSpans, []);
@@ -44,10 +45,13 @@ export const tracesActions = {
       setState(ADMIN_STATE.traces.selectedTraceId, traceId);
       setState(ADMIN_STATE.traces.detailSpans, detail.spans);
     } catch (err) {
+      if (requestToken !== detailRequestToken) return;
       setState(ADMIN_STATE.traces.detailError, actionError(err, TRACE_ERROR_CODES.detail));
       setState(ADMIN_STATE.traces.detailSpans, []);
     } finally {
-      setState(ADMIN_STATE.traces.detailLoading, false);
+      if (requestToken === detailRequestToken) {
+        setState(ADMIN_STATE.traces.detailLoading, false);
+      }
     }
   }) satisfies CatalogActionHandler,
 };

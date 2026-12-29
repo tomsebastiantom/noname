@@ -54,7 +54,11 @@ export function useAppLocation(): AppLocation {
   return useSyncExternalStore(subscribeAppLocation, getAppLocation, () => EMPTY_LOCATION);
 }
 
-/** Pathname-only convenience over the same location store. */
+function getPathnameSnapshot(): string {
+  return typeof window === "undefined" ? "" : window.location.pathname;
+}
+
+/** Pathname-only subscription; query/hash changes do not re-render its consumers. */
 export function useAppPathname(): string {
-  return useAppLocation().pathname;
+  return useSyncExternalStore(subscribeAppLocation, getPathnameSnapshot, () => "");
 }

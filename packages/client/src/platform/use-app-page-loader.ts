@@ -31,7 +31,7 @@ import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { subscribeAdminLabelsChanged } from "./admin-label-refresh";
 import { appLocationHref, getAppLocation } from "./app-navigation";
-import { appQueryValue, withAppQuery } from "./app-url-state";
+import { appHref, appQueryValue, withAppQuery } from "./app-url-state";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   ADMIN_AGENT_REVIEW_PATH,
@@ -351,8 +351,11 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       // Logged out: no cached shell may survive into the next sign-in.
       revalidationRef.current.reset();
       dropAdminCaches();
-      const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
-      redirectTo(`/login?redirect=${redirect}`, setLoading, setNavigating);
+      redirectTo(
+        appHref("/login", { redirect: appLocationHref(getAppLocation()) }),
+        setLoading,
+        setNavigating,
+      );
       return;
     }
 
@@ -388,11 +391,11 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         if (needsMfaGate) {
           const gate = adminMfaGate(session);
           if (gate !== "allow") {
-            const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
+            const redirect = appLocationHref(getAppLocation());
             const destination =
               gate === "enroll"
-                ? `${mfaEnrollPath}?redirect=${redirect}&mfaRequired=1`
-                : `${mfaEnrollPath}?redirect=${redirect}`;
+                ? appHref(mfaEnrollPath, { redirect, mfaRequired: "1" })
+                : appHref(mfaEnrollPath, { redirect });
             redirectTo(destination, setLoading, setNavigating);
             return;
           }
@@ -402,8 +405,11 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         if (editMode && isAuthError(err)) {
           clearSession();
           invalidateSessionSnapshot();
-          const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
-          redirectTo(`/login?redirect=${redirect}`, setLoading, setNavigating);
+          redirectTo(
+            appHref("/login", { redirect: appLocationHref(getAppLocation()) }),
+            setLoading,
+            setNavigating,
+          );
           return;
         }
         // Session check failed — still load page; API calls will 401 if needed.

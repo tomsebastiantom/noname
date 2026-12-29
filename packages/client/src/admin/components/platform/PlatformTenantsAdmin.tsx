@@ -148,11 +148,6 @@ function purgeText(props: PlatformTenantsAdminProps, purge: PurgeSummary): strin
   }
 }
 
-/** `?tenant=<orgId>` opens that tenant's Languages disclosure once the row is loaded. */
-function normalizeTenant(raw: string | null): string | null {
-  return raw?.trim() || null;
-}
-
 type ManifestWithSiteLocalesLabels = {
   adminLanguage?: { siteLocalesLabels?: Record<string, string> };
 };
@@ -199,9 +194,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const [releaseId, setReleaseId] = useState("");
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [domainOrgId, setDomainOrgId] = useState<string | null>(null);
-  const [localesOrgId, setLocalesOrgId] = useAppQueryParam("tenant", {
-    normalize: normalizeTenant,
-  });
+  const [localesOrgId, setLocalesOrgId] = useAppQueryParam("tenant");
 
   const run = (action: string, params?: Record<string, unknown>) =>
     void execute({ action, ...(params ? { params } : {}) });

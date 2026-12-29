@@ -21,6 +21,8 @@ import {
 } from "../../../core/actions/analytics";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import { appLocationHref } from "../../../platform/app-navigation";
+import { useAppUrlState } from "../../../platform/app-url-state";
 import type {
   AnalyticsAggregationRow,
   AnalyticsEventRow,
@@ -198,16 +200,16 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   const { session: adminSession } = useAdminSession();
   const canViewReplay = adminSession?.permissions?.includes(PERMISSIONS.SESSION_REPLAY) ?? false;
 
-  const [view, setView] = useState<AnalyticsViewState>(() =>
-    typeof window === "undefined"
-      ? parseAnalyticsView("")
-      : parseAnalyticsView(window.location.search),
-  );
-  const [rangeWindow, setRangeWindow] = useState(() =>
-    analyticsRangeWindow(
-      typeof window === "undefined" ? "7d" : parseAnalyticsView(window.location.search).range,
-    ),
-  );
+  const [view, setView] = useAppUrlState<AnalyticsViewState>({
+    parse: (location) => parseAnalyticsView(location.search),
+    serialize: (value, location) =>
+      appLocationHref({
+        pathname: location.pathname,
+        search: analyticsViewSearch(value),
+        hash: location.hash,
+      }),
+  });
+  const rangeWindow = useMemo(() => analyticsRangeWindow(view.range), [view.range]);
   const [typeDraft, setTypeDraft] = useState(view.eventType);
   const [searchDraft, setSearchDraft] = useState(view.query || view.session || "");
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -216,18 +218,6 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
     setTypeDraft(view.eventType);
     setSearchDraft(view.query || view.session || "");
   }, [view.eventType, view.query, view.session]);
-
-  useEffect(() => {
-    const onPopState = () => {
-      if (typeof window === "undefined") return;
-      const next = parseAnalyticsView(window.location.search);
-      setView(next);
-      setRangeWindow(analyticsRangeWindow(next.range));
-      setSearchError(null);
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   const loadParams = useMemo(() => analyticsLoadParams(view, rangeWindow), [view, rangeWindow]);
   useMountAction("loadAnalyticsAdmin", { ...loadParams });
@@ -281,12 +271,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   const timelineError = messageFor(timelineErrorRaw, labels);
 
   function commitView(next: AnalyticsViewState, options: { replace?: boolean } = {}): void {
-    setView(next);
-    if (typeof window === "undefined") return;
-    const search = analyticsViewSearch(next);
-    const url = `${window.location.pathname}${search}${window.location.hash}`;
-    if (options.replace) window.history.replaceState(window.history.state, "", url);
-    else window.history.pushState(window.history.state, "", url);
+    setView(next, options);
   }
 
   function switchTab(tab: AnalyticsTab): void {
@@ -296,13 +281,11 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   }
 
   function changeRange(range: AnalyticsRange): void {
-    setRangeWindow(analyticsRangeWindow(range));
     commitView({ ...view, range });
   }
 
   function clearEventsFilters(): void {
     const range: AnalyticsRange = "7d";
-    setRangeWindow(analyticsRangeWindow(range));
     setTypeDraft("");
     commitView({
       ...view,

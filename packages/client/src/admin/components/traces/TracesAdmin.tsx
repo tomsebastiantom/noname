@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -119,6 +119,8 @@ function SpanWaterfall({
 export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>) {
   const labels = props;
   const { execute } = useActions();
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
   const [copied, setCopied] = useState(false);
 
   const traces = (useStateValue(ADMIN_STATE.traces.traces) as TraceSummaryDto[] | undefined) ?? [];
@@ -141,12 +143,19 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     useStateValue(ADMIN_STATE.traces.detailError) as string | null | undefined,
   );
 
+  const requestedTraceIdRef = useRef<string | null>(null);
   useEffect(() => {
     // The panel is in the document, so the server already allowed it; the detail request stays API-guarded server-side.
-    if (!traceId) return;
-    if (selectedTraceId === traceId) return;
-    void execute({ action: "loadTraceDetail", params: { traceId } });
-  }, [execute, selectedTraceId, traceId]);
+    if (!traceId) {
+      requestedTraceIdRef.current = null;
+      return;
+    }
+    // The URL is the only trigger. A list refresh or an action's selection update must not start a
+    // second request for the trace that is already loaded.
+    if (requestedTraceIdRef.current === traceId) return;
+    requestedTraceIdRef.current = traceId;
+    void executeRef.current({ action: "loadTraceDetail", params: { traceId } });
+  }, [traceId]);
 
   const traceColumns: DataTableColumn<TraceSummaryDto>[] = [
     {

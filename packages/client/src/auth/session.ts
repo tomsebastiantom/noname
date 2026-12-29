@@ -1,4 +1,5 @@
 import { appLocationHref, getAppLocation } from "../platform/app-navigation";
+import { appHref } from "../platform/app-url-state";
 
 const STORAGE_TOKEN = "noname:access_token";
 const STORAGE_EMAIL = "noname:email";
@@ -65,8 +66,7 @@ export function redirectToLoginAfterUnauthorized(): void {
   const location = getAppLocation();
   if (location.pathname.startsWith("/login")) return;
   clearSession();
-  const redirect = encodeURIComponent(appLocationHref(location));
-  window.location.assign(`/login?redirect=${redirect}`);
+  window.location.assign(appHref("/login", { redirect: appLocationHref(location) }));
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {

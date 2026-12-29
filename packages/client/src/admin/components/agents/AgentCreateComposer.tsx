@@ -30,7 +30,12 @@ import { navigateApp, useAppLocation } from "../../../platform/app-navigation";
 import { appQueryValue } from "../../../platform/app-url-state";
 import { fillTemplate, modelKey } from "../integrations/llm-admin-model";
 import type { AgentCreateComposerLabels } from "./agent-create-labels";
-import { authorityLine, draftKindLabelFor, startBlockReason } from "./agent-workspace-model";
+import {
+  agentRunPath,
+  authorityLine,
+  draftKindLabelFor,
+  startBlockReason,
+} from "./agent-workspace-model";
 import { suggestPageAddress } from "./page-address-suggestion";
 
 const SELECT_CLASS =
@@ -181,11 +186,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   useEffect(() => {
     if (!startedRunId) return;
     set(ADMIN_STATE.agentCreate.startedRunId, null);
-    navigateApp(
-      `/admin/agents/runs/${encodeURIComponent(startedRunId)}${
-        startedRequestReview ? "?requestReview=1" : ""
-      }`,
-    );
+    navigateApp(agentRunPath(startedRunId, Boolean(startedRequestReview)));
   }, [startedRunId, startedRequestReview, set]);
 
   // A suggestion follows the prompt until the person edits the address themselves. The suggestion is

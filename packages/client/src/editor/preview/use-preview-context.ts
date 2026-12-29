@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatApiError } from "../../lib/api";
+import { appLocationHref, getAppLocation } from "../../platform/app-navigation";
 import type { EditorShellLabels } from "../schemas/components";
 import {
   createReviewShare,
@@ -135,7 +136,7 @@ export function usePreviewContext(labels: EditorShellLabels, permissions: Previe
       setNotice(null);
       try {
         await savePreviewAxes(next);
-        window.location.replace(editorUrlWithoutPreviewParams(window.location.href));
+        window.location.replace(editorUrlWithoutPreviewParams(appLocationHref(getAppLocation())));
       } catch (cause) {
         if (!mounted.current) return;
         setError(formatApiError(cause, labels.previewChangeContextError));
@@ -146,7 +147,7 @@ export function usePreviewContext(labels: EditorShellLabels, permissions: Previe
   );
 
   const openPreview = useCallback(() => {
-    window.open(previewTargetPath(window.location.href), "_blank", "noopener");
+    window.open(previewTargetPath(appLocationHref(getAppLocation())), "_blank", "noopener");
   }, []);
 
   const leavePreview = useCallback(async () => {
@@ -155,7 +156,7 @@ export function usePreviewContext(labels: EditorShellLabels, permissions: Previe
       await exitPreview();
       // Strip the override parameters as well: the cookie is gone, but a `?previewAudience=` left in the
       // URL is an explicit request that still previews the audience.
-      window.location.replace(editorUrlWithoutPreviewParams(window.location.href));
+      window.location.replace(editorUrlWithoutPreviewParams(appLocationHref(getAppLocation())));
     } catch (cause) {
       if (!mounted.current) return;
       setError(formatApiError(cause, labels.previewExitError));
@@ -176,7 +177,7 @@ export function usePreviewContext(labels: EditorShellLabels, permissions: Previe
         snapshotId: axes.snapshotId,
         audienceKey: axes.audienceKey,
         locale: axes.locale,
-        path: previewTargetPath(window.location.href),
+        path: previewTargetPath(appLocationHref(getAppLocation())),
       });
       const url = shareAbsoluteUrl(window.location.origin, created.path);
       const token = shareTokenFromPath(created.path);

@@ -2,8 +2,9 @@
 
 **Status:** **OWED — DOCUMENT ONLY, NOT WALKED.** The owner will run this in a combined live pass later.
 
-**Date:** 2026-12-29 (America/New_York). **Branch:** `lane/L147-admin-url-state` (merge SHA to be filled at
-merge). **Scope:** shared location/URL-state layer and the surfaces listed below.
+**Date:** 2026-12-29 (America/New_York). **Merged:** `main @ e1ff74df` (independent review follow-up fixes
+on the same line of work; use current main when walking). **Scope:** shared location/URL-state layer and
+the surfaces listed below.
 
 **Setup:** run against the merged `main` SHA on a healthy stack in the DSH sidebar browser (or the owner's
 combined walk session). This lane adds no schema or seed change; reset only if the combined wave requires it.

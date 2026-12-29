@@ -29,6 +29,7 @@ import {
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
 import { getAppLocation, navigateApp } from "../../platform/app-navigation";
+import { appHref } from "../../platform/app-url-state";
 
 export function LoginForm({
   props,
@@ -159,7 +160,7 @@ export function LoginForm({
       });
       setInfo(messages.passwordUpdated);
       setView("login");
-      navigateApp(`/login?redirect=${encodeURIComponent(finalRedirectPath)}`, { replace: true });
+      navigateApp(appHref("/login", { redirect: finalRedirectPath }), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

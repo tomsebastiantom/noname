@@ -36,6 +36,7 @@ import { useAppUrlState } from "../../../platform/app-url-state";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentRunWorkspaceLabels } from "./agent-run-labels";
 import {
+  agentRunPath,
   draftKindLabel,
   isDraftActionable,
   reviewRequestedFromSearch,
@@ -54,9 +55,7 @@ function parseAgentRunUrl(location: AppLocation): AgentRunUrlState {
 }
 
 function serializeAgentRunUrl(value: AgentRunUrlState): string {
-  return `/admin/agents/runs/${encodeURIComponent(value.runId)}${
-    value.requestReview ? "?requestReview=1" : ""
-  }`;
+  return agentRunPath(value.runId, value.requestReview);
 }
 
 /**

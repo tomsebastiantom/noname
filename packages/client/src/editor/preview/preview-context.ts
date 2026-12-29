@@ -4,6 +4,8 @@ import type {
   ReviewShareState,
   ReviewShareStatus,
 } from "@noname/contracts/edge";
+import { appLocationHref } from "../../platform/app-navigation";
+import { appLocationFromHref, withAppQuery } from "../../platform/app-url-state";
 import type { EditorShellLabels } from "../schemas/components";
 
 /**
@@ -55,11 +57,13 @@ export const DEFAULT_PREVIEW_AXES: PreviewAxes = {
  * URL would make the preview tab disagree with the session it just minted.
  */
 export function previewTargetPath(href: string): string {
-  const url = new URL(href, "http://preview.invalid");
-  for (const parameter of ["edit", "previewAudience", "locale"]) {
-    url.searchParams.delete(parameter);
-  }
-  return `${url.pathname}${url.search}${url.hash}`;
+  return appLocationHref(
+    withAppQuery(appLocationFromHref(href), {
+      edit: null,
+      previewAudience: null,
+      locale: null,
+    }),
+  );
 }
 
 /**
@@ -70,11 +74,12 @@ export function previewTargetPath(href: string): string {
  * after "exit" would keep the audience active — which is exactly what "exit" must not do.
  */
 export function editorUrlWithoutPreviewParams(href: string): string {
-  const url = new URL(href, "http://preview.invalid");
-  for (const parameter of ["previewAudience", "locale"]) {
-    url.searchParams.delete(parameter);
-  }
-  return `${url.pathname}${url.search}${url.hash}`;
+  return appLocationHref(
+    withAppQuery(appLocationFromHref(href), {
+      previewAudience: null,
+      locale: null,
+    }),
+  );
 }
 
 /** The session is the truth; an inactive session means "no axes", not "the defaults I last picked". */

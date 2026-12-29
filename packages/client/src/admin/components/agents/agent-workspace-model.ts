@@ -184,6 +184,13 @@ export function reviewRequestedFromSearch(search: string): boolean {
   return new URLSearchParams(search).get("requestReview") === "1";
 }
 
+/** The run workspace URL, including the one-shot review hand-off when requested. */
+export function agentRunPath(runId: string, requestReview: boolean): string {
+  return `/admin/agents/runs/${encodeURIComponent(runId)}${
+    requestReview ? "?requestReview=1" : ""
+  }`;
+}
+
 export type AgentStartReasonLabels = {
   startBlockedLoadingLabel: string;
   startBlockedNoAgentLabel: string;

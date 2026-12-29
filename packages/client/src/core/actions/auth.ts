@@ -15,6 +15,7 @@ import { requireStoreSlug } from "../../auth/org";
 import { isLoggedIn } from "../../auth/session";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
 import { apiFetchDataParsed } from "../../lib/api";
+import { appHref } from "../../platform/app-url-state";
 import { ADMIN_STATE } from "../admin-state";
 import {
   ACCOUNT_SECURITY_STATE,
@@ -143,7 +144,10 @@ export const authActions = {
     const mfa = await loginWithPassword(storeSlug, email, password);
     if (mfa) {
       sessionStorage.setItem("noname_mfa_login", JSON.stringify(mfa));
-      window.location.href = `/login?mfa=1&redirect=${encodeURIComponent(redirectPath ?? "/")}`;
+      window.location.href = appHref("/login", {
+        mfa: "1",
+        redirect: redirectPath ?? "/",
+      });
       return;
     }
     window.location.href = redirectPath ?? "/";

@@ -11,7 +11,9 @@ const OTHER_TRACE_ID = "fedcba9876543210fedcba9876543210";
 
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
-  execute: vi.fn(async () => undefined),
+  execute: vi.fn(
+    async (_binding: { action?: string; params?: Record<string, unknown> }) => undefined,
+  ),
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -142,5 +144,25 @@ describe("TracesAdmin URL deep links", () => {
     });
     expect(container.textContent).not.toContain(LABELS.detailLoadingLabel);
     expect(container.textContent).toContain("db.query");
+  });
+
+  it("does not reload the deep-linked detail when the selection state changes", async () => {
+    window.history.replaceState(null, "", `/admin/settings/traces?traceId=${TRACE_ID}`);
+    await render();
+    expect(hoisted.execute).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      hoisted.state = baseState({ [ADMIN_STATE.traces.selectedTraceId]: TRACE_ID });
+      root.render(<TracesAdmin props={LABELS} emit={() => undefined} />);
+    });
+    await act(async () => {
+      hoisted.state = baseState({ [ADMIN_STATE.traces.selectedTraceId]: null });
+      root.render(<TracesAdmin props={LABELS} emit={() => undefined} />);
+    });
+
+    const detailCalls = hoisted.execute.mock.calls.filter(
+      ([binding]) => (binding as { action?: string } | undefined)?.action === "loadTraceDetail",
+    );
+    expect(detailCalls).toHaveLength(1);
   });
 });

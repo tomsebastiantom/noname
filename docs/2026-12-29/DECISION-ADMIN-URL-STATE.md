@@ -1,9 +1,11 @@
 # Decision — one app URL state layer for deep links
 
-**Status:** implemented on `lane/L147-admin-url-state` (pending review/merge). **No live walk was run in this
-session by owner instruction:** the walk checklist is [WALK-ADMIN-URL-STATE.md](WALK-ADMIN-URL-STATE.md).
+**Status:** implemented and merged to `main` at `e1ff74df`; independent review fixes followed on `main`
+(findings and resolutions in [REVIEW-ADMIN-URL-STATE.md](REVIEW-ADMIN-URL-STATE.md)). **No live walk was
+run by owner instruction:** the walk checklist is [WALK-ADMIN-URL-STATE.md](WALK-ADMIN-URL-STATE.md).
 
-**Date:** 2026-12-29 (America/New_York). **Base:** `main @ b03c85a1` (includes flags list Slice A).
+**Date:** 2026-12-29 (America/New_York). **Base:** `main @ 396602f3` (includes flags Slice A/B and the
+list-state sweep).
 
 ## Problem
 
@@ -41,15 +43,18 @@ existing `app-navigation.ts` is the location layer — this decision extends it 
 
 - `packages/client/src/platform/app-navigation.ts` owns the one app-relative `AppLocation`
   (`pathname`, `search`, `hash`), a cached stable snapshot, `navigateApp(path, { replace? })`,
-  `useAppLocation()` and pathname convenience. `navigateApp` compares the complete URL including hash,
-  so a hash change is no longer a no-op, and dispatches the same `popstate` notification the browser
-  sends on Back/Forward.
+  `useAppLocation()` and `useAppPathname()` (a pathname-string snapshot so query-only writes do not
+  re-render pathname-only consumers). `navigateApp` compares the complete URL including hash, so a
+  hash change is no longer a no-op, and dispatches the same `popstate` notification the browser sends
+  on Back/Forward.
 - `packages/client/src/platform/app-url-state.ts` owns pure helpers (`appLocationFromHref`,
-  `appQueryValue`, `withAppQuery`, `appLocationHref`) and the generic `useAppUrlState` /
+  `appQueryValue`, `withAppQuery`, `appHref`, `appLocationHref`) and the generic `useAppUrlState` /
   `useAppQueryParam`. `useAppUrlState` takes a domain `parse` and `serialize`, owns initial parse, the
   `popstate` subscription, the current URL, push/replace through `navigateApp`, SSR-safe empty state and an
-  optional `beforeLeave` guard. The guard restores the current URL and keeps the current value when an
-  editor refuses a navigation (used by content's unsaved-changes confirmation).
+  optional `beforeLeave` guard. The guard is checked on every URL change (including writes through the
+  hook's own setter, because `navigateApp` notifies through `popstate`); it restores the current URL
+  and keeps the current value when an editor refuses a navigation (used by content's unsaved-changes
+  confirmation).
 - Domain URL modules keep only their schema: `content-admin-url.ts`, `flags-url.ts`, the agent path/query
   helpers, layout/search helpers. They no longer read or write the browser location themselves.
 
@@ -73,20 +78,34 @@ segment; workflow path; access tabs; account-security `redirect`/`mfaRequired` r
 readers and redirect-path building; login storage cleanup; signup verification-token URL scrub. Page and
 layout list rows now navigate in-app through `navigateApp` instead of reloading the document.
 
+Review follow-up: preview target/edit-exit URL builders, auth/MFA destination query assembly, the
+session/editor login redirect, and the agent-run path now use the shared helpers; trace detail loading
+is single-flight and list refresh preserves the open detail; pathname-only consumers no longer
+re-render on query writes; the account-security continue redirect is validated with `safeRedirect`.
+`AnalyticsEventsAdmin`, added to `main` by the later L146 lane, was also moved onto `useAppUrlState`
+while re-checking the platform-wide invariant.
+
 Deliberate boundary: full-page navigations remain full-page — OAuth callback/IdP redirects, logout,
 post-login/post-MFA redirects, server preview redirects, preview tab opening and the external form
 success/payment redirects. Those are authentication or cross-document transitions, not in-app URL state.
 Their path/query building uses the shared location/query helpers; the browser navigation itself stays a
-document load because the destination is a different document/auth boundary.
+document load because the destination is a different document/auth boundary. `LoginForm` reads its
+password-reset/MFA/signup fields once from the shared location; those auth params are parsed by
+`viewFromSearch` as domain state, not URL-driven working state.
 
 ## Behaviour changes recorded for review
 
 - Traces row selection writes `?traceId=` and Back hides the detail; the platform Languages toggle writes
-  and clears `?tenant=`.
+  and clears `?tenant=`. A trace list refresh keeps the open detail; deep-link/list interactions no
+  longer issue duplicate or stale detail requests.
 - Page/layout list opening is an in-app navigation; the route id comes from the subscribed location.
 - Flags search only writes the settled draft when it still equals the current input, so an older debounce
   value cannot undo an Enter/filter/URL change.
 - The flags page removes stray `cursor`/`page` parameters while keeping unrelated query parameters.
+- Redirect return targets now preserve the URL fragment (`appLocationHref` includes the hash); this is
+  intended and was previously dropped.
+- The account-security `redirect` continues to accept only a leading-single-slash same-origin path;
+  protocol-relative, absolute and scheme URLs are rejected by `safeRedirect`.
 
 ## Security notes
 
@@ -94,7 +113,8 @@ URL values remain untrusted input and are validated by each domain parser; the s
 permission checks are unchanged. The shared hook never accepts a tenant/permission from the URL. Security
 credentials (signup `token`) are still removed from the address bar immediately after being taken; the
 signup flow keeps them in session storage, not in a URL or shared state. The existing `redirect` handling
-keeps its same-origin validation.
+keeps its same-origin validation; `AccountSecurityForm` now uses that shared `safeRedirect` check for
+both the continue link and the post-enrollment navigation.
 
 ## Verification
 
@@ -102,5 +122,7 @@ keeps its same-origin validation.
   `popstate`, blocked `beforeLeave`, normalization and location subscription.
 - Domain tests cover flags URL filters/debounce/paging, replay selection, traces promotion, platform tenant
   toggling, content URL/editor authority, and the existing agent/page/layout/workflow/account behaviour.
+- Independent two-axis review of `e1ff74df` and the review-fix verification are recorded in
+  [REVIEW-ADMIN-URL-STATE.md](REVIEW-ADMIN-URL-STATE.md).
 - The owner requested no live walk here; the combined-live-walk checklist is the walk document above.
 - Rollback: revert the lane's commits; no database migration or seed change is involved.

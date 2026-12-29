@@ -8,8 +8,10 @@ import {
   navigateApp,
   type AppLocation,
   useAppLocation,
+  useAppPathname,
 } from "./app-navigation";
 import {
+  appHref,
   appLocationFromHref,
   appQueryValue,
   type AppUrlStateSetter,
@@ -39,6 +41,7 @@ function serializeDraft(value: Draft, location: AppLocation): string {
 let setDraft: AppUrlStateSetter<Draft> = () => undefined;
 let setQuery: AppUrlStateSetter<string | null> = () => undefined;
 let leaveDraft = false;
+let pathnameRenders = 0;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,6 +64,11 @@ function QueryProbe() {
 function LocationProbe() {
   const location = useAppLocation();
   return <output data-testid="location">{appLocationHref(location)}</output>;
+}
+
+function PathnameProbe() {
+  pathnameRenders += 1;
+  return <output data-testid="pathname">{useAppPathname()}</output>;
 }
 
 async function render(element: ReactElement): Promise<{ container: HTMLDivElement; root: Root }> {
@@ -87,6 +95,7 @@ describe("shared app URL state", () => {
     setDraft = () => undefined;
     setQuery = () => undefined;
     leaveDraft = false;
+    pathnameRenders = 0;
   });
 
   afterEach(async () => {
@@ -109,6 +118,28 @@ describe("shared app URL state", () => {
     );
     expect(appLocationHref(withAppQuery(location, { q: "", old: null, other: undefined }))).toBe(
       "/admin/settings/flags?tab=all#anchor",
+    );
+    expect(appHref("/login", { redirect: "/admin/settings/flags", mfa: "1" })).toBe(
+      "/login?redirect=%2Fadmin%2Fsettings%2Fflags&mfa=1",
+    );
+  });
+
+  it("keeps pathname subscribers from re-rendering on query-only changes", async () => {
+    window.history.replaceState({}, "", "/admin/settings/traces");
+    const { container, root } = await render(<PathnameProbe />);
+    mounted.push({ container, root });
+    expect(pathnameRenders).toBe(1);
+
+    await act(async () => navigateApp("/admin/settings/traces?traceId=one", { replace: true }));
+    expect(pathnameRenders).toBe(1);
+    expect(container.querySelector("[data-testid=pathname]")?.textContent).toBe(
+      "/admin/settings/traces",
+    );
+
+    await act(async () => navigateApp("/admin/settings/flags"));
+    expect(pathnameRenders).toBe(2);
+    expect(container.querySelector("[data-testid=pathname]")?.textContent).toBe(
+      "/admin/settings/flags",
     );
   });
 

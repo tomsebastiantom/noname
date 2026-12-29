@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AppLocation, appLocationHref, getAppLocation, navigateApp } from "./app-navigation";
 
-/** A full app-relative URL as an object; useful for tests and pure parsers. */
+/** A full app-relative URL as an object. */
 export function appLocationFromHref(href: string): AppLocation {
   const url = new URL(href, "http://app.invalid");
   return { pathname: url.pathname, search: url.search, hash: url.hash };
+}
+
+/** Build an app-relative URL from a path and explicit query values, using the shared query writer. */
+export function appHref(
+  path: string,
+  query: Readonly<Record<string, string | null | undefined>> = {},
+): string {
+  return appLocationHref(withAppQuery(appLocationFromHref(path), query));
 }
 
 /** Read one query parameter through the shared URL parsing path. */
@@ -39,9 +47,10 @@ export interface AppUrlStateOptions<T> {
   parse: (location: AppLocation) => T;
   serialize: (value: T, location: AppLocation) => string;
   /**
-   * Checked when the URL changes without this hook's setter (browser Back/Forward, or another
-   * screen's `navigateApp`). Return false to restore the current URL and keep the current value.
-   * Used by editors with unsaved changes; ordinary filters and deep links leave it unset.
+   * Checked whenever the URL changes, including writes made through this hook's own setter
+   * (`navigateApp` notifies all subscribers through `popstate`). Return false to restore the
+   * current URL and keep the current value. Used by editors with unsaved changes; ordinary
+   * filters and deep links leave it unset.
    */
   beforeLeave?: (current: T, next: T) => boolean;
 }

@@ -14,6 +14,7 @@ import {
 } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { safeRedirect } from "../../../core/components/login-form-types";
 import type { ComponentCtx } from "../../../core/components/types";
 import {
   ACCOUNT_SECURITY_STATE,
@@ -118,7 +119,7 @@ function mfaStepContent(options: {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">{labels.enabledStepDescription}</p>
-        {options.redirectPath?.startsWith("/") ? (
+        {options.redirectPath ? (
           <Button asChild variant="default">
             <a href={options.redirectPath}>{labels.continueToAdminLabel}</a>
           </Button>
@@ -249,7 +250,7 @@ function AccountSecurityEnrollment({
   const [loading, setLoading] = useState(false);
   const location = useAppLocation();
   const mfaRequired = appQueryValue(location, "mfaRequired") === "1";
-  const redirectPath = appQueryValue(location, "redirect");
+  const redirectPath = safeRedirect(appQueryValue(location, "redirect"));
 
   useEffect(() => {
     if (sessionLoading) return;
@@ -276,7 +277,7 @@ function AccountSecurityEnrollment({
       onSuccess: () => {
         setStep("enabled");
         setCode("");
-        if (redirectPath?.startsWith("/")) {
+        if (redirectPath) {
           window.setTimeout(() => {
             window.location.href = redirectPath;
           }, 1200);

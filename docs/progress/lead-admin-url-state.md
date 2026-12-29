@@ -1,10 +1,10 @@
 # lead-admin-url-state — shared URL state and app deep links
 
-**State:** merged to `main` (feature commit `e1ff74df`)
-**Branch / SHA:** `main` @ `e1ff74df` (squash merge of `lane/L147-admin-url-state` @ `2b51e765`; main base `396602f3`)
+**State:** independent review follow-up fixes implemented; final gates done; ready to squash-merge
+**Branch / SHA:** `lane/L148-url-state-review-fixes` @ `77421764` (review fix `b4f8378b`; main base `e28751cb`; feature merged at `e1ff74df`)
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** `packages/client/src/platform/app-navigation.ts`, `app-url-state.ts`, and admin/public URL-state consumers
-**Updated:** 2026-12-29T07:00:00Z
+**Updated:** 2026-12-29T20:18:14Z
 
 ## Done
 
@@ -18,15 +18,32 @@
 - Merged the other lane's Slice B (`6f49d19a`, flags evaluation cache/targeted lookup) and the L146
   list-state sweep (`396602f3`) into the branch; resolved the flags-url and mock-adapter conflicts in
   favour of both changes. No conflict remains.
+- **Independent review requested by the owner and performed:** two read-only sub-agents
+  (`url-state-standards`, `url-state-spec`) reviewed `e1ff74df` against parent `396602f3`; reports are
+  in [REVIEW-ADMIN-URL-STATE.md](../2026-12-29/REVIEW-ADMIN-URL-STATE.md). Standards 7 findings
+  (1 should-fix, 6 judgement), Spec 9 (3 should-fix, 6 judgement); one issue shared (trace detail).
+- **Review fixes implemented on `lane/L148-url-state-review-fixes`:**
+  - trace detail: list refresh preserves the open detail, URL `traceId` is the only request trigger,
+    detail responses are token-guarded; action + component regression tests added;
+  - preview target/edit-exit and preview hook callers use `appLocationFromHref`/`withAppQuery`/
+    `appLocationHref`; `appHref` centralizes auth/MFA/login/session redirect query building;
+  - account-security `redirect` validated with `safeRedirect` (rejects protocol-relative/absolute);
+  - agent-run URL uses one `agentRunPath` builder in composer and run workspace;
+  - pathname-only subscriptions (`useAppPathname` string snapshot + edit query hook) avoid app-shell
+    re-renders on query-only writes;
+  - duplicate tenant normalizer removed;
+  - `AnalyticsEventsAdmin` (added after the reviewed commit by L146) migrated to `useAppUrlState`;
+  - decision, walk checklist, README and progress records updated; review doc records parent-failing cases.
 
 ## In flight
 
-- Nothing. The reviewed change set is on `main`; live walk remains owner-deferred.
+- Nothing in code; commit this progress update, squash-merge the reviewed fix onto `main`, push, and
+  record the merge SHA.
 
 ## Next
 
 1. Owner runs the combined live walk later from [WALK-ADMIN-URL-STATE.md](../2026-12-29/WALK-ADMIN-URL-STATE.md).
-2. Do not re-run this lane; the feature commit is `e1ff74df`.
+2. Commit this progress update, squash-merge to `main`, push, and release L148.
 
 ## Self-review (two axes; no sub-agents per owner instruction)
 
@@ -52,6 +69,25 @@ owner's no-live-walk instruction is honoured: walk checklist only, no claim of a
 were used. Unresolved findings: none in the code; the only full-suite failures are environment/test-host
 artefacts recorded under Gates.
 
+## Independent review (later 2026-12-29 pass; owner requested after merge)
+
+- Two read-only sub-agents reviewed `e1ff74df` against parent `396602f3`: Standards and Spec, without
+  sharing context. Full reports and resolutions: [REVIEW-ADMIN-URL-STATE.md](../2026-12-29/REVIEW-ADMIN-URL-STATE.md).
+- **Standards (7; 1 should-fix, 6 judgement):** duplicate/stale trace detail loading (S1 fixed);
+  preview/edit URL ad-hoc building (S2 fixed); coarse app-shell subscription (S3 fixed with
+  pathname-only subscriptions); duplicate tenant normalizer (S4 fixed); stale doc statuses (S5 fixed);
+  parent-failing cases not named (S6 named in review doc/progress); test-only `appLocationFromHref`
+  export (S7 fixed by production use).
+- **Spec (9; 3 should-fix, 6 judgement):** preview target URL building (A1 fixed); edit-mode exit
+  (A2 fixed); auth/MFA destination query writers (A3 fixed with `appHref`); LoginForm read-once auth
+  parsing (A4 documented boundary); agent-run URL duplication (A5 fixed with `agentRunPath`);
+  redirect fragment preservation unrecorded (B1 recorded); account-security protocol-relative redirect
+  gap (C1 fixed with `safeRedirect` + test); beforeLeave contract wording (C2 doc corrected);
+  trace duplicate/stale detail (C3 same as S1 fixed).
+- In-scope gap found while rechecking current `main`: `AnalyticsEventsAdmin` from the later L146 lane
+  still had its own URL state; migrated to `useAppUrlState` and covered by the existing analytics tests.
+- No finding remains unresolved in code; live walk remains owner-deferred.
+
 ## Decisions
 
 | Date | Decision | Options considered (incl. OSS precedent) | Chosen | Why | Rollback |
@@ -76,6 +112,10 @@ artefacts recorded under Gates.
 | Final merged-tree gates | `bun run check:contracts`; `bun run lint`; `bun run format:check`; `bun run typecheck` | 0 | 0 wire-named leaks; 3,132 lint files clean; 3,202 formatted; typecheck exit 0 (on `58cb2a0a` + merge of Slice B/list-state) |
 | Full verify (earlier tree) | `bun run verify` | 1 | **9,569 pass / 159 skip / 6 fail** across 1,272 files (413.98s). Five source-scan tests timed out under load; isolated rerun of all five = **13 pass / 0 fail**. The sixth (`scripts/dev-cli.test.mjs` "CLI rejects unknown…") asserts the checkout is on `main`; it ran from this feature-branch worktree and reported `worktree path … is on branch lane/L147-admin-url-state, not main`. Environment/tooling, not a product code failure. |
 | Final full test pass (merged tree) | `bun --no-env-file test --timeout=60000 --parallel packages scripts` | 1 | **9,594 pass / 159 skip / 1 fail** across 1,275 files (216.70s); the only failure is the same branch-name-sensitive `scripts/dev-cli.test.mjs` CLI test. Log: `.dsh/final-tests-url-state.log`. |
+| Review-fix focused tests | `bun --no-env-file test ...` (13 files: shared URL state, traces action/component, preview, login-form-types, account security, agents, platform tenant, page loader, signup, auth callback, analytics) | 0 | **124 pass / 0 fail**; log `.dsh/review-fix-tests.log` |
+| Review-fix client typecheck | `bun run --cwd packages/client typecheck` | 0 | client 854 files clean |
+| Review-fix final gates (merged tree `81f95118` with main `c86d5e62`) | `bun run check:contracts`; `bun run lint`; `bun run format:check`; `bun run typecheck` | 0 | 0 wire-named leaks; 3,146 lint files clean; 3,216 formatted; typecheck: server 1,243, client 854, seeding 439 files clean |
+| Review-fix final full suite | `bun --no-env-file test --timeout=60000 --parallel packages scripts` | 1 | **9,647 pass / 160 skip / 1 fail** across 1,281 files (283.77s); sole failure is the same branch-name-sensitive `scripts/dev-cli.test.mjs` CLI test (worktree path is on `lane/L148-url-state-review-fixes`, not `main`). Log: `.dsh/review-fix-final-tests.log`. Docs-only main advance `e28751cb` merged afterwards (no code change). |
 
 ## Evidence
 
@@ -92,6 +132,12 @@ artefacts recorded under Gates.
 - **Merged:** squash-merged onto `main` as `e1ff74df` from lane HEAD `2b51e765` (base `396602f3`).
   Unrelated primary-worktree docs were preserved through the merge and restored; the only conflict
   (README entries) was resolved keeping both entries.
+- Review record: [REVIEW-ADMIN-URL-STATE.md](../2026-12-29/REVIEW-ADMIN-URL-STATE.md); independent
+  reports and resolutions above. Parent-failing cases named there (shared URL tests, trace URL tests,
+  tenant URL write/clear, trace action tests, flags debounce regression).
+- Review-fix final logs: `.dsh/review-fix-final-typecheck.log`, `.dsh/review-fix-final-tests.log`.
+- Current branch head after merging docs-only main `e28751cb`: `77421764`; base for the feature was
+  `bd27448c` and the reviewed feature commit is `e1ff74df`.
 
 ## Blockers
 
@@ -99,5 +145,6 @@ artefacts recorded under Gates.
 
 ## Resume here
 
-> Merged at `e1ff74df`; no further code action. The owner runs the combined live walk later from
-> `docs/2026-12-29/WALK-ADMIN-URL-STATE.md`; live walk stays pending by owner instruction.
+> On `lane/L148-url-state-review-fixes` (@ `77421764`): commit this progress update, squash-merge to
+> `main`, push, release L148, and record the final merge SHA. The owner runs the combined live walk
+> later from `docs/2026-12-29/WALK-ADMIN-URL-STATE.md`; live walk stays pending.

@@ -3,6 +3,7 @@ import type { ComponentRegistry } from "@json-render/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clearSession } from "../../auth/session";
 import { appLocationHref, getAppLocation } from "../../platform/app-navigation";
+import { appHref, withAppQuery } from "../../platform/app-url-state";
 import { activateEditorDevtools, releaseEditorDevtools } from "../activate-editor-devtools";
 import { useLayoutCollab } from "../collab/use-layout-collab";
 import {
@@ -79,8 +80,9 @@ export function useEditPageOrchestration({
     // The code, not the wording: a message is not a contract (CON-04).
     if (loadErrorCode !== "UNAUTHORIZED") return;
     clearSession();
-    const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
-    window.location.href = `/login?redirect=${redirect}`;
+    window.location.href = appHref("/login", {
+      redirect: appLocationHref(getAppLocation()),
+    });
   }, [loadErrorCode]);
 
   const previewSpec = useMemo(() => {
@@ -293,9 +295,8 @@ export function useEditPageOrchestration({
       reloadLayoutAfterAgentPatch,
       applyAgentRevertedLayoutSpec,
       exitEditMode: useCallback(() => {
-        const url = new URL(window.location.href);
-        url.searchParams.delete("edit");
-        window.location.replace(url.pathname + url.search + url.hash);
+        const target = withAppQuery(getAppLocation(), { edit: null });
+        window.location.replace(appLocationHref(target));
       }, []),
     });
 
