@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { AgentApprovalDecisionInput, AgentAuthoritySummaryDto } from "@noname/contracts";
 import { agentPageAddressSchema } from "@noname/contracts";
+import { getByPath } from "@json-render/core";
 import {
   applyAgentDraft,
   applyAgentRunDrafts,
@@ -201,7 +202,9 @@ async function loadRunWorkspaceState(
     setState(ADMIN_STATE.agentRun.error, "A run id is required.");
     return;
   }
-  if (state[ADMIN_STATE.agentRun.runId] !== runId) {
+  // Handler snapshots are nested (`{ admin: { agentRun: { runId } } }`); read the same
+  // JSON-pointer path the renderer uses instead of a flat key that is always undefined.
+  if (getByPath(state, ADMIN_STATE.agentRun.runId) !== runId) {
     setState(ADMIN_STATE.agentRun.runId, runId);
     setState(ADMIN_STATE.agentRun.task, null);
     setState(ADMIN_STATE.agentRun.approvals, []);
@@ -269,7 +272,8 @@ async function refreshLoadedSurfaces(
 ): Promise<void> {
   const tasks: Promise<unknown>[] = [];
   if (runId) tasks.push(loadRunWorkspaceState(setState, runId, state));
-  if (state[ADMIN_STATE.agentReview.reviews] !== undefined) {
+  // Same nested-snapshot rule: the queue is loaded only when its shared state already exists.
+  if (getByPath(state, ADMIN_STATE.agentReview.reviews) !== undefined) {
     tasks.push(loadReviewQueueState(setState).catch(() => undefined));
   }
   await Promise.all(tasks);

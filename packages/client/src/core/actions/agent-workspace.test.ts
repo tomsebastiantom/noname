@@ -5,6 +5,7 @@ import type {
   AgentRunReviewDto,
   AgentTaskDto,
 } from "@noname/contracts";
+import { createStateStore } from "@json-render/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../admin-state";
 
@@ -230,13 +231,18 @@ function queueEntry(): AgentReviewQueueEntry {
   };
 }
 
-function harness() {
+function harness(initial: Record<string, unknown> = {}) {
+  const store = createStateStore({});
+  for (const [path, value] of Object.entries(initial)) store.set(path, value);
   const state: Record<string, unknown> = {};
   return {
     state,
     setState: (path: string, value: unknown) => {
       state[path] = value;
+      store.set(path, value);
     },
+    // json-render hands handlers the nested snapshot, not the flat write capture above.
+    snapshot: () => store.getSnapshot(),
   };
 }
 
@@ -540,9 +546,9 @@ describe("agent composer and start", () => {
 describe("run workspace", () => {
   it("loads the task, grouped approvals and grouped draft review", async () => {
     mocks.fetchAgentApprovalRequests.mockResolvedValue([approvalRequest()]);
-    const { state, setState } = harness();
+    const { state, setState, snapshot } = harness();
 
-    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, {});
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, snapshot());
 
     expect(state[ADMIN_STATE.agentRun.task]).toEqual(TASK);
     expect(state[ADMIN_STATE.agentRun.approvals]).toHaveLength(1);
@@ -552,9 +558,9 @@ describe("run workspace", () => {
 
   it("keeps the draft review when the run detail is forbidden for this viewer", async () => {
     mocks.fetchAgentTaskById.mockRejectedValue(new Error("Forbidden"));
-    const { state, setState } = harness();
+    const { state, setState, snapshot } = harness();
 
-    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, {});
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, snapshot());
 
     expect(state[ADMIN_STATE.agentRun.taskError]).toBe("Forbidden");
     expect(state[ADMIN_STATE.agentRun.review]).toEqual(review());
@@ -575,23 +581,45 @@ describe("run workspace", () => {
         ],
       }),
     );
-    const { state, setState } = harness();
+    const { state, setState, snapshot } = harness();
 
-    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, {});
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, snapshot());
 
     expect(state[ADMIN_STATE.agentRun.approvals]).toEqual([]);
     expect((state[ADMIN_STATE.agentRun.review] as AgentRunReviewDto).drafts).toHaveLength(2);
+  });
+
+  it("keeps the loaded workspace when the nested snapshot already holds the same run id", async () => {
+    const {
+      state,
+      setState: baseSetState,
+      snapshot,
+    } = harness({
+      [ADMIN_STATE.agentRun.runId]: "run-1",
+    });
+    const writes: Array<[string, unknown]> = [];
+    const setState = (path: string, value: unknown) => {
+      writes.push([path, value]);
+      baseSetState(path, value);
+    };
+
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, snapshot());
+
+    expect(writes).not.toContainEqual([ADMIN_STATE.agentRun.task, null]);
+    expect(writes).not.toContainEqual([ADMIN_STATE.agentRun.review, null]);
+    expect(state[ADMIN_STATE.agentRun.task]).toEqual(TASK);
+    expect(state[ADMIN_STATE.agentRun.review]).toEqual(review());
   });
 });
 
 describe("effect approval decisions", () => {
   it("sends one grouped approve-all request and refreshes the run once", async () => {
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await agentWorkspaceActions.decideAgentApprovalRequest(
       { taskId: "run-1", requestId: "req-1", approveAll: true },
       setState,
-      state,
+      snapshot(),
     );
 
     expect(mocks.decideAgentApprovalRequest).toHaveBeenCalledTimes(1);
@@ -602,13 +630,13 @@ describe("effect approval decisions", () => {
   });
 
   it("records a subset as explicit item decisions", async () => {
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
     const decisions = [{ itemId: "item-1", decision: "rejected" as const }];
 
     await agentWorkspaceActions.decideAgentApprovalRequest(
       { taskId: "run-1", requestId: "req-1", decisions },
       setState,
-      state,
+      snapshot(),
     );
 
     expect(mocks.decideAgentApprovalRequest).toHaveBeenCalledWith("run-1", "req-1", {
@@ -619,15 +647,18 @@ describe("effect approval decisions", () => {
 
 describe("draft review actions", () => {
   it("applies only the selected draft ids and refreshes the run review", async () => {
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness({
+      [ADMIN_STATE.agentReview.reviews]: [],
+    });
     await agentWorkspaceActions.applyAgentRunDrafts(
       { runId: "run-1", draftIds: ["draft-1"] },
       setState,
-      state,
+      snapshot(),
     );
 
     expect(mocks.applyAgentRunDrafts).toHaveBeenCalledWith("run-1", ["draft-1"]);
     expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
+    expect(mocks.fetchAgentReviewQueue).toHaveBeenCalledTimes(1);
   });
 
   it("reports a partial apply failure after refreshing the review", async () => {
@@ -636,24 +667,24 @@ describe("draft review actions", () => {
         { draftId: "draft-1", ok: false, draft: null, error: "Apply requires content:draft_write" },
       ],
     });
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
       agentWorkspaceActions.applyAgentRunDrafts(
         { runId: "run-1", draftIds: ["draft-1"] },
         setState,
-        state,
+        snapshot(),
       ),
     ).rejects.toThrow("Apply requires content:draft_write");
     expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
   });
 
   it("requests review of the run's reviewable drafts", async () => {
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
     await agentWorkspaceActions.requestAgentRunReview(
       { runId: "run-1", draftIds: ["draft-1"], note: "Please review" },
       setState,
-      state,
+      snapshot(),
     );
 
     expect(mocks.requestAgentRunReview).toHaveBeenCalledWith("run-1", {
@@ -664,8 +695,8 @@ describe("draft review actions", () => {
   });
 
   it("publishes the run's page and refreshes the run state", async () => {
-    const { state, setState } = harness();
-    await agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state);
+    const { setState, snapshot } = harness();
+    await agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, snapshot());
 
     expect(mocks.publishAgentPage).toHaveBeenCalledWith("run-1");
     expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
@@ -676,13 +707,13 @@ describe("draft review actions", () => {
     mocks.fetchAgentRunReview.mockResolvedValue(
       review({ drafts: [draft({ status: "applied", appliedRef: "layout-doc" }) as never] }),
     );
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
       agentWorkspaceActions.applyAgentRunDrafts(
         { runId: "run-1", draftIds: ["draft-1"] },
         setState,
-        state,
+        snapshot(),
       ),
     ).resolves.toBeUndefined();
     expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
@@ -690,13 +721,13 @@ describe("draft review actions", () => {
 
   it("does not reconcile a non-ambiguous apply error", async () => {
     mocks.applyAgentRunDrafts.mockRejectedValueOnce(new Error("Invalid draft payload"));
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
       agentWorkspaceActions.applyAgentRunDrafts(
         { runId: "run-1", draftIds: ["draft-1"] },
         setState,
-        state,
+        snapshot(),
       ),
     ).rejects.toThrow("Invalid draft payload");
     expect(mocks.fetchAgentRunReview).not.toHaveBeenCalled();
@@ -716,13 +747,13 @@ describe("draft review actions", () => {
     mocks.fetchAgentRunReview.mockResolvedValue(
       review({ drafts: [draft({ status: "applied", appliedRef: "layout-doc" }) as never] }),
     );
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
       agentWorkspaceActions.applyAgentRunDrafts(
         { runId: "run-1", draftIds: ["draft-1"] },
         setState,
-        state,
+        snapshot(),
       ),
     ).resolves.toBeUndefined();
   });
@@ -752,10 +783,10 @@ describe("draft review actions", () => {
       layoutRef: "pottery-studio",
       contentRef: null,
     });
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
-      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state),
+      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, snapshot()),
     ).resolves.toBeUndefined();
     expect(mocks.resolvePageAddress).toHaveBeenCalledWith("/pottery-studio", "en-US");
   });
@@ -789,10 +820,10 @@ describe("draft review actions", () => {
       layoutRef: "someone-elses-layout",
       contentRef: null,
     });
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
-      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state),
+      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, snapshot()),
     ).rejects.toThrow("A route already exists for /pottery-studio (en-US)");
   });
 
@@ -800,35 +831,38 @@ describe("draft review actions", () => {
     mocks.publishAgentPage.mockRejectedValueOnce(
       Object.assign(new Error("Publishing this page requires layout:publish"), { status: 403 }),
     );
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness();
 
     await expect(
-      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state),
+      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, snapshot()),
     ).rejects.toThrow("Publishing this page requires layout:publish");
     expect(mocks.resolvePageAddress).not.toHaveBeenCalled();
   });
 
   it("still supports the historical single-draft approve, apply and reject wrappers", async () => {
-    const { state, setState } = harness();
+    const { setState, snapshot } = harness({
+      [ADMIN_STATE.agentReview.reviews]: [],
+    });
     await agentWorkspaceActions.approveAgentDraft(
       { draftId: "draft-1", runId: "run-1" },
       setState,
-      state,
+      snapshot(),
     );
     await agentWorkspaceActions.applyAgentDraft(
       { draftId: "draft-1", runId: "run-1" },
       setState,
-      state,
+      snapshot(),
     );
     await agentWorkspaceActions.rejectAgentDraft(
       { draftId: "draft-1", runId: "run-1", reason: "Not what we asked for" },
       setState,
-      state,
+      snapshot(),
     );
 
     expect(mocks.approveAgentDraft).toHaveBeenCalledWith("draft-1");
     expect(mocks.applyAgentDraft).toHaveBeenCalledWith("draft-1");
     expect(mocks.rejectAgentDraft).toHaveBeenCalledWith("draft-1", "Not what we asked for");
+    expect(mocks.fetchAgentReviewQueue).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -859,9 +893,16 @@ describe("reviewer queue", () => {
     expect(state[ADMIN_STATE.agentReview.loading]).toBe(false);
   });
 
-  it("rejects each selected draft with the same note and reloads the queue", async () => {
-    const { state, setState } = harness();
-    state[ADMIN_STATE.agentReview.reviews] = [];
+  it("reloads the queue and shared counts from the real nested snapshot after requesting changes", async () => {
+    const { state, setState, snapshot } = harness({
+      [ADMIN_STATE.agentReview.reviews]: [queueEntry()],
+      [ADMIN_STATE.agentReview.counts]: {
+        needsMyReview: 1,
+        waitingOnSomeoneElse: 0,
+        readyToApply: 2,
+        actionable: 3,
+      },
+    });
     await agentWorkspaceActions.requestAgentRunChanges(
       {
         runId: "run-1",
@@ -869,12 +910,18 @@ describe("reviewer queue", () => {
         reason: "  tighten the copy  ",
       },
       setState,
-      state,
+      snapshot(),
     );
     expect(mocks.rejectAgentDraft).toHaveBeenNthCalledWith(1, "draft-1", "tighten the copy");
     expect(mocks.rejectAgentDraft).toHaveBeenNthCalledWith(2, "draft-2", "tighten the copy");
     expect(mocks.rejectAgentDraft).toHaveBeenCalledTimes(2);
     expect(mocks.fetchAgentReviewQueue).toHaveBeenCalled();
     expect(state[ADMIN_STATE.agentReview.reviews]).toEqual([queueEntry()]);
+    expect(state[ADMIN_STATE.agentReview.counts]).toEqual({
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 1,
+    });
   });
 });
