@@ -1,0 +1,198 @@
+{
+  "url": "http://yogastore.localhost:5173/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333",
+  "checks": [
+    {
+      "name": "login as demo admin",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/"
+    },
+    {
+      "name": "Analytics lands on Overview & Events",
+      "ok": true,
+      "detail": "Overview & Events | People & Journeys"
+    },
+    {
+      "name": "Overview & Events is the selected tab",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "summary cards and chart rendered",
+      "ok": true,
+      "detail": "summary=4019 events/91 sessions/1 people"
+    },
+    {
+      "name": "default last-7-days window is explicit",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "source filter updates URL",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/analytics?source=frontend"
+    },
+    {
+      "name": "source filter drives the summary",
+      "ok": true,
+      "detail": "2261 frontend events vs 4019 before"
+    },
+    {
+      "name": "source filter drives the stream",
+      "ok": true,
+      "detail": "event rows show frontend"
+    },
+    {
+      "name": "clear filters removes source",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/analytics"
+    },
+    {
+      "name": "event-type filter updates URL",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/analytics?type=page_view"
+    },
+    {
+      "name": "event-type filter drives the summary",
+      "ok": true,
+      "detail": "185 page_view events"
+    },
+    {
+      "name": "event-type filter drives the stream",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "date range filter updates URL",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/analytics?range=24h"
+    },
+    {
+      "name": "date range updates the summary",
+      "ok": true,
+      "detail": "1724 in 24h vs 4019 in 7d"
+    },
+    {
+      "name": "pagination states page 1 and page size",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Next page advances to page 2",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/analytics"
+    },
+    {
+      "name": "Previous page returns to page 1",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/analytics"
+    },
+    {
+      "name": "event properties disclosure exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "event properties open readable payload",
+      "ok": true,
+      "detail": "{\n  \"name\": \"LCP\",\n  \"value\": 4988,\n  \"rating\": \"poor\",\n  \"delta\": 4988,\n  \"trac"
+    },
+    {
+      "name": "People & Journeys tab selected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "recent identified visitors loaded",
+      "ok": true,
+      "detail": "items=1"
+    },
+    {
+      "name": "logged-in admin appears in recent visitors with a directory label",
+      "ok": true,
+      "detail": "[{\"email\":\"admin@zitadel.localhost\",\"name\":\"ZITADEL Admin\",\"id\":\"404321864576401444\"}]"
+    },
+    {
+      "name": "recent visitors card rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "person search opens a person card",
+      "ok": true,
+      "detail": "sessions=7"
+    },
+    {
+      "name": "person sessions list gives a recording badge or plain session",
+      "ok": true,
+      "detail": "at least one session row"
+    },
+    {
+      "name": "selected session loads its timeline",
+      "ok": true,
+      "detail": "26 timeline events"
+    },
+    {
+      "name": "timeline is oldest-first",
+      "ok": true,
+      "detail": "2026-12-29T19:43:09.615Z <= 2026-12-29T19:43:09.615Z"
+    },
+    {
+      "name": "person has a recorded session to open",
+      "ok": true,
+      "detail": "8404fc98-f698-4b7a-8c27-c9831633c333"
+    },
+    {
+      "name": "direct session lookup finds the session",
+      "ok": true,
+      "detail": "sessions=1"
+    },
+    {
+      "name": "direct session timeline is ordered oldest-first",
+      "ok": true,
+      "detail": "26 events"
+    },
+    {
+      "name": "recorded session exposes the replay handoff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "recording link targets this session in Replay",
+      "ok": true,
+      "detail": "/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333"
+    },
+    {
+      "name": "Replay page opens the selected session",
+      "ok": true,
+      "detail": "http://yogastore.localhost:5173/admin/settings/replay?session=8404fc98-f698-4b7a-8c27-c9831633c333"
+    },
+    {
+      "name": "rrweb-player mounts for the selected recording",
+      "ok": true,
+      "detail": "{\"x\":682,\"y\":944,\"width\":700,\"height\":656}"
+    },
+    {
+      "name": "Replay detail lists the recording's rrweb events",
+      "ok": true,
+      "detail": "Session detail ZITADEL Admin <admin@zitadel.localhost> · 12/29/2026, 2:43:30 PM · 11s 22 rrweb events. 00:00 00:08 1x 2x 4x 8x skip inactive Timeline Jump to an interaction in"
+    },
+    {
+      "name": "no page errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no 5xx responses",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "badResponses": []
+}
