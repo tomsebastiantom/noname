@@ -1,9 +1,10 @@
-# Walk — L146 audience binding locale selector
+# Walk — audience binding locale selector
 
 **Date:** 2026-12-29 (America/New_York)
 **Status:** REQUESTED — live walk evidence owed
 **Walk queue:** `W-20261228-007` (`AUDIENCE-BINDING-LOCALE`)
-**Lane:** L146 / `lane/L66-audience-binding-locale` (after rebase: `5df442ca`, `86b22ae5`, `da49b06d`)
+**Lane:** `lane/L66-audience-binding-locale` (worktree slot L66); progress ledger
+`docs/progress/audience-binding-locale.md`; reviewed code at `da49b06d`
 **Surface:** Admin → Settings → Audiences (`/admin/settings/audiences`), “Published experience bindings” card
 **Stack at request time:** running generation 15 at old merged SHA `56074db4` — the walk must run from
 the merged main SHA after the stack picks up the merge.
@@ -18,7 +19,7 @@ fallback, so the existing seeded AudiencesAdmin panel must be re-seeded before t
 
 ## Preconditions
 
-1. `main` contains the L146 change.
+1. `main` contains the audience-binding-locale change.
 2. Re-run the published admin panel seed so `audiencesAdminLabels` includes
    `localeAllOptionLabel`, `localeOptionsLoadingLabel`, `localeOptionsErrorLabel`, and
    `localeOptionsEmptyLabel`:
