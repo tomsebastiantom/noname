@@ -11,6 +11,13 @@ export type FeatureFlagsAdminLabels = {
   loadingLabel: string;
   retryLabel: string;
   empty: string;
+  searchLabel: string;
+  searchPlaceholder: string;
+  allLabel: string;
+  clearFiltersLabel: string;
+  firstPageLabel: string;
+  pageSummaryTemplate: string;
+  noMatchesLabel: string;
   onLabel: string;
   offLabel: string;
   togglingLabel: string;

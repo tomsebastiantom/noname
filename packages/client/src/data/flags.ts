@@ -3,6 +3,8 @@ import {
   type EvaluationRecord,
   type EvaluationResult,
   type FlagDto,
+  type FlagStatus,
+  type FlagType,
   flagsRoutes,
   flagsRouteTable,
 } from "@noname/contracts";
@@ -15,13 +17,52 @@ import { buildPageUrl, type PageRequestParams } from "../lib/pagination";
  */
 export type FlagRow = FlagDto;
 
+/** Typed pager query for the admin flag list: the same filters the list/count endpoints accept. */
+export type FlagListFilters = {
+  q?: string;
+  status?: FlagStatus;
+  type?: FlagType;
+};
+
+/** Normalize search once for the API and for pager query identity. */
+export function normalizeFlagListFilters(filters: FlagListFilters = {}): FlagListFilters {
+  const q = filters.q?.trim();
+  return {
+    ...(filters.status !== undefined ? { status: filters.status } : {}),
+    ...(filters.type !== undefined ? { type: filters.type } : {}),
+    ...(q ? { q } : {}),
+  };
+}
+
+export type FlagListRequest = PageRequestParams & { signal?: AbortSignal };
+
 /** One page of tenant flags. The first page omits `cursor`; later pages pass the server token verbatim. */
-export async function listFlags(request: PageRequestParams = {}): Promise<CursorPage<FlagRow>> {
+export async function listFlags(
+  request: FlagListRequest = {},
+  filters: FlagListFilters = {},
+): Promise<CursorPage<FlagRow>> {
+  const { signal, ...page } = request;
+  const normalized = normalizeFlagListFilters(filters);
   // Path and response come from one descriptor (CON-03), so the URL and the schema cannot drift apart.
   return apiFetchDataParsed(
-    buildPageUrl(flagsRouteTable.list.path, request),
+    buildPageUrl(flagsRouteTable.list.path, page, { ...normalized }),
     flagsRouteTable.list.response,
+    signal ? { signal } : {},
   );
+}
+
+/** Exact total for the same tenant and filters as the list. */
+export async function countFlags(
+  filters: FlagListFilters = {},
+  signal?: AbortSignal,
+): Promise<number> {
+  const normalized = normalizeFlagListFilters(filters);
+  const data = await apiFetchDataParsed(
+    buildPageUrl(flagsRouteTable.count.path, {}, { ...normalized }),
+    flagsRouteTable.count.response,
+    signal ? { signal } : {},
+  );
+  return data.total;
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json" };

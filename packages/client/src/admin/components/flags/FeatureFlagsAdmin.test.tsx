@@ -194,6 +194,7 @@ function baseState(overrides: Record<string, unknown> = {}): Record<string, unkn
     [ADMIN_STATE.flags.flags]: [SIMPLE_FLAG],
     [ADMIN_STATE.flags.loading]: false,
     [ADMIN_STATE.flags.error]: null,
+    [ADMIN_STATE.flags.total]: null,
     [ADMIN_STATE.flags.selectedId]: null,
     [ADMIN_STATE.flags.selected]: null,
     [ADMIN_STATE.flags.selectedLoading]: false,
@@ -244,6 +245,12 @@ async function keydown(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
     );
     await Promise.resolve();
+  });
+}
+
+async function waitForUi(ms = 0): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
 
@@ -317,6 +324,7 @@ function writeScopeFieldset(): HTMLFieldSetElement | null {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState(null, "", "/admin/settings/flags");
   sessionStorage.setItem("noname:access_token", "lane-l133-token");
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
@@ -826,5 +834,175 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
       action: "loadFlagHistory",
       params: { flagId: SIMPLE_FLAG.id },
     });
+  });
+});
+
+function listBindings() {
+  return hoisted.bindings.filter((binding) => binding.action === "listFlags");
+}
+
+function manyFlags(count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    flag({ id: `flag-page-${index}`, key: `page_flag_${index}` }),
+  );
+}
+
+describe("flag list filters, URL state and paging", () => {
+  it("restores q/status/type from the URL and starts the pager at page one", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/settings/flags?q=checkout&status=active&type=boolean&cursor=ignored&page=9",
+    );
+
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(listBindings()[0]?.params).toEqual({
+      q: "checkout",
+      status: "active",
+      type: "boolean",
+    });
+    expect(container.querySelector<HTMLInputElement>("#flags-search")?.value).toBe("checkout");
+    expect(container.querySelector<HTMLSelectElement>("#flags-status-filter")?.value).toBe(
+      "active",
+    );
+    expect(container.querySelector<HTMLSelectElement>("#flags-type-filter")?.value).toBe(
+      "boolean",
+    );
+    expect(window.location.search).not.toContain("cursor=");
+    expect(window.location.search).not.toContain("page=");
+  });
+
+  it("debounces search, commits immediately on Enter, and writes the filter to the URL", async () => {
+    await renderPanel();
+    await settle(GRANTED);
+    const input = container.querySelector<HTMLInputElement>("#flags-search")!;
+
+    await setInputValue(input, "checkout");
+    await waitForUi(100);
+    expect(window.location.search).not.toContain("q=checkout");
+    expect(listBindings().at(-1)?.params).toEqual({});
+
+    await waitForUi(250);
+    expect(window.location.search).toContain("q=checkout");
+    expect(listBindings().at(-1)?.params).toEqual({ q: "checkout" });
+
+    await setInputValue(input, "beta");
+    await keydown(input, "Enter");
+    await waitForUi();
+    expect(window.location.search).toContain("q=beta");
+    expect(listBindings().at(-1)?.params).toEqual({ q: "beta" });
+  });
+
+  it("writes status and type filters immediately and clears all filters", async () => {
+    await renderPanel();
+    await settle(GRANTED);
+
+    await setInputValue(container.querySelector<HTMLSelectElement>("#flags-status-filter")!, "inactive");
+    await waitForUi();
+    expect(window.location.search).toContain("status=inactive");
+    expect(listBindings().at(-1)?.params).toEqual({ status: "inactive" });
+
+    await setInputValue(
+      container.querySelector<HTMLSelectElement>("#flags-type-filter")!,
+      "multivariate",
+    );
+    await waitForUi();
+    expect(window.location.search).toContain("type=multivariate");
+    expect(listBindings().at(-1)?.params).toEqual({
+      status: "inactive",
+      type: "multivariate",
+    });
+
+    await click(buttonByText(container, label("clearFiltersLabel")));
+    expect(window.location.search).toBe("");
+    expect(listBindings().at(-1)?.params).toEqual({});
+  });
+
+  it("shows the exact total and page position with only First/Previous/Next and hides them on one page", async () => {
+    const rows = manyFlags(50);
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: rows,
+      [ADMIN_STATE.flags.total]: 1000,
+      [ADMIN_STATE.flags.nextCursor]: "next-1",
+      [ADMIN_STATE.flags.pageCursors]: [null],
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(container.textContent).toContain(
+      fillLabelTemplate(label("pageSummaryTemplate"), {
+        start: "1",
+        end: "50",
+        total: "1,000",
+        page: "1",
+        pages: "20",
+      }),
+    );
+    expect(buttonByText(container, label("firstPageLabel"))?.disabled).toBe(true);
+    expect(buttonByText(container, label("previousLabel"))?.disabled).toBe(true);
+    expect(buttonByText(container, label("nextLabel"))?.disabled).toBe(false);
+    expect(buttonByText(container, "1")).toBeNull();
+
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: rows,
+      [ADMIN_STATE.flags.total]: 1000,
+      [ADMIN_STATE.flags.nextCursor]: "next-2",
+      [ADMIN_STATE.flags.pageCursors]: [null, "cursor-1"],
+    });
+    await renderPanel();
+    await settle(GRANTED);
+    expect(container.textContent).toContain(
+      fillLabelTemplate(label("pageSummaryTemplate"), {
+        start: "51",
+        end: "100",
+        total: "1,000",
+        page: "2",
+        pages: "20",
+      }),
+    );
+    expect(buttonByText(container, label("firstPageLabel"))?.disabled).toBe(false);
+    expect(buttonByText(container, label("previousLabel"))?.disabled).toBe(false);
+
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [SIMPLE_FLAG],
+      [ADMIN_STATE.flags.total]: 1,
+      [ADMIN_STATE.flags.nextCursor]: null,
+      [ADMIN_STATE.flags.pageCursors]: [null],
+    });
+    await renderPanel();
+    await settle(GRANTED);
+    expect(container.textContent).not.toContain("Showing");
+    expect(buttonByText(container, label("firstPageLabel"))).toBeNull();
+  });
+
+  it("renders the no-feature-flags empty state without a Clear action", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [],
+      [ADMIN_STATE.flags.total]: 0,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(container.textContent).toContain("No feature flags yet");
+    expect(container.textContent).not.toContain(label("noMatchesLabel"));
+    expect(buttonByText(container, label("clearFiltersLabel"))?.disabled).toBe(true);
+  });
+
+  it("renders the no-matches state with Clear when filters return nothing", async () => {
+    window.history.replaceState(null, "", "/admin/settings/flags?q=missing");
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [],
+      [ADMIN_STATE.flags.total]: 0,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(container.textContent).toContain("No flags match these filters");
+    const clearButtons = [...container.querySelectorAll("button")].filter(
+      (button) => (button.textContent ?? "").trim() === label("clearFiltersLabel"),
+    );
+    expect(clearButtons.length).toBeGreaterThanOrEqual(2);
   });
 });

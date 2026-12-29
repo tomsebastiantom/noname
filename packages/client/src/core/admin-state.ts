@@ -174,6 +174,8 @@ export const ADMIN_STATE = {
   flags: {
     flags: "/admin/flags/rows",
     nextCursor: "/admin/flags/nextCursor",
+    /** Exact count for the current filters, fetched with the list page. */
+    total: "/admin/flags/total",
     /** Cursor history from the shared CursorPager: `[null]` is page 1, each Next appends its cursor. */
     pageCursors: "/admin/flags/pageCursors",
     loading: "/admin/flags/loading",

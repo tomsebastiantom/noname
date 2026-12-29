@@ -2,10 +2,13 @@ import type { EvaluationRecord, EvaluationResult } from "@noname/contracts";
 import { getByPath } from "@json-render/core";
 import {
   archiveFlag as archiveFlagApi,
+  countFlags,
   evaluateFlagKey,
   getFlag,
   listFlagEvaluations,
   listFlags,
+  type FlagListFilters,
+  normalizeFlagListFilters,
   updateFlag as updateFlagApi,
   type FlagRow,
   type FlagUpdateInput,
@@ -14,7 +17,7 @@ import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
-let flagsPager: CursorPager<FlagRow, Record<string, never>> | null = null;
+let flagsPager: CursorPager<FlagRow, FlagListFilters> | null = null;
 let flagsSink: ((path: string, value: unknown) => void) | null = null;
 let flagsUnsubscribe: (() => void) | null = null;
 let detailRequestToken = 0;
@@ -29,6 +32,7 @@ function mirrorFlagsState(): void {
   const state = flagsPager.getState();
   flagsSink(ADMIN_STATE.flags.flags, [...state.items]);
   flagsSink(ADMIN_STATE.flags.nextCursor, state.nextCursor);
+  flagsSink(ADMIN_STATE.flags.total, state.total);
   flagsSink(
     ADMIN_STATE.flags.pageCursors,
     state.currentCursor === null && state.previousCursors.length === 0
@@ -45,13 +49,18 @@ function mirrorFlagsState(): void {
 function attachFlagsPager(setState: (path: string, value: unknown) => void) {
   flagsSink = setState;
   if (!flagsPager) {
-    flagsPager = new CursorPager<FlagRow, Record<string, never>>({
+    flagsPager = new CursorPager<FlagRow, FlagListFilters>({
       query: {},
-      fetchPage: async ({ cursor, limit }) =>
-        listFlags({
-          ...(limit !== undefined ? { limit } : {}),
-          ...(cursor !== null ? { cursor } : {}),
-        }),
+      fetchPage: async ({ query, cursor, limit, signal }) =>
+        listFlags(
+          {
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+            signal,
+          },
+          query,
+        ),
+      fetchTotal: async ({ query, signal }) => countFlags(query, signal),
     });
   }
   if (!flagsUnsubscribe) {
@@ -153,9 +162,19 @@ export function resetFlagDetailForTests(): void {
 }
 
 export const flagActions = {
-  listFlags: (async (_params, setState) => {
+  listFlags: (async (params, setState) => {
+    const pager = attachFlagsPager(setState);
+    await pager.setQuery(normalizeFlagListFilters((params ?? {}) as FlagListFilters));
+  }) satisfies CatalogActionHandler,
+
+  firstFlagsPage: (async (_params, setState) => {
     const pager = attachFlagsPager(setState);
     await pager.loadFirst();
+  }) satisfies CatalogActionHandler,
+
+  retryFlags: (async (_params, setState) => {
+    const pager = attachFlagsPager(setState);
+    await pager.reload();
   }) satisfies CatalogActionHandler,
 
   nextFlagsPage: (async (_params, setState) => {

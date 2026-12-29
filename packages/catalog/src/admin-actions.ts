@@ -734,6 +734,12 @@ export const adminActionSchemas = {
   listFlags: {
     description: "List feature flags for this org",
   },
+  retryFlags: {
+    description: "Retry the current feature flags list and count read",
+  },
+  firstFlagsPage: {
+    description: "Load the first cursor page of feature flags",
+  },
   nextFlagsPage: {
     description: "Load the next cursor page of feature flags",
   },

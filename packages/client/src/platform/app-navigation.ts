@@ -25,7 +25,16 @@ export function getPathname(): string {
   return window.location.pathname;
 }
 
+export function getAppSearch(): string {
+  return window.location.search;
+}
+
 /** Subscribe an admin component to pathname changes made by `navigateApp` or browser history. */
 export function useAppPathname(): string {
   return useSyncExternalStore(subscribeAppLocation, getPathname, getPathname);
+}
+
+/** Subscribe an admin component to search-parameter changes made by `navigateApp` or browser history. */
+export function useAppSearch(): string {
+  return useSyncExternalStore(subscribeAppLocation, getAppSearch, getAppSearch);
 }
