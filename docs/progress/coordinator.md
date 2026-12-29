@@ -220,6 +220,14 @@
 > **UX-GEN-04 is the only remaining L145 row**. Goal `goal-872133c7-8186-4f77-92f6-d2bfc99eb6e9`
 > used for this implementation.
 >
+> **Final update:** after the first walk, Layouts `New layout` and Content entries `New entry` plus
+> its search/type/folder toolbar were routed through the same shell slots in `56074db4`; no frame
+> change. Final wave gate at `56074db4`: verify **9,514 pass / 159 skip / 0 fail**, lint/format
+> clean, typechecks 0, build 0. Fresh reset `56074db4` gen 15; final walk
+> `W-20261228-006`/`WS-20261228-006` **passed** (same 1216 frame, Layout/Content actions and
+> toolbar present, platform unchanged, one pre-existing provisioning 404). Evidence updated in
+> [WALK-L145-PAGE-FRAME.md](../2026-12-28/WALK-L145-PAGE-FRAME.md). UX-GEN-06 final.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an

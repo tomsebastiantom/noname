@@ -561,3 +561,16 @@ fail**, lint/format clean, typechecks 0; build 0.
 |---|---|---|
 | **UX-GEN-06** | **PASS** — `AdminShell` owns one full-width frame wrapping page header and content for tenant and platform pages. Every inspected page at 1440 had frame/header/content 1216px; mobile Routes at 375 had 375px and no horizontal overflow. Header action slot live on dashboard, Routes, review queue, Workflows, Traces, Analytics, platform tenants and platform admin-routes; Routes search/filter form in toolbar slot. Page-root max-width caps removed, inner prose/dialog/control widths kept; source guard prevents re-entry. | `l145-frame-*.png`; `l145-frame-walk.out` |
 | **Residuals** | UX-GEN-04 (Routes/Layouts/Content mental-model headers/cross-links) remains open; embedded create/edit forms and local save footers stay page-owned; one pre-existing platform provisioning 404 unrelated to this frame. | L145 ledger |
+
+### Results — UX-GEN-06 final page-frame rerun (2026-12-28)
+
+Rows for [WALK-L145-PAGE-FRAME](../2026-12-28/WALK-L145-PAGE-FRAME.md); final walk
+`W-20261228-006`/`WS-20261228-006` **passed** on fresh-reset stack `56074db4` generation 15
+(Playwright fallback). Layouts `New layout` and Content `New entry`/toolbar actions added in
+`56074db4`; no frame change. Final wave gate at `56074db4`: verify **9,514 pass / 159 skip / 0
+fail**, lint/format clean, typechecks 0, build 0.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-GEN-06 (final)** | **PASS** — all tenant/platform frames stayed 1216px at 1440 (375px mobile Routes, no horizontal overflow); Layouts header action `New layout`; Content `New entry` + search/type/folder toolbar; earlier dashboard/Routes/review/Workflows/Traces/Analytics/platform actions remain; platform pages unchanged; no page errors (pre-existing provisioning 404). | `l145-frame-*.png`; `l145-frame-walk-final.out`; WALK-L145-PAGE-FRAME.md |
+| **L145** | UX-GEN-03 and UX-GEN-06 done; UX-GEN-04 (Routes/Layouts/Content mental-model headers/cross-links) remains open. | L145 ledger |

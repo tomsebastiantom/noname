@@ -1,7 +1,8 @@
 # UX-GEN-06 — page frame and width: OSS research and a fit for Noname
 
 **Status:** research and recommendation; the owner decision below superseded the two-mode
-recommendation and the implementation is carried by `9fa4d2de` / `WALK-L145-PAGE-FRAME.md`.
+recommendation and the implementation is carried by `9fa4d2de` + `56074db4` /
+`WALK-L145-PAGE-FRAME.md`.
 **Date:** 2026-12-28.
 **Baseline:** `main` at `a0fdd487` / docs `6059d24e`.
 **Post-research owner decision (implemented):** one full-width page frame for **all** tenant and

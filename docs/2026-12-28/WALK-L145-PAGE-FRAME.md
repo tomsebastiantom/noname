@@ -1,10 +1,12 @@
 # Walk — UX-GEN-06 shared full-width admin page frame
 
 **Row:** `UX-GEN-06` (L145 page-frame work).
-**Walk:** `W-20261228-005` / `WS-20261228-005` — **PASSED**.
-**Commit:** `9fa4d2de` (coordinator direct implementation; no worker agent).
-**Stack:** `9fa4d2de` · generation 14 · fresh reset actually run
-(`bun run env reset --yes`) at `9fa4d2de` — 31 panels / 42 routes, both navigation menus, 2
+**Walks:** `W-20261228-005` / `WS-20261228-005` **passed** at `9fa4d2de`; final rerun
+`W-20261228-006` / `WS-20261228-006` **passed** at `56074db4`.
+**Commits:** `9fa4d2de` frame/slots, `56074db4` Layouts/Content action migration
+(coordinator direct implementation; no worker agent).
+**Stack:** final `56074db4` · generation 15 · fresh reset actually run
+(`bun run env reset --yes`) at `56074db4` — 31 panels / 42 routes, both navigation menus, 2
 admin language packs, stack healthy.
 **Browser:** Playwright headless Chrome fallback (DSH sidebar browser tools not exposed in this
 session).
@@ -27,8 +29,9 @@ this decision.
   - header actions: `New route` on Routes; `Refresh` on dashboard, review queue, traces and
     analytics (with Previous/Next page); `New workflow`/`Refresh` on Workflows; `New route`/`New
     panel` on the platform admin-panel manager; onboarding/maintenance/refresh controls on platform
-    tenants.
-  - toolbar: the Routes search/filter form is rendered in the shell toolbar slot under the header.
+    tenants; `New layout` on Layouts; `New entry` on Content entries.
+  - toolbar: the Routes search/filter form and the Content entries search/type/folder filters are
+    rendered in the shell toolbar slot under the header.
 - Pages rendered outside the shell keep their action content inline; the shell is the only width
   owner. Page components still own their handlers/local state and the server still authorizes
   actions.
@@ -41,6 +44,10 @@ this decision.
 - Batched wave gate at `9fa4d2de`: `bun run verify` — **9,514 pass / 159 skip / 0 fail**, lint
   `No problems in 3117 files`, all 3187 files formatted, all typechecks exit 0; `bun run build` all
   builds exit 0. Logs: `verify-l145-frame-main.log`, `build-l145-frame-main.log`.
+- Final wave gate at `56074db4`: `bun run verify` — **9,514 pass / 159 skip / 0 fail**, lint/format
+  clean, all typechecks exit 0; `bun run build` all exit 0. Logs: `verify-l145-frame-final.log`,
+  `build-l145-frame-final.log`. A client parallel shard hit the known 15s encoding-guard timeout
+  once; that file passed isolated in 4.87s and the final full verify passed it.
 
 ## Live results
 
@@ -58,7 +65,8 @@ overflow (`document.scrollWidth === innerWidth`).
 | `/admin/settings/traces` Traces | 1216 / 1216 / 1216 | `Refresh` | none | PASS |
 | `/admin/settings/analytics` Analytics | 1216 / 1216 / 1216 | `Previous page`, `Next page`, `Refresh` | none | PASS |
 | `/admin/settings/account` My account | 1216 / 1216 / 1216 | none (save is local form action) | none | PASS |
-| `/admin/content` Content entries | 1216 / 1216 / 1216 | none (create is embedded form) | none | PASS |
+| `/admin/content` Content entries | 1216 / 1216 / 1216 | `New entry` | search/type/folder filters | PASS |
+| `/admin/layout` Layouts | 1216 / 1216 / 1216 | `New layout` | none | PASS |
 | `/admin/orders` Orders (extension) | 1216 / 1216 / 1216 | none | none | PASS |
 
 - **Mobile:** `/admin/routes` at 375px had frame/header/content all **375px** with no horizontal
@@ -75,7 +83,18 @@ overflow (`document.scrollWidth === innerWidth`).
 Screenshots: `l145-frame-admin-routes.png`, `l145-frame-admin-auth.png`,
 `l145-frame-admin-review.png`, `l145-frame-mobile-routes.png`,
 `l145-frame-platform-tenants.png`, `l145-frame-platform-admin-routes.png`.
-Session output: `.dsh/scratch/2026-12-26-admin-ux-rollout/l145-frame-walk.out`.
+Session output: `.dsh/scratch/2026-12-26-admin-ux-rollout/l145-frame-walk.out` (`9fa4d2de`) and
+`l145-frame-walk-final.out` (`56074db4`).
+
+## Final rerun at `56074db4`
+
+After the first walk, two more standalone page-level primary actions were routed through the
+shared slots without changing the frame width: Layouts `New layout`, and Content entries `New
+entry` with its `ContentEntryToolbar` filters. `W-20261228-006` / `WS-20261228-006` passed on a
+fresh-reset `56074db4` generation-15 stack: all inspected tenant/platform frames stayed
+frame/header/content 1216px at 1440, mobile Routes 375px with no horizontal overflow, Layouts
+header action `New layout`, Content header action `New entry` + toolbar filters present, platform
+pages unchanged, and no page errors (the pre-existing provisioning 404 remained).
 
 ## What remains
 
