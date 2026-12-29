@@ -140,6 +140,11 @@ export interface AudienceExperienceStorage {
     audienceKey: string,
     page: AudienceVersionPage,
   ): Promise<ExperienceBinding[]>;
+  getBinding(
+    orgId: string,
+    audienceKey: string,
+    version: number,
+  ): Promise<ExperienceBinding | null>;
   activateBinding(
     orgId: string,
     key: string,

@@ -10,7 +10,7 @@ type AudiencesProps = Parameters<typeof AudiencesAdmin>[0]["props"];
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   dispatches: [] as Array<{ action: string; params?: Record<string, unknown> }>,
-  listEnabledContentLocales: vi.fn(),
+  loadSiteLocales: vi.fn(),
   listLayoutSummariesPage: vi.fn(),
 }));
 
@@ -44,9 +44,9 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../documents/content-entries", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../documents/content-entries")>();
-  return { ...actual, listEnabledContentLocales: hoisted.listEnabledContentLocales };
+vi.mock("../../../documents/site-locales", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/site-locales")>();
+  return { ...actual, loadSiteLocales: hoisted.loadSiteLocales };
 });
 
 vi.mock("../../../documents/layout-entries", async (importOriginal) => {
@@ -162,9 +162,10 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   hoisted.state = makeState();
   hoisted.dispatches = [];
-  hoisted.listEnabledContentLocales.mockReset().mockResolvedValue({
+  hoisted.loadSiteLocales.mockReset().mockResolvedValue({
     locales: ["en-US", "fr-CA"],
     defaultLocale: "en-US",
+    missingLocalePolicy: "not_found",
   });
   hoisted.listLayoutSummariesPage.mockReset().mockResolvedValue({
     items: [LAYOUT],
@@ -198,6 +199,29 @@ describe("AudiencesAdmin binding locale selector", () => {
     expect(container.querySelector('input[placeholder="en-US (optional)"]')).toBeNull();
   });
 
+  it("disables the locale selector while the tenant locale registry loads", async () => {
+    let resolveLocales: ((value: { locales: string[]; defaultLocale: string }) => void) | undefined;
+    hoisted.loadSiteLocales.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLocales = resolve;
+      }),
+    );
+    await renderPanel();
+    await selectAudience();
+
+    const select = localeSelect();
+    expect(select.disabled).toBe(true);
+    expect(container.textContent).toContain(audiencesAdminLabels.localeOptionsLoadingLabel);
+
+    await act(async () => {
+      resolveLocales?.({ locales: ["en-US"], defaultLocale: "en-US" });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(localeSelect().disabled).toBe(false);
+    expect([...localeSelect().options].map((option) => option.value)).toEqual(["", "en-US"]);
+  });
+
   it("submits the selected enabled locale with the binding draft", async () => {
     await renderPanel();
     await selectAudience();
@@ -226,7 +250,7 @@ describe("AudiencesAdmin binding locale selector", () => {
   });
 
   it("keeps the locale choice disabled and all-locales submission valid when locales fail to load", async () => {
-    hoisted.listEnabledContentLocales.mockRejectedValue(new Error("HTTP 503"));
+    hoisted.loadSiteLocales.mockRejectedValue(new Error("HTTP 503"));
     await renderPanel();
     await selectAudience();
 
@@ -252,9 +276,10 @@ describe("AudiencesAdmin binding locale selector", () => {
   });
 
   it("shows only all-locales and explains it when the tenant has no enabled locales", async () => {
-    hoisted.listEnabledContentLocales.mockResolvedValue({
+    hoisted.loadSiteLocales.mockResolvedValue({
       locales: [],
       defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
     });
     await renderPanel();
     await selectAudience();

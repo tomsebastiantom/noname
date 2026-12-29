@@ -317,6 +317,20 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
         .limit(page.limit + 1);
       return rows.map(mapBinding);
     },
+    async getBinding(orgId, key, version) {
+      const [row] = await db
+        .select()
+        .from(audienceExperienceBindings)
+        .where(
+          and(
+            eq(audienceExperienceBindings.orgId, orgId),
+            eq(audienceExperienceBindings.audienceKey, key),
+            eq(audienceExperienceBindings.version, version),
+          ),
+        )
+        .limit(1);
+      return row ? mapBinding(row) : null;
+    },
     async activateBinding(orgId, key, version, at, actorId = "system") {
       const row = await db.transaction(async (tx) => {
         const [draft] = await tx

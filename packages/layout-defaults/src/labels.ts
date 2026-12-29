@@ -2061,7 +2061,6 @@ export const audiencesAdminLabels = {
   bindingsDescription:
     "Bindings select published finite layouts for a normalized page/route and optional locale. Membership never depends on these request fields.",
   pageKeyPlaceholder: "/products",
-  localePlaceholder: "en-US (optional)",
   noLayoutVariantsMessage: "No published layout variants are available.",
   noGoalEventsMessage: "No registered outcome events are available.",
   allLocalesLabel: "all locales",

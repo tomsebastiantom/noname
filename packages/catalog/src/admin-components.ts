@@ -1841,7 +1841,6 @@ export const adminComponentSchemas = {
       noRuleVersionsMessage: z.string(),
       bindingsDescription: z.string(),
       pageKeyPlaceholder: z.string(),
-      localePlaceholder: z.string(),
       noLayoutVariantsMessage: z.string(),
       noGoalEventsMessage: z.string(),
       allLocalesLabel: z.string(),
@@ -1884,12 +1883,10 @@ export const adminComponentSchemas = {
       layoutSelectPlaceholder: z.string(),
       layoutOptionsLoadingLabel: z.string(),
       layoutOptionsErrorLabel: z.string(),
-      // Optional so a panel published before the tenant-locale picker existed still validates;
-      // the component and seed both supply these labels.
-      localeAllOptionLabel: z.string().optional(),
-      localeOptionsLoadingLabel: z.string().optional(),
-      localeOptionsErrorLabel: z.string().optional(),
-      localeOptionsEmptyLabel: z.string().optional(),
+      localeAllOptionLabel: z.string(),
+      localeOptionsLoadingLabel: z.string(),
+      localeOptionsErrorLabel: z.string(),
+      localeOptionsEmptyLabel: z.string(),
       layoutNoMatchesLabel: z.string(),
     }),
     description:

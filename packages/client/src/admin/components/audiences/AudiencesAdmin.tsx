@@ -1,5 +1,4 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { audiencesAdminLabels } from "@noname/layout-defaults";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   permissionAccessState,
@@ -32,8 +31,8 @@ import type {
   ExperienceBinding,
   RegisteredActivityType,
 } from "../../../data/audiences";
-import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
+import { loadSiteLocales } from "../../../documents/site-locales";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import {
   type AudienceAuthoringLabels,
@@ -104,11 +103,10 @@ type AudiencesLabels = AudienceAuthoringLabels & {
   noRuleVersionsMessage: string;
   bindingsDescription: string;
   pageKeyPlaceholder: string;
-  localePlaceholder: string;
-  localeAllOptionLabel?: string;
-  localeOptionsLoadingLabel?: string;
-  localeOptionsErrorLabel?: string;
-  localeOptionsEmptyLabel?: string;
+  localeAllOptionLabel: string;
+  localeOptionsLoadingLabel: string;
+  localeOptionsErrorLabel: string;
+  localeOptionsEmptyLabel: string;
   noLayoutVariantsMessage: string;
   noGoalEventsMessage: string;
   allLocalesLabel: string;
@@ -528,12 +526,12 @@ function AudienceBindingForm({
     fetchPage,
   });
 
-  // Match the tenant's enabled site locales, the same allowlist the route editor uses for its
-  // locale selector. "All locales" is the absent value because the locale is optional.
+  // The tenant's canonical site locale registry is the same authority the server validates
+  // against. "All locales" is the absent value because the locale is optional.
   useEffect(() => {
     let cancelled = false;
     setLocaleLoadError(null);
-    void listEnabledContentLocales()
+    void loadSiteLocales()
       .then(({ locales }) => {
         if (!cancelled) setEnabledLocales(locales);
       })
@@ -599,15 +597,6 @@ function AudienceBindingForm({
     setQ(next);
   };
 
-  const localeAllOptionLabel =
-    labels.localeAllOptionLabel ?? audiencesAdminLabels.localeAllOptionLabel;
-  const localeOptionsLoadingLabel =
-    labels.localeOptionsLoadingLabel ?? audiencesAdminLabels.localeOptionsLoadingLabel;
-  const localeOptionsErrorLabel =
-    labels.localeOptionsErrorLabel ?? audiencesAdminLabels.localeOptionsErrorLabel;
-  const localeOptionsEmptyLabel =
-    labels.localeOptionsEmptyLabel ?? audiencesAdminLabels.localeOptionsEmptyLabel;
-
   async function handleCreateBinding(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
@@ -653,7 +642,7 @@ function AudienceBindingForm({
               disabled={enabledLocales === null || localeLoadError !== null}
               onChange={(event) => setLocale(event.target.value)}
             >
-              <option value="">{localeAllOptionLabel}</option>
+              <option value="">{labels.localeAllOptionLabel}</option>
               {(enabledLocales ?? []).map((candidate) => (
                 <option key={candidate} value={candidate}>
                   {candidate}
@@ -662,16 +651,18 @@ function AudienceBindingForm({
             </select>
             {enabledLocales === null ? (
               <span className="text-xs text-muted-foreground" role="status">
-                {localeOptionsLoadingLabel}
+                {labels.localeOptionsLoadingLabel}
               </span>
             ) : null}
             {localeLoadError ? (
               <span className="text-xs text-destructive" role="alert">
-                {localeOptionsErrorLabel}
+                {labels.localeOptionsErrorLabel}
               </span>
             ) : null}
             {enabledLocales !== null && !localeLoadError && enabledLocales.length === 0 ? (
-              <span className="text-xs text-muted-foreground">{localeOptionsEmptyLabel}</span>
+              <span className="text-xs text-muted-foreground">
+                {labels.localeOptionsEmptyLabel}
+              </span>
             ) : null}
           </div>
         </Field>
