@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** Slice A merged; Slice B implemented, final full verify + merge pending
-**Branch / SHA:** feat/flags-scale-b (Slice A on main @ 4633365f); Slice B WIP replayed from 53197b15
+**State:** DONE — Slice A and Slice B merged, full verify green, live walk passed
+**Branch / SHA:** main @ 8b0c6455 (origin/main); Slice B commit `6f49d19a`; Slice A `b03c85a1`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T10:18:00Z
+**Updated:** 2026-12-29T06:35:00Z
 
 ## Done
 
@@ -14,17 +14,19 @@
 - Shared worktree was returned to `main` at `dd85346e`, admin registry re-seeded, and the stack restarted healthy at generation 19 / `dd85346e` per owner instruction. Wrangler's default registry path returned EPERM; the supervisor was started with `WRANGLER_REGISTRY_PATH=C:\Workspace\noname\.dsh\run\wrangler-registry`.
 - Per-merge gate on `b03c85a1`: `bun run typecheck` exit 0; `bun run lint` exit 0; 88 focused flags tests pass across 11 files (798 expect). `bun run check:contracts` initially failed because client-local `FlagListRequest` counted as a wire-named declaration; renamed it to `FlagListFetch` (no wire contract change) and the gate now exits 0.
 - Slice B implementation: contract caps on both flagKeys/keys aliases; generic `TenantTtlCache` (single-flight, TTL, generation-fenced invalidation); storage `listActive`/`listActiveByKeys`; targeted one-query evaluation, batch-once load/evaluation, write+event cache invalidation, and a 30s safety TTL; agent `readFeatureFlags` now searches and returns `{count,total,truncated,flags}` instead of a silent capped read. Removed the unused bounded `FlagStorage.list` path.
-- Self-review: Slice B spec walk found and fixed the service return typing regression, stray patch markers in a replayed test, agent fixture page shape, agent q trimming, an unused cache `clear()`, and duplicated adapter active/order helpers. Full verify is the remaining gate.
+- Self-review: Slice B spec walk found and fixed the service return typing regression, stray patch markers in a replayed test, agent fixture page shape, agent q trimming, an unused cache `clear()`, and duplicated adapter active/order helpers.
+- Slice B merged to `main` at `6f49d19a` (fast-forward from `4633365f`). Final `bun run verify` on that commit: contracts, lint, format and typecheck clean; 9,577 tests passed, 159 skipped, 0 failed, 43,858 expect across 1,273 files (228.34s).
+- Per-merge checks on merged main: typecheck 0, contracts 0, lint 0, 139 focused flags tests 0 failed / 962 expect across 19 files.
+- Live walk on current merged main/stack `8b0c6455` generation 24 passed 19/19 checks; evidence in `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md`. The DSH sidebar path was unavailable (desktop app approval timed out), so the walk used the documented Playwright fallback.
 - Self-review note: the other uncommitted `rfc-slice-d` analysis/RFC belongs to a separate lane in this worktree and is not staged here.
 
 ## In flight
 
-- Slice B is implemented on `feat/flags-scale-b`; final full `bun run verify` and merge are next.
+- None.
 
 ## Next
 
-1. Commit Slice B, run full `bun run verify`, merge to main, restart the stack at the merged SHA with the workspace Wrangler registry path, and live-verify.
-2. Record final evidence and push.
+1. None for Slice A/B; later Slice C/D remain separate/unapproved (Slice D has a separate analysis RFC in this worktree).
 
 ## Decisions
 
@@ -50,11 +52,15 @@
 | Slice B contracts | `bun run check:contracts` | 0 | wire-named declarations 0 |
 | Slice B format | `bun run format:check` | 0 | 3199 files formatted |
 | Full suite (before final cleanup) | `bun run test` | 0 | 9575 pass, 159 skip, 0 fail, 43848 expect, 1273 files |
+| Final full verify on Slice B | `bun run verify` on `6f49d19a` | 0 | contracts, lint, format, typecheck clean; 9577 pass, 159 skip, 0 fail, 43858 expect, 1273 files in 228.34s |
+| Merged-main per-merge gates | `bun run typecheck`; `bun run check:contracts`; `bun run lint`; focused flags tests | 0 | 139 pass, 0 fail, 962 expect, 19 files |
+| Live flags walk | Playwright fallback on stack `8b0c6455` gen 24 | pass | 19/19 checks; screenshots under `docs/2026-12-29/walk-evidence/`; report `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` |
 
 ## Evidence
 
 - Stack at `dd85346e`: generation 19, api/edge/client healthy, HTTP 200 for API `/ready`, edge `/health`, client `/`; admin registry seed updated/published 9 panels, routes unchanged 42.
-- Final full `bun run verify`, merged-main per-merge gates + live walk still pending.
+- Final live walk at `8b0c6455` generation 24: PASS 19/19 (toolbar, seeded row, hidden single-page pager, list+count, debounced/Enter search, no-match Clear, reload URL, Clear, status/type filters, Back preservation, zero API/console errors). See `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` and three screenshots.
+- Environmental notes: other sessions repeatedly ran resets/restarts/full tests in the same checkout; two earlier `bun run verify` runs had only timeout failures on unrelated repo-scan/CLI tests. A clean rerun after those jobs stopped passed. Concurrent admin-registry seeding briefly created duplicate navigation menus; the database was reset again, and the final live walk ran on a freshly seeded healthy stack.
 
 ## Blockers
 
@@ -62,4 +68,4 @@
 
 ## Resume here
 
-> `main` has Slice A at `b03c85a1` plus the local-name contract fix `4633365f`. This branch `feat/flags-scale-b` has Slice B implemented and focused gates green. Next: commit, run `bun run verify`, merge, restart the stack at the merged SHA with `$env:WRANGLER_REGISTRY_PATH='C:\Workspace\noname\.dsh\run\wrangler-registry'`, run per-merge gates and live walk, then record evidence.
+> Round complete. `origin/main` is at `8b0c6455`, containing Slice A (`b03c85a1`), the contract-ratchet fix (`4633365f`), and Slice B (`6f49d19a`). Read `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` for live evidence. Slice C/D remain separate/unapproved; the Slice D RFC analysis in this worktree is not part of this round.
