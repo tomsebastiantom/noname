@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  escapeLikeTerm,
-  likePattern,
-  SEARCH_TERM_MAX,
-  SEARCH_TERMS_MAX,
-  searchTerms,
-} from "./search";
+import { SEARCH_TERM_MAX, SEARCH_TERMS_MAX, searchTerms } from "./search";
 
 /**
  * The submissions search's rulebook (RFC-FORM-003 §6).
@@ -32,18 +26,6 @@ describe("search terms", () => {
     // (a dropped term returns more rows), which is the bug this pins.
     const many = Array.from({ length: SEARCH_TERMS_MAX + 3 }, (_, index) => `t${index}`).join(" ");
     expect(searchTerms(many)).toHaveLength(SEARCH_TERMS_MAX + 3);
-  });
-
-  it("escapes the LIKE wildcards, so an operator's literal is literal", () => {
-    // Without the escape, `50%` matches "50" followed by anything and `a_b` matches "axb".
-    expect(escapeLikeTerm("50%")).toBe("50\\%");
-    expect(escapeLikeTerm("a_b")).toBe("a\\_b");
-    expect(escapeLikeTerm("back\\slash")).toBe("back\\\\slash");
-    expect(likePattern("50%")).toBe("%50\\%%");
-  });
-
-  it("keeps a normal term's pattern a plain contains-match", () => {
-    expect(likePattern("ada@example.com")).toBe("%ada@example.com%");
   });
 
   it("states the term ceiling the service refuses above", () => {

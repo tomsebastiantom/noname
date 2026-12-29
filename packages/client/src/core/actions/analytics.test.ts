@@ -201,10 +201,15 @@ describe("analytics people and journeys", () => {
   });
 
   it("loads a person's sessions and the selected session's oldest-first timeline", async () => {
-    mocks.fetchAnalyticsSessions.mockResolvedValueOnce({
-      items: [session(SESSION_ID), session("22222222-2222-4222-8222-222222222222")],
-      nextCursor: "sessions-2",
-      person: person(),
+    mocks.fetchAnalyticsSessions.mockImplementation(async (query: Record<string, unknown>) => {
+      if (query.sessionId === SESSION_ID) {
+        return { items: [session(SESSION_ID)], nextCursor: null, person: person() };
+      }
+      return {
+        items: [session(SESSION_ID), session("22222222-2222-4222-8222-222222222222")],
+        nextCursor: "sessions-2",
+        person: person(),
+      };
     });
     mocks.fetchAnalyticsEvents.mockResolvedValueOnce({
       items: [event("timeline-1")],
@@ -227,11 +232,13 @@ describe("analytics people and journeys", () => {
       { user: "maria@example.com", from: FROM, to: TO },
       { signal: expect.anything() },
     );
+    expect(mocks.fetchAnalyticsSessions).toHaveBeenCalledWith({ sessionId: SESSION_ID });
     expect(mocks.fetchAnalyticsEvents).toHaveBeenCalledWith(
       { sessionId: SESSION_ID, order: "asc", limit: 100, includeInternal: false },
       { signal: expect.anything() },
     );
     expect(writes.get(ADMIN_STATE.analytics.person)).toEqual(person());
+    expect(writes.get(ADMIN_STATE.analytics.selectedSession)).toEqual(session(SESSION_ID));
     expect(writes.get(ADMIN_STATE.analytics.sessions)).toHaveLength(2);
     expect(writes.get(ADMIN_STATE.analytics.timelineEvents)).toEqual([event("timeline-1")]);
     expect(writes.get(ADMIN_STATE.analytics.sessionsPageIndex)).toBe(0);
@@ -241,7 +248,7 @@ describe("analytics people and journeys", () => {
   });
 
   it("keeps a direct session search independent of the date window", async () => {
-    mocks.fetchAnalyticsSessions.mockResolvedValueOnce({
+    mocks.fetchAnalyticsSessions.mockResolvedValue({
       items: [session(SESSION_ID)],
       nextCursor: null,
       person: person(),
@@ -254,14 +261,54 @@ describe("analytics people and journeys", () => {
       setState,
     );
 
+    expect(mocks.fetchAnalyticsSessions).toHaveBeenCalledWith({ sessionId: SESSION_ID });
     expect(mocks.fetchAnalyticsSessions).toHaveBeenCalledWith(
       { sessionId: SESSION_ID },
       { signal: expect.anything() },
     );
+    expect(mocks.fetchAnalyticsSessions).toHaveBeenCalledTimes(2);
     expect(mocks.fetchAnalyticsEvents).toHaveBeenCalledWith(
       { sessionId: SESSION_ID, order: "asc", limit: 100, includeInternal: false },
       { signal: expect.anything() },
     );
+    expect(writes.get(ADMIN_STATE.analytics.person)).toEqual(person());
+    expect(writes.get(ADMIN_STATE.analytics.selectedSession)).toEqual(session(SESSION_ID));
+  });
+
+  it("keeps the selected session's recording status when the sessions page is empty", async () => {
+    mocks.fetchAnalyticsSessions.mockImplementation(async (query: Record<string, unknown>) => {
+      if (query.sessionId === SESSION_ID) {
+        return { items: [session(SESSION_ID)], nextCursor: null, person: person() };
+      }
+      return { items: [], nextCursor: null, person: person() };
+    });
+    mocks.fetchAnalyticsEvents.mockResolvedValueOnce({ items: [], nextCursor: null });
+    const { writes, setState } = collector();
+
+    await analyticsActions.loadAnalyticsAdmin(
+      { tab: "people", query: "maria", session: SESSION_ID, from: FROM, to: TO },
+      setState,
+    );
+
+    expect(writes.get(ADMIN_STATE.analytics.sessions)).toEqual([]);
+    expect(writes.get(ADMIN_STATE.analytics.selectedSession)).toEqual(session(SESSION_ID));
+    expect(writes.get(ADMIN_STATE.analytics.selectedSessionError)).toBeNull();
+  });
+
+  it("keeps the page-level person when the session page has no rows", async () => {
+    mocks.fetchAnalyticsSessions.mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+      person: person(),
+    });
+    const { writes, setState } = collector();
+
+    await analyticsActions.loadAnalyticsAdmin(
+      { tab: "people", query: "maria", from: FROM, to: TO },
+      setState,
+    );
+
+    expect(writes.get(ADMIN_STATE.analytics.sessions)).toEqual([]);
     expect(writes.get(ADMIN_STATE.analytics.person)).toEqual(person());
   });
 

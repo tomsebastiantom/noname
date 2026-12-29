@@ -18,6 +18,13 @@ export interface RoutePolicy {
   /** A presented credential must still validate, but is not required. */
   optionalAuth: boolean;
   /**
+   * Treat a failed optional credential as anonymous instead of rejecting the request.
+   *
+   * Public browser-ingest batches may carry a stale or expired token from SDK storage. Losing
+   * the batch is worse than attributing it anonymously; no identity is asserted on this path.
+   */
+  anonymousOnInvalidCredential?: boolean;
+  /**
    * Forward the caller's own credential to the origin.
    *
    * Absent means the lane's default: `optionalAuth` lanes are **assertion-only** (the edge-signed identity is the
@@ -208,6 +215,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     // A presented bearer validates at the edge and its verified actor is asserted to the origin.
     // The origin never trusts the browser-supplied userId; anonymous callers stay anonymous.
     optionalAuth: true,
+    anonymousOnInvalidCredential: true,
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
@@ -218,6 +226,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     pattern: /^\/api\/analytics\/error$/,
     public: true,
     optionalAuth: true,
+    anonymousOnInvalidCredential: true,
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
@@ -228,6 +237,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     pattern: /^\/api\/analytics\/replay$/,
     public: true,
     optionalAuth: true,
+    anonymousOnInvalidCredential: true,
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,

@@ -36,19 +36,3 @@ export function searchTerms(query: string | undefined | null): string[] {
     .split(/\s+/)
     .filter((term) => term.length > 0);
 }
-
-/**
- * Escape a term for a `LIKE`/`ILIKE` pattern so the operator's literal is literal.
- *
- * Without this, `50%` searches for "50" followed by anything, `a_b` matches `axb`, and a lone backslash is a syntax
- * error at the database. The escape character is declared in the SQL (`ESCAPE '\'`), so the pattern and its rule
- * travel together.
- */
-export function escapeLikeTerm(term: string): string {
-  return term.replace(/[\\%_]/g, (match) => `\\${match}`);
-}
-
-/** The `%term%` pattern for a contains-match, with the term escaped. */
-export function likePattern(term: string): string {
-  return `%${escapeLikeTerm(term)}%`;
-}

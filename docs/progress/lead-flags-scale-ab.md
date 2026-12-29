@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes + archive/display follow-ups committed (`e15ef73a`), live-verified (12/12), full verify green (9,446 pass / 0 fail)
-**Branch / SHA:** main `e15ef73a` (contained in later main commits by other lanes; current main at reading time `00ee7b5b`); Slice B `6f49d19a`; Slice A `b03c85a1`
+**State:** building — P2 follow-up round: item 1 merged at `65738b15`; item 2 merged at `735478db` with per-merge gates green; item 3 (remote Redis-fanout invalidation test) next; owner deferred live verification to one combined walk after all five items
+**Branch / SHA:** lane `lane/L149-flags-p2` (worktree `C:\Workspace\noname-lane-L69`) at `9aebf3de` plus uncommitted item 2; item 1 merged at `65738b15`, contained in main `c5e1602f`; prior Slice A/B `b03c85a1` / `6f49d19a`, review fixes `e15ef73a`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T15:20:00-05:00
+**Updated:** 2026-12-29T17:00:00-05:00
 
 ## Done
 
@@ -39,14 +39,16 @@
 
 ## In flight
 
-- Review fixes are committed and live-verified; a separate full-suite `bun run verify` on `e15ef73a` has not been run by this session yet (a full verify for the later main head was observed running by another lane). Push of main is also pending because local main carries 20 unpushed commits from multiple lanes.
-- Full `bun run verify` ran on the quiet machine against current main head `c86d5e62` (contains `e15ef73a`): exit 0 — contracts, lint, format and typecheck clean; **9,446 pass, 160 skip, 0 fail, 44,008 expect, 1,273 files (370.23s)**.
-- Push remains pending: local main is ahead of `origin/main` by ~21 commits, most of them from other lanes; `git fetch origin` hung on network at the last attempt.
+- P2 round active in `C:\Workspace\noname-lane-L69` on `lane/L149-flags-p2`. Item 1 merged at `65738b15`; item 2 merged at `735478db` with all per-merge gates green. Item 3 (remote Redis-fanout invalidation test) is next; items 4–5 not started.
+- Owner instruction (2026-12-29): perform one combined live walk after all five P2 items are done, and keep a record of every required live check. Combined walk plan and status: `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md` (PENDING).
+- Live walk attempt for item 1 on stack generation 36 / `c5e1602f`: `page.goto(http://yogastore.localhost:5173/login)` timed out at 90s; a curl probe showed the client `/login` route returning 404 while API `/ready` and edge `/health` were 200. No product checks ran; this is recorded as an environment/tooling blocker to resolve before the combined walk, not a pass.
 
 ## Next
 
-1. Run full `bun run verify` on a quiet machine for the current main head containing `e15ef73a`; then (when integration lease allows) push main and record the result.
-2. Remaining P2 follow-ups (not fixed this round): cache retention bound/LRU/sweep; cross-replica fanout invalidation test (at-most-once Redis + 30s TTL is the documented bound); narrow consumer-owned agent flag-summary port; de-duplicate wire→domain filter mapper; share LIKE-escape helper with forms/runtime; split URL/debounce/filter state out of `FeatureFlagsAdmin`; real Postgres integration fixture for flag list/count; per-merge live walk evidence for historical `b03c85a1`/`6f49d19a` cannot be recreated now that main has moved.
+1. Sync the lane to latest `main`, implement item 3 (remote Redis-fanout invalidation test), then review/fix/merge/sync before item 4.
+2. Repeat review/fix/merge/sync for items 3 (remote Redis-fanout invalidation test), 4 (real Postgres flag list/count integration fixture via DB gate), and 5 (narrow consumer-owned agent flag read port).
+3. Resolve the client `/login` 404/timeout environment issue, then run one combined browser live walk covering every item on the final merged head using `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md`; record results and screenshots there, then run final wave gates and push main.
+4. Do not touch other lanes' uncommitted files in the shared checkout; all lane work stays in `C:\Workspace\noname-lane-L69`.
 
 ## Decisions
 
@@ -58,6 +60,9 @@
 | 2026-12-29 | Targeted evaluation and batch reads | (A) load the roster and filter in memory; (B) cache targeted sets too; (C) one org-scoped active `key IN (...)` read for targeted calls, one roster/cache load for batches, and write only the evaluated rows. Precedent: LaunchDarkly/Unleash targeted flag stores and batch evaluation APIs. | **C** | Bounded work per request, keeps the cache to the evaluate-all path, and prevents unrelated flags from producing evaluation records. Rollback: revert the commit. |
 | 2026-12-29 | Archive requires the flag to be off first | (A) allow archive of active flags (current; matches Unleash/Flagsmith UI but is an implicit turn-off); (B) archive atomically deactivates then archives; (C) require inactive before archive, separate Deactivate/Activate actions, reject `status=archived` through update. Precedent: LaunchDarkly's ready-to-archive lifecycle criteria default to "Inactive" in critical environments and archived flags serve fallback values. | **C** | The owner's review finding: an active flag must not be archived without an explicit turn-off; keeping archive and activation as separate transitions makes the history truthful and prevents an implicit kill switch. Rollback: revert the commit. |
 | 2026-12-29 | Inactive flags show "Not serving" | (A) show stored default ("On" for default true) as before; (B) show "Off"; (C) show a neutral "Not serving" value summary for inactive/archived flags, keeping the stored default in the editor. | **C** | Inactive/archived flags are never evaluated; "Not serving" is true for every flag type (boolean, multivariate, percentage) while the editor still exposes the stored default. Rollback: revert the commit. |
+| 2026-12-29 | Active-flag cache memory bound | (A) TTL only with an unbounded Map; (B) add an external LRU/TTL cache dependency (`lru-cache`); (C) require `maxEntries` in `OrgTtlCache`, prune expired entries lazily on get/store, refresh Map recency on hit, evict LRU over the cap, remove the `versions` map and fence stale loads by in-flight promise identity registered before the load starts; flags service uses a fixed 256-org default and a test-only service option. In-repo precedent: `domains/analytics/replay-availability-cache.ts`; external `lru-cache` separates TTL freshness from memory bounds. | **C** | TTL bounds freshness, not retention; a bounded Map removes process-lifetime growth without a new dependency; a fixed production default keeps the bound simple, while kernel callers choose their own bound. Registering the load promise before invoking the loader also closes synchronous re-entrant invalidation. Rollback: revert the cache-bound commit. |
+
+| 2026-12-29 | One LIKE-literal helper and one flag filter normalizer | (A) keep per-domain copies and route-local mapping (drift; one copy already missed backslash escaping); (B) put helpers in a domain and have other domains import it (domain coupling); (C) put `escapeLikeLiteral`/`containsLikePattern` in `kernel/sql/like.ts`, use them in flags/forms/runtime/documents, and make `normalizeFlagFilters` in the flags domain the sole mapping from wire/domain inputs (`schemaId: ""` → `null`, trimmed/non-empty q) used by routes, fingerprint, service, adapters and the agent read. Precedent: one shared SQL escaping helper and one query-filter mapper per domain (Django/Rails-style relation reuse; SQL composition helpers in Rails/Drizzle apps). | **C** | Literal LIKE escaping must be identical everywhere or a fix in one copy leaves another wildcard/crash bug; the kernel helper has no domain knowledge. The flags normalizer removes the route, fingerprint, agent and adapter drift while keeping SQL and in-memory predicate implementations where they belong. Rollback: revert this item's commit. |
 
 ## P2 follow-up notes (why / how) — 2026-12-29
 
@@ -152,6 +157,47 @@ composition; `FeatureFlagsAdmin` still mixes URL/debounce/filter state with rend
 `useFlagListState` hook); cursor-mismatch tests cover only `q`, not every filter; historical per-merge
 live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 
+## P2 follow-up implementation round — 2026-12-29
+
+Owner instruction: implement the five P2 follow-ups in the suggested order, in a separate worktree;
+after each implementation run an independent code review, fix findings, merge to `main`, run a live
+walk on the merged head, then sync the latest `main` before continuing.
+
+1. **Cache bound (merged at `65738b15`; independent reviews CLEAN; combined live walk pending):** `OrgTtlCache` requires a positive integer `maxEntries`; entries are
+   pruned for expiry on get/store and evicted LRU when over the cap; the old `versions` map is removed
+   and stale in-flight loads are fenced by comparing the current in-flight promise identity. The flags
+   service uses a fixed 256-org default in production; `activeFlagCacheMaxEntries` / TTL on
+   `FlagServiceOptions` are test seams only (not threaded through `createFlagDomain`).
+   Acceptance: a cached org beyond the cap is evicted and reloaded; expired entries are pruned before
+   eviction; an invalidated in-flight load cannot repopulate or evict a newer cached org; invalid
+   bounds throw; existing single-flight/TTL/invalidation behavior stays green. Parent comparison:
+   13 added cases fail on `890f63f7` (`org-ttl-cache.test.ts` + `evaluation-query.test.ts`; 8 existing
+   cases pass), and the fixed change passes 21/21 (90 expect). Review round 1 (Standards/Spec NOT CLEAN,
+   P2 only; DDD CLEAN 94/100 A) found the synchronous re-entrant invalidation gap, missing store-time
+   prune/TTL-boundary/cleanup-fence coverage, and the overstated configuration seam; fixes: register the
+   load promise before invoking the loader, add the regression tests below, and relabel the service
+   options as test seams. Decision: bounded LRU with lazy expiry; alternative was TTL-only (no retention
+   bound) or adding an external cache library (new dependency, unnecessary here). In-repo precedent:
+   `domains/analytics/replay-availability-cache.ts` (bounded Map + LRU/TTL); external `lru-cache`
+   semantics separate freshness from memory cap. Rollback: revert this item's commit.
+   The 13 added cases that fail on parent, named individually: `OrgTtlCache > evicts the least
+   recently used org when the entry cap is reached`; `OrgTtlCache > prunes expired entries before
+   applying the entry cap`; `OrgTtlCache > prunes expired entries when a load finishes, before evicting
+   a live entry`; `OrgTtlCache > expires exactly at the TTL boundary and respects the entry cap`;
+   `OrgTtlCache > does not let an invalidated in-flight load evict a newer cached org`; `OrgTtlCache >
+   does not cache a load whose storage invalidates its org synchronously`; `OrgTtlCache > keeps a newer
+   same-org load in flight when a stale load settles`; `OrgTtlCache > rejects an invalid maxEntries
+   bound (0)`; `… (-1)`; `… (1.5)`; `… (NaN)`; `… (Infinity)`; and `flag evaluation reads and writes >
+   bounds the active flag cache by org and reloads an evicted org`.
+   Per-merge on `main` (`65738b15`, rebased onto `792dfc0b` and contained in `c5e1602f`): typecheck, contracts, lint, format and 196 flags/kernel tests green; focused cache tests 21/21. The item's individual live walk was deferred by the owner to the combined walk; see the attempt record above and `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md`.
+2. **Filter/LIKE de-duplication (merged at `735478db`; independent reviews CLEAN; combined live walk pending):** added `kernel/sql/like.ts` with `escapeLikeLiteral` and `containsLikePattern` and used it in flags, forms, runtime and every current document/admin SQL search site (including copies beyond the original three: `documents/adapters/content-admin.ts`, `platform-admin.ts`, `postgres.ts`). Removed the local escape/pattern helpers and the forms re-exports; this also closes missing literal-backslash escaping in document adapters. `normalizeFlagFilters` now maps wire `schemaId: ""` to explicit unscoped `null`, trims/drops q, and is the one mapping used by routes (removed route-local `flagFiltersFromQuery`), pagination fingerprints, service and storage adapters; the agent read tool now forwards its validated fields and lets the flags service own normalization, so it no longer has a deep import of `flags/filtering`. The Postgres and in-memory predicate builders remain separate (SQL vs memory) but share the canonical normalized filters and LIKE helper. Acceptance: list/count/search/fingerprints agree on empty schemaId, trimmed/blank q, status/type; literal `%`/`_`/`\` stays literal in all search surfaces; existing flags/forms/runtime/documents tests stay green. Decision: one kernel literal-escaping helper (backslash escape) and one flags-domain normalizer instead of per-domain copies; no SQL mode/semantics change; explicit `ESCAPE '\'` is declared wherever SQL builders emit LIKE/ILIKE (flags, runtime, forms, documents). Rollback: revert this item's commit.
+   Review round 1 (2026-12-29): Spec NOT CLEAN (P1: flags Drizzle `ilike` and runtime raw `ILIKE` still relied on PostgreSQL's implicit backslash escape; P2: filtering tests not table-driven for all status/type values and a historical doc mentions removed exports); Standards NOT CLEAN (no hard violation, P2: same missing explicit ESCAPE, missed `changedField` LIKE prefix in document history, agent deep flags import, narrower test matrix, comment wording); DDD CLEAN 87/100 A (P2: agent deep import, explicit ESCAPE, comment wording, test coverage, document mention search semantics change). Fixes: `flags/adapters/postgres.ts` and `runtime/adapters/postgres.ts` now emit explicit `ESCAPE '\'`; `documents/adapters/postgres.ts` escapes the `changedField` path prefix and adds `ESCAPE`; `containsLikePattern` JSDoc is case-neutral; `filtering.test.ts` is table-driven over all 3 statuses and all 3 types with fingerprint checks; added SQL-capture tests for runtime search, document `changedField`/mention search, and flags ESCAPE; removed the agent's `flags/filtering` import (service normalizes; test now parses the input schema). Historical `docs/2026-12-05/L17-FORMS-OPS-RESIDUAL.md` mention of removed forms exports is left frozen as a dated residual record (no code references remain).
+   Review round 2 (2026-12-29): Standards CLEAN (all five prior findings resolved; no new P0/P1/P2); Spec CLEAN (explicit ESCAPE, table-driven status/type/fingerprint coverage, agent import removal, changedField/document mention tests all verified; historical dated doc accepted as frozen); DDD CLEAN 96/100 A (agent deep import resolved; import-surface total 243 with no `flags/filtering` row; accepted residual: wire `schemaId: "" → null` coercion remains in the flags normalizer, as the spec requires). Independent reviewers were read-only and did not execute tests.
+   Per-merge on `main` (`735478db`): typecheck, contracts, lint, format and the 638-test affected suite all green (621 pass, 17 skip, 0 fail, 2,516 expect, 85 files). Combined live walk pending.
+3. Remote Redis-fanout invalidation test: pending.
+4. Real Postgres flag list/count integration fixture: pending.
+5. Narrow agent flag read port: pending.
+
 ## Gates
 
 | Gate | Command | Exit | Counts |
@@ -177,6 +223,21 @@ live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 | Follow-up contracts/lint/format | `bun run check:contracts`; `bun run lint`; `bun run format:check` | 0 | wire names 0; lint 3144 files; format 3214 files |
 | Live walk inactive/archive | Playwright fallback, stack gen 34 (`e15ef73a` source) | pass | 12/12; report `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md` |
 | Full verify after review fixes | `bun run verify` on main head `c86d5e62` (contains `e15ef73a`) | 0 | contracts/lint/format/typecheck clean; 9446 pass, 160 skip, 0 fail, 44008 expect, 1273 files, 370.23s |
+| P2 item 1 cache focused tests | `bun --no-env-file test packages/server/src/kernel/runtime/org-ttl-cache.test.ts packages/server/src/domains/flags/evaluation-query.test.ts` | 0 | 21 pass, 0 fail, 90 expect, 2 files |
+| P2 item 1 cache parent comparison | same test command with parent-source `org-ttl-cache.ts`/`service.ts` restored from `890f63f7` | 1 (expected failing tests) | 13 fail, 8 pass, 85 expect, 2 files; all 13 added cases fail on parent |
+| P2 item 1 server typecheck | `bun --filter @noname/server typecheck` | 0 | 1,243 files clean |
+| P2 item 1 lint | `bun run lint` | 0 | 3,146 files, no problems |
+| P2 item 1 format | `bun run format:check` | 0 | 3,216 files formatted |
+| P2 item 1 contracts | `bun run check:contracts` | 0 | routes 460, responders 438, validated 367, wire-named declarations 0 (baseline 0) |
+| P2 item 1 broader flags/kernel tests | `bun --no-env-file test --timeout=30000 packages/server/src/domains/flags packages/server/src/kernel/runtime` | 0 | 196 pass, 6 skip, 0 fail, 682 expect, 34 files |
+| P2 item 1 per-merge gates on main `65738b15`/`c5e1602f` | `bun run typecheck`; `bun run check:contracts`; `bun run lint`; flags/kernel tests; `bun run format:check` | 0 | all clean; flags/kernel 196 pass, 6 skip, 0 fail; lint 3,146 files; format 3,216 files |
+| P2 item 2 focused tests (after review fixes) | `bun --no-env-file test packages/server/src/kernel/sql/like.test.ts packages/server/src/domains/flags/filtering.test.ts packages/server/src/domains/flags/adapters/bounded-reads.test.ts packages/server/src/domains/flags/http/routes/crud-list-count.test.ts packages/server/src/domains/agent/tool-definitions/agents/read-tools.test.ts packages/server/src/domains/forms/search.test.ts packages/server/src/domains/forms/adapters/postgres.test.ts packages/server/src/domains/runtime/adapters/postgres.search.test.ts packages/server/src/domains/documents/adapters/postgres.search.test.ts packages/server/src/domains/documents/adapters/content-admin.test.ts` | 0 | 67 pass, 0 fail, 270 expect, 10 files |
+| P2 item 2 broader affected tests | `bun --no-env-file test --timeout=30000` over flags, forms, runtime, documents/adapters, agent read-tools and kernel/sql | 0 | 621 pass, 17 skip, 0 fail, 2,516 expect, 85 files |
+| P2 item 2 parent comparison | same 5 test files with all item-2 production sources restored to `9aebf3de` and `kernel/sql/like.ts` removed | 1 (expected) | 5 pass (pre-existing bounded-reads cases), 14 fail, 1 error (missing new module), 54 expect; all added/strengthened item-2 cases fail or error on parent |
+| P2 item 2 server typecheck | `bun --filter @noname/server typecheck` | 0 | 1,244 files clean |
+| P2 item 2 lint | `bun run lint` | 0 | 3,151 files, no problems |
+| P2 item 2 format | `bun run format:check` | 0 | 3,221 files formatted |
+| P2 item 2 per-merge gates on main `735478db` | `bun run typecheck`; `bun run check:contracts`; `bun run lint`; affected tests; `bun run format:check` | 0 | all clean; affected suite 621 pass, 17 skip, 0 fail, 2,516 expect, 85 files; lint 3,151 files; format 3,221 files |
 
 ## Evidence
 
@@ -185,6 +246,11 @@ live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 - Independent review evidence (2026-12-29): all three reviewers returned NOT clean; no P0, two P1s, one hard naming standard violation, several P2s. Fixes are in commit `e15ef73a` and described above. The earlier self-review is explicitly not the independent review.
 - Live walk after follow-up fixes: 12/12 PASS on stack generation 34 (running worktree at `e15ef73a`), including API refusals 409/400 and the full Deactivate→Archive→Unarchive→Activate cycle; fixture restored to active default true. See `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md`.
 - Environmental notes: other sessions repeatedly ran resets/restarts/full tests in the same checkout; two earlier `bun run verify` runs had only timeout failures on unrelated repo-scan/CLI tests. A clean rerun after those jobs stopped passed. Concurrent admin-registry seeding briefly created duplicate navigation menus; the database was reset again, and the final live walk ran on a freshly seeded healthy stack.
+- P2 item 1 review round 1 (2026-12-29): independent read-only Standards (`cache-standards`), Spec (`cache-spec`), and DDD (`cache-ddd`) reviewers on the uncommitted diff against `890f63f7`. Standards NOT CLEAN, no P0/P1 (P2: synchronous re-entrant invalidation gap, ledger evidence/state, test strength, seam wording); Spec NOT CLEAN, no P0/P1 (P2: store-time prune/TTL-boundary/cleanup-fence tests missing, seam reachability); DDD CLEAN 94/100 A (P2: seam wording, scan cost, inFlight concurrency).
+- P2 item 1 re-review after fixes (2026-12-29): Standards CLEAN (after naming the 13 parent-failing cases and using the defined `review` State value), Spec CLEAN (all four findings resolved; no new issues), DDD CLEAN 95/100 A (P2 accepted residuals: `pruneExpired` scans at most the bounded entries on get; in-flight loads are not counted in the cap and are bounded by concurrency; loader must not re-enter `get` for the same org). Independent reviewers read-only; they did not execute tests.
+- P2 item 1 merge (2026-12-29): commit `bc75b105` rebased onto latest local `main` `792dfc0b` as `65738b15` and fast-forwarded `main`; a later other-lane commit `c5e1602f` sits on top and contains it. Shared worktree dirty files were untouched; only the five item-1 files were merged. Stack was restarted to generation 36 at `c5e1602f` (api/edge/client healthy); then the browser live walk attempt hit the client `/login` 404/timeout above. Live walk is NOT claimed passed.
+- P2 item 2 review round 1 (2026-12-29): independent read-only Standards (`like-standards`), Spec (`like-spec`), and DDD (`like-ddd`) reviewers on the uncommitted diff against `9aebf3de`. Standards NOT CLEAN (no hard documented-standard violation; P2: missing explicit ESCAPE in flags/runtime, missed changedField LIKE prefix, agent deep flags import, narrower test matrix, comment wording); Spec NOT CLEAN (P1: explicit ESCAPE missing in flags/runtime; P2: table-driven all status/type coverage and historical doc mention); DDD CLEAN 87/100 A (P2: agent deep import, explicit ESCAPE, comment wording, test coverage, document mention semantics change). Fixes are listed under item 2 above: explicit ESCAPE in flags/runtime/document changedField; table-driven status/type/fingerprint tests; new runtime and document SQL-capture tests; flags ESCAPE assertions; agent deep import removed (flags service owns normalization); helper JSDoc corrected. Parent comparison and focused/broader gates recorded above. Re-review pending.
+- P2 item 2 re-review (2026-12-29): Standards CLEAN, Spec CLEAN, DDD CLEAN 96/100 A; all prior findings resolved, no new P0/P1/P2; accepted residual wire `schemaId: ""` mapping in flags normalizer as required; historical L17 residual doc mention left frozen. Item 2 commit `735478db` merged fast-forward to `main`; shared worktree other-lane files untouched.
 
 ## Blockers
 
@@ -192,4 +258,4 @@ live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
 
 ## Resume here
 
-> Review round fixes are committed on `main` as `e15ef73a` (contained in later main heads). Read `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md` and `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md`. Next: run full `bun run verify` for the current main head on a quiet machine, record result here, and push when the integration lease permits. Remaining P2s are listed under Next.
+> Item 1 is merged on `main` at `65738b15`; item 2 is merged at `735478db` with per-merge gates green (reviews CLEAN, DDD 96/100 A). Next: sync `lane/L149-flags-p2` to latest `main`, implement item 3 (remote Redis-fanout invalidation test) in `C:\Workspace\noname-lane-L69`, then review/fix/merge and sync `main` before item 4. Live verification is deferred to one combined walk after all five items (plan: `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md`; currently pending and the client `/login` 404/timeout must be resolved first). Do not stage other lanes' uncommitted files.

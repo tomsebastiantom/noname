@@ -54,13 +54,7 @@ export {
   type SubmissionStatus,
   type UpdateFormInput,
 } from "./ports";
-export {
-  escapeLikeTerm,
-  likePattern,
-  SEARCH_TERM_MAX,
-  SEARCH_TERMS_MAX,
-  searchTerms,
-} from "./search";
+export { SEARCH_TERM_MAX, SEARCH_TERMS_MAX, searchTerms } from "./search";
 export { createFormsService } from "./service";
 export { FORM_SETTLEMENT_EVENT, registerFormSettlementSubscriber } from "./settlement";
 export {

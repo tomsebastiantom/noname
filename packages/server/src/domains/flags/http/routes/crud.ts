@@ -22,6 +22,7 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
+import { normalizeFlagFilters } from "../../filtering";
 import {
   assertEvaluationCursorPosition,
   assertFlagCursorPosition,
@@ -39,11 +40,8 @@ import {
 import type {
   CreateFlagInput,
   EvaluationFilters,
-  FlagFilters,
   FlagRevisionAction,
   FlagRevisionFilters,
-  FlagStatus,
-  FlagType,
   HistoryActor,
   UpdateFlagInput,
 } from "../../ports";
@@ -53,23 +51,6 @@ const LIST_PAGE = {
   defaultLimit: FLAG_LIST_DEFAULT_LIMIT,
   maxLimit: FLAG_LIST_MAX_LIMIT,
 } as const;
-
-function flagFiltersFromQuery(data: {
-  status?: FlagStatus;
-  type?: FlagType;
-  schemaId?: string;
-  q?: string;
-}): FlagFilters {
-  const q = data.q?.trim();
-  return {
-    ...(data.status !== undefined ? { status: data.status } : {}),
-    ...(data.type !== undefined ? { type: data.type } : {}),
-    ...(data.schemaId !== undefined
-      ? { schemaId: data.schemaId === "" ? null : data.schemaId }
-      : {}),
-    ...(q ? { q } : {}),
-  };
-}
 
 /** Re-raise page-field failures with their named codes and other domain failures as ValidationError. */
 function rejectQuery(
@@ -150,7 +131,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const orgId = getOrgId(c);
     const parsed = flagListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) rejectQuery(c, parsed.error.issues, "flags query");
-    const filters = flagFiltersFromQuery(parsed.data);
+    const filters = normalizeFlagFilters(parsed.data);
     const request = parsePageRequest<CursorPosition>(c, {
       codec: cursorCodec(),
       kind: FLAG_LIST_CURSOR_KIND,
@@ -170,7 +151,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const orgId = getOrgId(c);
     const parsed = flagCountQuerySchema.safeParse(c.req.query());
     if (!parsed.success) rejectQuery(c, parsed.error.issues, "flags count query");
-    const total = await service.count(orgId, flagFiltersFromQuery(parsed.data));
+    const total = await service.count(orgId, normalizeFlagFilters(parsed.data));
     return ok(c, parseWire(flagsRouteTable.count.response, { total }, "flags count"));
   });
 

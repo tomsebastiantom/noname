@@ -19,6 +19,8 @@ import {
 import type { FlagDTO, FlagService, FlagStorage, HistoryActor, ResourceOwner } from "./ports";
 
 const DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS = 30_000;
+/** Cap retained active-flag rosters per API process; hot orgs stay through LRU refresh. */
+const DEFAULT_ACTIVE_FLAG_CACHE_MAX_ENTRIES = 256;
 const SYSTEM_ACTOR: HistoryActor = { type: "service", id: "system" };
 
 function historyActor(actor: HistoryActor | undefined): HistoryActor {
@@ -27,8 +29,10 @@ function historyActor(actor: HistoryActor | undefined): HistoryActor {
 
 export interface FlagServiceOptions {
   cursorCodec?: CursorCodec;
-  /** Test/deployment seam for the active-flag cache safety TTL. */
+  /** Test seam for the active-flag cache safety TTL; production uses the 30s default. */
   activeFlagCacheTtlMs?: number;
+  /** Test seam for the active-flag cache org bound; production uses the 256 default. */
+  activeFlagCacheMaxEntries?: number;
   now?: () => number;
 }
 
@@ -44,6 +48,7 @@ export function createFlagService(
   const activeFlags = new OrgTtlCache<FlagDTO[]>({
     load: (orgId) => storage.listActive(orgId),
     ttlMs: options.activeFlagCacheTtlMs ?? DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS,
+    maxEntries: options.activeFlagCacheMaxEntries ?? DEFAULT_ACTIVE_FLAG_CACHE_MAX_ENTRIES,
     ...(options.now ? { now: options.now } : {}),
   });
   async function flagsForEvaluation(

@@ -376,11 +376,13 @@ describe("readOrders / readDeliveries / readReplaySessions", () => {
       },
     });
 
-    const result = (await execute(deps, "readFeatureFlags", {
+    const tool = toolFactory("readFeatureFlags")(deps, fixtureToolScope());
+    const validated = tool.inputSchema.parse({
       q: "  checkout  ",
       status: "active",
       limit: AGENT_READ_ROW_CAP,
-    })) as {
+    });
+    const result = (await tool.execute(validated, {} as never)) as {
       count: number;
       total: number;
       truncated: boolean;

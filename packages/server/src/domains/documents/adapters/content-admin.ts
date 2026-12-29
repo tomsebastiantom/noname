@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { containsLikePattern } from "../../../kernel/sql/like";
 import type {
   ContentAdminCursorPosition,
   ContentAdminEntryFilters,
@@ -23,10 +24,6 @@ type DocumentRow = typeof documents.$inferSelect;
 
 const DEFAULT_LOCALE = "en-US";
 const PROJECTION_BATCH = 500;
-
-function escapeLike(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
-}
 
 /**
  * The one schema lookup that decides whether a document belongs in the admin Content read model.
@@ -285,7 +282,7 @@ export function contentAdminEntriesWhere(
     )`);
   }
   if (filters.q) {
-    const pattern = `%${escapeLike(filters.q)}%`;
+    const pattern = containsLikePattern(filters.q);
     conditions.push(
       sql`(${contentAdminEntries.searchVector} @@ websearch_to_tsquery('simple', ${filters.q}) OR ${contentAdminEntries.label} ILIKE ${pattern} ESCAPE '\\')`,
     );

@@ -81,6 +81,8 @@ export function replaySessionsFingerprint(filters: {
 /** Fingerprint of the people session page: identity/session scope, dates, and last-activity ordering. */
 export function analyticsSessionsFingerprint(filters: {
   userId?: string | null;
+  /** The raw person search, so an email keeps the same binding before and after directory resolution. */
+  user?: string | null;
   sessionId?: string | null;
   from?: Date | null;
   to?: Date | null;
@@ -88,6 +90,7 @@ export function analyticsSessionsFingerprint(filters: {
   return pageCursorFingerprint({
     filters: {
       userId: filters.userId ?? null,
+      user: filters.user ?? null,
       sessionId: filters.sessionId ?? null,
       from: isoOrNull(filters.from ?? undefined),
       to: isoOrNull(filters.to ?? undefined),

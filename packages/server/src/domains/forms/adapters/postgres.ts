@@ -20,7 +20,8 @@ import type {
   SubmissionStatus,
 } from "../ports";
 import { formSubmissions } from "../schema";
-import { likePattern, SEARCH_TERMS_MAX, searchTerms } from "../search";
+import { containsLikePattern } from "../../../kernel/sql/like";
+import { SEARCH_TERMS_MAX, searchTerms } from "../search";
 
 type Row = typeof formSubmissions.$inferSelect;
 
@@ -320,7 +321,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       // The service refuses a query with more than `SEARCH_TERMS_MAX` terms (a named 400, because a silently dropped
       // term would return *more* rows under AND); the slice here is the adapter's own bound, not a second rule.
       for (const term of searchTerms(filters.q).slice(0, SEARCH_TERMS_MAX)) {
-        clauses.push(sql`search_text ilike ${likePattern(term)} escape '\\'`);
+        clauses.push(sql`search_text ilike ${containsLikePattern(term)} escape '\\'`);
       }
       // One label, matched by the array containment the GIN index serves — not a text search over the label list.
       if (filters.tag) clauses.push(sql`${formSubmissions.tags} @> array[${filters.tag}]::text[]`);

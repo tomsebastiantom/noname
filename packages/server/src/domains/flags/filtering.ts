@@ -1,24 +1,19 @@
 import type { FlagDTO, FlagFilters } from "./ports";
 
-/** Normalize the one filter vocabulary shared by list, count and cursor fingerprints. */
+/**
+ * Normalize the one filter vocabulary shared by wire mapping, list, count, cursor fingerprints,
+ * agent reads and storage adapters. A wire `schemaId: ""` means explicit unscoped (`IS NULL`).
+ */
 export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
   const q = filters.q?.trim();
   return {
     ...(filters.status !== undefined ? { status: filters.status } : {}),
     ...(filters.type !== undefined ? { type: filters.type } : {}),
-    ...(filters.schemaId !== undefined ? { schemaId: filters.schemaId } : {}),
+    ...(filters.schemaId !== undefined
+      ? { schemaId: filters.schemaId === "" ? null : filters.schemaId }
+      : {}),
     ...(q ? { q } : {}),
   };
-}
-
-/** Escape LIKE metacharacters so search text matches literally, with backslash as the escape. */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
-}
-
-/** The case-insensitive contains pattern for a non-empty trimmed search. */
-export function flagSearchPattern(q: string): string {
-  return `%${escapeLikePattern(q.trim())}%`;
 }
 
 /** In-memory equivalent of the Postgres predicates, used by the mock adapter and tests. */

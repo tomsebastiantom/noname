@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError, ValidationError } from "../../../kernel/errors/domain-error";
+import { containsLikePattern } from "../../../kernel/sql/like";
 import type {
   StateMachineDefinition,
   StateMachineInstanceDTO,
@@ -339,12 +340,16 @@ export function createPostgresStateMachineStorage(db: Database): StateMachineSto
       if (search) {
         if (search.length > 200)
           throw new ValidationError("search", "must be at most 200 characters");
-        const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+        const pattern = containsLikePattern(search);
         const fields = (query.searchContextFields ?? []).slice(0, 8);
         for (const field of fields) validateContextKey(field);
-        const searchConditions: SQL[] = [sql`${stateMachineInstances.id}::text ILIKE ${pattern}`];
+        const searchConditions: SQL[] = [
+          sql`${stateMachineInstances.id}::text ILIKE ${pattern} ESCAPE '\\'`,
+        ];
         for (const field of fields) {
-          searchConditions.push(sql`${stateMachineInstances.context}->>${field} ILIKE ${pattern}`);
+          searchConditions.push(
+            sql`${stateMachineInstances.context}->>${field} ILIKE ${pattern} ESCAPE '\\'`,
+          );
         }
         conditions.push(or(...searchConditions)!);
       }
