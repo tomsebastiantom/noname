@@ -867,9 +867,7 @@ describe("flag list filters, URL state and paging", () => {
     expect(container.querySelector<HTMLSelectElement>("#flags-status-filter")?.value).toBe(
       "active",
     );
-    expect(container.querySelector<HTMLSelectElement>("#flags-type-filter")?.value).toBe(
-      "boolean",
-    );
+    expect(container.querySelector<HTMLSelectElement>("#flags-type-filter")?.value).toBe("boolean");
     expect(window.location.search).not.toContain("cursor=");
     expect(window.location.search).not.toContain("page=");
   });
@@ -899,7 +897,10 @@ describe("flag list filters, URL state and paging", () => {
     await renderPanel();
     await settle(GRANTED);
 
-    await setInputValue(container.querySelector<HTMLSelectElement>("#flags-status-filter")!, "inactive");
+    await setInputValue(
+      container.querySelector<HTMLSelectElement>("#flags-status-filter")!,
+      "inactive",
+    );
     await waitForUi();
     expect(window.location.search).toContain("status=inactive");
     expect(listBindings().at(-1)?.params).toEqual({ status: "inactive" });
