@@ -187,6 +187,21 @@ async function renderRoutes(): Promise<HTMLButtonElement> {
   return button;
 }
 
+async function renderPage(): Promise<void> {
+  const actionHandlers = handlers(
+    () => store.set.bind(store) as unknown as SetState,
+    () => store.getSnapshot(),
+  );
+  await act(async () => {
+    root.render(
+      <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
+        <PageEntryAdmin props={LABELS} emit={() => undefined} />
+      </JSONUIProvider>,
+    );
+    await settle();
+  });
+}
+
 async function click(button: HTMLButtonElement): Promise<void> {
   await act(async () => {
     button.click();
@@ -194,6 +209,95 @@ async function click(button: HTMLButtonElement): Promise<void> {
   });
   await settle();
 }
+
+describe("PageEntryAdmin route list states", () => {
+  it("renders the shared labelled skeleton while the first page is loading", async () => {
+    let resolveList:
+      ((value: { items: (typeof ROUTE)[]; nextCursor: string | null }) => void) | undefined;
+    hoisted.listRoutesPage.mockImplementation(
+      () =>
+        new Promise<{ items: (typeof ROUTE)[]; nextCursor: string | null }>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    await renderPage();
+
+    const status = container.querySelector('[role="status"]');
+    expect(status?.getAttribute("aria-label")).toBe(LABELS.loadingLabel);
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(3);
+
+    resolveList!({ items: [ROUTE], nextCursor: null });
+    await settle();
+    expect(container.textContent).toContain(ROUTE.data.path);
+  });
+
+  it("offers the next action in the empty state", async () => {
+    hoisted.listRoutesPage.mockResolvedValue({ items: [], nextCursor: null });
+    await renderPage();
+
+    expect(container.textContent).toContain(LABELS.emptyListMessage);
+    expect(container.textContent).not.toContain(LABELS.noMatchesMessage);
+    expect(container.querySelectorAll('a[href="/admin/routes/new"]')).toHaveLength(2);
+  });
+
+  it("separates a filtered no-match from empty and clears the filters", async () => {
+    await renderPage();
+    hoisted.listRoutesPage.mockResolvedValue({ items: [], nextCursor: null });
+    const input = container.querySelector("#routes-search") as HTMLInputElement;
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setValue?.call(input, "no-such-route");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const apply = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.applyFiltersLabel,
+    );
+    expect(apply).toBeTruthy();
+
+    await click(apply as HTMLButtonElement);
+    expect(container.textContent).toContain(LABELS.noMatchesMessage);
+    expect(container.textContent).not.toContain(LABELS.emptyListMessage);
+
+    hoisted.listRoutesPage.mockResolvedValue({ items: [ROUTE], nextCursor: null });
+    const clear = container.querySelector(".border-dashed button") as HTMLButtonElement | null;
+    expect(clear?.textContent).toBe(LABELS.clearFiltersLabel);
+    await click(clear as HTMLButtonElement);
+
+    expect(container.textContent).toContain(ROUTE.data.path);
+    expect(container.textContent).not.toContain(LABELS.noMatchesMessage);
+  });
+
+  it("shows an inline error and retries the list read", async () => {
+    hoisted.listRoutesPage.mockRejectedValue(new Error("list down"));
+    await renderPage();
+
+    expect(container.textContent).toContain("list down");
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.retryLabel,
+    );
+    expect(retry).toBeTruthy();
+    hoisted.listRoutesPage.mockResolvedValue({ items: [ROUTE], nextCursor: null });
+    await click(retry as HTMLButtonElement);
+    expect(container.textContent).toContain(ROUTE.data.path);
+  });
+
+  it("uses the cursor page footer for the next page", async () => {
+    hoisted.listRoutesPage.mockResolvedValue({ items: [ROUTE], nextCursor: "cursor-2" });
+    await renderPage();
+
+    const next = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.nextLabel,
+    );
+    expect(next?.disabled).toBe(false);
+    hoisted.listRoutesPage.mockResolvedValue({ items: [ROUTE], nextCursor: null });
+    await click(next as HTMLButtonElement);
+    expect(hoisted.listRoutesPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "cursor-2" }),
+      expect.anything(),
+    );
+    expect(next?.disabled).toBe(true);
+  });
+});
 
 describe("PageEntryAdmin route preview", () => {
   it("mints the route locale and opens the route in the visual editor", async () => {
