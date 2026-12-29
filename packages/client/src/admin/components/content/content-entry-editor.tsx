@@ -572,7 +572,10 @@ export function ContentEntryEditor({
 
   const historyEntries: ResourceHistoryEntry[] = history.map((op) => ({
     id: op.id,
-    revision: op.documentRevision ?? op.serverVersion,
+    revision:
+      op.operation === "publish"
+        ? (op.sourceRevision ?? op.documentRevision ?? op.serverVersion)
+        : (op.documentRevision ?? op.serverVersion),
     actor: { type: op.actorType, id: op.actorId },
     createdAt: op.createdAt,
     action: op.operation,
@@ -591,6 +594,7 @@ export function ContentEntryEditor({
     setHistoryError(null);
     try {
       setLifecycle(await setDocumentOwner(targetId));
+      await fetchHistoryPage(null, historyFilters, [null], 0);
     } catch (cause) {
       setHistoryError(formatApiError(cause));
     } finally {
@@ -604,6 +608,7 @@ export function ContentEntryEditor({
     setHistoryError(null);
     try {
       setLifecycle(await setDocumentOwner(targetId, null));
+      await fetchHistoryPage(null, historyFilters, [null], 0);
     } catch (cause) {
       setHistoryError(formatApiError(cause));
     } finally {
