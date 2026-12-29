@@ -293,6 +293,9 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   // flags and team
   updateFlag: { all: [PERMISSIONS.FLAGS_WRITE] },
   archiveFlag: { all: [PERMISSIONS.FLAGS_WRITE] },
+  unarchiveFlag: { all: [PERMISSIONS.FLAGS_WRITE] },
+  claimFlagOwner: { all: [PERMISSIONS.FLAGS_WRITE] },
+  clearFlagOwner: { all: [PERMISSIONS.FLAGS_WRITE] },
   inviteTeamUser: { all: [PERMISSIONS.AUTH_MANAGE] },
   // The role route accepts `scope:manage` or `auth:manage` (an access manager is capped by role, not refused); the
   // action table must name the same authority or the projection strips a control the route would allow.

@@ -110,6 +110,7 @@ function toEvaluationRecord(
     reason: result.reason,
     schemaId: ctx.schemaId,
     variantId: ctx.variantId,
+    flagRevision: flag.revision,
     evaluatedAt: new Date(),
   };
 }

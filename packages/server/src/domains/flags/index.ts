@@ -6,11 +6,16 @@ import { createFlagService } from "./service";
 export interface FlagDomainDeps {
   /** Built by the composition root (`bootstrap.ts`); the domain never constructs its adapter. */
   storage: FlagStorage;
+  resolvePreviewAudienceKeys?: (orgId: string, accountId: string) => Promise<string[]>;
 }
 
 export function createFlagDomain(deps: FlagDomainDeps) {
   const service = createFlagService(deps.storage);
-  const routes = createFlagRoutes(service);
+  const routes = createFlagRoutes(service, {
+    ...(deps.resolvePreviewAudienceKeys
+      ? { resolvePreviewAudienceKeys: deps.resolvePreviewAudienceKeys }
+      : {}),
+  });
 
   registerFlagListeners(service.invalidateActiveFlags);
 

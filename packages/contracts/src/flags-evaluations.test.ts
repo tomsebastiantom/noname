@@ -27,6 +27,7 @@ const RECORD = {
   reason: "targeting_match",
   schemaId: null,
   variantId: null,
+  flagRevision: 1,
   evaluatedAt: "2026-11-30T10:00:00.000Z",
 };
 

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../../kernel/http/pagination";
+import { USER_ID_KEY } from "../../../../platform/org";
 import { registerDocumentOpsRoutes } from "./document-ops";
 
 const { requireActorMock, denyWriteMock } = vi.hoisted(() => ({
@@ -34,12 +35,35 @@ const OPS = [1, 2, 3].map((serverVersion) => ({
   clientId: null,
   clientSeq: null,
   payload: null,
+  documentRevision: 1,
+  sourceRevision: null,
+  changes: [],
   createdAt: new Date("2026-12-09T00:00:00.000Z"),
 }));
 
+const DOCUMENT = {
+  id: "doc-1",
+  orgId: "org-1",
+  type: "layout",
+  key: "home",
+  version: 1,
+  revision: 2,
+  schemaVersion: 1,
+  segment: "default",
+  environment: "live",
+  snapshotId: null,
+  status: "draft",
+  baseVersion: null,
+  data: {},
+  meta: {},
+  collectionId: null,
+  createdAt: new Date("2026-12-09T00:00:00.000Z"),
+  updatedAt: new Date("2026-12-10T00:00:00.000Z"),
+};
+
 function app(ops = OPS, documentType = "layout") {
   const storage = {
-    findDocumentById: vi.fn(async () => ({ id: "doc-1", orgId: "org-1", type: documentType })),
+    findDocumentById: vi.fn(async () => ({ ...DOCUMENT, type: documentType })),
     listDocumentOps: vi.fn(
       async (input: { fromVersion?: number; cursorVersion?: number; limit?: number }) =>
         ops
@@ -50,10 +74,19 @@ function app(ops = OPS, documentType = "layout") {
           )
           .slice(0, input.limit ?? 50),
     ),
+    getDocumentLifecycle: vi.fn(async () => ({
+      owner: { type: "user", id: "editor-1" },
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 1, lastUsedAt: new Date() },
+      stale: { isStale: false, reasons: [] },
+    })),
+    changeDocumentOwner: vi.fn(async () => {}),
+    unarchiveDocument: vi.fn(async () => DOCUMENT),
   };
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set("orgId", "org-1");
+    c.set(USER_ID_KEY, "editor-1");
     await next();
   });
   registerDocumentOpsRoutes(routes, {
@@ -159,5 +192,79 @@ describe("GET /document/:id/ops cursor pages", () => {
     ]) {
       expect((await routes.request(`/document/doc-1/ops?${query}`)).status, query).toBe(400);
     }
+  });
+
+  it("passes the common history filters to the document op read", async () => {
+    const { routes, storage } = app();
+    const response = await routes.request(
+      "/document/doc-1/ops?from=2026-12-01&to=2026-12-02&actor=editor-1&action=update&changedField=title",
+    );
+    expect(response.status).toBe(200);
+    expect(storage.listDocumentOps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: "editor-1",
+        action: "update",
+        changedField: "title",
+        from: expect.any(Date),
+        to: expect.any(Date),
+      }),
+    );
+  });
+});
+
+describe("document trust routes", () => {
+  it("returns owner, usage and stale lifecycle data", async () => {
+    const { routes } = app();
+    const response = await routes.request("/document/doc-1/lifecycle");
+    const body = (await response.json()) as {
+      data: { owner: { id: string }; usage: { count: number } };
+    };
+    expect(response.status).toBe(200);
+    expect(body.data.owner.id).toBe("editor-1");
+    expect(body.data.usage.count).toBe(1);
+  });
+
+  it("unarchives to draft with a recorded actor and no serving side effect", async () => {
+    const { routes, storage } = app();
+    const response = await routes.request("/document/doc-1/unarchive", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(storage.unarchiveDocument).toHaveBeenCalledWith(
+      "org-1",
+      "doc-1",
+      expect.objectContaining({
+        operation: "unarchive",
+        audit: expect.objectContaining({ actorType: "human", actorId: "editor-1" }),
+        payload: { opType: "lifecycle", action: "unarchive" },
+      }),
+    );
+  });
+
+  it("assigns owner from the signed-in user and records the owner diff", async () => {
+    const { routes, storage } = app();
+    const response = await routes.request("/document/doc-1/owner", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(response.status).toBe(200);
+    expect(storage.changeDocumentOwner).toHaveBeenCalledWith(
+      "org-1",
+      "doc-1",
+      { type: "user", id: "editor-1" },
+      expect.objectContaining({
+        operation: "owner_changed",
+        payload: expect.objectContaining({
+          opType: "metadata",
+          action: "owner_changed",
+          changes: [
+            {
+              field: "owner",
+              before: { type: "user", id: "editor-1" },
+              after: { type: "user", id: "editor-1" },
+            },
+          ],
+        }),
+      }),
+    );
   });
 });

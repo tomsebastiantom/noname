@@ -92,6 +92,9 @@ const PARTITION = {
     "updateDocument",
     "publishDocument",
     "archiveDocument",
+    "unarchiveDocument",
+    "changeDocumentOwner",
+    "getDocumentLifecycle",
     "deleteDocument",
     "findDocumentsWithDataMentioning",
   ],
@@ -225,7 +228,7 @@ describe("DocumentStorage partition", () => {
     ).toEqual({
       ContentTypeRegistry: 4,
       TenantSettingsStore: 4,
-      DocumentRowStore: 12,
+      DocumentRowStore: 15,
       ContentDocumentStore: 2,
       ContentEntryListStore: 1,
       ContentPublicationStore: 3,

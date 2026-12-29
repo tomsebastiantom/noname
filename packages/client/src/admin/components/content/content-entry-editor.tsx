@@ -1,4 +1,4 @@
-import type { ContentEntryDto } from "@noname/contracts";
+import type { ContentEntryDto, ResourceLifecycle } from "@noname/contracts";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ContentEntryFieldInput } from "../../../components/content/content-entry-field-input";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -21,8 +21,20 @@ import {
 } from "../../../documents/content-entries";
 import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
+import {
+  type DocumentOpRow,
+  getDocumentLifecycle,
+  listDocumentOps,
+  setDocumentOwner,
+  unarchiveDocument,
+} from "../../../documents/document-ops";
 import { formatCollectionId, parseCollectionId } from "../../document-folder";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
+import {
+  ResourceHistoryPanel,
+  type ResourceHistoryEntry,
+  type ResourceHistoryFilters,
+} from "../shared/ResourceHistoryPanel";
 import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
   fillContentTemplate,
@@ -50,6 +62,7 @@ export interface ContentEntryEditorProps {
   fallbackLocale: string;
   canPublish: boolean;
   canManageAccess: boolean;
+  canWrite: boolean;
   folderAccess: FolderAccessState;
   backHref: string;
   onBack: () => void;
@@ -122,12 +135,22 @@ function publishResultMessage(
   return parts.join(" ");
 }
 
+function contentHistoryQuery(filters: ResourceHistoryFilters) {
+  return {
+    ...(filters.from ? { from: `${filters.from}T00:00:00.000Z` } : {}),
+    ...(filters.to ? { to: `${filters.to}T23:59:59.999Z` } : {}),
+    ...(filters.actor ? { actor: filters.actor } : {}),
+    ...(filters.action ? { action: filters.action } : {}),
+  };
+}
+
 export function ContentEntryEditor({
   target,
   labels,
   fallbackLocale,
   canPublish,
   canManageAccess,
+  canWrite,
   folderAccess,
   backHref,
   onBack,
@@ -156,6 +179,22 @@ export function ContentEntryEditor({
   const [success, setSuccess] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [history, setHistory] = useState<DocumentOpRow[]>([]);
+  const [historyNextCursor, setHistoryNextCursor] = useState<string | null>(null);
+  const [historyCursors, setHistoryCursors] = useState<Array<string | null>>([null]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyFilters, setHistoryFilters] = useState<ResourceHistoryFilters>({
+    from: "",
+    to: "",
+    actor: "",
+    action: "",
+  });
+  const [lifecycle, setLifecycle] = useState<ResourceLifecycle | null>(null);
+  const [lifecycleSaving, setLifecycleSaving] = useState(false);
+  const [unarchiving, setUnarchiving] = useState(false);
+  const historyRequestRef = useRef(0);
 
   const loadedKeyRef = useRef<string | null>(null);
   const targetKey =
@@ -258,6 +297,63 @@ export function ContentEntryEditor({
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+
+  const fetchHistoryPage = async (
+    cursor: string | null,
+    filters: ResourceHistoryFilters,
+    stack: Array<string | null>,
+    index: number,
+  ) => {
+    if (!targetId) return;
+    const request = ++historyRequestRef.current;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const page = await listDocumentOps(targetId, {
+        ...contentHistoryQuery(filters),
+        ...(cursor !== null ? { cursor } : {}),
+      });
+      if (request !== historyRequestRef.current) return;
+      setHistory(page.items);
+      setHistoryNextCursor(page.nextCursor);
+      setHistoryCursors(stack);
+      setHistoryIndex(index);
+    } catch (cause) {
+      if (request !== historyRequestRef.current) return;
+      setHistoryError(formatApiError(cause));
+    } finally {
+      if (request === historyRequestRef.current) setHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (phase !== "ready" || !targetId) return;
+    const request = ++historyRequestRef.current;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    void Promise.all([
+      listDocumentOps(targetId, contentHistoryQuery(historyFilters)),
+      getDocumentLifecycle(targetId),
+    ])
+      .then(([page, nextLifecycle]) => {
+        if (request !== historyRequestRef.current) return;
+        setHistory(page.items);
+        setHistoryNextCursor(page.nextCursor);
+        setHistoryCursors([null]);
+        setHistoryIndex(0);
+        setLifecycle(nextLifecycle);
+      })
+      .catch((cause) => {
+        if (request !== historyRequestRef.current) return;
+        setHistoryError(formatApiError(cause));
+      })
+      .finally(() => {
+        if (request === historyRequestRef.current) setHistoryLoading(false);
+      });
+    return () => {
+      if (request === historyRequestRef.current) historyRequestRef.current += 1;
+    };
+  }, [phase, targetId, entry?.updatedAt, historyFilters]);
 
   // Guard a real page unload/refresh while edits are unsaved.
   useEffect(() => {
@@ -471,6 +567,66 @@ export function ContentEntryEditor({
     if (dirty && !window.confirm(labels.unsavedChangesConfirm)) return;
     onDirtyChange(false);
     onBack();
+  };
+
+  const historyEntries: ResourceHistoryEntry[] = history.map((op) => ({
+    id: op.id,
+    revision: op.documentRevision ?? op.serverVersion,
+    actor: { type: op.actorType, id: op.actorId },
+    createdAt: op.createdAt,
+    action: op.operation,
+    changes: op.changes,
+  }));
+
+  const applyHistoryFilters = (next: ResourceHistoryFilters) => {
+    setHistoryCursors([null]);
+    setHistoryIndex(0);
+    setHistoryFilters(next);
+  };
+
+  const assignOwner = async () => {
+    if (!targetId) return;
+    setLifecycleSaving(true);
+    setHistoryError(null);
+    try {
+      setLifecycle(await setDocumentOwner(targetId));
+    } catch (cause) {
+      setHistoryError(formatApiError(cause));
+    } finally {
+      setLifecycleSaving(false);
+    }
+  };
+
+  const clearOwner = async () => {
+    if (!targetId) return;
+    setLifecycleSaving(true);
+    setHistoryError(null);
+    try {
+      setLifecycle(await setDocumentOwner(targetId, null));
+    } catch (cause) {
+      setHistoryError(formatApiError(cause));
+    } finally {
+      setLifecycleSaving(false);
+    }
+  };
+
+  const unarchiveCurrent = async () => {
+    if (target.kind !== "entry" || !entry || unarchiving) return;
+    setUnarchiving(true);
+    setHistoryError(null);
+    try {
+      await unarchiveDocument(entry.id);
+      const next = await getContentEntry(target.type, target.id);
+      if (!next) throw new Error(labels.entryNotFoundLabel);
+      if (schema) applySavedEntry(next);
+      else setEntry(next);
+      setSuccess(labels.entrySavedMessage);
+      onSaved();
+    } catch (cause) {
+      setHistoryError(formatApiError(cause));
+    } finally {
+      setUnarchiving(false);
+    }
   };
 
   const editableFields = schema?.fields.filter((field) => isEditableField(field.type)) ?? [];
@@ -729,6 +885,45 @@ export function ContentEntryEditor({
             showShare={canManageAccess && !isNew}
             folderAccess={folderAccess}
           />
+
+          {!isNew && schema ? (
+            <ResourceHistoryPanel
+              labels={labels}
+              previousLabel={labels.previousLabel}
+              nextLabel={labels.nextLabel}
+              entries={historyEntries}
+              lifecycle={lifecycle}
+              loading={historyLoading || lifecycleSaving}
+              error={historyError}
+              filters={historyFilters}
+              hasPrevious={historyIndex > 0}
+              hasNext={Boolean(historyNextCursor)}
+              canWrite={canWrite}
+              unarchiving={unarchiving}
+              onApplyFilters={applyHistoryFilters}
+              onClearFilters={() =>
+                applyHistoryFilters({ from: "", to: "", actor: "", action: "" })
+              }
+              onPrevious={() => {
+                if (historyIndex <= 0) return;
+                const cursor = historyCursors[historyIndex - 1] ?? null;
+                void fetchHistoryPage(
+                  cursor,
+                  historyFilters,
+                  historyCursors.slice(0, historyIndex),
+                  historyIndex - 1,
+                );
+              }}
+              onNext={() => {
+                if (!historyNextCursor) return;
+                const stack = [...historyCursors.slice(0, historyIndex + 1), historyNextCursor];
+                void fetchHistoryPage(historyNextCursor, historyFilters, stack, historyIndex + 1);
+              }}
+              onAssignOwner={() => void assignOwner()}
+              onClearOwner={() => void clearOwner()}
+              onUnarchive={() => void unarchiveCurrent()}
+            />
+          ) : null}
 
           {skippedFields.length > 0 ? (
             <p className="text-xs text-muted-foreground">

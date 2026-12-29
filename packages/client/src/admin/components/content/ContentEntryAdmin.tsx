@@ -251,6 +251,7 @@ function ContentEntryAdminBody({
             fallbackLocale={fallbackLocale}
             canPublish={canPublish}
             canManageAccess={canManageAccess}
+            canWrite={write.state === "allowed"}
             folderAccess={folderAccess}
             backHref={backHref}
             onBack={closeEditor}

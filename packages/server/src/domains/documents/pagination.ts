@@ -73,12 +73,22 @@ export function documentOpsFingerprint(filter: {
   orgId: string;
   documentId: string;
   fromVersion?: number;
+  from?: string;
+  to?: string;
+  actor?: string;
+  action?: string;
+  changedField?: string;
 }): string {
   return pageCursorFingerprint({
     filters: {
       orgId: filter.orgId,
       documentId: filter.documentId,
       fromVersion: filter.fromVersion ?? null,
+      from: filter.from ?? null,
+      to: filter.to ?? null,
+      actor: filter.actor ?? null,
+      action: filter.action ?? null,
+      changedField: filter.changedField ?? null,
     },
     sort: DOCUMENT_OPS_SORT,
   });

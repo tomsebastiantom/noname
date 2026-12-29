@@ -4,6 +4,7 @@ import { createPostgresFlagStorage } from "./postgres";
 
 function storageWithInsertError(error: unknown) {
   const db = {
+    transaction: async <T>(run: (tx: typeof db) => Promise<T>) => run(db),
     insert: () => ({
       values: () => ({ returning: () => Promise.reject(error) }),
     }),

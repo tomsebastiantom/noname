@@ -629,7 +629,7 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     });
   });
 
-  it("evaluates through the API and renders matchedRule and reason", async () => {
+  it("previews for a subject without requesting an evaluation write", async () => {
     hoisted.state = baseState({
       [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
       [ADMIN_STATE.flags.selected]: SIMPLE_FLAG,
@@ -637,33 +637,38 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     await renderPanel();
     await settle(GRANTED);
 
-    await click(buttonByText(container, label("evaluateLabel")));
+    await setInputValue(
+      container.querySelector<HTMLInputElement>("#flag-preview-subject-key")!,
+      "user-1",
+    );
+    await click(buttonByText(container, label("previewLabel")));
     expect(hoisted.bindings).toContainEqual({
-      action: "evaluateFlag",
-      params: { flagKey: SIMPLE_FLAG.key },
+      action: "previewFlag",
+      params: { flagId: SIMPLE_FLAG.id, subjectKind: "account", subjectKey: "user-1" },
     });
-    const evaluateIndex = hoisted.bindings.findIndex((entry) => entry.action === "evaluateFlag");
+    const evaluateIndex = hoisted.bindings.findIndex((entry) => entry.action === "previewFlag");
     const historyRefreshIndex = hoisted.bindings.findIndex(
       (entry) => entry.action === "loadFlagHistory",
     );
-    expect(historyRefreshIndex).toBeGreaterThan(evaluateIndex);
-    expect(hoisted.bindings[historyRefreshIndex]).toEqual({
-      action: "loadFlagHistory",
-      params: { flagId: SIMPLE_FLAG.id },
-    });
+    // Preview is a read: it must not trigger the serving/evaluation-history flow.
+    expect(evaluateIndex).toBeGreaterThanOrEqual(0);
+    expect(historyRefreshIndex).toBe(-1);
 
     hoisted.state = baseState({
       [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
       [ADMIN_STATE.flags.selected]: SIMPLE_FLAG,
-      [ADMIN_STATE.flags.evaluation]: [
-        {
+      [ADMIN_STATE.flags.evaluation]: {
+        evaluation: {
           flagKey: SIMPLE_FLAG.key,
           flagId: SIMPLE_FLAG.id,
           value: true,
           matchedRule: 1,
           reason: "targeting_rule_1",
         },
-      ],
+        evaluatedRevision: 2,
+        status: "active",
+        wouldServe: true,
+      },
     });
     await renderPanel();
     await settle(GRANTED);
@@ -704,15 +709,18 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
         [ADMIN_STATE.flags.flags]: [noRules],
         [ADMIN_STATE.flags.selectedId]: noRules.id,
         [ADMIN_STATE.flags.selected]: noRules,
-        [ADMIN_STATE.flags.evaluation]: [
-          {
+        [ADMIN_STATE.flags.evaluation]: {
+          evaluation: {
             flagKey: noRules.key,
             flagId: noRules.id,
             value: false,
             matchedRule,
             reason: "default_value",
           },
-        ],
+          evaluatedRevision: 1,
+          status: "active",
+          wouldServe: true,
+        },
       });
       await renderPanel();
       await settle(GRANTED);

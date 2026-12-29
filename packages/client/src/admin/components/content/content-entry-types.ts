@@ -3,6 +3,7 @@ import type { MediaFieldLabels } from "../../../components/content/MediaFieldInp
 import type { ReferenceFieldLabels } from "../../../components/content/ReferenceFieldInput";
 import type { RichTextEditorLabels } from "../../../components/rich-text/RichTextTipTapEditor";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
+import type { ResourceHistoryLabels } from "../shared/resource-history-labels";
 
 /**
  * Every flat label prop ContentEntryAdmin receives from the layout document.
@@ -12,6 +13,7 @@ import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
  * editor-facing copy.
  */
 export type ContentEntryAdminLabels = DocumentAccessLabels &
+  ResourceHistoryLabels &
   ContentFieldLabels &
   MediaFieldLabels &
   ReferenceFieldLabels &

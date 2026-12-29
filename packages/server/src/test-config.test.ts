@@ -13,7 +13,9 @@ describe("test configuration", () => {
 
   it("runs tests through Bun and discovers both test extensions", () => {
     expect(packageJson.scripts.test).toContain("bun ");
-    expect(packageJson.scripts.test).toContain("packages scripts");
+    expect(packageJson.scripts.test).toContain("packages");
+    expect(packageJson.scripts.test).not.toContain("scripts");
+    expect(packageJson.scripts["test:scripts"]).toContain("scripts");
     // Bun discovers .test.ts, .test.tsx and .test.mts without an explicit include list.
   });
 

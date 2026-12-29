@@ -2,6 +2,15 @@ import type { WriteAudit } from "@noname/auth";
 import type { DocumentOpEvent } from "../document-op-payload";
 import type { DocumentOpDTO } from "./common";
 
+/** One history write that joins the document mutation's own transaction. */
+export interface DocumentOpWrite {
+  operation: string;
+  audit: WriteAudit;
+  payload?: DocumentOpEvent;
+  clientId?: string;
+  clientSeq?: number;
+}
+
 /**
  * The append-only edit log (`document_ops`).
  *
@@ -27,6 +36,11 @@ export interface DocumentOpLog {
     fromVersion?: number;
     /** Exclusive keyset position on the ascending `server_version` order. */
     cursorVersion?: number;
+    from?: Date;
+    to?: Date;
+    actor?: string;
+    action?: string;
+    changedField?: string;
     limit?: number;
   }): Promise<DocumentOpDTO[]>;
 }

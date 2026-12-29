@@ -10,6 +10,7 @@ import {
   buildSpecPatchPayload,
   type DocumentOpEvent,
 } from "../../../kernel/documents/document-op-payload";
+import { documentHistoryAudit } from "../../../kernel/documents/document-history";
 import type {
   DocumentDTO,
   DocumentOpLog,
@@ -179,18 +180,14 @@ export function createLayoutService(
           topic: LayoutEvents.CREATED,
           payload: audit ? withWriteAudit(createdPayload, audit) : createdPayload,
         }),
-      );
-      if (audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: saved.id,
+        {
           operation: "create",
-          audit,
+          audit: documentHistoryAudit(audit),
           payload: buildSpecPatchPayload(undefined, input.spec),
-          clientId: input.clientId,
-          clientSeq: input.clientSeq,
-        });
-      }
+          ...(input.clientId ? { clientId: input.clientId } : {}),
+          ...(input.clientSeq !== undefined ? { clientSeq: input.clientSeq } : {}),
+        },
+      );
       return saved as unknown as LayoutDTO;
     },
 
@@ -238,6 +235,20 @@ export function createLayoutService(
         segment: entity.segment,
         version: entity.version,
       };
+      const historyOp =
+        options?.recordHistory === false
+          ? undefined
+          : {
+              operation: "update",
+              audit: documentHistoryAudit(audit),
+              payload: buildLayoutDataPatchPayload(
+                existing.data as Record<string, unknown>,
+                nextData,
+                existing.updatedAt.toISOString(),
+              ),
+              ...(options?.clientId ? { clientId: options.clientId } : {}),
+              ...(options?.clientSeq !== undefined ? { clientSeq: options.clientSeq } : {}),
+            };
       const updated = await storage.updateDocument(
         orgId,
         id,
@@ -249,23 +260,8 @@ export function createLayoutService(
           topic: LayoutEvents.UPDATED,
           payload: audit ? withWriteAudit(updatedPayload, audit) : updatedPayload,
         },
+        historyOp,
       );
-      if (audit) {
-        const payload = buildLayoutDataPatchPayload(
-          existing.data as Record<string, unknown>,
-          nextData,
-          existing.updatedAt.toISOString(),
-        );
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: id,
-          operation: "update",
-          audit,
-          payload,
-          clientId: options?.clientId,
-          clientSeq: options?.clientSeq,
-        });
-      }
       return updated as unknown as LayoutDTO;
     },
 
@@ -298,18 +294,26 @@ export function createLayoutService(
         baseVersion,
       );
 
-      const saved = await storage.createDocument({
-        orgId,
-        type: "layout",
-        key: templateName,
-        segment,
-        data: {
-          spec: entity.spec,
-          baseDocumentId: publishedDefault.id,
+      const saved = await storage.createDocument(
+        {
+          orgId,
+          type: "layout",
+          key: templateName,
+          segment,
+          data: {
+            spec: entity.spec,
+            baseDocumentId: publishedDefault.id,
+          },
+          baseVersion,
+          status: "draft",
         },
-        baseVersion,
-        status: "draft",
-      });
+        undefined,
+        {
+          operation: "create",
+          audit: documentHistoryAudit(undefined),
+          payload: buildSpecPatchPayload(undefined, merged.spec),
+        },
+      );
       flushEvents(entity);
       return saved as unknown as LayoutDTO;
     },
@@ -365,11 +369,24 @@ export function createLayoutService(
         spec?: Record<string, unknown>;
       };
       // The announcement commits with the status flip; the payload is the same one the entity used to apply (SRV-C-03).
-      const published = await storage.publishDocument(orgId, id, {
-        topic: LayoutEvents.PUBLISHED,
-        payload: audit
-          ? withWriteAudit(
-              {
+      const published = await storage.publishDocument(
+        orgId,
+        id,
+        {
+          topic: LayoutEvents.PUBLISHED,
+          payload: audit
+            ? withWriteAudit(
+                {
+                  id,
+                  orgId,
+                  templateName: layoutData.templateName,
+                  segment: layoutData.segment,
+                  version: layoutData.version,
+                  spec: layoutData.spec,
+                },
+                audit,
+              )
+            : {
                 id,
                 orgId,
                 templateName: layoutData.templateName,
@@ -377,26 +394,13 @@ export function createLayoutService(
                 version: layoutData.version,
                 spec: layoutData.spec,
               },
-              audit,
-            )
-          : {
-              id,
-              orgId,
-              templateName: layoutData.templateName,
-              segment: layoutData.segment,
-              version: layoutData.version,
-              spec: layoutData.spec,
-            },
-      });
-      if (audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: id,
+        },
+        {
           operation: "publish",
-          audit,
+          audit: documentHistoryAudit(audit),
           payload: { opType: "lifecycle", action: "publish" } satisfies DocumentOpEvent,
-        });
-      }
+        },
+      );
       return published as unknown as LayoutDTO;
     },
 
@@ -407,19 +411,14 @@ export function createLayoutService(
       if (!isPublished(existing) && orgMayOwnLayout(existing.key)) {
         throw new ValidationError("status", "Only published layouts can be archived");
       }
-      const archived = await storage.archiveDocument(orgId, id);
+      const archived = await storage.archiveDocument(orgId, id, undefined, {
+        operation: "archive",
+        audit: documentHistoryAudit(audit),
+        payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpEvent,
+      });
       const entity = toLayoutEntity(existing as LayoutDTO);
       entity.archive(audit);
       flushEvents(entity);
-      if (audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: id,
-          operation: "archive",
-          audit,
-          payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpEvent,
-        });
-      }
       return archived as unknown as LayoutDTO;
     },
 

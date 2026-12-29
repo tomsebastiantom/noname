@@ -65,6 +65,7 @@ describe("createLayoutService publish", () => {
       ORG,
       "layout-1",
       expect.objectContaining({ topic: "layout.published" }),
+      expect.objectContaining({ operation: "publish" }),
     );
   });
 });

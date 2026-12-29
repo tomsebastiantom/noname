@@ -2,9 +2,12 @@ import { PERMISSIONS } from "@noname/auth";
 import {
   evaluationListQuerySchema,
   flagCountQuerySchema,
+  flagHistoryQuerySchema,
   flagListQuerySchema,
+  flagPreviewInputSchema,
   flagsRouteTable,
   publicFlagListQuerySchema,
+  resourceOwnerInputSchema,
 } from "@noname/contracts";
 import type { Hono } from "hono";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
@@ -15,25 +18,31 @@ import {
 } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
-import { getOrgId } from "../../../../platform/org";
+import { getOrgId, getUserId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
 import {
   assertEvaluationCursorPosition,
   assertFlagCursorPosition,
   FLAG_EVALUATIONS_CURSOR_KIND,
   FLAG_LIST_CURSOR_KIND,
+  FLAG_REVISIONS_CURSOR_KIND,
   flagCursorCodec,
   flagEvaluationFingerprint,
   flagListFingerprint,
+  flagRevisionFingerprint,
   PUBLIC_FLAG_LIST_CURSOR_KIND,
   publicFlagListFingerprint,
+  assertRevisionCursorPosition,
 } from "../../pagination";
 import type {
   CreateFlagInput,
   EvaluationFilters,
   FlagFilters,
+  FlagRevisionAction,
+  FlagRevisionFilters,
   FlagStatus,
   FlagType,
+  HistoryActor,
   UpdateFlagInput,
 } from "../../ports";
 import type { FlagRouteDeps } from "./deps";
@@ -73,13 +82,17 @@ function rejectQuery(
 export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void {
   const { service } = deps;
   const cursorCodec = () => deps.cursorCodec ?? flagCursorCodec();
+  const actorFrom = (c: Parameters<typeof getOrgId>[0]): HistoryActor => {
+    const id = getUserId(c);
+    return id ? { type: "human", id } : { type: "service", id: "system" };
+  };
 
   routes.post("/", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
     if (denied) return denied;
     const orgId = getOrgId(c);
     const body = await c.req.json<CreateFlagInput>();
-    const flag = await service.create(orgId, body);
+    const flag = await service.create(orgId, body, actorFrom(c));
     return created(c, parseWire(flagsRouteTable.create.response, flag, "flag"));
   });
 
@@ -169,7 +182,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     if (denied) return denied;
     const orgId = getOrgId(c);
     const body = await c.req.json<UpdateFlagInput>();
-    const flag = await service.update(orgId, c.req.param("id"), body);
+    const flag = await service.update(orgId, c.req.param("id"), body, actorFrom(c));
     return ok(c, parseWire(flagsRouteTable.update.response, flag, "flag"));
   });
 
@@ -177,7 +190,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
     if (denied) return denied;
     const orgId = getOrgId(c);
-    const flag = await service.archive(orgId, c.req.param("id"));
+    const flag = await service.archive(orgId, c.req.param("id"), actorFrom(c));
     return ok(c, parseWire(flagsRouteTable.archive.response, flag, "archived flag"));
   });
 
@@ -207,6 +220,113 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
       c,
       parseWire(flagsRouteTable.evaluations.response, evaluationRecords, "flag evaluations"),
     );
+  });
+
+  routes.get("/:id/history", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    const flagId = c.req.param("id");
+    const parsed = flagHistoryQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) rejectQuery(c, parsed.error.issues, "flag revision history query");
+    const filters: FlagRevisionFilters = {
+      ...(parsed.data.from ? { from: parsed.data.from } : {}),
+      ...(parsed.data.to ? { to: parsed.data.to } : {}),
+      ...(parsed.data.actor ? { actor: parsed.data.actor } : {}),
+      ...(parsed.data.action ? { action: parsed.data.action as FlagRevisionAction } : {}),
+      ...(parsed.data.changedField ? { changedField: parsed.data.changedField } : {}),
+    };
+    const request = parsePageRequest<CursorPosition>(c, {
+      codec: cursorCodec(),
+      kind: FLAG_REVISIONS_CURSOR_KIND,
+      fingerprint: flagRevisionFingerprint(flagId, filters),
+      ...LIST_PAGE,
+    });
+    const page = await service.listRevisionsPage(orgId, flagId, filters, {
+      limit: request.limit,
+      position: request.position === null ? null : assertRevisionCursorPosition(request.position),
+    });
+    return ok(c, parseWire(flagsRouteTable.history.response, page, "flag revision history"));
+  });
+
+  routes.get("/:id/lifecycle", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
+    if (denied) return denied;
+    const lifecycle = await service.getLifecycle(getOrgId(c), c.req.param("id"));
+    return ok(c, parseWire(flagsRouteTable.lifecycle.response, lifecycle, "flag lifecycle"));
+  });
+
+  routes.post("/:id/preview", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    const raw: unknown = await c.req.json();
+    const parsed = flagPreviewInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ValidationError(
+        "preview",
+        parsed.error.issues[0]?.message ?? "invalid flag preview",
+      );
+    }
+    const data = parsed.data;
+    const audienceKeys =
+      data.subject.kind === "account" && deps.resolvePreviewAudienceKeys
+        ? await deps.resolvePreviewAudienceKeys(orgId, data.subject.key)
+        : [];
+    const preview = await service.preview(orgId, c.req.param("id"), {
+      orgId,
+      subject: data.subject,
+      audienceKeys,
+      contextProperties: {
+        ...(data.pageKey !== undefined ? { pageKey: data.pageKey } : {}),
+        ...(data.locale !== undefined ? { locale: data.locale } : {}),
+        ...(data.layoutVariant !== undefined ? { layoutVariant: data.layoutVariant } : {}),
+      },
+      schemaId: null,
+      variantId: null,
+    });
+    return ok(
+      c,
+      parseWire(
+        flagsRouteTable.preview.response,
+        {
+          evaluation: preview.result,
+          evaluatedRevision: preview.evaluatedRevision,
+          status: preview.status,
+          wouldServe: preview.wouldServe,
+        },
+        "flag preview",
+      ),
+    );
+  });
+
+  routes.post("/:id/unarchive", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
+    if (denied) return denied;
+    const flag = await service.unarchive(getOrgId(c), c.req.param("id"), actorFrom(c));
+    return ok(c, parseWire(flagsRouteTable.unarchive.response, flag, "unarchived flag"));
+  });
+
+  routes.put("/:id/owner", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.FLAGS_WRITE);
+    if (denied) return denied;
+    const raw: unknown = await c.req.json().catch(() => ({}));
+    const parsed = resourceOwnerInputSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw new ValidationError("owner", parsed.error.issues[0]?.message ?? "invalid flag owner");
+    }
+    const actor = actorFrom(c);
+    const owner =
+      parsed.data.owner === undefined
+        ? actor.type === "human"
+          ? { type: "user" as const, id: actor.id }
+          : null
+        : parsed.data.owner;
+    if (parsed.data.owner === undefined && actor.type !== "human") {
+      throw new ValidationError("owner", "owner is required for a non-user actor");
+    }
+    const lifecycle = await service.changeOwner(getOrgId(c), c.req.param("id"), owner, actor);
+    return ok(c, parseWire(flagsRouteTable.owner.response, lifecycle, "flag owner"));
   });
 }
 

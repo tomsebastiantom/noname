@@ -196,6 +196,18 @@ export const ADMIN_STATE = {
     historyPageCursors: "/admin/flags/historyPageCursors",
     historyLoading: "/admin/flags/historyLoading",
     historyError: "/admin/flags/historyError",
+    /** One page of immutable flag edits (newest revision first). */
+    revisions: "/admin/flags/revisions",
+    revisionsNextCursor: "/admin/flags/revisionsNextCursor",
+    revisionsPageCursors: "/admin/flags/revisionsPageCursors",
+    revisionsLoading: "/admin/flags/revisionsLoading",
+    revisionsError: "/admin/flags/revisionsError",
+    revisionFilters: "/admin/flags/revisionFilters",
+    /** Owner, usage, and derived stale state for the selected flag. */
+    lifecycle: "/admin/flags/lifecycle",
+    lifecycleLoading: "/admin/flags/lifecycleLoading",
+    lifecycleError: "/admin/flags/lifecycleError",
+    lifecycleSaving: "/admin/flags/lifecycleSaving",
     /** The evaluation endpoint answer for the selected flag: null before an attempt, [] when none returned. */
     evaluation: "/admin/flags/evaluation",
     evaluationLoading: "/admin/flags/evaluationLoading",

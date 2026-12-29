@@ -3,11 +3,29 @@ import type {
   EvaluationRecord as ContractEvaluationRecord,
   EvaluationResult as ContractEvaluationResult,
   CursorPage,
+  FlagRevisionAction,
   FlagStatus,
   FlagType,
+  HistoryActor,
+  HistoryChange,
+  ResourceLifecycle,
+  ResourceOwner,
 } from "@noname/contracts";
 
-export type { FlagStatus, FlagType };
+export type {
+  FlagRevisionAction,
+  FlagStatus,
+  FlagType,
+  HistoryActor,
+  HistoryChange,
+  ResourceLifecycle,
+  ResourceOwner,
+};
+
+/** Server-side lifecycle: dates stay Date until the route serialises the shared wire shape. */
+export type FlagLifecycle = Omit<ResourceLifecycle, "usage"> & {
+  usage: Omit<ResourceLifecycle["usage"], "lastUsedAt"> & { lastUsedAt: Date | null };
+};
 
 /** The kind vocabulary comes from the contract's record; adding a member there is a compile error here, not a silent drift. */
 export type EvaluationSubjectKind = NonNullable<ContractEvaluationRecord["subjectKind"]>;
@@ -70,6 +88,8 @@ export interface FlagDTO {
   status: FlagStatus;
   schemaId: string | null;
   variantId: string | null;
+  /** Current edit revision; incremented exactly when a matching flag_revisions row is appended. */
+  revision: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -80,6 +100,7 @@ export type EvaluationResult = ContractEvaluationResult;
 export type EvaluationRecord = Omit<ContractEvaluationRecord, "subjectKind" | "evaluatedAt"> & {
   /** Null only for pre-subject legacy history whose subject could not be recovered. */
   subjectKind: EvaluationSubjectKind | null;
+  flagRevision: number | null;
   evaluatedAt: Date;
 };
 
@@ -103,7 +124,7 @@ export interface UpdateFlagInput {
 }
 
 export interface FlagStorage {
-  create(orgId: string, input: CreateFlagInput): Promise<FlagDTO>;
+  create(orgId: string, input: CreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
   findById(orgId: string, id: string): Promise<FlagDTO | null>;
   findByKey(orgId: string, key: string): Promise<FlagDTO | null>;
   /** Keyset page over flags ordered by `key ASC, id ASC`; returns at most `limit + 1` rows. */
@@ -114,8 +135,22 @@ export interface FlagStorage {
   listActive(orgId: string): Promise<FlagDTO[]>;
   /** Active flags for exactly the requested keys, in one org-scoped query. */
   listActiveByKeys(orgId: string, keys: readonly string[]): Promise<FlagDTO[]>;
-  update(orgId: string, id: string, input: UpdateFlagInput): Promise<FlagDTO>;
-  archive(orgId: string, id: string): Promise<FlagDTO>;
+  update(orgId: string, id: string, input: UpdateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
+  archive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
+  unarchive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
+  changeOwner(
+    orgId: string,
+    id: string,
+    owner: ResourceOwner | null,
+    actor?: HistoryActor,
+  ): Promise<void>;
+  listRevisionsPage(
+    orgId: string,
+    flagId: string,
+    filters: FlagRevisionFilters,
+    page: FlagRevisionPage,
+  ): Promise<FlagRevisionRecord[]>;
+  getLifecycle(orgId: string, flagId: string, now: Date): Promise<FlagLifecycle | null>;
   recordEvaluation(record: Omit<EvaluationRecord, "id">): Promise<void>;
   /** Bulk insert — used on the per-request evaluate() path so N flags cost one round-trip, not N. */
   recordEvaluations(records: Omit<EvaluationRecord, "id">[]): Promise<void>;
@@ -152,13 +187,54 @@ export interface EvaluationFilters {
   subjectKind?: EvaluationSubject["kind"];
 }
 
+export interface FlagRevisionFilters {
+  from?: Date;
+  to?: Date;
+  actor?: string;
+  action?: FlagRevisionAction;
+  changedField?: string;
+}
+
+export type FlagRevisionRecord = {
+  id: string;
+  orgId: string;
+  flagId: string;
+  revision: number;
+  action: FlagRevisionAction;
+  actor: HistoryActor;
+  changes: HistoryChange[];
+  snapshot: Record<string, unknown>;
+  createdAt: Date;
+};
+
+export type FlagRevisionCursorPosition = readonly [revision: number, id: string];
+
+export interface FlagRevisionPage {
+  limit: number;
+  position: FlagRevisionCursorPosition | null;
+}
+
+export type FlagPreviewResult = {
+  result: EvaluationResult;
+  evaluatedRevision: number;
+  status: FlagStatus;
+  wouldServe: boolean;
+};
+
 export interface FlagService {
-  create(orgId: string, input: CreateFlagInput): Promise<FlagDTO>;
+  create(orgId: string, input: CreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
   listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<CursorPage<FlagDTO>>;
   count(orgId: string, filters: FlagFilters): Promise<number>;
   get(orgId: string, id: string): Promise<FlagDTO | null>;
-  update(orgId: string, id: string, input: UpdateFlagInput): Promise<FlagDTO>;
-  archive(orgId: string, id: string): Promise<FlagDTO>;
+  update(orgId: string, id: string, input: UpdateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
+  archive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
+  unarchive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
+  changeOwner(
+    orgId: string,
+    id: string,
+    owner: ResourceOwner | null,
+    actor?: HistoryActor,
+  ): Promise<FlagLifecycle>;
   evaluate(
     orgId: string,
     context: Partial<FlagEvaluationContext>,
@@ -180,6 +256,18 @@ export interface FlagService {
     filters: EvaluationFilters,
     page: FlagEvaluationPage,
   ): Promise<CursorPage<EvaluationRecord>>;
+  listRevisionsPage(
+    orgId: string,
+    flagId: string,
+    filters: FlagRevisionFilters,
+    page: FlagRevisionPage,
+  ): Promise<CursorPage<FlagRevisionRecord>>;
+  getLifecycle(orgId: string, flagId: string): Promise<FlagLifecycle>;
+  preview(
+    orgId: string,
+    flagId: string,
+    context: Partial<FlagEvaluationContext>,
+  ): Promise<FlagPreviewResult>;
 }
 
 /** `[flag.key, flag.id]` — the exact ordered position of a flag list page. */

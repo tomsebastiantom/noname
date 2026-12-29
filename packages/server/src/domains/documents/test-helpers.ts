@@ -1,6 +1,7 @@
 import type {
   ContentTypeDTO,
   DocumentDTO,
+  DocumentOpWrite,
   DocumentPageQuery,
   DocumentStorage,
   TenantSettingsDTO,
@@ -182,6 +183,11 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     archiveDocument: async () => {
       throw new Error("not used");
     },
+    unarchiveDocument: async () => {
+      throw new Error("not used");
+    },
+    changeDocumentOwner: async () => {},
+    getDocumentLifecycle: async () => null,
     deleteDocument: async () => {},
     findAssetByHash: async () => null,
     listAssetPage: async () => [],
@@ -249,6 +255,7 @@ export function memoryDocumentStorage(orgId = ORG) {
         status?: string;
       },
       announce?: (row: DocumentDTO) => unknown,
+      op?: DocumentOpWrite,
     ) => {
       const row: DocumentDTO = {
         id: `doc-${++sequence}`,
@@ -271,6 +278,14 @@ export function memoryDocumentStorage(orgId = ORG) {
       };
       rows.set(row.id, row);
       announce?.(row);
+      if (op) {
+        ops.push({
+          documentId: row.id,
+          operation: op.operation,
+          ...(op.audit ? { audit: op.audit } : {}),
+          ...(op.payload ? { payload: op.payload } : {}),
+        });
+      }
       return row;
     },
     findDocument: async (rowOrgId: string, type: string, key: string) =>
@@ -293,18 +308,47 @@ export function memoryDocumentStorage(orgId = ORG) {
       [...rows.values()].filter(
         (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),
       ).length,
-    updateDocument: async (_rowOrgId: string, id: string, data: Record<string, unknown>) => {
+    updateDocument: async (
+      _rowOrgId: string,
+      id: string,
+      data: Record<string, unknown>,
+      _meta?: Record<string, unknown>,
+      _collectionId?: string | null,
+      _announce?: unknown,
+      op?: DocumentOpWrite,
+    ) => {
       const row = rows.get(id);
       if (!row) throw new Error(`no row ${id}`);
       const next = { ...row, data, revision: (row.revision ?? 1) + 1, updatedAt: now() };
       rows.set(id, next);
+      if (op) {
+        ops.push({
+          documentId: id,
+          operation: op.operation,
+          ...(op.audit ? { audit: op.audit } : {}),
+          ...(op.payload ? { payload: op.payload } : {}),
+        });
+      }
       return next;
     },
-    publishDocument: async (_rowOrgId: string, id: string) => {
+    publishDocument: async (
+      _rowOrgId: string,
+      id: string,
+      _announce?: unknown,
+      op?: DocumentOpWrite,
+    ) => {
       const row = rows.get(id);
       if (!row) throw new Error(`no row ${id}`);
       const next = { ...row, status: "published" as const, updatedAt: now() };
       rows.set(id, next);
+      if (op) {
+        ops.push({
+          documentId: id,
+          operation: op.operation,
+          ...(op.audit ? { audit: op.audit } : {}),
+          ...(op.payload ? { payload: op.payload } : {}),
+        });
+      }
       return next;
     },
     recordDocumentOp: async (op: RecordedDocumentOp) => {
@@ -317,6 +361,15 @@ export function memoryDocumentStorage(orgId = ORG) {
     listVersions: async () => [],
     versionAt: async () => null,
     archiveDocument: async (_rowOrgId: string, id: string) => rows.get(id),
+    unarchiveDocument: async (_rowOrgId: string, id: string) => {
+      const row = rows.get(id);
+      if (!row) throw new Error(`no row ${id}`);
+      const next = { ...row, status: "draft" as const, updatedAt: now() };
+      rows.set(id, next);
+      return next;
+    },
+    changeDocumentOwner: async () => {},
+    getDocumentLifecycle: async () => null,
     deleteDocument: async () => undefined,
     createSnapshot: async () => {
       throw new Error("not used");

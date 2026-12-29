@@ -1,13 +1,23 @@
-import type { EvaluationRecord, EvaluationResult } from "@noname/contracts";
+import type {
+  EvaluationRecord,
+  FlagPreviewDto,
+  FlagRevision,
+  ResourceLifecycle,
+} from "@noname/contracts";
 import { getByPath } from "@json-render/core";
 import {
   archiveFlag as archiveFlagApi,
   countFlags,
-  evaluateFlagKey,
+  getFlagLifecycle,
   getFlag,
   listFlagEvaluations,
+  listFlagRevisions,
   listFlags,
+  previewFlag as previewFlagApi,
+  setFlagOwner,
+  unarchiveFlag as unarchiveFlagApi,
   type FlagListFilters,
+  type FlagRevisionFilters,
   normalizeFlagListFilters,
   updateFlag as updateFlagApi,
   type FlagRow,
@@ -26,6 +36,11 @@ let historyPager: CursorPager<EvaluationRecord, Record<string, never>> | null = 
 let historyFlagId: string | null = null;
 let historySink: ((path: string, value: unknown) => void) | null = null;
 let historyUnsubscribe: (() => void) | null = null;
+let lifecycleRequestToken = 0;
+let revisionPager: CursorPager<FlagRevision, FlagRevisionFilters> | null = null;
+let revisionFlagId: string | null = null;
+let revisionSink: ((path: string, value: unknown) => void) | null = null;
+let revisionUnsubscribe: (() => void) | null = null;
 
 function mirrorFlagsState(): void {
   if (!flagsPager || !flagsSink) return;
@@ -124,6 +139,79 @@ function clearHistoryPager(): void {
   historyUnsubscribe = null;
 }
 
+function mirrorRevisionState(): void {
+  if (!revisionPager || !revisionSink) return;
+  const state = revisionPager.getState();
+  revisionSink(ADMIN_STATE.flags.revisions, [...state.items]);
+  revisionSink(ADMIN_STATE.flags.revisionsNextCursor, state.nextCursor);
+  revisionSink(
+    ADMIN_STATE.flags.revisionsPageCursors,
+    state.currentCursor === null && state.previousCursors.length === 0
+      ? [null]
+      : [...state.previousCursors, ...(state.currentCursor === null ? [] : [state.currentCursor])],
+  );
+  revisionSink(ADMIN_STATE.flags.revisionsLoading, state.loading);
+  revisionSink(
+    ADMIN_STATE.flags.revisionsError,
+    state.error ? (state.error instanceof Error ? state.error.message : String(state.error)) : null,
+  );
+  revisionSink(ADMIN_STATE.flags.revisionFilters, state.query);
+}
+
+function attachRevisionPager(
+  setState: (path: string, value: unknown) => void,
+  flagId: string,
+): CursorPager<FlagRevision, FlagRevisionFilters> {
+  revisionSink = setState;
+  if (revisionPager && revisionFlagId !== flagId) {
+    revisionPager.dispose();
+    revisionPager = null;
+    revisionUnsubscribe = null;
+  }
+  if (!revisionPager) {
+    revisionPager = new CursorPager<FlagRevision, FlagRevisionFilters>({
+      query: {},
+      fetchPage: async ({ query, cursor, limit }) =>
+        listFlagRevisions(
+          flagId,
+          {
+            ...(limit !== undefined ? { limit } : {}),
+            ...(cursor !== null ? { cursor } : {}),
+          },
+          query,
+        ),
+    });
+    revisionFlagId = flagId;
+  }
+  if (!revisionUnsubscribe) {
+    const pager = revisionPager;
+    revisionUnsubscribe = pager.subscribe(() => mirrorRevisionState());
+  }
+  return revisionPager;
+}
+
+function clearRevisionPager(): void {
+  revisionPager?.dispose();
+  revisionPager = null;
+  revisionFlagId = null;
+  revisionSink = null;
+  revisionUnsubscribe = null;
+}
+
+function revisionFiltersFrom(params: Record<string, unknown> | undefined): FlagRevisionFilters {
+  const pick = (key: keyof FlagRevisionFilters): string | undefined => {
+    const value = params?.[key];
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  return {
+    ...(pick("from") ? { from: pick("from") } : {}),
+    ...(pick("to") ? { to: pick("to") } : {}),
+    ...(pick("actor") ? { actor: pick("actor") } : {}),
+    ...(pick("action") ? { action: pick("action") } : {}),
+    ...(pick("changedField") ? { changedField: pick("changedField") } : {}),
+  };
+}
+
 /** Apply a successful write to the open detail only when it is the flag that was selected. */
 function applySelectedFlagUpdate(
   setState: CatalogSetState,
@@ -158,7 +246,9 @@ export function resetFlagsPagerForTests(): void {
 export function resetFlagDetailForTests(): void {
   detailRequestToken += 1;
   evaluationRequestToken += 1;
+  lifecycleRequestToken += 1;
   clearHistoryPager();
+  clearRevisionPager();
 }
 
 export const flagActions = {
@@ -191,6 +281,7 @@ export const flagActions = {
     const { flagId } = params as { flagId: string };
     detailRequestToken += 1;
     evaluationRequestToken += 1;
+    lifecycleRequestToken += 1;
     const token = detailRequestToken;
     setState(ADMIN_STATE.flags.selectedId, flagId);
     setState(ADMIN_STATE.flags.selected, null);
@@ -199,6 +290,16 @@ export const flagActions = {
     setState(ADMIN_STATE.flags.evaluation, null);
     setState(ADMIN_STATE.flags.evaluationLoading, false);
     setState(ADMIN_STATE.flags.evaluationError, null);
+    setState(ADMIN_STATE.flags.revisions, []);
+    setState(ADMIN_STATE.flags.revisionsNextCursor, null);
+    setState(ADMIN_STATE.flags.revisionsPageCursors, [null]);
+    setState(ADMIN_STATE.flags.revisionsLoading, false);
+    setState(ADMIN_STATE.flags.revisionsError, null);
+    setState(ADMIN_STATE.flags.revisionFilters, {});
+    setState(ADMIN_STATE.flags.lifecycle, null);
+    setState(ADMIN_STATE.flags.lifecycleLoading, false);
+    setState(ADMIN_STATE.flags.lifecycleError, null);
+    setState(ADMIN_STATE.flags.lifecycleSaving, false);
     try {
       const flag = await getFlag(flagId);
       if (token !== detailRequestToken) return;
@@ -216,7 +317,9 @@ export const flagActions = {
   clearFlagDetail: (async (_params, setState) => {
     detailRequestToken += 1;
     evaluationRequestToken += 1;
+    lifecycleRequestToken += 1;
     clearHistoryPager();
+    clearRevisionPager();
     setState(ADMIN_STATE.flags.selectedId, null);
     setState(ADMIN_STATE.flags.selected, null);
     setState(ADMIN_STATE.flags.selectedLoading, false);
@@ -229,6 +332,16 @@ export const flagActions = {
     setState(ADMIN_STATE.flags.evaluation, null);
     setState(ADMIN_STATE.flags.evaluationLoading, false);
     setState(ADMIN_STATE.flags.evaluationError, null);
+    setState(ADMIN_STATE.flags.revisions, []);
+    setState(ADMIN_STATE.flags.revisionsNextCursor, null);
+    setState(ADMIN_STATE.flags.revisionsPageCursors, [null]);
+    setState(ADMIN_STATE.flags.revisionsLoading, false);
+    setState(ADMIN_STATE.flags.revisionsError, null);
+    setState(ADMIN_STATE.flags.revisionFilters, {});
+    setState(ADMIN_STATE.flags.lifecycle, null);
+    setState(ADMIN_STATE.flags.lifecycleLoading, false);
+    setState(ADMIN_STATE.flags.lifecycleError, null);
+    setState(ADMIN_STATE.flags.lifecycleSaving, false);
   }) satisfies CatalogActionHandler,
 
   loadFlagHistory: (async (params, setState) => {
@@ -249,17 +362,59 @@ export const flagActions = {
     await pager.previous();
   }) satisfies CatalogActionHandler,
 
-  evaluateFlag: (async (params, setState) => {
-    const { flagKey } = params as { flagKey: string };
+  loadFlagRevisions: (async (params, setState) => {
+    const { flagId, ...raw } = params as { flagId: string } & Record<string, unknown>;
+    const pager = attachRevisionPager(setState, flagId);
+    await pager.setQuery(revisionFiltersFrom(raw));
+  }) satisfies CatalogActionHandler,
+
+  nextFlagRevisionsPage: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    const pager = attachRevisionPager(setState, flagId);
+    await pager.next();
+  }) satisfies CatalogActionHandler,
+
+  previousFlagRevisionsPage: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    const pager = attachRevisionPager(setState, flagId);
+    await pager.previous();
+  }) satisfies CatalogActionHandler,
+
+  loadFlagLifecycle: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    lifecycleRequestToken += 1;
+    const token = lifecycleRequestToken;
+    setState(ADMIN_STATE.flags.lifecycleLoading, true);
+    setState(ADMIN_STATE.flags.lifecycleError, null);
+    try {
+      const lifecycle = await getFlagLifecycle(flagId);
+      if (token !== lifecycleRequestToken) return;
+      setState(ADMIN_STATE.flags.lifecycle, lifecycle);
+    } catch (err) {
+      if (token !== lifecycleRequestToken) return;
+      setState(ADMIN_STATE.flags.lifecycleError, err instanceof Error ? err.message : String(err));
+    } finally {
+      if (token === lifecycleRequestToken) setState(ADMIN_STATE.flags.lifecycleLoading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  previewFlag: (async (params, setState) => {
+    const { flagId, subjectKind, subjectKey } = params as {
+      flagId: string;
+      subjectKind: "account" | "session" | "global";
+      subjectKey: string;
+    };
     evaluationRequestToken += 1;
     const token = evaluationRequestToken;
     setState(ADMIN_STATE.flags.evaluation, null);
     setState(ADMIN_STATE.flags.evaluationLoading, true);
     setState(ADMIN_STATE.flags.evaluationError, null);
     try {
-      const evaluations: EvaluationResult[] = await evaluateFlagKey(flagKey);
+      const preview = await previewFlagApi(flagId, {
+        subject: { kind: subjectKind, key: subjectKey },
+      });
       if (token !== evaluationRequestToken) return;
-      setState(ADMIN_STATE.flags.evaluation, evaluations);
+      setState(ADMIN_STATE.flags.evaluation, preview satisfies FlagPreviewDto);
     } catch (err) {
       if (token !== evaluationRequestToken) return;
       setState(ADMIN_STATE.flags.evaluationError, err instanceof Error ? err.message : String(err));
@@ -267,6 +422,49 @@ export const flagActions = {
       if (token === evaluationRequestToken) {
         setState(ADMIN_STATE.flags.evaluationLoading, false);
       }
+    }
+  }) satisfies CatalogActionHandler,
+
+  claimFlagOwner: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    setState(ADMIN_STATE.flags.lifecycleSaving, true);
+    setState(ADMIN_STATE.flags.lifecycleError, null);
+    try {
+      const lifecycle: ResourceLifecycle = await setFlagOwner(flagId);
+      setState(ADMIN_STATE.flags.lifecycle, lifecycle);
+    } catch (err) {
+      setState(ADMIN_STATE.flags.lifecycleError, err instanceof Error ? err.message : String(err));
+    } finally {
+      setState(ADMIN_STATE.flags.lifecycleSaving, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  clearFlagOwner: (async (params, setState) => {
+    const { flagId } = params as { flagId: string };
+    setState(ADMIN_STATE.flags.lifecycleSaving, true);
+    setState(ADMIN_STATE.flags.lifecycleError, null);
+    try {
+      const lifecycle: ResourceLifecycle = await setFlagOwner(flagId, null);
+      setState(ADMIN_STATE.flags.lifecycle, lifecycle);
+    } catch (err) {
+      setState(ADMIN_STATE.flags.lifecycleError, err instanceof Error ? err.message : String(err));
+    } finally {
+      setState(ADMIN_STATE.flags.lifecycleSaving, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  unarchiveFlag: (async (params, setState, state) => {
+    const { flagId } = params as { flagId: string };
+    setState(ADMIN_STATE.flags.error, null);
+    const detailToken = detailRequestToken;
+    try {
+      const unarchived = await unarchiveFlagApi(flagId);
+      applySelectedFlagUpdate(setState, state, unarchived, detailToken);
+      const pager = attachFlagsPager(setState);
+      await pager.reload();
+    } catch (err) {
+      setState(ADMIN_STATE.flags.error, err instanceof Error ? err.message : String(err));
+      throw err;
     }
   }) satisfies CatalogActionHandler,
 

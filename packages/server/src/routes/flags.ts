@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { createPostgresAudienceStorage } from "../domains/audiences/adapters/postgres";
 import { createFlagDomain } from "../domains/flags";
 import { createPostgresFlagStorage } from "../domains/flags/adapters/postgres";
 
@@ -10,7 +11,14 @@ export function mountFlagRoutes(
   app: Hono,
   db: Parameters<typeof createPostgresFlagStorage>[0],
 ): ReturnType<typeof createFlagDomain> {
-  const flags = createFlagDomain({ storage: createPostgresFlagStorage(db) });
+  const audiences = createPostgresAudienceStorage(db);
+  const flags = createFlagDomain({
+    storage: createPostgresFlagStorage(db),
+    resolvePreviewAudienceKeys: async (orgId, accountId) =>
+      (await audiences.getActiveMemberships(orgId, accountId, new Date())).map(
+        (membership) => membership.audienceKey,
+      ),
+  });
   app.route("/api/flags", flags.routes);
   return flags;
 }

@@ -8,7 +8,10 @@ import { registerFlagStreamRoutes } from "./routes/stream";
 
 export function createFlagRoutes(
   service: FlagService,
-  options: { cursorCodec?: CursorCodec } = {},
+  options: {
+    cursorCodec?: CursorCodec;
+    resolvePreviewAudienceKeys?: (orgId: string, accountId: string) => Promise<string[]>;
+  } = {},
 ) {
   const routes = new Hono();
   const deps: FlagRouteDeps = { service, ...options };

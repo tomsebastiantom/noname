@@ -101,4 +101,14 @@ export class FeatureFlag extends AggregateRoot {
       key: this.key,
     });
   }
+
+  unarchive(): void {
+    this.status = "inactive";
+    this.updatedAt = new Date();
+    this.apply(FlagEvents.UPDATED, {
+      flagId: this.id,
+      orgId: this.orgId,
+      key: this.key,
+    });
+  }
 }

@@ -12,9 +12,13 @@ describe("content write hook and op history (SRV-ID-04)", () => {
     const storage = {
       getTenantSettings: async () => ({ locales: ["en"], defaultLocale: "en" }),
       findContentTypeByName: async () => ({ schema: { fields: [] } }),
-      createDocument: async (row: { data: Record<string, unknown> }) => ({ id: "doc-1", ...row }),
-      recordDocumentOp: async (op: { payload: unknown }) => {
+      createDocument: async (
+        row: { data: Record<string, unknown> },
+        _announce: unknown,
+        op: { payload: unknown },
+      ) => {
         recorded.push(op);
+        return { id: "doc-1", ...row };
       },
       findDocuments: async () => [],
       listDocuments: async () => [],

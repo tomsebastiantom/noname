@@ -80,6 +80,9 @@ export function createMemoryPlatformAdminStore() {
       clientId: null,
       clientSeq: null,
       payload: audit.payload as DocumentOpDTO["payload"],
+      documentRevision: null,
+      sourceRevision: null,
+      changes: [],
       createdAt: now(),
     });
   }

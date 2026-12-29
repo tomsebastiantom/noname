@@ -806,6 +806,41 @@ export const adminActionSchemas = {
     }),
     description: "Return to the previous cursor page of the selected flag's evaluation history",
   },
+  loadFlagRevisions: {
+    params: z.object({
+      flagId: z.string().min(1),
+      from: z.string().optional(),
+      to: z.string().optional(),
+      actor: z.string().optional(),
+      action: z.string().optional(),
+      changedField: z.string().optional(),
+    }),
+    description: "Load the first page of one flag's edit history with filters",
+  },
+  nextFlagRevisionsPage: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Load the next cursor page of the selected flag's edit history",
+  },
+  previousFlagRevisionsPage: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Return to the previous cursor page of the selected flag's edit history",
+  },
+  loadFlagLifecycle: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Load owner, usage, and stale state for the selected flag",
+  },
+  claimFlagOwner: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Assign the selected flag to the signed-in user",
+  },
+  clearFlagOwner: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Clear the selected flag's owner",
+  },
+  unarchiveFlag: {
+    params: z.object({ flagId: z.string().min(1) }),
+    description: "Unarchive the flag into inactive state; activation remains explicit",
+  },
   updateFlag: {
     params: z.object({
       flagId: z.string().min(1),
@@ -823,11 +858,13 @@ export const adminActionSchemas = {
     }),
     description: "Archive a feature flag",
   },
-  evaluateFlag: {
+  previewFlag: {
     params: z.object({
-      flagKey: z.string().min(1),
+      flagId: z.string().min(1),
+      subjectKind: z.enum(["account", "session", "global"]),
+      subjectKey: z.string().min(1),
     }),
-    description: "Evaluate one feature flag through the real evaluation endpoint",
+    description: "Preview one feature flag for a subject without writing history",
   },
   loadAudiencesAdmin: {
     description: "Load registered audience activities and tenant definitions",

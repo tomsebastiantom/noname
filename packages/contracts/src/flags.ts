@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  historyActorSchema,
+  historyChangeSchema,
+  historyFilterQueryFields,
+  resourceLifecycleSchema,
+} from "./history";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
@@ -11,6 +17,14 @@ import { cursorPageSchema, pageQueryFields } from "./pagination";
  */
 export const flagTypeSchema = z.enum(["boolean", "multivariate", "percentage"]);
 export const flagStatusSchema = z.enum(["active", "inactive", "archived"]);
+export const flagRevisionActionSchema = z.enum([
+  "created",
+  "updated",
+  "archived",
+  "unarchived",
+  "owner_changed",
+]);
+export type FlagRevisionAction = z.infer<typeof flagRevisionActionSchema>;
 
 export type FlagType = z.infer<typeof flagTypeSchema>;
 export type FlagStatus = z.infer<typeof flagStatusSchema>;
@@ -84,6 +98,8 @@ export const evaluationRecordSchema = z.object({
   reason: z.string(),
   schemaId: z.string().nullable(),
   variantId: z.string().nullable(),
+  /** The flag configuration revision that produced this result; null only for unversioned legacy rows. */
+  flagRevision: z.number().int().positive().nullable(),
   evaluatedAt: z.string(),
 });
 
@@ -101,6 +117,53 @@ export const evaluationResultsDtoSchema = z.object({
 export const evaluationBatchDtoSchema = z.object({ results: z.array(evaluationBatchEntrySchema) });
 /** One page of stored evaluations, newest first (`evaluatedAt DESC, id DESC`). */
 export const evaluationHistoryDtoSchema = cursorPageSchema(evaluationRecordSchema);
+
+/** One immutable edit-history row for a flag. */
+export const flagRevisionSchema = z.object({
+  id: z.string(),
+  flagId: z.string(),
+  orgId: z.string(),
+  revision: z.number().int().positive(),
+  action: flagRevisionActionSchema,
+  actor: historyActorSchema,
+  changes: z.array(historyChangeSchema),
+  snapshot: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+});
+
+export type FlagRevision = z.infer<typeof flagRevisionSchema>;
+export const flagRevisionHistoryDtoSchema = cursorPageSchema(flagRevisionSchema);
+
+export const flagHistoryQuerySchema = z.strictObject({
+  ...historyFilterQueryFields,
+  action: flagRevisionActionSchema.optional(),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
+
+/** A subject preview evaluates saved configuration but never records an evaluation or history row. */
+export const flagPreviewInputSchema = z.strictObject({
+  subject: flagsSubject(),
+  pageKey: z.string().trim().max(255).optional(),
+  locale: z.string().trim().max(64).optional(),
+  layoutVariant: z.string().trim().max(255).optional(),
+});
+
+function flagsSubject() {
+  return z.object({
+    kind: z.enum(["account", "session", "global"]),
+    key: z.string().trim().min(1).max(512),
+  });
+}
+
+export const flagPreviewDtoSchema = z.object({
+  evaluation: evaluationResultSchema,
+  evaluatedRevision: z.number().int().positive(),
+  status: flagStatusSchema,
+  wouldServe: z.boolean(),
+});
+
+export type FlagPreviewInput = z.infer<typeof flagPreviewInputSchema>;
+export type FlagPreviewDto = z.infer<typeof flagPreviewDtoSchema>;
 
 /** The subject a caller may claim for one evaluation; the server ignores it for authenticated callers. */
 export const flagEvaluationSubjectInputSchema = z.object({
@@ -254,6 +317,32 @@ export const flagsRouteTable = {
     query: evaluationListQuerySchema,
     response: evaluationHistoryDtoSchema,
   },
+  history: {
+    method: "GET",
+    path: "/api/flags/:id/history",
+    query: flagHistoryQuerySchema,
+    response: flagRevisionHistoryDtoSchema,
+  },
+  lifecycle: {
+    method: "GET",
+    path: "/api/flags/:id/lifecycle",
+    response: resourceLifecycleSchema,
+  },
+  preview: {
+    method: "POST",
+    path: "/api/flags/:id/preview",
+    response: flagPreviewDtoSchema,
+  },
+  unarchive: {
+    method: "POST",
+    path: "/api/flags/:id/unarchive",
+    response: flagDtoSchema,
+  },
+  owner: {
+    method: "PUT",
+    path: "/api/flags/:id/owner",
+    response: resourceLifecycleSchema,
+  },
 } as const satisfies Record<string, RouteDescriptor<z.ZodTypeAny>>;
 
 /** Concrete paths built from the table, so a client cannot spell one the table does not name. */
@@ -264,4 +353,9 @@ export const flagsRoutes = {
   byId: (id: string) => `/api/flags/${encodeURIComponent(id)}`,
   evaluate: flagsRouteTable.evaluate.path,
   evaluations: (id: string) => `/api/flags/${encodeURIComponent(id)}/evaluations`,
+  history: (id: string) => `/api/flags/${encodeURIComponent(id)}/history`,
+  lifecycle: (id: string) => `/api/flags/${encodeURIComponent(id)}/lifecycle`,
+  preview: (id: string) => `/api/flags/${encodeURIComponent(id)}/preview`,
+  unarchive: (id: string) => `/api/flags/${encodeURIComponent(id)}/unarchive`,
+  owner: (id: string) => `/api/flags/${encodeURIComponent(id)}/owner`,
 } as const;

@@ -1,5 +1,6 @@
 import type { ContentFieldSchema } from "@noname/documents";
 import type { DocumentStatus } from "./common";
+import type { DocumentOpWrite } from "./document-op-log";
 
 /**
  * Localized publication model for authored content entries.
@@ -75,6 +76,8 @@ export interface ContentPublicationWrite {
   shared: Record<string, unknown>;
   locales: Array<{ locale: string; data: Record<string, unknown> }>;
   actorId?: string | null;
+  /** The publish operation joins the publication transaction. */
+  op?: DocumentOpWrite;
   now?: Date;
 }
 

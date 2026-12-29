@@ -1,5 +1,54 @@
 import { z } from "zod";
 
+/** Shared copy for the flags/content edit-history and lifecycle panel. */
+export const resourceHistoryLabelsSchema = z.object({
+  editHistoryTitle: z.string(),
+  editHistoryDescription: z.string(),
+  editHistoryEmptyLabel: z.string(),
+  editHistoryLoadingLabel: z.string(),
+  editHistoryTimeLabel: z.string(),
+  editHistoryActorLabel: z.string(),
+  editHistoryActionLabel: z.string(),
+  editHistoryFieldLabel: z.string(),
+  editHistoryFromLabel: z.string(),
+  editHistoryToLabel: z.string(),
+  editHistoryActorFilterLabel: z.string(),
+  editHistoryActionFilterLabel: z.string(),
+  editHistoryApplyFiltersLabel: z.string(),
+  editHistoryClearFiltersLabel: z.string(),
+  editHistoryRevisionLabel: z.string(),
+  ownerLabel: z.string(),
+  ownerMissingLabel: z.string(),
+  assignOwnerLabel: z.string(),
+  clearOwnerLabel: z.string(),
+  usageLabel: z.string(),
+  usageWindowTemplate: z.string(),
+  usageNeverLabel: z.string(),
+  staleLabel: z.string(),
+  staleNotLabel: z.string(),
+  staleReasonOwnerMissingLabel: z.string(),
+  staleReasonUnusedLabel: z.string(),
+  staleReasonNeverPublishedLabel: z.string(),
+  staleReasonNotUpdatedLabel: z.string(),
+  unarchiveLabel: z.string(),
+  unarchivingLabel: z.string(),
+});
+
+/** Copy for the write-free evaluate-as-subject preview on the flags surface. */
+export const flagPreviewLabelsSchema = z.object({
+  previewTitle: z.string(),
+  previewDescription: z.string(),
+  previewSubjectKindLabel: z.string(),
+  previewSubjectLabel: z.string(),
+  previewSubjectPlaceholder: z.string(),
+  previewLabel: z.string(),
+  previewingLabel: z.string(),
+  previewNoWriteLabel: z.string(),
+  previewServesLabel: z.string(),
+  previewBlockedLabel: z.string(),
+  previewRevisionLabel: z.string(),
+});
+
 /** Layout spec props — flat props only (all copy and behavior at the top level). See skills/spec-driven-ui/props-contract.md */
 export const draftPublishLabelsSchema = z.object({
   saveLabel: z.string(),

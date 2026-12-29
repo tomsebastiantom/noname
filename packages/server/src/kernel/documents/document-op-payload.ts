@@ -9,24 +9,37 @@ export type JsonPatchOp = {
   from?: string;
 };
 
+export type JsonChange = {
+  field: string;
+  before: unknown;
+  after: unknown;
+};
+
 export type DocumentOpEvent =
   | {
       opType: "patch_spec";
       patch: JsonPatchOp[];
       baseUpdatedAt?: string;
+      changes?: JsonChange[];
     }
   | {
       opType: "patch_data";
       patch: JsonPatchOp[];
       baseUpdatedAt?: string;
+      changes?: JsonChange[];
     }
   | {
       opType: "lifecycle";
-      action: "publish" | "archive" | "delete";
+      action: "publish" | "archive" | "unarchive" | "delete";
       /** Localized content publish: the locale slices activated by this operation. */
       locales?: string[];
       /** Whether the shared slice went live with this publish. */
       sharedPublished?: boolean;
+    }
+  | {
+      opType: "metadata";
+      action: "owner_changed";
+      changes: JsonChange[];
     };
 
 export function buildSpecPatchPayload(
@@ -38,6 +51,7 @@ export function buildSpecPatchPayload(
   return {
     opType: "patch_spec",
     patch,
+    changes: topLevelChanges(previousSpec, nextSpec),
     ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
   };
 }
@@ -51,8 +65,36 @@ export function buildDataPatchPayload(
   return {
     opType: "patch_data",
     patch,
+    changes: topLevelChanges(previousData, nextData),
     ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
   };
+}
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`)
+    .join(",")}}`;
+}
+
+/** Field-level before/after for the top-level document data/spec keys that changed. */
+export function topLevelChanges(
+  previous: Record<string, unknown> | undefined,
+  next: Record<string, unknown>,
+): JsonChange[] {
+  const before = previous ?? {};
+  const keys = new Set([...Object.keys(before), ...Object.keys(next)]);
+  return [...keys]
+    .sort()
+    .filter((key) => canonical(before[key]) !== canonical(next[key]))
+    .map((key) => ({
+      field: key,
+      before: before[key] === undefined ? null : before[key],
+      after: next[key] === undefined ? null : next[key],
+    }));
 }
 
 export function buildLayoutDataPatchPayload(

@@ -10,13 +10,20 @@ import { normalizeTargeting, validateFlagDefaultValue, validateFlagKey } from ".
 import {
   FLAG_EVALUATIONS_CURSOR_KIND,
   FLAG_LIST_CURSOR_KIND,
+  FLAG_REVISIONS_CURSOR_KIND,
   flagCursorCodec,
   flagEvaluationFingerprint,
   flagListFingerprint,
+  flagRevisionFingerprint,
 } from "./pagination";
-import type { FlagDTO, FlagService, FlagStorage } from "./ports";
+import type { FlagDTO, FlagService, FlagStorage, HistoryActor, ResourceOwner } from "./ports";
 
 const DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS = 30_000;
+const SYSTEM_ACTOR: HistoryActor = { type: "service", id: "system" };
+
+function historyActor(actor: HistoryActor | undefined): HistoryActor {
+  return actor ?? SYSTEM_ACTOR;
+}
 
 export interface FlagServiceOptions {
   cursorCodec?: CursorCodec;
@@ -50,7 +57,7 @@ export function createFlagService(
   }
 
   return {
-    async create(orgId, input) {
+    async create(orgId, input, actor) {
       validateFlagKey(input.key);
       validateFlagDefaultValue(input.type, input.defaultValue);
       normalizeTargeting(input.targeting);
@@ -73,15 +80,19 @@ export function createFlagService(
         input.variantId ?? null,
       );
 
-      const saved = await storage.create(orgId, {
-        key: flag.key,
-        type: flag.type,
-        description: flag.description,
-        defaultValue: flag.defaultValue,
-        targeting: flag.targeting,
-        schemaId: flag.schemaId,
-        variantId: flag.variantId,
-      });
+      const saved = await storage.create(
+        orgId,
+        {
+          key: flag.key,
+          type: flag.type,
+          description: flag.description,
+          defaultValue: flag.defaultValue,
+          targeting: flag.targeting,
+          schemaId: flag.schemaId,
+          variantId: flag.variantId,
+        },
+        historyActor(actor),
+      );
       activeFlags.invalidate(orgId);
       flushEvents(flag);
       return saved;
@@ -103,7 +114,7 @@ export function createFlagService(
 
     get: (orgId, id) => requireFlag(storage, orgId, id),
 
-    async update(orgId, id, input) {
+    async update(orgId, id, input, actor) {
       const existing = await requireFlag(storage, orgId, id);
       if (input.defaultValue !== undefined) {
         validateFlagDefaultValue(existing.type, input.defaultValue);
@@ -120,20 +131,42 @@ export function createFlagService(
         input.variantId,
       );
 
-      const updated = await storage.update(orgId, id, input);
+      const updated = await storage.update(orgId, id, input, historyActor(actor));
       activeFlags.invalidate(orgId);
       flushEvents(entity);
       return updated;
     },
 
-    async archive(orgId, id) {
+    async archive(orgId, id, actor) {
       const existing = await requireFlag(storage, orgId, id);
       const entity = FeatureFlag.fromDTO(existing);
       entity.archive();
-      const archived = await storage.archive(orgId, id);
+      const archived = await storage.archive(orgId, id, historyActor(actor));
       activeFlags.invalidate(orgId);
       flushEvents(entity);
       return archived;
+    },
+
+    async unarchive(orgId, id, actor) {
+      const existing = await requireFlag(storage, orgId, id);
+      if (existing.status !== "archived") {
+        throw new ConflictError("Only an archived flag can be unarchived", {
+          flagId: id,
+          status: existing.status,
+        });
+      }
+      const entity = FeatureFlag.fromDTO(existing);
+      entity.unarchive();
+      const unarchived = await storage.unarchive(orgId, id, historyActor(actor));
+      activeFlags.invalidate(orgId);
+      flushEvents(entity);
+      return unarchived;
+    },
+
+    async changeOwner(orgId, id, owner: ResourceOwner | null, actor) {
+      await requireFlag(storage, orgId, id);
+      await storage.changeOwner(orgId, id, owner, historyActor(actor));
+      return lifecycleOrThrow(storage, orgId, id);
     },
 
     async evaluate(orgId, context, flagKeys) {
@@ -195,5 +228,36 @@ export function createFlagService(
         nextCursor: result.nextCursor,
       };
     },
+
+    listRevisionsPage: async (orgId, flagId, filters, page) => {
+      await requireFlag(storage, orgId, flagId);
+      const rows = await storage.listRevisionsPage(orgId, flagId, filters, page);
+      const result = pageFromRows(rows, page.limit, (row) => [row.revision, row.id] as const, {
+        codec: codec(),
+        kind: FLAG_REVISIONS_CURSOR_KIND,
+        fingerprint: flagRevisionFingerprint(flagId, filters),
+      });
+      return result;
+    },
+
+    getLifecycle: (orgId, flagId) => lifecycleOrThrow(storage, orgId, flagId),
+
+    async preview(orgId, flagId, context) {
+      const flag = await requireFlag(storage, orgId, flagId);
+      const ctx = normalizeEvaluationContext(orgId, context);
+      const result = evaluateFlag(flag, ctx);
+      return {
+        result,
+        evaluatedRevision: flag.revision,
+        status: flag.status,
+        wouldServe: flag.status === "active" && result.reason !== "scope_mismatch",
+      };
+    },
   };
+}
+
+async function lifecycleOrThrow(storage: FlagStorage, orgId: string, flagId: string) {
+  const lifecycle = await storage.getLifecycle(orgId, flagId, new Date());
+  if (!lifecycle) throw new ConflictError("Flag lifecycle is unavailable", { flagId });
+  return lifecycle;
 }

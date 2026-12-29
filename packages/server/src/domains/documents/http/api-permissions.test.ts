@@ -264,6 +264,9 @@ describe("documents API permission guards", () => {
         clientId: null,
         clientSeq: null,
         payload: { opType: "patch_data", patch: [] },
+        documentRevision: 1,
+        sourceRevision: null,
+        changes: [],
         createdAt: new Date("2026-08-06T12:00:00.000Z"),
       },
     ];

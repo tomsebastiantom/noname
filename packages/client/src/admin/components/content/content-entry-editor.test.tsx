@@ -56,6 +56,26 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../documents/document-ops", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/document-ops")>();
+  return {
+    ...actual,
+    listDocumentOps: vi.fn(async (documentId: string) => ({
+      documentId,
+      items: [],
+      nextCursor: null,
+    })),
+    getDocumentLifecycle: vi.fn(async () => ({
+      owner: null,
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: true, reasons: ["owner_missing"] },
+    })),
+    setDocumentOwner: vi.fn(),
+    unarchiveDocument: vi.fn(),
+  };
+});
+
 import { ContentEntryEditor } from "./content-entry-editor";
 
 const LABELS = (() => {
@@ -258,6 +278,7 @@ function EditorHarness({ initialLocale }: { initialLocale?: string }) {
       fallbackLocale="en-US"
       canPublish
       canManageAccess={false}
+      canWrite
       folderAccess="denied"
       backHref="/admin/content"
       onBack={onBack}

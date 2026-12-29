@@ -350,6 +350,15 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
       async recordDocumentOp() {
         return null;
       },
+      async unarchiveDocument() {
+        return unsupported("documents.unarchiveDocument");
+      },
+      async changeDocumentOwner() {
+        return unsupported("documents.changeDocumentOwner");
+      },
+      async getDocumentLifecycle() {
+        return null;
+      },
       async findAssetByHash() {
         return unsupported("documents.findAssetByHash");
       },

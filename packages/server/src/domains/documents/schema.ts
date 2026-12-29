@@ -146,6 +146,8 @@ export const documents = pgTable(
     meta: jsonb("meta").default({}),
     // CMS folder for scoped access (content entries + layouts). Phase F1: flat folders only.
     collectionId: uuid("collection_id"),
+    ownerType: text("owner_type"),
+    ownerId: text("owner_id"),
     created_at: timestamp("created_at").notNull().defaultNow(),
     updated_at: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -542,6 +544,9 @@ export const documentOps = pgTable(
     clientId: text("client_id"),
     clientSeq: bigint("client_seq", { mode: "number" }),
     payload: jsonb("payload").$type<Record<string, unknown>>(),
+    /** Draft revision produced by a save, or the source revision a publish applied. */
+    documentRevision: integer("document_revision"),
+    sourceRevision: integer("source_revision"),
     created_at: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => ({

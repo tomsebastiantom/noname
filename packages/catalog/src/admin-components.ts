@@ -8,12 +8,14 @@ import {
   documentPublisherShareLabelsSchema,
   documentShareLabelsSchema,
   formAiLabelsSchema,
+  flagPreviewLabelsSchema,
   formRetentionLabelsSchema,
   formSharePanelLabelsSchema,
   logicEditorLabelsSchema,
   mediaFieldLabelsSchema,
   navItemConfigSchema,
   referenceFieldLabelsSchema,
+  resourceHistoryLabelsSchema,
   richTextEditorLabelsSchema,
   submissionBulkBarLabelsSchema,
 } from "./shared";
@@ -1681,6 +1683,8 @@ export const adminComponentSchemas = {
   FeatureFlagsAdmin: {
     props: z.object({
       ...panelLabels,
+      ...resourceHistoryLabelsSchema.shape,
+      ...flagPreviewLabelsSchema.shape,
       loadingLabel: requiredLabel,
       retryLabel: requiredLabel,
       empty: requiredLabel,
@@ -1768,11 +1772,6 @@ export const adminComponentSchemas = {
       confirmArchiveLabel: requiredLabel,
       cancelLabel: requiredLabel,
       archivedNotice: requiredLabel,
-      evaluationTitle: requiredLabel,
-      evaluationDescription: requiredLabel,
-      evaluateLabel: requiredLabel,
-      evaluatingLabel: requiredLabel,
-      evaluationSubjectHint: requiredLabel,
       matchedRuleLabel: requiredLabel,
       matchedRuleTemplate: requiredLabel,
       noMatchedRuleLabel: requiredLabel,
@@ -1782,7 +1781,6 @@ export const adminComponentSchemas = {
       reasonScopeMismatchLabel: requiredLabel,
       reasonTargetingRuleTemplate: requiredLabel,
       evaluationValueLabel: requiredLabel,
-      evaluationEmptyLabel: requiredLabel,
       historyTitle: requiredLabel,
       historyDescription: requiredLabel,
       historyLoadingLabel: requiredLabel,
@@ -2137,6 +2135,7 @@ export const adminComponentSchemas = {
   ContentEntryAdmin: {
     props: z.object({
       ...panelLabels,
+      ...resourceHistoryLabelsSchema.shape,
       deleteLabel: z.string(),
       deletingLabel: z.string(),
       createDraftLabel: z.string(),

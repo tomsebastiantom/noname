@@ -1,0 +1,33 @@
+/** Flat label contract shared by the flags and content edit-history/lifecycle panels. */
+export type ResourceHistoryLabels = {
+  editHistoryTitle: string;
+  editHistoryDescription: string;
+  editHistoryEmptyLabel: string;
+  editHistoryLoadingLabel: string;
+  editHistoryTimeLabel: string;
+  editHistoryActorLabel: string;
+  editHistoryActionLabel: string;
+  editHistoryFieldLabel: string;
+  editHistoryFromLabel: string;
+  editHistoryToLabel: string;
+  editHistoryActorFilterLabel: string;
+  editHistoryActionFilterLabel: string;
+  editHistoryApplyFiltersLabel: string;
+  editHistoryClearFiltersLabel: string;
+  editHistoryRevisionLabel: string;
+  ownerLabel: string;
+  ownerMissingLabel: string;
+  assignOwnerLabel: string;
+  clearOwnerLabel: string;
+  usageLabel: string;
+  usageWindowTemplate: string;
+  usageNeverLabel: string;
+  staleLabel: string;
+  staleNotLabel: string;
+  staleReasonOwnerMissingLabel: string;
+  staleReasonUnusedLabel: string;
+  staleReasonNeverPublishedLabel: string;
+  staleReasonNotUpdatedLabel: string;
+  unarchiveLabel: string;
+  unarchivingLabel: string;
+};

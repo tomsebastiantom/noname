@@ -8,7 +8,11 @@ const hoisted = vi.hoisted(() => ({
   getFlag: vi.fn(),
   updateFlag: vi.fn(),
   archiveFlag: vi.fn(),
-  evaluateFlagKey: vi.fn(),
+  previewFlag: vi.fn(),
+  listFlagRevisions: vi.fn(),
+  getFlagLifecycle: vi.fn(),
+  setFlagOwner: vi.fn(),
+  unarchiveFlag: vi.fn(),
   listFlagEvaluations: vi.fn(),
 }));
 
@@ -21,7 +25,11 @@ vi.mock("../../data/flags", async (importOriginal) => {
     getFlag: hoisted.getFlag,
     updateFlag: hoisted.updateFlag,
     archiveFlag: hoisted.archiveFlag,
-    evaluateFlagKey: hoisted.evaluateFlagKey,
+    previewFlag: hoisted.previewFlag,
+    listFlagRevisions: hoisted.listFlagRevisions,
+    getFlagLifecycle: hoisted.getFlagLifecycle,
+    setFlagOwner: hoisted.setFlagOwner,
+    unarchiveFlag: hoisted.unarchiveFlag,
     listFlagEvaluations: hoisted.listFlagEvaluations,
   };
 });
@@ -64,6 +72,7 @@ const HISTORY_RECORD = {
   reason: "targeting_rule_0",
   schemaId: null,
   variantId: null,
+  flagRevision: 2,
   evaluatedAt: "2026-12-28T05:00:00.000Z",
 };
 
@@ -98,7 +107,11 @@ beforeEach(() => {
   hoisted.getFlag.mockReset().mockResolvedValue(FLAG);
   hoisted.updateFlag.mockReset().mockResolvedValue(UPDATED);
   hoisted.archiveFlag.mockReset().mockResolvedValue({ ...FLAG, status: "archived" });
-  hoisted.evaluateFlagKey.mockReset().mockResolvedValue([]);
+  hoisted.previewFlag.mockReset();
+  hoisted.listFlagRevisions.mockReset().mockResolvedValue({ items: [], nextCursor: null });
+  hoisted.getFlagLifecycle.mockReset();
+  hoisted.setFlagOwner.mockReset();
+  hoisted.unarchiveFlag.mockReset();
   hoisted.listFlagEvaluations
     .mockReset()
     .mockResolvedValue({ items: [HISTORY_RECORD], nextCursor: null });
@@ -358,17 +371,20 @@ describe("flag write actions", () => {
     }
   });
 
-  it("invalidates an in-flight getFlag and evaluate after a selected update", async () => {
+  it("invalidates an in-flight getFlag and preview after a selected update", async () => {
     const staleDetail = deferred<unknown>();
     const staleEvaluation = deferred<unknown>();
     hoisted.getFlag.mockReturnValueOnce(staleDetail.promise);
-    hoisted.evaluateFlagKey.mockReturnValueOnce(staleEvaluation.promise);
+    hoisted.previewFlag.mockReturnValueOnce(staleEvaluation.promise);
     const { state, setState } = captureState({
       [ADMIN_STATE.flags.selectedId]: FLAG.id,
       [ADMIN_STATE.flags.selected]: FLAG,
     });
     const detailLoad = flagActions.loadFlagDetail({ flagId: FLAG.id }, setState);
-    const evaluationRun = flagActions.evaluateFlag({ flagKey: FLAG.key }, setState);
+    const evaluationRun = flagActions.previewFlag(
+      { flagId: FLAG.id, subjectKind: "account", subjectKey: "user-1" },
+      setState,
+    );
 
     await flagActions.updateFlag(
       { flagId: FLAG.id, defaultValue: true },
@@ -377,15 +393,18 @@ describe("flag write actions", () => {
     );
 
     staleDetail.resolve(FLAG);
-    staleEvaluation.resolve([
-      {
+    staleEvaluation.resolve({
+      evaluation: {
         flagKey: FLAG.key,
         flagId: FLAG.id,
         value: false,
         matchedRule: 0,
         reason: "targeting_rule_0",
       },
-    ]);
+      evaluatedRevision: 1,
+      status: "active",
+      wouldServe: true,
+    });
     await Promise.all([detailLoad, evaluationRun]);
 
     expect(state[ADMIN_STATE.flags.selected]).toEqual(UPDATED);
@@ -422,7 +441,7 @@ describe("flag write actions", () => {
     expect(state[ADMIN_STATE.flags.selected]).toEqual(otherFlag);
   });
 
-  it("stores the evaluations returned by the real evaluate endpoint", async () => {
+  it("stores the preview returned by the write-free preview endpoint", async () => {
     const result = {
       flagKey: FLAG.key,
       flagId: FLAG.id,
@@ -430,22 +449,36 @@ describe("flag write actions", () => {
       matchedRule: 1,
       reason: "targeting_rule_1",
     };
-    hoisted.evaluateFlagKey.mockResolvedValueOnce([result]);
+    const preview = {
+      evaluation: result,
+      evaluatedRevision: 2,
+      status: "active" as const,
+      wouldServe: true,
+    };
+    hoisted.previewFlag.mockResolvedValueOnce(preview);
     const { state, setState } = captureState();
 
-    await flagActions.evaluateFlag({ flagKey: FLAG.key }, setState);
+    await flagActions.previewFlag(
+      { flagId: FLAG.id, subjectKind: "account", subjectKey: "user-1" },
+      setState,
+    );
 
-    expect(hoisted.evaluateFlagKey).toHaveBeenCalledWith(FLAG.key);
-    expect(state[ADMIN_STATE.flags.evaluation]).toEqual([result]);
+    expect(hoisted.previewFlag).toHaveBeenCalledWith(FLAG.id, {
+      subject: { kind: "account", key: "user-1" },
+    });
+    expect(state[ADMIN_STATE.flags.evaluation]).toEqual(preview);
     expect(state[ADMIN_STATE.flags.evaluationLoading]).toBe(false);
     expect(state[ADMIN_STATE.flags.evaluationError]).toBeNull();
   });
 
   it("keeps an evaluation transport error in state", async () => {
-    hoisted.evaluateFlagKey.mockRejectedValueOnce(new Error("HTTP 503"));
+    hoisted.previewFlag.mockRejectedValueOnce(new Error("HTTP 503"));
     const { state, setState } = captureState();
 
-    await flagActions.evaluateFlag({ flagKey: FLAG.key }, setState);
+    await flagActions.previewFlag(
+      { flagId: FLAG.id, subjectKind: "account", subjectKey: "user-1" },
+      setState,
+    );
 
     expect(state[ADMIN_STATE.flags.evaluation]).toBeNull();
     expect(state[ADMIN_STATE.flags.evaluationError]).toBe("HTTP 503");

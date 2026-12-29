@@ -115,6 +115,7 @@ describe("createLayoutService update If-Match", () => {
       layout.meta,
       "collection-2",
       expect.anything(),
+      expect.anything(),
     );
   });
 });
@@ -136,11 +137,10 @@ describe("createLayoutService document_ops payload", () => {
     };
 
     const updated = { ...layout, data: { spec: nextSpec } };
-    const recordDocumentOp = vi.fn(async () => ({ serverVersion: 1 }));
+    const updateDocument = vi.fn(async () => updated);
     const storage = {
       findDocumentById: vi.fn(async () => layout),
-      updateDocument: vi.fn(async () => updated),
-      recordDocumentOp,
+      updateDocument,
     };
 
     const service = createLayoutService(storage as never);
@@ -151,8 +151,9 @@ describe("createLayoutService document_ops payload", () => {
       { audit: { actorType: "human", actorId: "user-1" } },
     );
 
-    expect(recordDocumentOp).toHaveBeenCalledOnce();
-    const call = recordDocumentOp.mock.calls[0]?.[0];
+    expect(updateDocument).toHaveBeenCalledOnce();
+    const call = updateDocument.mock.calls[0]?.[6] as
+      { operation?: string; payload?: { opType?: string; patch?: unknown } } | undefined;
     expect(call?.operation).toBe("update");
     expect(call?.payload?.opType).toBe("patch_data");
     expect(call?.payload?.patch).toEqual([

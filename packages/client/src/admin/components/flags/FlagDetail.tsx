@@ -1,15 +1,23 @@
-import type { EvaluationRecord, EvaluationResult } from "@noname/contracts";
+import type {
+  EvaluationRecord,
+  FlagPreviewDto,
+  FlagRevision,
+  ResourceLifecycle,
+} from "@noname/contracts";
 import { useActions, useStateValue } from "@json-render/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
+import { Input } from "../../../components/ui/input";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
-import type { FlagRow } from "../../../data/flags";
+import type { FlagRevisionFilters, FlagRow } from "../../../data/flags";
 import { FlagArchiveDialog } from "./FlagArchiveDialog";
 import { FlagDetailFields } from "./FlagDetailFields";
+import { ResourceHistoryPanel, type ResourceHistoryEntry } from "../shared/ResourceHistoryPanel";
 import {
   flagMatchedRuleText,
   flagReasonText,
@@ -49,6 +57,7 @@ function ReasonDisplay({
  */
 export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabels }>) {
   const { execute } = useActions();
+  const write = useAdminRouteState("flags");
   const selectedId = useStateValue(ADMIN_STATE.flags.selectedId) as string | null | undefined;
   const selected = useStateValue(ADMIN_STATE.flags.selected) as FlagRow | null | undefined;
   const loading =
@@ -63,8 +72,26 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   const historyLoading =
     (useStateValue(ADMIN_STATE.flags.historyLoading) as boolean | undefined) ?? false;
   const historyError = useStateValue(ADMIN_STATE.flags.historyError) as string | null | undefined;
+  const revisions =
+    (useStateValue(ADMIN_STATE.flags.revisions) as FlagRevision[] | undefined) ?? [];
+  const revisionsNextCursor = useStateValue(ADMIN_STATE.flags.revisionsNextCursor) as
+    string | null | undefined;
+  const revisionsPageCursors = useStateValue(ADMIN_STATE.flags.revisionsPageCursors) as
+    Array<string | null> | undefined;
+  const revisionsLoading =
+    (useStateValue(ADMIN_STATE.flags.revisionsLoading) as boolean | undefined) ?? false;
+  const revisionsError = useStateValue(ADMIN_STATE.flags.revisionsError) as
+    string | null | undefined;
+  const revisionFilters =
+    (useStateValue(ADMIN_STATE.flags.revisionFilters) as FlagRevisionFilters | undefined) ?? {};
+  const lifecycle = useStateValue(ADMIN_STATE.flags.lifecycle) as
+    ResourceLifecycle | null | undefined;
+  const lifecycleError = useStateValue(ADMIN_STATE.flags.lifecycleError) as
+    string | null | undefined;
+  const lifecycleSaving =
+    (useStateValue(ADMIN_STATE.flags.lifecycleSaving) as boolean | undefined) ?? false;
   const evaluation = useStateValue(ADMIN_STATE.flags.evaluation) as
-    EvaluationResult[] | null | undefined;
+    FlagPreviewDto | null | undefined;
   const evaluating =
     (useStateValue(ADMIN_STATE.flags.evaluationLoading) as boolean | undefined) ?? false;
   const evaluationError = useStateValue(ADMIN_STATE.flags.evaluationError) as
@@ -72,7 +99,18 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   const saveCatalog = useCatalogSubmit();
   const archiveCatalog = useCatalogSubmit();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [subjectKind, setSubjectKind] = useState<"account" | "session" | "global">("account");
+  const [subjectKey, setSubjectKey] = useState("");
   const archiveTriggerRef = useRef<HTMLButtonElement>(null);
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const exec = executeRef.current;
+    void exec({ action: "loadFlagRevisions", params: { flagId: selectedId } });
+    void exec({ action: "loadFlagLifecycle", params: { flagId: selectedId } });
+  }, [selectedId, selected?.updatedAt]);
 
   if (!selectedId) return null;
   if (!selected) {
@@ -93,17 +131,44 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
     summary.kind === "targeted"
       ? labels.currentValueTargetedLabel
       : flagValueText(summary.value, labels);
-  const evaluationResults = evaluation ?? null;
-  const evaluationResult =
-    evaluationResults?.find((entry) => entry.flagKey === selected.key) ?? null;
+  const evaluationResult = evaluation?.evaluation ?? null;
   const hasPreviousHistory = (historyPageCursors?.length ?? 1) > 1;
+  const hasPreviousRevisions = (revisionsPageCursors?.length ?? 1) > 1;
+  const canWrite = write.state === "allowed";
 
-  function runEvaluation(): void {
-    void (async () => {
-      await execute({ action: "evaluateFlag", params: { flagKey: current.key } });
-      await execute({ action: "loadFlagHistory", params: { flagId: current.id } });
-    })();
+  function runPreview(): void {
+    void execute({
+      action: "previewFlag",
+      params: { flagId: current.id, subjectKind, subjectKey: subjectKey.trim() },
+    });
   }
+
+  function applyRevisionFilters(next: {
+    from: string;
+    to: string;
+    actor: string;
+    action: string;
+  }): void {
+    void execute({
+      action: "loadFlagRevisions",
+      params: {
+        flagId: current.id,
+        ...(next.from ? { from: next.from } : {}),
+        ...(next.to ? { to: next.to } : {}),
+        ...(next.actor ? { actor: next.actor } : {}),
+        ...(next.action ? { action: next.action } : {}),
+      },
+    });
+  }
+
+  const revisionEntries: ResourceHistoryEntry[] = revisions.map((entry) => ({
+    id: entry.id,
+    revision: entry.revision,
+    actor: entry.actor,
+    createdAt: entry.createdAt,
+    action: entry.action,
+    changes: entry.changes,
+  }));
 
   async function archiveNow(): Promise<void> {
     setConfirmArchive(false);
@@ -153,9 +218,23 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
         </div>
 
         {archived ? (
-          <Alert>
-            <AlertDescription>{labels.archivedNotice}</AlertDescription>
-          </Alert>
+          <div className="space-y-2">
+            <Alert>
+              <AlertDescription>{labels.archivedNotice}</AlertDescription>
+            </Alert>
+            {canWrite ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={lifecycleSaving}
+                onClick={() =>
+                  void execute({ action: "unarchiveFlag", params: { flagId: current.id } })
+                }
+              >
+                {lifecycleSaving ? labels.unarchivingLabel : labels.unarchiveLabel}
+              </Button>
+            ) : null}
+          </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -184,15 +263,45 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
 
         <section className="space-y-3 border-t pt-4">
           <div className="space-y-1">
-            <h3 className="text-sm font-semibold">{labels.evaluationTitle}</h3>
-            <p className="text-xs text-muted-foreground">{labels.evaluationDescription}</p>
+            <h3 className="text-sm font-semibold">{labels.previewTitle}</h3>
+            <p className="text-xs text-muted-foreground">{labels.previewDescription}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" disabled={evaluating} onClick={runEvaluation}>
-              {evaluating ? labels.evaluatingLabel : labels.evaluateLabel}
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs" htmlFor="flag-preview-subject-kind">
+              <span className="block text-muted-foreground">{labels.previewSubjectKindLabel}</span>
+              <select
+                id="flag-preview-subject-kind"
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={subjectKind}
+                onChange={(event) =>
+                  setSubjectKind(event.target.value as "account" | "session" | "global")
+                }
+              >
+                <option value="account">{labels.subjectAccountLabel}</option>
+                <option value="session">{labels.subjectSessionLabel}</option>
+                <option value="global">{labels.subjectGlobalLabel}</option>
+              </select>
+            </label>
+            <label className="text-xs" htmlFor="flag-preview-subject-key">
+              <span className="block text-muted-foreground">{labels.previewSubjectLabel}</span>
+              <Input
+                id="flag-preview-subject-key"
+                className="h-9 w-64"
+                value={subjectKey}
+                placeholder={labels.previewSubjectPlaceholder}
+                onChange={(event) => setSubjectKey(event.target.value)}
+              />
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={evaluating || !subjectKey.trim()}
+              onClick={runPreview}
+            >
+              {evaluating ? labels.previewingLabel : labels.previewLabel}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">{labels.evaluationSubjectHint}</p>
+          <p className="text-xs text-muted-foreground">{labels.previewNoWriteLabel}</p>
           {evaluationError ? (
             <Alert variant="destructive">
               <AlertDescription>{evaluationError}</AlertDescription>
@@ -200,6 +309,17 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
           ) : null}
           {evaluationResult ? (
             <dl className="grid gap-2 rounded-md border p-3 text-sm">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <dt className="text-muted-foreground">{labels.previewRevisionLabel}</dt>
+                <dd>{evaluation?.evaluatedRevision}</dd>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <dt className="text-muted-foreground">{labels.previewSubjectLabel}</dt>
+                <dd>{subjectKey.trim() || labels.subjectGlobalLabel}</dd>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {evaluation?.wouldServe ? labels.previewServesLabel : labels.previewBlockedLabel}
+              </p>
               <div className="flex flex-wrap items-baseline gap-2">
                 <dt className="text-muted-foreground">{labels.evaluationValueLabel}</dt>
                 <dd>
@@ -221,10 +341,50 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
                 </dd>
               </div>
             </dl>
-          ) : evaluationResults !== null && !evaluating && !evaluationError ? (
-            <p className="text-sm text-muted-foreground">{labels.evaluationEmptyLabel}</p>
           ) : null}
         </section>
+
+        <ResourceHistoryPanel
+          labels={labels}
+          previousLabel={labels.previousLabel}
+          nextLabel={labels.nextLabel}
+          entries={revisionEntries}
+          lifecycle={lifecycle ?? null}
+          loading={revisionsLoading}
+          error={revisionsError ?? lifecycleError ?? null}
+          filters={{
+            from: revisionFilters.from ?? "",
+            to: revisionFilters.to ?? "",
+            actor: revisionFilters.actor ?? "",
+            action: revisionFilters.action ?? "",
+          }}
+          hasPrevious={hasPreviousRevisions}
+          hasNext={Boolean(revisionsNextCursor)}
+          canWrite={canWrite}
+          unarchiving={lifecycleSaving}
+          onApplyFilters={applyRevisionFilters}
+          onClearFilters={() =>
+            void execute({ action: "loadFlagRevisions", params: { flagId: current.id } })
+          }
+          onPrevious={() =>
+            void execute({
+              action: "previousFlagRevisionsPage",
+              params: { flagId: current.id },
+            })
+          }
+          onNext={() =>
+            void execute({ action: "nextFlagRevisionsPage", params: { flagId: current.id } })
+          }
+          onAssignOwner={() =>
+            void execute({ action: "claimFlagOwner", params: { flagId: current.id } })
+          }
+          onClearOwner={() =>
+            void execute({ action: "clearFlagOwner", params: { flagId: current.id } })
+          }
+          onUnarchive={() =>
+            void execute({ action: "unarchiveFlag", params: { flagId: current.id } })
+          }
+        />
 
         <section className="space-y-3 border-t pt-4">
           <div className="space-y-1">

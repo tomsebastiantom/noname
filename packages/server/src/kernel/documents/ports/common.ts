@@ -97,7 +97,32 @@ export interface DocumentOpDTO {
   clientId: string | null;
   clientSeq: number | null;
   payload: Record<string, unknown> | null;
+  documentRevision: number | null;
+  sourceRevision: number | null;
+  changes: Array<{ field: string; before: unknown; after: unknown }>;
   createdAt: Date;
+}
+
+export interface ResourceOwnerDTO {
+  type: "user" | "team";
+  id: string;
+}
+
+export interface DocumentLifecycleDTO {
+  owner: ResourceOwnerDTO | null;
+  archived: boolean;
+  usage: {
+    signal: "publication" | "unavailable";
+    windowDays: number;
+    count: number;
+    lastUsedAt: Date | null;
+  };
+  stale: {
+    isStale: boolean;
+    reasons: Array<
+      "owner_missing" | "unused_for_period" | "never_published" | "not_updated_for_period"
+    >;
+  };
 }
 
 export type ContentEntryDTO = DocumentDTO;

@@ -10,6 +10,8 @@ import type {
   EvaluationFilters,
   FlagCursorPosition,
   FlagFilters,
+  FlagRevisionCursorPosition,
+  FlagRevisionFilters,
 } from "./ports";
 
 /**
@@ -22,6 +24,7 @@ import type {
 export const FLAG_LIST_CURSOR_KIND = "flags.list";
 export const PUBLIC_FLAG_LIST_CURSOR_KIND = "flags.public";
 export const FLAG_EVALUATIONS_CURSOR_KIND = "flags.evaluations";
+export const FLAG_REVISIONS_CURSOR_KIND = "flags.revisions";
 export const FLAG_LIST_SORT = "key:asc,id:asc";
 export const FLAG_EVALUATION_SORT = "evaluatedAt:desc,id:desc";
 
@@ -63,6 +66,20 @@ export function flagEvaluationFingerprint(flagId: string, filters: EvaluationFil
   });
 }
 
+export function flagRevisionFingerprint(flagId: string, filters: FlagRevisionFilters): string {
+  return pageCursorFingerprint({
+    flagId,
+    filters: {
+      from: filters.from ? filters.from.toISOString() : null,
+      to: filters.to ? filters.to.toISOString() : null,
+      actor: filters.actor ?? null,
+      action: filters.action ?? null,
+      changedField: filters.changedField ?? null,
+    },
+    sort: "revision:desc,id:desc",
+  });
+}
+
 export function assertFlagCursorPosition(raw: readonly unknown[]): FlagCursorPosition {
   if (
     raw.length !== 2 ||
@@ -81,6 +98,20 @@ export function assertEvaluationCursorPosition(raw: readonly unknown[]): Evaluat
     raw.length !== 2 ||
     typeof raw[0] !== "string" ||
     !MICROSECOND_TIMESTAMP_RE.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    !UUID_RE.test(raw[1])
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+export function assertRevisionCursorPosition(raw: readonly unknown[]): FlagRevisionCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "number" ||
+    !Number.isInteger(raw[0]) ||
+    raw[0] < 1 ||
     typeof raw[1] !== "string" ||
     !UUID_RE.test(raw[1])
   ) {

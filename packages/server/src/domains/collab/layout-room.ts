@@ -187,7 +187,10 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
               room.orgId,
               room.layoutDocumentId,
               { spec: collabSpec },
-              { ifMatchUpdatedAt: new Date(room.baselineUpdatedAtMs).toISOString() },
+              {
+                ifMatchUpdatedAt: new Date(room.baselineUpdatedAtMs).toISOString(),
+                recordHistory: false,
+              },
             ),
           LAYOUT_PERSIST_RETRY,
         );

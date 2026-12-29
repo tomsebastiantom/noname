@@ -1731,7 +1731,57 @@ export const loginBrandingLabels = {
   errorGenericPlaceholder: DEFAULT_LOGIN_FORM_MESSAGES.errors.generic,
 };
 
+export const resourceHistoryLabels = {
+  editHistoryTitle: "Edit history",
+  editHistoryDescription:
+    "Saved changes to this resource, newest first. Read-only entries come from the owning domain.",
+  editHistoryEmptyLabel: "No saved changes recorded yet.",
+  editHistoryLoadingLabel: "Loading edit history…",
+  editHistoryTimeLabel: "Changed at",
+  editHistoryActorLabel: "Changed by",
+  editHistoryActionLabel: "Action",
+  editHistoryFieldLabel: "Field",
+  editHistoryFromLabel: "From",
+  editHistoryToLabel: "To",
+  editHistoryActorFilterLabel: "Actor ID",
+  editHistoryActionFilterLabel: "Action",
+  editHistoryApplyFiltersLabel: "Apply filters",
+  editHistoryClearFiltersLabel: "Clear filters",
+  editHistoryRevisionLabel: "Revision",
+  ownerLabel: "Owner",
+  ownerMissingLabel: "No owner assigned",
+  assignOwnerLabel: "Assign to me",
+  clearOwnerLabel: "Clear owner",
+  usageLabel: "Usage",
+  usageWindowTemplate: "{count} recorded uses in the last {days} days",
+  usageNeverLabel: "Usage signal unavailable",
+  staleLabel: "Stale",
+  staleNotLabel: "Not stale",
+  staleReasonOwnerMissingLabel: "Owner missing",
+  staleReasonUnusedLabel: "Unused for the review window",
+  staleReasonNeverPublishedLabel: "Never published",
+  staleReasonNotUpdatedLabel: "Not updated for the review window",
+  unarchiveLabel: "Unarchive",
+  unarchivingLabel: "Unarchiving…",
+};
+
+export const flagPreviewLabels = {
+  previewTitle: "Evaluate as a subject",
+  previewDescription:
+    "Preview saved flag configuration for a chosen subject. This writes no evaluation or history record.",
+  previewSubjectKindLabel: "Subject kind",
+  previewSubjectLabel: "Subject key",
+  previewSubjectPlaceholder: "Account or session ID",
+  previewLabel: "Preview evaluation",
+  previewingLabel: "Previewing…",
+  previewNoWriteLabel: "Preview only — no evaluation, usage, or history row is written.",
+  previewServesLabel: "This subject would be served this value.",
+  previewBlockedLabel: "This configuration is not eligible to serve this subject.",
+  previewRevisionLabel: "Evaluated revision",
+};
+
 export const contentAdminLabels = {
+  ...resourceHistoryLabels,
   ...draftPublishLabels,
   ...mediaFieldLabels,
   ...referenceFieldLabels,
@@ -1959,6 +2009,8 @@ export const pageEntryAdminLabels = {
 };
 
 export const featureFlagsAdminLabels = {
+  ...resourceHistoryLabels,
+  ...flagPreviewLabels,
   loadingLabel: "Loading flags…",
   retryLabel: "Retry",
   empty: "No feature flags yet",
@@ -2051,13 +2103,6 @@ export const featureFlagsAdminLabels = {
   confirmArchiveLabel: "Archive flag",
   cancelLabel: "Cancel",
   archivedNotice: "This flag is archived. It is read-only and no longer evaluates.",
-  evaluationTitle: "Evaluate this flag",
-  evaluationDescription:
-    "Ask what this flag resolves to for the signed-in account using the real evaluation endpoint.",
-  evaluateLabel: "Evaluate",
-  evaluatingLabel: "Evaluating…",
-  evaluationSubjectHint:
-    "The evaluation endpoint uses only your signed-in account; it ignores claimed subjects, audience keys, properties, and layout scope.",
   matchedRuleLabel: "Matched rule",
   matchedRuleTemplate: "Rule {index}",
   noMatchedRuleLabel: "None",
@@ -2067,7 +2112,6 @@ export const featureFlagsAdminLabels = {
   reasonScopeMismatchLabel: "Scope does not match",
   reasonTargetingRuleTemplate: "Targeting rule {index}",
   evaluationValueLabel: "Evaluated value",
-  evaluationEmptyLabel: "No evaluation was returned for this flag. It may be inactive or archived.",
   historyTitle: "Evaluation history",
   historyDescription: "Recent evaluations recorded by the server for this flag, newest first.",
   historyLoadingLabel: "Loading history…",

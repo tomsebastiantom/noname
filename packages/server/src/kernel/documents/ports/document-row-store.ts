@@ -1,6 +1,8 @@
 import type { DocumentDTO, DocumentEnvironment } from "./common";
 import type { DocumentFilters } from "./content-queries";
 import type { CreateDocumentInput } from "./content-services";
+import type { DocumentOpWrite } from "./document-op-log";
+import type { DocumentLifecycleDTO, ResourceOwnerDTO } from "./common";
 
 /**
  * The narrow row the scope summary needs from a document: identity, key (the displayed slug when
@@ -44,6 +46,7 @@ export interface DocumentRowStore {
   createDocument(
     input: CreateDocumentInput,
     announce?: (row: DocumentDTO) => { topic: string; payload: Record<string, unknown> },
+    op?: DocumentOpWrite,
   ): Promise<DocumentDTO>;
   listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]>;
   /**
@@ -95,6 +98,7 @@ export interface DocumentRowStore {
     meta?: Record<string, unknown>,
     collectionId?: string | null,
     announce?: { topic: string; payload: Record<string, unknown> },
+    op?: DocumentOpWrite,
   ): Promise<DocumentDTO>;
   /**
    * Publishes a document. When `announce` is given, the announcement is written **in the same transaction** as the status flip (SRV-C-03) and the relay publishes it;
@@ -104,6 +108,7 @@ export interface DocumentRowStore {
     orgId: string,
     id: string,
     announce?: { topic: string; payload: Record<string, unknown> },
+    op?: DocumentOpWrite,
   ): Promise<DocumentDTO>;
   /**
    * Archives a document. With `announce`, the event is written **in the same transaction** as the status flip (SRV-C-03); without it the caller announces inline as before.
@@ -112,7 +117,23 @@ export interface DocumentRowStore {
     orgId: string,
     id: string,
     announce?: { topic: string; payload: Record<string, unknown> },
+    op?: DocumentOpWrite,
   ): Promise<DocumentDTO>;
+  /** Archive -> draft only; the caller publishes again explicitly to serve. */
+  unarchiveDocument(
+    orgId: string,
+    id: string,
+    op: DocumentOpWrite,
+    announce?: { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
+  /** Explicit owner transfer/clear, with the history operation in the same transaction. */
+  changeDocumentOwner(
+    orgId: string,
+    id: string,
+    owner: ResourceOwnerDTO | null,
+    op: DocumentOpWrite,
+  ): Promise<void>;
+  getDocumentLifecycle(orgId: string, id: string, now: Date): Promise<DocumentLifecycleDTO | null>;
   deleteDocument(orgId: string, id: string): Promise<void>;
   /**
    * Reverse-reference lookup: rows of **any** type whose `data` mentions `needle`.

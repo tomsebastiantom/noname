@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   flagEvaluationRetentionMs,
   flagEvaluationSweepIntervalMs,
@@ -17,6 +17,12 @@ import type { FlagStorage } from "./ports";
 
 const originalRetention = process.env.FLAG_EVALUATION_RETENTION_DAYS;
 const originalInterval = process.env.FLAG_EVALUATION_SWEEP_INTERVAL_MS;
+
+beforeEach(() => {
+  // Other suites start legitimate background sweeps on the real clock; each sweep test starts
+  // from a clean scheduler rather than inheriting that timestamp.
+  resetFlagEvaluationRetentionForTests();
+});
 
 afterEach(() => {
   resetFlagEvaluationRetentionForTests();

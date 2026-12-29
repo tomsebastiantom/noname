@@ -97,6 +97,8 @@ export interface LayoutDocumentService {
       audit?: WriteAudit;
       clientId?: string;
       clientSeq?: number;
+      /** Debounced collaboration traffic is a transient autosave, not an explicit version. */
+      recordHistory?: boolean;
     },
   ): Promise<LayoutDTO>;
   addVariant(

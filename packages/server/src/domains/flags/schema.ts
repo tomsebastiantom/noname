@@ -1,4 +1,5 @@
 import {
+  integer,
   index,
   jsonb,
   pgEnum,
@@ -25,6 +26,10 @@ export const flags = pgTable(
     status: flagStatus("status").notNull().default("active"),
     schemaId: uuid("schema_id"),
     variantId: uuid("variant_id"),
+    /** Current edit revision; the latest flag_revisions row carries the same number. */
+    revision: integer("revision").notNull().default(1),
+    ownerType: text("owner_type"),
+    ownerId: text("owner_id"),
     created_at: timestamp("created_at").notNull().defaultNow(),
     updated_at: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -34,6 +39,32 @@ export const flags = pgTable(
     tenantSchema: index("flags_tenant_schema").on(t.orgId, t.schemaId),
     // Flag admin/public active-filter keyset: key ASC, id ASC (status is optional).
     statusKeyId: index("flags_org_status_key_id_idx").on(t.orgId, t.status, t.key, t.id),
+  }),
+);
+
+export const flagRevisions = pgTable(
+  "flag_revisions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    flagId: uuid("flag_id").notNull(),
+    revision: integer("revision").notNull(),
+    action: text("action").notNull(),
+    actorType: text("actor_type").notNull(),
+    actorId: text("actor_id").notNull(),
+    changes: jsonb("changes").notNull().default([]),
+    snapshot: jsonb("snapshot").notNull(),
+    created_at: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    flagRevisionUnique: uniqueIndex("flag_revisions_flag_revision_unique").on(t.flagId, t.revision),
+    flagHistory: index("flag_revisions_flag_revision_idx").on(
+      t.orgId,
+      t.flagId,
+      t.revision.desc(),
+      t.id.desc(),
+    ),
+    flagTime: index("flag_revisions_flag_created_idx").on(t.orgId, t.flagId, t.created_at),
   }),
 );
 
@@ -52,6 +83,8 @@ export const flagEvaluations = pgTable(
     reason: text("reason").notNull(),
     schemaId: uuid("schema_id"),
     variantId: uuid("variant_id"),
+    /** Configuration revision used by this evaluation; null only for pre-revision rows. */
+    flagRevision: integer("flag_revision"),
     evaluated_at: timestamp("evaluated_at").notNull().defaultNow(),
   },
   (t) => ({

@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  historyChangeSchema,
+  historyFilterQueryFields,
+  resourceLifecycleSchema,
+  resourceOwnerInputSchema,
+} from "./history";
 import { agentPoliciesSchema } from "./agent";
 import { layoutRenderAsSchema } from "./edge";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
@@ -269,6 +275,12 @@ export const documentOpDtoSchema = z.object({
   clientId: z.string().nullable(),
   clientSeq: z.number().int().nullable(),
   payload: z.record(z.string(), z.unknown()).nullable(),
+  /** Draft revision produced/applied by this operation, when it is a state-changing operation. */
+  documentRevision: z.number().int().positive().nullable(),
+  /** Draft revision a publish applied. */
+  sourceRevision: z.number().int().positive().nullable(),
+  /** Readable before/after changes; derived from the stored patch for older rows. */
+  changes: z.array(historyChangeSchema),
   createdAt: z.string(),
 });
 
@@ -293,10 +305,14 @@ const optionalVersion = z.preprocess(
 /** Query contract of the edit-log page: optional `from_version` filter + shared page fields. */
 export const documentOpsQuerySchema = z.strictObject({
   from_version: optionalVersion,
+  ...historyFilterQueryFields,
   ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
 });
 
 export type DocumentOpsQuery = z.infer<typeof documentOpsQuerySchema>;
+
+export const documentLifecycleDtoSchema = resourceLifecycleSchema;
+export const documentOwnerInputSchema = resourceOwnerInputSchema;
 
 /** The closed vocabulary for what a missing localized route does. */
 export const MISSING_LOCALE_POLICIES = ["redirect", "not_found"] as const;
@@ -540,7 +556,23 @@ export const documentOpRouteTable = {
   documentOps: {
     method: "GET",
     path: "/api/documents/document/:id/ops",
+    query: documentOpsQuerySchema,
     response: documentOpsDtoSchema,
+  },
+  documentLifecycle: {
+    method: "GET",
+    path: "/api/documents/document/:id/lifecycle",
+    response: documentLifecycleDtoSchema,
+  },
+  documentUnarchive: {
+    method: "POST",
+    path: "/api/documents/document/:id/unarchive",
+    response: documentDtoSchema,
+  },
+  documentOwner: {
+    method: "PUT",
+    path: "/api/documents/document/:id/owner",
+    response: documentLifecycleDtoSchema,
   },
 } as const satisfies Record<
   string,

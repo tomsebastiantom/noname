@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   archiveFlag,
   countFlags,
-  evaluateFlagKey,
+  previewFlag,
   getFlag,
   listFlagEvaluations,
   listFlags,
@@ -167,7 +167,7 @@ describe("flag detail data functions use the contract descriptors", () => {
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("DELETE");
   });
 
-  it("POSTs the real evaluate endpoint for one flag key", async () => {
+  it("POSTs the write-free preview endpoint for one subject", async () => {
     const result = {
       flagKey: row.key,
       flagId: row.id,
@@ -177,15 +177,24 @@ describe("flag detail data functions use the contract descriptors", () => {
     };
     const fetchMock = vi.fn(
       async (..._args: unknown[]) =>
-        new Response(JSON.stringify({ data: { evaluations: [result] } }), { status: 200 }),
+        new Response(
+          JSON.stringify({
+            data: { evaluation: result, evaluatedRevision: 2, status: "active", wouldServe: true },
+          }),
+          { status: 200 },
+        ),
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(evaluateFlagKey(row.key)).resolves.toEqual([result]);
+    await expect(
+      previewFlag(row.id, { subject: { kind: "account", key: "user-1" } }),
+    ).resolves.toMatchObject({ evaluation: result, evaluatedRevision: 2, wouldServe: true });
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/flags/evaluate");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/flags/flag-1/preview");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({ flagKeys: [row.key] });
+    expect(JSON.parse(String(init.body))).toEqual({
+      subject: { kind: "account", key: "user-1" },
+    });
   });
 
   it("pages one flag's evaluation history through the shared cursor URL", async () => {
@@ -199,6 +208,7 @@ describe("flag detail data functions use the contract descriptors", () => {
       reason: "targeting_rule_0",
       schemaId: null,
       variantId: null,
+      flagRevision: 2,
       evaluatedAt: "2026-11-29T12:05:00.000Z",
     };
     const fetchMock = vi.fn(

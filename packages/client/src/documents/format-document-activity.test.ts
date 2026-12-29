@@ -28,6 +28,9 @@ function op(partial: Partial<DocumentOpRow>): DocumentOpRow {
     clientId: null,
     clientSeq: null,
     payload: null,
+    documentRevision: 1,
+    sourceRevision: null,
+    changes: [],
     createdAt: "2026-08-06T11:58:00.000Z",
     ...partial,
   };

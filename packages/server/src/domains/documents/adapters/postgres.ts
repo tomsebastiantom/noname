@@ -33,12 +33,15 @@ import type {
   ContentTypeSchema,
   DocumentDTO,
   DocumentEnvironment,
+  DocumentLifecycleDTO,
   DocumentOpDTO,
+  DocumentOpWrite,
   DocumentPageRow,
   DocumentStorage,
   DocumentVersionDTO,
   PublishedContentFilters,
   PublishedContentRecord,
+  ResourceOwnerDTO,
   TenantSettingsDTO,
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
@@ -73,10 +76,87 @@ import {
 import { type DocumentRow, mapDocumentRow } from "./document-row";
 import { createPlatformAdminDocumentMethods } from "./platform-admin";
 
+type DocumentTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 /** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
 function publishedByActor(payload: unknown): string | null {
   const actorId = (payload as { actorId?: unknown } | undefined)?.actorId;
   return typeof actorId === "string" ? actorId : null;
+}
+
+function changesFromPayload(payload: Record<string, unknown> | null): Array<{
+  field: string;
+  before: unknown;
+  after: unknown;
+}> {
+  if (!payload) return [];
+  if (Array.isArray(payload.changes)) {
+    return payload.changes.filter(
+      (item): item is { field: string; before: unknown; after: unknown } =>
+        !!item &&
+        typeof item === "object" &&
+        typeof (item as { field?: unknown }).field === "string",
+    );
+  }
+  if (!Array.isArray(payload.patch)) return [];
+  return payload.patch
+    .filter(
+      (item): item is { path: string; value?: unknown; op?: string } =>
+        !!item && typeof item === "object" && typeof (item as { path?: unknown }).path === "string",
+    )
+    .map((item) => ({
+      field: item.path.replace(/^\//, ""),
+      before: null,
+      after: item.op === "remove" ? null : (item.value ?? null),
+    }));
+}
+
+async function appendDocumentOp(
+  tx: DocumentTx,
+  input: {
+    orgId: string;
+    documentId: string;
+    op: DocumentOpWrite;
+    documentRevision?: number | null;
+    sourceRevision?: number | null;
+  },
+): Promise<void> {
+  const { op } = input;
+  if (op.clientId && op.clientSeq !== undefined) {
+    const [existing] = await tx
+      .select({ id: documentOps.id })
+      .from(documentOps)
+      .where(and(eq(documentOps.clientId, op.clientId), eq(documentOps.clientSeq, op.clientSeq)))
+      .limit(1);
+    if (existing) return;
+  }
+  const payloadJson = op.payload != null ? JSON.stringify(op.payload) : null;
+  await tx.execute(sql`
+    INSERT INTO document_ops (
+      org_id, document_id, server_version, operation,
+      actor_type, actor_id, on_behalf_of, task_id, client_id, client_seq,
+      payload, document_revision, source_revision
+    )
+    VALUES (
+      ${input.orgId},
+      ${input.documentId},
+      (
+        SELECT coalesce(max(server_version), 0::bigint) + 1
+        FROM document_ops
+        WHERE org_id = ${input.orgId} AND document_id = ${input.documentId}
+      ),
+      ${op.operation},
+      ${op.audit.actorType},
+      ${op.audit.actorId},
+      ${op.audit.onBehalfOf ?? null},
+      ${op.audit.taskId ?? null},
+      ${op.clientId ?? null},
+      ${op.clientSeq ?? null},
+      ${payloadJson}::jsonb,
+      ${input.documentRevision ?? null},
+      ${input.sourceRevision ?? null}
+    )
+  `);
 }
 
 /**
@@ -364,7 +444,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
     },
 
     // ---- generic documents ----
-    async createDocument(input, announce) {
+    async createDocument(input, announce, op) {
       const segment = input.segment || "default";
       const environment = input.environment ?? "live";
       // One transaction: the insert and its announcement commit together (SRV-C-03).
@@ -398,6 +478,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         // Admin Content read-model maintenance commits with the draft row: no queue lag and no
         // second source of truth. Non-content / preview rows are ignored by the helper.
         await refreshContentAdminProjection(tx, input.orgId, row.id);
+
+        if (op) {
+          await appendDocumentOp(tx, {
+            orgId: input.orgId,
+            documentId: row.id,
+            op,
+            documentRevision: row.revision,
+            sourceRevision: null,
+          });
+        }
 
         if (announce) {
           // The builder receives the inserted row: the payload needs its id, which does not exist until now.
@@ -772,6 +862,15 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         // label stay derived from the editable draft (`documents.data`), never from these slices;
         // refreshing here only keeps the slim grid fields truthful after a publish.
         await refreshContentAdminProjection(tx, input.orgId, input.documentId);
+        if (input.op) {
+          await appendDocumentOp(tx, {
+            orgId: input.orgId,
+            documentId: input.documentId,
+            op: input.op,
+            documentRevision: null,
+            sourceRevision: input.expectedRevision,
+          });
+        }
         return { slices, revision: row.revision, status: row.status };
       });
       return write.catch((cause): never =>
@@ -1211,7 +1310,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         .limit(1);
       return row ? mapDocument(row) : null;
     },
-    async updateDocument(orgId, id, data, meta, collectionId, announce) {
+    async updateDocument(orgId, id, data, meta, collectionId, announce, op) {
       const patch: {
         data: Record<string, unknown>;
         updated_at: Date;
@@ -1231,6 +1330,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         if (!row) throw new NotFoundError("Document", id);
         await refreshContentAdminProjection(tx, orgId, id);
 
+        if (op) {
+          await appendDocumentOp(tx, {
+            orgId,
+            documentId: id,
+            op,
+            documentRevision: row.revision,
+            sourceRevision: null,
+          });
+        }
+
         if (announce) {
           await createPostgresOutboxStore(db).enqueue(tx, {
             orgId,
@@ -1248,7 +1357,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         }),
       );
     },
-    async publishDocument(orgId, id, announce) {
+    async publishDocument(orgId, id, announce, op) {
       // One transaction: the archive, the publish and the announcement commit together (SRV-C-03).
       const write = db.transaction(async (tx) => {
         const existing = await findById(tx, id);
@@ -1281,6 +1390,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           await refreshContentAdminProjection(tx, orgId, sibling.id);
         }
         await refreshContentAdminProjection(tx, orgId, id);
+
+        if (op) {
+          await appendDocumentOp(tx, {
+            orgId,
+            documentId: id,
+            op,
+            documentRevision: null,
+            sourceRevision: row.revision,
+          });
+        }
 
         // What just went live, recorded immutably (SRV-CX-03): editing the row later must not rewrite history.
         await tx.insert(documentVersions).values({
@@ -1362,7 +1481,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       return (row as unknown as DocumentVersionDTO) ?? null;
     },
 
-    async archiveDocument(orgId, id, announce) {
+    async archiveDocument(orgId, id, announce, op) {
       // The archive and its announcement commit together when the caller supplies one (SRV-C-03).
       return db.transaction(async (tx) => {
         const [row] = await tx
@@ -1372,6 +1491,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           .returning();
         if (!row) throw new NotFoundError("Document", id);
         await refreshContentAdminProjection(tx, orgId, id);
+
+        if (op) {
+          await appendDocumentOp(tx, {
+            orgId,
+            documentId: id,
+            op,
+            documentRevision: null,
+            sourceRevision: null,
+          });
+        }
 
         if (announce) {
           await createPostgresOutboxStore(db).enqueue(tx, {
@@ -1383,6 +1512,143 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
         return mapDocument(row);
       });
+    },
+    async unarchiveDocument(orgId, id, op, announce) {
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(documents)
+          .set({
+            status: "draft",
+            revision: sql`${documents.revision} + 1`,
+            updated_at: new Date(),
+          })
+          .where(
+            and(eq(documents.orgId, orgId), eq(documents.id, id), eq(documents.status, "archived")),
+          )
+          .returning();
+        if (!row) {
+          const [current] = await tx
+            .select({ id: documents.id, status: documents.status })
+            .from(documents)
+            .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
+            .limit(1);
+          if (!current) throw new NotFoundError("Document", id);
+          throw new ConflictError("Only an archived document can be unarchived", {
+            documentId: id,
+            status: current.status,
+          });
+        }
+        await refreshContentAdminProjection(tx, orgId, id);
+        await appendDocumentOp(tx, {
+          orgId,
+          documentId: id,
+          op,
+          documentRevision: row.revision,
+          sourceRevision: null,
+        });
+        if (announce) {
+          await createPostgresOutboxStore(db).enqueue(tx, {
+            orgId,
+            topic: announce.topic,
+            payload: announce.payload,
+          });
+        }
+        return mapDocument(row);
+      });
+    },
+    async changeDocumentOwner(orgId, id, owner, op) {
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(documents)
+          .set({
+            ownerType: owner?.type ?? null,
+            ownerId: owner?.id ?? null,
+            revision: sql`${documents.revision} + 1`,
+            updated_at: new Date(),
+          })
+          .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
+          .returning({ revision: documents.revision });
+        if (!row) throw new NotFoundError("Document", id);
+        await appendDocumentOp(tx, {
+          orgId,
+          documentId: id,
+          op,
+          documentRevision: row.revision,
+          sourceRevision: null,
+        });
+      });
+    },
+    async getDocumentLifecycle(orgId, id, now) {
+      const [row] = await db
+        .select({
+          status: documents.status,
+          ownerType: documents.ownerType,
+          ownerId: documents.ownerId,
+          createdAt: documents.created_at,
+          updatedAt: documents.updated_at,
+        })
+        .from(documents)
+        .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
+        .limit(1);
+      if (!row) return null;
+      const windowDays = 90;
+      const windowStart = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
+      const [usage] = await db
+        .select({
+          count: sql<number>`count(*)::int`,
+          lastUsedAt: sql<Date | null>`max(${documentOps.created_at})`,
+        })
+        .from(documentOps)
+        .where(
+          and(
+            eq(documentOps.orgId, orgId),
+            eq(documentOps.documentId, id),
+            eq(documentOps.operation, "publish"),
+            gte(documentOps.created_at, windowStart),
+          ),
+        );
+      const [lastPublish] = await db
+        .select({ at: sql<Date | null>`max(${documentOps.created_at})` })
+        .from(documentOps)
+        .where(
+          and(
+            eq(documentOps.orgId, orgId),
+            eq(documentOps.documentId, id),
+            eq(documentOps.operation, "publish"),
+          ),
+        );
+      const lastUsedAt = lastPublish?.at ?? null;
+      const archived = row.status === "archived";
+      const owner: ResourceOwnerDTO | null =
+        row.ownerType === "user" || row.ownerType === "team"
+          ? { type: row.ownerType, id: row.ownerId ?? "" }
+          : null;
+      const reasons: DocumentLifecycleDTO["stale"]["reasons"] = [];
+      if (!archived) {
+        if (!owner || !owner.id) reasons.push("owner_missing");
+        const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+        if (!lastUsedAt && row.updatedAt.getTime() < now.getTime() - thirtyDays) {
+          reasons.push("never_published");
+        }
+        if (
+          lastUsedAt &&
+          lastUsedAt.getTime() < now.getTime() - windowDays * 24 * 60 * 60 * 1000 &&
+          row.updatedAt.getTime() < now.getTime() - windowDays * 24 * 60 * 60 * 1000
+        ) {
+          reasons.push("not_updated_for_period");
+        }
+      }
+      return {
+        owner: owner && owner.id ? owner : null,
+        archived,
+        usage: {
+          signal: "publication",
+          windowDays,
+          count: usage?.count ?? 0,
+          lastUsedAt,
+        },
+        stale: { isStale: reasons.length > 0, reasons },
+      };
     },
     async deleteDocument(orgId, id) {
       const rows = await db
@@ -1552,6 +1818,33 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (input.cursorVersion !== undefined) {
         conditions.push(gt(documentOps.serverVersion, input.cursorVersion));
       }
+      if (input.from) conditions.push(gte(documentOps.created_at, input.from));
+      if (input.to) conditions.push(lte(documentOps.created_at, input.to));
+      if (input.actor) {
+        const actorCondition = or(
+          eq(documentOps.actorId, input.actor),
+          eq(documentOps.onBehalfOf, input.actor),
+        );
+        if (actorCondition) conditions.push(actorCondition);
+      }
+      if (input.action) conditions.push(eq(documentOps.operation, input.action));
+      if (input.changedField) {
+        const field = input.changedField;
+        conditions.push(
+          sql`(
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(coalesce(${documentOps.payload}->'changes', '[]'::jsonb)) AS c
+              WHERE c->>'field' = ${field}
+            )
+            OR EXISTS (
+              SELECT 1 FROM jsonb_array_elements(coalesce(${documentOps.payload}->'patch', '[]'::jsonb)) AS p
+              WHERE p->>'path' = ${`/${field}`}
+                 OR p->>'path' LIKE ${`/${field}/%`}
+                 OR p->>'path' LIKE ${`/${field}[%`}
+            )
+          )`,
+        );
+      }
 
       const rows = await db
         .select()
@@ -1580,6 +1873,9 @@ function mapDocumentOp(row: typeof documentOps.$inferSelect): DocumentOpDTO {
     clientId: row.clientId,
     clientSeq: row.clientSeq,
     payload: row.payload ?? null,
+    documentRevision: row.documentRevision ?? null,
+    sourceRevision: row.sourceRevision ?? null,
+    changes: changesFromPayload(row.payload),
     createdAt: row.created_at,
   };
 }

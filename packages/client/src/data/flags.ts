@@ -1,12 +1,16 @@
 import {
   type CursorPage,
   type EvaluationRecord,
-  type EvaluationResult,
+  type FlagPreviewDto,
+  type FlagPreviewInput,
+  type FlagRevision,
   type FlagDto,
   type FlagStatus,
   type FlagType,
   flagsRoutes,
   flagsRouteTable,
+  type ResourceLifecycle,
+  type ResourceOwner,
 } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
 import { buildPageUrl, type PageRequestParams } from "../lib/pagination";
@@ -103,19 +107,59 @@ export async function archiveFlag(flagId: string): Promise<FlagRow> {
   });
 }
 
-/**
- * Ask the real evaluation endpoint for one flag.
- *
- * The endpoint owns the evaluation result (`value`, `matchedRule`, `reason`); this client never
- * computes a flag value from the definition.
- */
-export async function evaluateFlagKey(flagKey: string): Promise<EvaluationResult[]> {
-  const data = await apiFetchDataParsed(flagsRoutes.evaluate, flagsRouteTable.evaluate.response, {
+/** Preview saved configuration for a chosen subject without recording an evaluation or history. */
+export async function previewFlag(
+  flagId: string,
+  input: FlagPreviewInput,
+): Promise<FlagPreviewDto> {
+  return apiFetchDataParsed(flagsRoutes.preview(flagId), flagsRouteTable.preview.response, {
     method: "POST",
     headers: JSON_HEADERS,
-    body: JSON.stringify({ flagKeys: [flagKey] }),
+    body: JSON.stringify(input),
   });
-  return data.evaluations;
+}
+
+/** Unarchive to inactive only; a separate explicit update is required to activate. */
+export async function unarchiveFlag(flagId: string): Promise<FlagRow> {
+  return apiFetchDataParsed(flagsRoutes.unarchive(flagId), flagsRouteTable.unarchive.response, {
+    method: "POST",
+  });
+}
+
+/** Owner transfer is explicit. Omitting owner assigns the current user; null clears it. */
+export async function setFlagOwner(
+  flagId: string,
+  owner?: ResourceOwner | null,
+): Promise<ResourceLifecycle> {
+  return apiFetchDataParsed(flagsRoutes.owner(flagId), flagsRouteTable.owner.response, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(owner === undefined ? {} : { owner }),
+  });
+}
+
+export async function getFlagLifecycle(flagId: string): Promise<ResourceLifecycle> {
+  return apiFetchDataParsed(flagsRoutes.lifecycle(flagId), flagsRouteTable.lifecycle.response);
+}
+
+export type FlagRevisionFilters = {
+  from?: string;
+  to?: string;
+  actor?: string;
+  action?: string;
+  changedField?: string;
+};
+
+/** One cursor page of immutable flag edits, newest revision first. */
+export async function listFlagRevisions(
+  flagId: string,
+  request: PageRequestParams = {},
+  filters: FlagRevisionFilters = {},
+): Promise<CursorPage<FlagRevision>> {
+  return apiFetchDataParsed(
+    buildPageUrl(flagsRoutes.history(flagId), request, { ...filters }),
+    flagsRouteTable.history.response,
+  );
 }
 
 /** One cursor page of one flag's stored evaluation history, newest first. */

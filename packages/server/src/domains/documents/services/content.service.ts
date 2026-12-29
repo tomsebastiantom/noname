@@ -3,6 +3,7 @@ import {
   buildDataPatchPayload,
   type DocumentOpEvent,
 } from "../../../kernel/documents/document-op-payload";
+import { documentHistoryAudit } from "../../../kernel/documents/document-history";
 import type {
   AssetDTO,
   ContentContentOpts,
@@ -221,22 +222,18 @@ export function createContentService(
           topic: rule.events.updated,
           payload: audit ? withWriteAudit(updatedPayload, audit) : updatedPayload,
         },
-      );
-      if (audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: updated.id,
+        {
           operation: "update",
-          audit,
+          audit: documentHistoryAudit(audit),
           payload: buildDataPatchPayload(
             existing.data as Record<string, unknown>,
             persistedData,
-            existing.updatedAt.toISOString(),
+            existing.updatedAt?.toISOString?.(),
           ),
-          clientId: opts?.clientId,
-          clientSeq: opts?.clientSeq,
-        });
-      }
+          ...(opts?.clientId ? { clientId: opts.clientId } : {}),
+          ...(opts?.clientSeq !== undefined ? { clientSeq: opts.clientSeq } : {}),
+        },
+      );
       return updated;
     }
 
@@ -254,18 +251,14 @@ export function createContentService(
         topic: rule.events.created,
         payload: audit ? withWriteAudit(createdPayload, audit) : createdPayload,
       }),
-    );
-    if (audit) {
-      await storage.recordDocumentOp({
-        orgId,
-        documentId: saved.id,
+      {
         operation: "create",
-        audit,
+        audit: documentHistoryAudit(audit),
         payload: buildDataPatchPayload(undefined, persistedData),
-        clientId: opts?.clientId,
-        clientSeq: opts?.clientSeq,
-      });
-    }
+        ...(opts?.clientId ? { clientId: opts.clientId } : {}),
+        ...(opts?.clientSeq !== undefined ? { clientSeq: opts.clientSeq } : {}),
+      },
+    );
     return saved;
   }
 
@@ -316,16 +309,12 @@ export function createContentService(
           topic: ContentEvents.CREATED,
           payload: audit ? withWriteAudit(createdPayload, audit) : createdPayload,
         }),
-      );
-      if (audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: saved.id,
+        {
           operation: "create",
-          audit,
+          audit: documentHistoryAudit(audit),
           payload: buildDataPatchPayload(undefined, persistedData),
-        });
-      }
+        },
+      );
       return decorateEntry(orgId, type, saved);
     },
 
@@ -451,22 +440,18 @@ export function createContentService(
           topic: ContentEvents.UPDATED,
           payload: audit ? withWriteAudit(updatedPayload, audit) : updatedPayload,
         },
-      );
-      if (audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: updated.id,
+        {
           operation: "update",
-          audit,
+          audit: documentHistoryAudit(audit),
           payload: buildDataPatchPayload(
             existing.data as Record<string, unknown>,
             persistedData,
-            existing.updatedAt.toISOString(),
+            existing.updatedAt?.toISOString?.(),
           ),
-          clientId: opts?.clientId,
-          clientSeq: opts?.clientSeq,
-        });
-      }
+          ...(opts?.clientId ? { clientId: opts.clientId } : {}),
+          ...(opts?.clientSeq !== undefined ? { clientSeq: opts.clientSeq } : {}),
+        },
+      );
       return decorateEntry(orgId, type, updated);
     },
 
@@ -498,24 +483,24 @@ export function createContentService(
         if (!verdict.valid) {
           throw new ValidationError(type, verdict.errors?.join("; ") || "invalid");
         }
-        const published = await storage.publishDocument(orgId, existing.id, {
-          topic: ContentEvents.PUBLISHED,
-          payload: publishOptions.audit
-            ? withWriteAudit(
-                { orgId, id: existing.id, type, key: existing.key },
-                publishOptions.audit,
-              )
-            : { orgId, id: existing.id, type, key: existing.key },
-        });
-        if (publishOptions.audit) {
-          await storage.recordDocumentOp({
-            orgId,
-            documentId: existing.id,
+        const published = await storage.publishDocument(
+          orgId,
+          existing.id,
+          {
+            topic: ContentEvents.PUBLISHED,
+            payload: publishOptions.audit
+              ? withWriteAudit(
+                  { orgId, id: existing.id, type, key: existing.key },
+                  publishOptions.audit,
+                )
+              : { orgId, id: existing.id, type, key: existing.key },
+          },
+          {
             operation: "publish",
-            audit: publishOptions.audit,
+            audit: documentHistoryAudit(publishOptions.audit),
             payload: { opType: "lifecycle", action: "publish" },
-          });
-        }
+          },
+        );
         if (options.onContentPublished) {
           await options.onContentPublished(orgId, type, id);
         }
@@ -674,6 +659,7 @@ export function createContentService(
         existing.data,
         selected,
       );
+      const sharedPublished = !before.shared.published || before.shared.hasDraftChanges;
       const result = await storage.publishContentLocales({
         orgId,
         documentId: id,
@@ -682,23 +668,17 @@ export function createContentService(
         shared,
         locales: localeSlices,
         actorId: publishOptions.audit?.actorId ?? null,
-      });
-      const sharedPublished = !before.shared.published || before.shared.hasDraftChanges;
-
-      if (publishOptions.audit) {
-        await storage.recordDocumentOp({
-          orgId,
-          documentId: existing.id,
+        op: {
           operation: "publish",
-          audit: publishOptions.audit,
+          audit: documentHistoryAudit(publishOptions.audit),
           payload: {
             opType: "lifecycle",
             action: "publish",
             locales: selected,
             sharedPublished,
           },
-        });
-      }
+        },
+      });
       if (options.onContentPublished) {
         await options.onContentPublished(orgId, type, id);
       }

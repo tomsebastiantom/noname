@@ -17,6 +17,7 @@ const SOURCE_FILES = [
   "FlagArchiveDialog.tsx",
   "flag-display.ts",
   "flags-model.ts",
+  "../shared/ResourceHistoryPanel.tsx",
 ] as const;
 
 /**
@@ -81,12 +82,19 @@ describe("feature flags label / schema / spec / action parity", () => {
     expect(ACTION_PERMISSIONS).not.toHaveProperty("toggleBooleanFlag");
     expect(ACTION_PERMISSIONS.updateFlag).toEqual({ all: [PERMISSIONS.FLAGS_WRITE] });
     expect(ACTION_PERMISSIONS.archiveFlag).toEqual({ all: [PERMISSIONS.FLAGS_WRITE] });
+    expect(ACTION_PERMISSIONS.unarchiveFlag).toEqual({ all: [PERMISSIONS.FLAGS_WRITE] });
+    expect(ACTION_PERMISSIONS.claimFlagOwner).toEqual({ all: [PERMISSIONS.FLAGS_WRITE] });
+    expect(ACTION_PERMISSIONS.clearFlagOwner).toEqual({ all: [PERMISSIONS.FLAGS_WRITE] });
     for (const readAction of [
       "loadFlagDetail",
       "loadFlagHistory",
       "nextFlagHistoryPage",
       "previousFlagHistoryPage",
-      "evaluateFlag",
+      "loadFlagRevisions",
+      "nextFlagRevisionsPage",
+      "previousFlagRevisionsPage",
+      "loadFlagLifecycle",
+      "previewFlag",
       "clearFlagDetail",
     ]) {
       expect(ACTION_PERMISSIONS, readAction).not.toHaveProperty(readAction);
