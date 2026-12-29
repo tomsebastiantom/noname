@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** review — P2 follow-up round in lane worktree `C:\Workspace\noname-lane-L69` (`lane/L149-flags-p2`) from `origin/main` `890f63f7`; item 1 (cache bound) independent reviews CLEAN (Standards/Spec CLEAN, DDD 95/100 A), ready to commit/merge/live-walk; items 2–5 pending
-**Branch / SHA:** lane `lane/L149-flags-p2` based on `890f63f7`, uncommitted item 1 changes; prior Slice A/B merged at `b03c85a1` / `6f49d19a` and review fixes at `e15ef73a`
+**State:** building — P2 follow-up round: item 1 (cache bound) merged to `main` at `65738b15` with per-merge gates green; owner deferred live verification to one combined walk after all five P2 items are done; item 2 starting next
+**Branch / SHA:** lane `lane/L149-flags-p2` (worktree `C:\Workspace\noname-lane-L69`); item 1 merged at `65738b15`, contained in main `c5e1602f`; prior Slice A/B `b03c85a1` / `6f49d19a`, review fixes `e15ef73a`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T16:06:09-05:00
+**Updated:** 2026-12-29T16:25:00-05:00
 
 ## Done
 
@@ -39,15 +39,16 @@
 
 ## In flight
 
-- P2 round active in `C:\Workspace\noname-lane-L69` on `lane/L149-flags-p2` (base `890f63f7`). Item 1 (cache bound) implementation is in the working tree; review round 1 findings were fixed and need re-review before commit/merge/live walk. Items 2–5 are not started.
-- Item 1 changed `kernel/runtime/org-ttl-cache.ts` and its test, plus `domains/flags/service.ts` and `evaluation-query.test.ts`; `docs/progress/lead-flags-scale-ab.md` is the ledger.
-- Per-item merge, full gate, and live walk for this P2 round are still pending; no claim is made yet.
+- P2 round active in `C:\Workspace\noname-lane-L69` on `lane/L149-flags-p2`. Item 1 (cache bound) merged to `main` at `65738b15` (contained in `c5e1602f`), all per-merge gates green. Item 2 (filter/LIKE de-duplication) is next; items 3–5 not started.
+- Owner instruction (2026-12-29): perform one combined live walk after all five P2 items are done, and keep a record of every required live check. Combined walk plan and status: `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md` (PENDING).
+- Live walk attempt for item 1 on stack generation 36 / `c5e1602f`: `page.goto(http://yogastore.localhost:5173/login)` timed out at 90s; a curl probe showed the client `/login` route returning 404 while API `/ready` and edge `/health` were 200. No product checks ran; this is recorded as an environment/tooling blocker to resolve before the combined walk, not a pass.
 
 ## Next
 
-1. Re-run independent Standards/Spec/DDD review on the fixed item 1 diff; record verdicts. Then commit item 1 on `lane/L149-flags-p2`, sync `main`/`origin/main`, merge with required gates, run the item's live walk on the merged head, and sync latest `main` before continuing.
-2. Implement the remaining P2 items in order: (2) filter mapping + LIKE-escape de-duplication, (3) remote Redis-fanout invalidation test, (4) real Postgres flag list/count integration fixture (DB gate), (5) narrow consumer-owned agent flag read port. Each gets its own review/fix/merge/live-walk/sync cycle.
-3. Do not touch other lanes' uncommitted files in the shared checkout; all lane work stays in `C:\Workspace\noname-lane-L69`.
+1. Sync the lane to latest `main`, implement item 2 (filter mapping + LIKE-escape de-duplication); run focused tests, independent Standards/Spec/DDD review, fix findings, run gates, merge, and sync latest `main` before item 3.
+2. Repeat review/fix/merge/sync for items 3 (remote Redis-fanout invalidation test), 4 (real Postgres flag list/count integration fixture via DB gate), and 5 (narrow consumer-owned agent flag read port).
+3. Resolve the client `/login` 404/timeout environment issue, then run one combined browser live walk covering every item on the final merged head using `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md`; record results and screenshots there, then run final wave gates and push main.
+4. Do not touch other lanes' uncommitted files in the shared checkout; all lane work stays in `C:\Workspace\noname-lane-L69`.
 
 ## Decisions
 
@@ -160,7 +161,7 @@ Owner instruction: implement the five P2 follow-ups in the suggested order, in a
 after each implementation run an independent code review, fix findings, merge to `main`, run a live
 walk on the merged head, then sync the latest `main` before continuing.
 
-1. **Cache bound (independent reviews CLEAN; commit/merge/live-walk pending):** `OrgTtlCache` requires a positive integer `maxEntries`; entries are
+1. **Cache bound (merged at `65738b15`; independent reviews CLEAN; combined live walk pending):** `OrgTtlCache` requires a positive integer `maxEntries`; entries are
    pruned for expiry on get/store and evicted LRU when over the cap; the old `versions` map is removed
    and stale in-flight loads are fenced by comparing the current in-flight promise identity. The flags
    service uses a fixed 256-org default in production; `activeFlagCacheMaxEntries` / TTL on
@@ -186,6 +187,7 @@ walk on the merged head, then sync the latest `main` before continuing.
    same-org load in flight when a stale load settles`; `OrgTtlCache > rejects an invalid maxEntries
    bound (0)`; `… (-1)`; `… (1.5)`; `… (NaN)`; `… (Infinity)`; and `flag evaluation reads and writes >
    bounds the active flag cache by org and reloads an evicted org`.
+   Per-merge on `main` (`65738b15`, rebased onto `792dfc0b` and contained in `c5e1602f`): typecheck, contracts, lint, format and 196 flags/kernel tests green; focused cache tests 21/21. The item's individual live walk was deferred by the owner to the combined walk; see the attempt record above and `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md`.
 2. Filter/LIKE de-duplication: pending.
 3. Remote Redis-fanout invalidation test: pending.
 4. Real Postgres flag list/count integration fixture: pending.
@@ -223,6 +225,7 @@ walk on the merged head, then sync the latest `main` before continuing.
 | P2 item 1 format | `bun run format:check` | 0 | 3,216 files formatted |
 | P2 item 1 contracts | `bun run check:contracts` | 0 | routes 460, responders 438, validated 367, wire-named declarations 0 (baseline 0) |
 | P2 item 1 broader flags/kernel tests | `bun --no-env-file test --timeout=30000 packages/server/src/domains/flags packages/server/src/kernel/runtime` | 0 | 196 pass, 6 skip, 0 fail, 682 expect, 34 files |
+| P2 item 1 per-merge gates on main `65738b15`/`c5e1602f` | `bun run typecheck`; `bun run check:contracts`; `bun run lint`; flags/kernel tests; `bun run format:check` | 0 | all clean; flags/kernel 196 pass, 6 skip, 0 fail; lint 3,146 files; format 3,216 files |
 
 ## Evidence
 
@@ -233,6 +236,7 @@ walk on the merged head, then sync the latest `main` before continuing.
 - Environmental notes: other sessions repeatedly ran resets/restarts/full tests in the same checkout; two earlier `bun run verify` runs had only timeout failures on unrelated repo-scan/CLI tests. A clean rerun after those jobs stopped passed. Concurrent admin-registry seeding briefly created duplicate navigation menus; the database was reset again, and the final live walk ran on a freshly seeded healthy stack.
 - P2 item 1 review round 1 (2026-12-29): independent read-only Standards (`cache-standards`), Spec (`cache-spec`), and DDD (`cache-ddd`) reviewers on the uncommitted diff against `890f63f7`. Standards NOT CLEAN, no P0/P1 (P2: synchronous re-entrant invalidation gap, ledger evidence/state, test strength, seam wording); Spec NOT CLEAN, no P0/P1 (P2: store-time prune/TTL-boundary/cleanup-fence tests missing, seam reachability); DDD CLEAN 94/100 A (P2: seam wording, scan cost, inFlight concurrency).
 - P2 item 1 re-review after fixes (2026-12-29): Standards CLEAN (after naming the 13 parent-failing cases and using the defined `review` State value), Spec CLEAN (all four findings resolved; no new issues), DDD CLEAN 95/100 A (P2 accepted residuals: `pruneExpired` scans at most the bounded entries on get; in-flight loads are not counted in the cap and are bounded by concurrency; loader must not re-enter `get` for the same org). Independent reviewers read-only; they did not execute tests.
+- P2 item 1 merge (2026-12-29): commit `bc75b105` rebased onto latest local `main` `792dfc0b` as `65738b15` and fast-forwarded `main`; a later other-lane commit `c5e1602f` sits on top and contains it. Shared worktree dirty files were untouched; only the five item-1 files were merged. Stack was restarted to generation 36 at `c5e1602f` (api/edge/client healthy); then the browser live walk attempt hit the client `/login` 404/timeout above. Live walk is NOT claimed passed.
 
 ## Blockers
 
@@ -240,4 +244,4 @@ walk on the merged head, then sync the latest `main` before continuing.
 
 ## Resume here
 
-> Work in `C:\Workspace\noname-lane-L69` on `lane/L149-flags-p2` from `890f63f7`; item 1 cache-bound diff is uncommitted in that worktree. Next command: `bun --no-env-file test packages/server/src/kernel/runtime/org-ttl-cache.test.ts packages/server/src/domains/flags/evaluation-query.test.ts` (expect 21 pass). After review re-check, commit item 1, sync latest `origin/main`, merge with gates, run the live walk, and sync `main` before item 2. Other lanes' uncommitted files in the shared checkout must not be staged.
+> Item 1 is merged on `main` as `65738b15` (contained in current `main` `c5e1602f`); its reviews are CLEAN and per-merge gates green. The live walk is deferred to one combined walk after all five items (plan: `docs/2026-12-29/WALK-FLAGS-P2-COMBINED.md`; current status pending due to client `/login` 404/timeout). Next: sync `lane/L149-flags-p2` to latest `main`, implement item 2 (filter/LIKE de-duplication) in `C:\Workspace\noname-lane-L69`, then review/fix/merge/sync. Commands: `git -C C:\Workspace\noname-lane-L69 fetch origin`, `git -C C:\Workspace\noname-lane-L69 rebase main`, then `bun --no-env-file test` on the changed files. Do not stage other lanes' uncommitted files.
