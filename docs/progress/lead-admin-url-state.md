@@ -1,10 +1,10 @@
 # lead-admin-url-state — shared URL state and app deep links
 
-**State:** final gates done; ready to commit docs update and merge
-**Branch / SHA:** `lane/L147-admin-url-state` @ `58cb2a0a` (includes main `396602f3`; final review commit follows)
+**State:** merged to `main` (feature commit `e1ff74df`)
+**Branch / SHA:** `main` @ `e1ff74df` (squash merge of `lane/L147-admin-url-state` @ `2b51e765`; main base `396602f3`)
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** `packages/client/src/platform/app-navigation.ts`, `app-url-state.ts`, and admin/public URL-state consumers
-**Updated:** 2026-12-29T06:55:00Z
+**Updated:** 2026-12-29T07:00:00Z
 
 ## Done
 
@@ -21,14 +21,12 @@
 
 ## In flight
 
-- Commit the lane (feature + decision/walk/progress records), squash-merge the reviewed change set onto
-  `main`, and record the merge SHA.
+- Nothing. The reviewed change set is on `main`; live walk remains owner-deferred.
 
 ## Next
 
-1. Commit this lane with the decision, walk and progress records.
-2. Switch to `main`, squash-merge the lane (all gates below are on this tree), and record the merge SHA.
-3. Release the L147 worktree reservation after the merge.
+1. Owner runs the combined live walk later from [WALK-ADMIN-URL-STATE.md](../2026-12-29/WALK-ADMIN-URL-STATE.md).
+2. Do not re-run this lane; the feature commit is `e1ff74df`.
 
 ## Self-review (two axes; no sub-agents per owner instruction)
 
@@ -91,6 +89,9 @@ artefacts recorded under Gates.
   `evaluation-retention.test.ts` expecting env value 7 under parallel env mutation; isolated rerun of that
   file: **6 pass / 0 fail**. No code change was needed for either. Final contracts/lint/format/typecheck all
   exit 0 on `58cb2a0a` (with latest main `396602f3`).
+- **Merged:** squash-merged onto `main` as `e1ff74df` from lane HEAD `2b51e765` (base `396602f3`).
+  Unrelated primary-worktree docs were preserved through the merge and restored; the only conflict
+  (README entries) was resolved keeping both entries.
 
 ## Blockers
 
@@ -98,7 +99,5 @@ artefacts recorded under Gates.
 
 ## Resume here
 
-> On `lane/L147-admin-url-state`, commit the working tree, squash-merge to `main` after verifying the
-> latest `main` has not advanced again, and record the pushed/merged SHA. Do not edit the other lane's
-> `feat/flags-scale-ab` worktree (`C:\Workspace\noname`). Walk checklist is in
+> Merged at `e1ff74df`; no further code action. The owner runs the combined live walk later from
 > `docs/2026-12-29/WALK-ADMIN-URL-STATE.md`; live walk stays pending by owner instruction.
