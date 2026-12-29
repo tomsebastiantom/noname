@@ -1,4 +1,6 @@
 import { formatApiError } from "../../lib/api";
+import { getAppLocation } from "../../platform/app-navigation";
+import { appQueryValue } from "../../platform/app-url-state";
 import {
   FormSubmissionError,
   renderPublicForm,
@@ -235,7 +237,7 @@ const requestFormUploadTicket: CatalogActionHandler = async (params, setState) =
 /** The visitor's preferred locale: an explicit `?lang=` wins, then the browser language. */
 export function pageLocale(): string {
   if (typeof window === "undefined") return "en";
-  const requested = new URLSearchParams(window.location.search).get("lang")?.trim();
+  const requested = appQueryValue(getAppLocation(), "lang")?.trim();
   if (requested) return requested;
   return navigator.language || "en";
 }
@@ -247,13 +249,14 @@ function submissionMeta(): {
   utm?: Record<string, string>;
 } {
   if (typeof window === "undefined") return {};
-  const params = new URLSearchParams(window.location.search);
+  const location = getAppLocation();
+  const params = new URLSearchParams(location.search);
   const utm: Record<string, string> = {};
   for (const [key, value] of params) {
     if (key.startsWith("utm_") && value) utm[key.slice(4)] = value.slice(0, 200);
   }
   return {
-    page: window.location.pathname,
+    page: location.pathname,
     locale: navigator.language,
     referrer: document.referrer || undefined,
     utm: Object.keys(utm).length > 0 ? utm : undefined,

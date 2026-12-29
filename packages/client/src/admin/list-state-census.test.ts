@@ -22,6 +22,28 @@ const MIGRATED_LISTS = [
   ["Forms list", "packages/client/src/admin/components/forms/FormsAdmin.tsx"],
   ["Team roster", "packages/client/src/admin/components/team/UsersAdminForm.tsx"],
   ["Feature flags", "packages/client/src/admin/components/flags/FeatureFlagsAdmin.tsx"],
+  ["Schedules list", "packages/client/src/admin/components/schedules/SchedulesAdmin.tsx"],
+  [
+    "Integration contacts",
+    "packages/client/src/admin/components/integrations/CommsContactsAdmin.tsx",
+  ],
+  [
+    "Integration deliveries",
+    "packages/client/src/admin/components/integrations/CommsDeliveriesAdmin.tsx",
+  ],
+  [
+    "Integration webhooks",
+    "packages/client/src/admin/components/integrations/WebhookSubscriptionsAdmin.tsx",
+  ],
+  ["Replay sessions", "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx"],
+] as const;
+
+/**
+ * Surfaces whose state machine is shared but whose record grid stays bespoke: Platform tenants renders
+ * inline domain/locales forms as extra rows, and Forms submissions keeps a select-all/expand grid.
+ */
+const STATE_ONLY_LISTS = [
+  ["Platform tenants", "packages/client/src/admin/components/platform/PlatformTenantsAdmin.tsx"],
 ] as const;
 
 /** Run history and Forms keep raw tables for detail/submission interactions outside their list shell. */
@@ -60,8 +82,24 @@ describe("admin list state census", () => {
     });
   }
 
+  for (const [name, file] of STATE_ONLY_LISTS) {
+    it(`${name} routes its state through AdminListState`, () => {
+      expect(sourceOf(file)).toContain("AdminListState");
+    });
+  }
+
+  it("Forms submissions routes its state through AdminListState", () => {
+    const source = sourceOf("packages/client/src/admin/components/forms/FormsAdmin.tsx");
+    const start = source.indexOf("function SubmissionsView(");
+    const end = source.indexOf("function PasswordGateControl(", start + 1);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(source.slice(start, end)).toContain("AdminListState");
+  });
+
   it("is a real list of migrated surfaces, including the shared component", () => {
-    expect(MIGRATED_LISTS.length).toBeGreaterThanOrEqual(12);
+    expect(MIGRATED_LISTS.length).toBeGreaterThanOrEqual(17);
+    expect(STATE_ONLY_LISTS.length).toBeGreaterThanOrEqual(1);
     expect(sourceOf("packages/client/src/admin/components/shared/AdminListState.tsx")).toContain(
       "adminListPhase",
     );

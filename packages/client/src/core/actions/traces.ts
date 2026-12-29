@@ -31,6 +31,7 @@ export const tracesActions = {
   loadTraceDetail: (async (params, setState) => {
     const traceId = String((params as { traceId?: string }).traceId ?? "");
     if (!traceId) return;
+    setState(ADMIN_STATE.traces.selectedTraceId, traceId);
     setState(ADMIN_STATE.traces.detailLoading, true);
     setState(ADMIN_STATE.traces.detailError, null);
     try {

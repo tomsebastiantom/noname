@@ -1,10 +1,14 @@
 import {
   evaluationListQuerySchema,
+  type FlagEvaluationInput,
+  flagEvaluationInputSchema,
   type FlagDto,
   flagCountQuerySchema,
   flagCountSchema,
   flagDtoSchema,
   flagListQuerySchema,
+  MAX_EVALUATION_FLAG_KEY_LENGTH,
+  MAX_EVALUATION_FLAG_KEYS,
   flagsRoutes,
   flagsRouteTable,
   publicFlagListQuerySchema,
@@ -103,5 +107,30 @@ describe("flag route descriptors", () => {
     expect(flagCountSchema.safeParse({ total: 1_000 }).success).toBe(true);
     expect(flagCountSchema.safeParse({ total: -1 }).success).toBe(false);
     expect(flagCountSchema.safeParse({ total: 1, extra: true }).success).toBe(false);
+  });
+
+  it("bounds targeted evaluation key count and key length on both flagKeys and the keys alias", () => {
+    const keys = Array.from({ length: MAX_EVALUATION_FLAG_KEYS }, (_, index) => `key_${index}`);
+    expect(
+      flagEvaluationInputSchema.safeParse({ flagKeys: keys } satisfies FlagEvaluationInput).success,
+    ).toBe(true);
+    expect(flagEvaluationInputSchema.safeParse({ keys }).success).toBe(true);
+    expect(
+      flagEvaluationInputSchema.safeParse({ flagKeys: [...keys, "one_too_many"] }).success,
+    ).toBe(false);
+    expect(flagEvaluationInputSchema.safeParse({ keys: [...keys, "one_too_many"] }).success).toBe(
+      false,
+    );
+    expect(
+      flagEvaluationInputSchema.safeParse({
+        flagKeys: ["a".repeat(MAX_EVALUATION_FLAG_KEY_LENGTH)],
+      }).success,
+    ).toBe(true);
+    expect(
+      flagEvaluationInputSchema.safeParse({
+        flagKeys: ["a".repeat(MAX_EVALUATION_FLAG_KEY_LENGTH + 1)],
+      }).success,
+    ).toBe(false);
+    expect(flagEvaluationInputSchema.safeParse({ flagKeys: [""] }).success).toBe(false);
   });
 });

@@ -339,6 +339,8 @@ export const adminComponentSchemas = {
       loadingLabel: z.string(),
       forbiddenLabel: z.string(),
       emptyLabel: z.string(),
+      noMatchingLabel: z.string(),
+      clearFiltersLabel: z.string(),
       refreshLabel: z.string(),
       previousPageLabel: z.string(),
       nextPageLabel: z.string(),
@@ -363,6 +365,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       forbiddenLabel: z.string(),
       emptyLabel: z.string(),
       refreshLabel: z.string(),
@@ -1996,6 +1999,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       firstPageLabel: z.string(),
       previousPageLabel: z.string(),
       nextPageLabel: z.string(),
@@ -2454,6 +2458,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       emptyLabel: z.string(),
       definitionLabel: z.string(),
       definitionPlaceholder: z.string(),
@@ -2512,6 +2517,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       emptyLabel: z.string(),
       /**
        * Link target and label for the onboarding panel; the inline slug/create form is gone.
@@ -2787,6 +2793,8 @@ export const adminComponentSchemas = {
       optionsLabel: z.string(),
       fieldOptionsPlaceholder: z.string(),
       noSubmissionsLabel: z.string(),
+      loadingSubmissionsLabel: z.string(),
+      noMatchingSubmissionsLabel: z.string(),
       statusLabel: z.string(),
       receivedLabel: z.string(),
       answerLabel: z.string(),

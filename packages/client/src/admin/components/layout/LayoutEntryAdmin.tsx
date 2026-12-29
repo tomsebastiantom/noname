@@ -15,6 +15,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
+import { navigateApp, useAppLocation } from "../../../platform/app-navigation";
 import { routePreviewHref } from "../../../data/routing-entries";
 import { parseCollectionId } from "../../document-folder";
 import {
@@ -368,7 +369,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
           labels={labels}
           onCancel={() => setCreating(false)}
           onCreated={(templateName, createdSegment) => {
-            window.location.href = layoutEditorPath(templateName, createdSegment);
+            navigateApp(layoutEditorPath(templateName, createdSegment));
           }}
         />
       ) : null}
@@ -472,7 +473,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
           rows={[...state.items]}
           rowKey={(layout) => layout.id}
           onRowClick={(layout) => {
-            window.location.href = `/admin/layout/${encodeURIComponent(layout.key)}`;
+            navigateApp(`/admin/layout/${encodeURIComponent(layout.key)}`);
           }}
           columns={[
             {
@@ -863,8 +864,9 @@ function LayoutDetail({
 
 function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
   const labels = props;
-  const segment = layoutSegmentFromSearch(window.location.search, props.segment);
-  const templateName = layoutTemplateFromPath(window.location.pathname);
+  const location = useAppLocation();
+  const segment = layoutSegmentFromSearch(location.search, props.segment);
+  const templateName = layoutTemplateFromPath(location.pathname);
   if (!templateName) return <LayoutsList labels={labels} />;
   return <LayoutDetail labels={labels} templateName={templateName} segment={segment} />;
 }

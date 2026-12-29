@@ -145,11 +145,8 @@ describe("flags list/count at scale", () => {
       "beta",
     ]);
     expect(
-      (
-        await payload(
-          await routes.request("/count?q=alpha&status=inactive&type=multivariate"),
-        )
-      ).data,
+      (await payload(await routes.request("/count?q=alpha&status=inactive&type=multivariate")))
+        .data,
     ).toEqual({ total: 1 });
 
     const literal = await payload(await routes.request("/?q=50%25"));
@@ -190,6 +187,13 @@ describe("flags list/count at scale", () => {
     expect(wrongQ.status).toBe(400);
     expect((await payload(wrongQ)).code).toBe("INVALID_CURSOR");
 
+    const unfiltered = await payload(await routes.request("/?limit=1"));
+    const unfilteredCursor = (unfiltered.data as { nextCursor: string | null }).nextCursor;
+    const blankQuery = await routes.request(
+      `/?limit=1&q=%20%20%20&cursor=${encodeURIComponent(unfilteredCursor ?? "")}`,
+    );
+    expect(blankQuery.status).toBe(200);
+
     for (const query of [
       "?schemaId=not-a-uuid",
       `?q=${"a".repeat(101)}`,
@@ -203,6 +207,7 @@ describe("flags list/count at scale", () => {
       expect(response.status, query).toBe(400);
     }
     expect((await routes.request("/count?q=not-a-uuid-schema&schemaId=bad")).status).toBe(400);
+    expect((await routes.request(`/count?q=${"a".repeat(101)}`)).status).toBe(400);
     expect((await routes.request("/count?limit=50")).status).toBe(400);
   });
 
@@ -221,8 +226,6 @@ describe("flags list/count at scale", () => {
       (await payload(await first.request("/?q=shared"))).data as { items: unknown[] },
     ).toMatchObject({ items: [] });
     expect((await payload(await first.request("/count?q=shared"))).data).toEqual({ total: 0 });
-    expect(
-      (await payload(await second.request("/count?q=shared"))).data,
-    ).toEqual({ total: 7 });
+    expect((await payload(await second.request("/count?q=shared"))).data).toEqual({ total: 7 });
   });
 });

@@ -10,7 +10,7 @@ import {
 import type { ComponentCtx } from "../../../core/components/types";
 import { type ContentTypeSummary, listContentTypes } from "../../../documents/content-entries";
 import { formatApiError } from "../../../lib/api";
-import { navigateApp } from "../../../platform/app-navigation";
+import { useAppUrlState } from "../../../platform/app-url-state";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
@@ -32,10 +32,6 @@ type ContentEntryConfig = {
 
 type ContentEntryAdminInnerProps = ContentEntryConfig & ContentEntryAdminLabels;
 type ContentEntryAdminProps = ComponentCtx<ContentEntryAdminInnerProps>;
-
-function readLocation(): ContentAdminLocation {
-  return parseContentAdminLocation(window.location.pathname, window.location.search);
-}
 
 function editorIdentity(target: ContentEditorTarget | null): string {
   if (!target) return "";
@@ -65,36 +61,27 @@ function ContentEntryAdminBody({
       : "unavailable";
   const canCreate = write.state === "allowed";
 
-  const [location, setLocation] = useState<ContentAdminLocation>(() => readLocation());
-  const locationRef = useRef(location);
-  locationRef.current = location;
   const dirtyRef = useRef(false);
-  const onDirtyChange = useCallback((dirty: boolean) => {
-    dirtyRef.current = dirty;
-  }, []);
-
-  // History navigation is guarded before the editor unmounts: Cancel restores the editor URL
-  // without changing React state, so the unsaved values stay in the mounted editor.
-  useEffect(() => {
-    const onPopState = () => {
-      const current = locationRef.current;
-      const next = readLocation();
+  const [location, setLocation] = useAppUrlState<ContentAdminLocation>({
+    parse: (next) => parseContentAdminLocation(next.pathname, next.search),
+    serialize: (value) => buildContentAdminUrl(value),
+    beforeLeave: (current, next) => {
       if (
         current.editor &&
         dirtyRef.current &&
         editorIdentity(current.editor) !== editorIdentity(next.editor)
       ) {
-        if (!window.confirm(labels.unsavedChangesConfirm)) {
-          window.history.pushState(null, "", buildContentAdminUrl(current));
-          return;
-        }
+        if (!window.confirm(labels.unsavedChangesConfirm)) return false;
         dirtyRef.current = false;
       }
-      setLocation(next);
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [labels.unsavedChangesConfirm]);
+      return true;
+    },
+  });
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const onDirtyChange = useCallback((dirty: boolean) => {
+    dirtyRef.current = dirty;
+  }, []);
 
   const [types, setTypes] = useState<ContentTypeSummary[]>([]);
   // Labels learned from the folder picker's visited pages only; there is no all-page label walk.
@@ -149,9 +136,12 @@ function ContentEntryAdminBody({
   const [refreshToken, setRefreshToken] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const navigate = useCallback((next: ContentAdminLocation, options?: { replace?: boolean }) => {
-    navigateApp(buildContentAdminUrl(next), options);
-  }, []);
+  const navigate = useCallback(
+    (next: ContentAdminLocation, options?: { replace?: boolean }) => {
+      setLocation(next, options);
+    },
+    [setLocation],
+  );
 
   const changeFilters = useCallback(
     (filters: ContentListFilters) => {

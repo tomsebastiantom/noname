@@ -7,11 +7,11 @@ import { hydrateTokenFromCookie, isLoggedIn } from "../../auth/session";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
 import { type AuthSessionStatus, sessionCanDraft } from "../../auth/team-users";
 import { Button } from "../../components/ui/button";
+import { appLocationHref, getAppLocation, useAppLocation } from "../../platform/app-navigation";
+import { appQueryValue, withAppQuery } from "../../platform/app-url-state";
 
 function editPageHref(): string {
-  const url = new URL(window.location.href);
-  url.searchParams.set("edit", "true");
-  return url.pathname + url.search + url.hash;
+  return appLocationHref(withAppQuery(getAppLocation(), { edit: "true" }));
 }
 
 function AuthBar({
@@ -23,8 +23,9 @@ function AuthBar({
   const [session, setSession] = useState<AuthSessionStatus | null>(null);
   const [sessionLoading, setSessionLoading] = useState(false);
   const [oidcReady, setOidcReady] = useState<boolean | null>(null);
-  const onLoginPage = window.location.pathname === "/login";
-  const inEditMode = new URLSearchParams(window.location.search).get("edit") === "true";
+  const location = useAppLocation();
+  const onLoginPage = location.pathname === "/login";
+  const inEditMode = appQueryValue(location, "edit") === "true";
 
   useEffect(() => {
     hydrateTokenFromCookie();

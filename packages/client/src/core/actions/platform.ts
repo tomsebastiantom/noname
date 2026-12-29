@@ -143,7 +143,7 @@ export type PlatformOnboardingResult = {
 
 async function loadRows(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
-  setState(STATE.error, null);
+  setState(STATE.listError, null);
   try {
     const data = await apiFetchDataParsed(platformRouteTable.tenants.path, tenantListDtoSchema);
     const tenants = data.tenants;
@@ -172,7 +172,7 @@ async function loadRows(setState: (path: string, value: unknown) => void): Promi
     );
     setState(STATE.rows, states);
   } catch (cause) {
-    setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.loadTenants));
+    setState(STATE.listError, actionError(cause, PLATFORM_ERROR_CODES.loadTenants));
     setState(STATE.tenants, []);
   } finally {
     setState(STATE.loading, false);

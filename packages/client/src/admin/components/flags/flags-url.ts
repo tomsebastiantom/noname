@@ -1,8 +1,7 @@
 import { MAX_FLAG_SEARCH_LENGTH, type FlagStatus, type FlagType } from "@noname/contracts";
-import {
-  type FlagListFilters,
-  normalizeFlagListFilters,
-} from "../../../data/flags";
+import { type FlagListFilters, normalizeFlagListFilters } from "../../../data/flags";
+import { type AppLocation, appLocationHref } from "../../../platform/app-navigation";
+import { appQueryValue, withAppQuery } from "../../../platform/app-url-state";
 
 export type FlagStatusFilter = "" | FlagStatus;
 export type FlagTypeFilter = "" | FlagType;
@@ -24,11 +23,10 @@ function isFlagType(value: string): value is FlagType {
 }
 
 /** URL filters are canonical working state: trim search, ignore unknown values, never carry a cursor. */
-export function parseFlagListFilters(search: string): FlagsListFilters {
-  const params = new URLSearchParams(search);
-  const q = (params.get("q") ?? "").trim().slice(0, MAX_FLAG_SEARCH_LENGTH);
-  const status = params.get("status") ?? "";
-  const type = params.get("type") ?? "";
+export function parseFlagListFilters(location: AppLocation): FlagsListFilters {
+  const q = (appQueryValue(location, "q") ?? "").trim().slice(0, MAX_FLAG_SEARCH_LENGTH);
+  const status = appQueryValue(location, "status") ?? "";
+  const type = appQueryValue(location, "type") ?? "";
   return {
     q,
     status: isFlagStatus(status) ? status : "",
@@ -37,24 +35,16 @@ export function parseFlagListFilters(search: string): FlagsListFilters {
 }
 
 /** Replace the flags filter params and preserve any unrelated query parameters. */
-export function buildFlagListPath(
-  pathname: string,
-  search: string,
-  filters: FlagsListFilters,
-  hash = "",
-): string {
-  const params = new URLSearchParams(search);
-  params.delete("q");
-  params.delete("status");
-  params.delete("type");
-  params.delete("cursor");
-  params.delete("page");
-  const q = filters.q.trim();
-  if (q) params.set("q", q);
-  if (filters.status) params.set("status", filters.status);
-  if (filters.type) params.set("type", filters.type);
-  const query = params.toString();
-  return `${pathname}${query ? `?${query}` : ""}${hash}`;
+export function serializeFlagListFilters(filters: FlagsListFilters, location: AppLocation): string {
+  return appLocationHref(
+    withAppQuery(location, {
+      q: filters.q.trim() || null,
+      status: filters.status || null,
+      type: filters.type || null,
+      cursor: null,
+      page: null,
+    }),
+  );
 }
 
 /** The pager's typed query: omit empty search/filter values so equal filters have one identity. */

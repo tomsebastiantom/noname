@@ -15,6 +15,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { TraceSpanDto, TraceSummaryDto } from "../../../data/traces";
 import { jaegerTraceUrl } from "../../../lib/trace-url";
+import { useAppQueryParam } from "../../../platform/app-url-state";
 import { AdminPageActions } from "../shared/AdminPageSlots";
 import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
@@ -53,6 +54,11 @@ type TracesAdminLabels = {
 function shortTraceId(traceId: string): string {
   if (traceId.length <= 16) return traceId;
   return `${traceId.slice(0, 8)}…${traceId.slice(-4)}`;
+}
+
+function normalizeTraceId(raw: string | null): string | null {
+  const value = raw?.trim().toLowerCase() ?? "";
+  return /^[0-9a-f]{32}$/.test(value) ? value : null;
 }
 
 function errorText(labels: TracesAdminLabels, error: string | null | undefined) {
@@ -123,8 +129,9 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
   );
   const selectedTraceId = useStateValue(ADMIN_STATE.traces.selectedTraceId) as
     string | null | undefined;
+  const [traceId, setTraceId] = useAppQueryParam("traceId", { normalize: normalizeTraceId });
   // Deployment-configured, `null` when JAEGER_UI_URL was not set: the link is then not rendered at all.
-  const traceUrl = jaegerTraceUrl(selectedTraceId);
+  const traceUrl = jaegerTraceUrl(traceId);
   const detailSpans =
     (useStateValue(ADMIN_STATE.traces.detailSpans) as TraceSpanDto[] | undefined) ?? [];
   const detailLoading =
@@ -136,12 +143,10 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
 
   useEffect(() => {
     // The panel is in the document, so the server already allowed it; the detail request stays API-guarded server-side.
-    const params = new URLSearchParams(window.location.search);
-    const traceId = params.get("traceId")?.trim().toLowerCase() ?? "";
-    if (!/^[0-9a-f]{32}$/.test(traceId)) return;
+    if (!traceId) return;
     if (selectedTraceId === traceId) return;
     void execute({ action: "loadTraceDetail", params: { traceId } });
-  }, [execute, selectedTraceId]);
+  }, [execute, selectedTraceId, traceId]);
 
   const traceColumns: DataTableColumn<TraceSummaryDto>[] = [
     {
@@ -188,15 +193,15 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     await execute({ action: "loadTracesAdmin" });
   }
 
-  async function handleSelectTrace(row: TraceSummaryDto) {
+  function handleSelectTrace(row: TraceSummaryDto) {
     setCopied(false);
-    await execute({ action: "loadTraceDetail", params: { traceId: row.traceId } });
+    setTraceId(normalizeTraceId(row.traceId));
   }
 
   async function handleCopyTraceId() {
-    if (!selectedTraceId) return;
+    if (!traceId) return;
     try {
-      await navigator.clipboard.writeText(selectedTraceId);
+      await navigator.clipboard.writeText(traceId);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -241,15 +246,13 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
         </CardContent>
       </Card>
 
-      {selectedTraceId ? (
+      {traceId ? (
         <Card>
           <CardHeader>
             <CardTitle>{labels.detailTitle}</CardTitle>
             <CardDescription>{labels.detailHint}</CardDescription>
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              <code className="rounded bg-muted px-2 py-1 font-mono text-xs">
-                {selectedTraceId}
-              </code>
+              <code className="rounded bg-muted px-2 py-1 font-mono text-xs">{traceId}</code>
               <Button
                 type="button"
                 variant="outline"
@@ -268,12 +271,12 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
             </div>
           </CardHeader>
           <CardContent>
-            {detailError ? (
+            {detailError && selectedTraceId === traceId ? (
               <Alert variant="destructive">
                 <AlertDescription>{detailError}</AlertDescription>
               </Alert>
             ) : null}
-            {detailLoading ? (
+            {detailLoading || selectedTraceId !== traceId ? (
               <p className="text-sm text-muted-foreground">{labels.detailLoadingLabel}</p>
             ) : detailSpans.length === 0 ? (
               <p className="text-sm text-muted-foreground">{labels.detailEmptyLabel}</p>

@@ -7,6 +7,7 @@ import { invalidateSessionSnapshot } from "../../../auth/session-snapshot";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { fillLabelTemplate } from "../../../lib/label-template";
+import { navigateApp } from "../../../platform/app-navigation";
 import { FeatureFlagsAdmin } from "./FeatureFlagsAdmin";
 
 /**
@@ -867,9 +868,7 @@ describe("flag list filters, URL state and paging", () => {
     expect(container.querySelector<HTMLSelectElement>("#flags-status-filter")?.value).toBe(
       "active",
     );
-    expect(container.querySelector<HTMLSelectElement>("#flags-type-filter")?.value).toBe(
-      "boolean",
-    );
+    expect(container.querySelector<HTMLSelectElement>("#flags-type-filter")?.value).toBe("boolean");
     expect(window.location.search).not.toContain("cursor=");
     expect(window.location.search).not.toContain("page=");
   });
@@ -895,11 +894,31 @@ describe("flag list filters, URL state and paging", () => {
     expect(listBindings().at(-1)?.params).toEqual({ q: "beta" });
   });
 
+  it("does not let a pending debounce undo an external URL search change", async () => {
+    await renderPanel();
+    await settle(GRANTED);
+    const input = container.querySelector<HTMLInputElement>("#flags-search")!;
+
+    await setInputValue(input, "checkout");
+    await waitForUi(50);
+    await act(async () => {
+      navigateApp("/admin/settings/flags?q=from-url", { replace: true });
+    });
+    await waitForUi(350);
+
+    expect(window.location.search).toBe("?q=from-url");
+    expect(input.value).toBe("from-url");
+    expect(listBindings().at(-1)?.params).toEqual({ q: "from-url" });
+  });
+
   it("writes status and type filters immediately and clears all filters", async () => {
     await renderPanel();
     await settle(GRANTED);
 
-    await setInputValue(container.querySelector<HTMLSelectElement>("#flags-status-filter")!, "inactive");
+    await setInputValue(
+      container.querySelector<HTMLSelectElement>("#flags-status-filter")!,
+      "inactive",
+    );
     await waitForUi();
     expect(window.location.search).toContain("status=inactive");
     expect(listBindings().at(-1)?.params).toEqual({ status: "inactive" });

@@ -24,7 +24,9 @@ import type {
   ReplaySessionSummary,
   ReplayStorageStatus,
 } from "../../../data/session-replay";
+import { useAppQueryParam } from "../../../platform/app-url-state";
 import { ReplayPlayer } from "./ReplayPlayer";
+import { AdminListState } from "../shared/AdminListState";
 
 type SessionReplayLabels = AdminComponentProps<"SessionReplayAdmin">;
 
@@ -92,19 +94,6 @@ function formatDuration(session: ReplaySessionSummary, labels: SessionReplayLabe
     return fillTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
   }
   return fillTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
-}
-
-function readSessionIdFromUrl(): string | null {
-  if (typeof window === "undefined") return null;
-  return new URLSearchParams(window.location.search).get("session");
-}
-
-function writeSessionIdToUrl(sessionId: string | null): void {
-  if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  if (sessionId) url.searchParams.set("session", sessionId);
-  else url.searchParams.delete("session");
-  window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function RetentionControls({
@@ -331,21 +320,13 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const [activeSearch, setActiveSearch] = useState<string | undefined>(undefined);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [requestedSessionId, setRequestedSessionId] = useState<string | null>(() =>
-    readSessionIdFromUrl(),
-  );
+  const [requestedSessionId, setRequestedSessionId] = useAppQueryParam("session");
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
 
   // The action context changes identity on every dispatch; keep a stable handle for URL-driven effects.
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const autoLoadKeyRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    const onPopState = () => setRequestedSessionId(readSessionIdFromUrl());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   // A session in the URL is the single source of the player selection: deep links, the back button and row clicks
   // all converge here instead of each doing their own fetch.
@@ -419,13 +400,11 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   }
 
   function openSession(sessionItem: ReplaySessionSummary) {
-    writeSessionIdToUrl(sessionItem.sessionId);
     setRequestedSessionId(sessionItem.sessionId);
     setCopiedSessionId(null);
   }
 
   function closeSession() {
-    writeSessionIdToUrl(null);
     setRequestedSessionId(null);
     setCopiedSessionId(null);
   }
@@ -469,12 +448,6 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
 
   return (
     <div className="space-y-4">
-      {loadError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
-      ) : null}
-
       {storage && !storage.configured ? (
         <Alert variant="destructive">
           <AlertDescription>{labels.storageNotConfiguredLabel}</AlertDescription>
@@ -589,16 +562,66 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                   ) : null}
                 </form>
 
-                {loading ? (
-                  <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-                ) : sessions.length === 0 ? (
-                  <div className="space-y-1 rounded-md border bg-muted/20 p-4 text-sm text-muted-foreground">
-                    <p className="font-medium">{labels.empty}</p>
-                    <p className="text-xs">
-                      {hasFilters ? labels.noFilterMatchMessage : labels.noRecordingsHint}
-                    </p>
-                  </div>
-                ) : (
+                <AdminListState
+                  loading={loading}
+                  error={loadError}
+                  itemCount={sessions.length}
+                  hasFilters={hasFilters}
+                  loadingLabel={labels.loadingLabel}
+                  retryLabel={labels.retryLabel}
+                  onRetry={() => reload(activeSearch)}
+                  emptyMessage={
+                    <>
+                      <p className="font-medium">{labels.empty}</p>
+                      <p className="text-xs">{labels.noRecordingsHint}</p>
+                    </>
+                  }
+                  noMatchesMessage={labels.noFilterMatchMessage}
+                  clearFiltersLabel={labels.clearSearchLabel}
+                  onClearFilters={() => {
+                    setSearchQuery("");
+                    setActiveSearch(undefined);
+                    setFromDate("");
+                    setToDate("");
+                    reload(undefined);
+                  }}
+                  pagination={
+                    <div className="flex w-full flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={loading || pageNumber <= 1}
+                          onClick={() => reload(activeSearch)}
+                        >
+                          {labels.firstPageLabel}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={loading || pageNumber <= 1}
+                          onClick={previousPage}
+                        >
+                          {labels.previousPageLabel}
+                        </Button>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {fillTemplate(labels.pageLabelTemplate, { page: pageNumber })}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={loading || !nextCursor}
+                        onClick={nextPage}
+                      >
+                        {labels.nextPageLabel}
+                      </Button>
+                    </div>
+                  }
+                >
                   <ul className="max-h-[70vh] divide-y overflow-y-auto rounded-md border">
                     {sessions.map((sessionItem) => {
                       const identity = sessionIdentity(sessionItem, labels.anonymousVisitorLabel);
@@ -629,43 +652,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                       );
                     })}
                   </ul>
-                )}
-                {pageNumber > 1 || nextCursor || sessions.length > 0 ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={loading || pageNumber <= 1}
-                        onClick={() => reload(activeSearch)}
-                      >
-                        {labels.firstPageLabel}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={loading || pageNumber <= 1}
-                        onClick={previousPage}
-                      >
-                        {labels.previousPageLabel}
-                      </Button>
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {fillTemplate(labels.pageLabelTemplate, { page: pageNumber })}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={loading || !nextCursor}
-                      onClick={nextPage}
-                    >
-                      {labels.nextPageLabel}
-                    </Button>
-                  </div>
-                ) : null}
+                </AdminListState>
               </CardContent>
             </Card>
 

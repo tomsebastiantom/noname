@@ -75,10 +75,7 @@ export interface CursorPageFetch<Q> {
 
 export type CursorPageFetcher<T, Q> = (request: CursorPageFetch<Q>) => Promise<CursorPage<T>>;
 
-export type CursorTotalFetcher<Q> = (request: {
-  query: Q;
-  signal: AbortSignal;
-}) => Promise<number>;
+export type CursorTotalFetcher<Q> = (request: { query: Q; signal: AbortSignal }) => Promise<number>;
 
 export interface CursorPagerOptions<T, Q> {
   query: Q;

@@ -1,3 +1,5 @@
+import { appLocationHref, getAppLocation } from "../platform/app-navigation";
+
 const STORAGE_TOKEN = "noname:access_token";
 const STORAGE_EMAIL = "noname:email";
 const STORAGE_DISPLAY_NAME = "noname:display_name";
@@ -60,10 +62,10 @@ export function clearSession(): void {
 /** Redirect to login after API 401 — preserves return path unless already on login. */
 export function redirectToLoginAfterUnauthorized(): void {
   if (typeof window === "undefined") return;
-  const path = window.location.pathname;
-  if (path.startsWith("/login")) return;
+  const location = getAppLocation();
+  if (location.pathname.startsWith("/login")) return;
   clearSession();
-  const redirect = encodeURIComponent(path + window.location.search);
+  const redirect = encodeURIComponent(appLocationHref(location));
   window.location.assign(`/login?redirect=${redirect}`);
 }
 

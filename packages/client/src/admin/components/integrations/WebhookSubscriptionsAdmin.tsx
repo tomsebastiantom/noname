@@ -19,8 +19,10 @@ import { Label } from "../../../components/ui/label";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
-import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 
 type WebhookSubscriptionsLabels = {
   title: string;
@@ -78,50 +80,52 @@ function SubscriptionsTable({
   onDelete: (id: string) => void;
   deletingId: string | null;
 }) {
-  if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">{labels.emptyLabel}</p>;
-  }
-
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-left text-muted-foreground">
-            <th className="py-2 pr-4">{labels.columns.url}</th>
-            <th className="py-2 pr-4">{labels.columns.events}</th>
-            <th className="py-2 pr-4">{labels.columns.status}</th>
-            <th className="py-2 pr-4">{labels.columns.failures}</th>
-            <th className="py-2">{labels.columns.actions}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className="border-b align-top">
-              <td className="py-2 pr-4 font-mono text-xs break-all">{row.url}</td>
-              <td className="py-2 pr-4">{row.eventTypes.join(", ")}</td>
-              <td className="py-2 pr-4">
-                {row.enabled ? labels.enabledLabel : labels.disabledLabel}
-              </td>
-              <td className="py-2 pr-4">{row.consecutiveFailures}</td>
-              <td className="py-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={deletingId === row.id}
-                  onClick={() => void onDelete(row.id)}
-                >
-                  {deletingId === row.id ? labels.deletingLabel : labels.deleteLabel}
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable
+        rows={rows}
+        rowKey={(row) => row.id}
+        columns={[
+          {
+            key: "url",
+            header: labels.columns.url,
+            cell: (row) => <span className="font-mono text-xs break-all">{row.url}</span>,
+          },
+          {
+            key: "events",
+            header: labels.columns.events,
+            cell: (row) => row.eventTypes.join(", "),
+          },
+          {
+            key: "status",
+            header: labels.columns.status,
+            cell: (row) => (row.enabled ? labels.enabledLabel : labels.disabledLabel),
+          },
+          {
+            key: "failures",
+            header: labels.columns.failures,
+            cell: (row) => row.consecutiveFailures,
+          },
+          {
+            key: "actions",
+            header: labels.columns.actions,
+            cell: (row) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={deletingId === row.id}
+                onClick={() => void onDelete(row.id)}
+              >
+                {deletingId === row.id ? labels.deletingLabel : labels.deleteLabel}
+              </Button>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }
-
 function OutboundDeliveriesTable({
   rows,
   labels,
@@ -137,10 +141,6 @@ function OutboundDeliveriesTable({
   retryingId: string | null;
   error: string | null;
 }) {
-  if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">{labels.deliveriesEmptyLabel}</p>;
-  }
-
   return (
     <div className="space-y-3">
       {error ? (
@@ -149,49 +149,51 @@ function OutboundDeliveriesTable({
         </Alert>
       ) : null}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-muted-foreground">
-              <th className="py-2 pr-4">{labels.columns.when}</th>
-              <th className="py-2 pr-4">{labels.columns.eventType}</th>
-              <th className="py-2 pr-4">{labels.columns.status}</th>
-              <th className="py-2 pr-4">{labels.columns.attempts}</th>
-              <th className="py-2 pr-4">{labels.columns.httpStatus}</th>
-              <th className="py-2">{labels.columns.actions}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} className="border-b">
-                <td className="py-2 pr-4">{formatWhen(row.createdAt)}</td>
-                <td className="py-2 pr-4 font-mono text-xs">{row.eventType}</td>
-                <td className="py-2 pr-4">{row.status}</td>
-                <td className="py-2 pr-4">{row.attemptCount}</td>
-                <td className="py-2 pr-4">{row.lastStatusCode ?? "—"}</td>
-                <td className="py-2">
-                  {row.status === "failed" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={loading || retryingId === row.id}
-                      onClick={() => onRetry(row.id)}
-                    >
-                      {retryingId === row.id ? labels.retryingLabel : labels.retryLabel}
-                    </Button>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          rows={rows}
+          rowKey={(row) => row.id}
+          columns={[
+            {
+              key: "when",
+              header: labels.columns.when,
+              cell: (row) => formatWhen(row.createdAt),
+            },
+            {
+              key: "eventType",
+              header: labels.columns.eventType,
+              cell: (row) => <span className="font-mono text-xs">{row.eventType}</span>,
+            },
+            { key: "status", header: labels.columns.status, cell: (row) => row.status },
+            { key: "attempts", header: labels.columns.attempts, cell: (row) => row.attemptCount },
+            {
+              key: "httpStatus",
+              header: labels.columns.httpStatus,
+              cell: (row) => row.lastStatusCode ?? "\u2014",
+            },
+            {
+              key: "actions",
+              header: labels.columns.actions,
+              cell: (row) =>
+                row.status === "failed" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={loading || retryingId === row.id}
+                    onClick={() => onRetry(row.id)}
+                  >
+                    {retryingId === row.id ? labels.retryingLabel : labels.retryLabel}
+                  </Button>
+                ) : (
+                  "\u2014"
+                ),
+            },
+          ]}
+        />
       </div>
     </div>
   );
 }
-
 function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscriptionsLabels>) {
   const labels = props;
   const catalog = useCatalogSubmit();
@@ -312,9 +314,9 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
         {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}
       </CardHeader>
       <CardContent className="space-y-8">
-        {mergeCatalogError(error, loadError) ? (
+        {error ? (
           <Alert variant="destructive">
-            <AlertDescription>{mergeCatalogError(error, loadError)}</AlertDescription>
+            <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
 
@@ -360,85 +362,88 @@ function WebhookSubscriptionsAdminBody({ props }: ComponentCtx<WebhookSubscripti
               {labels.refreshLabel}
             </Button>
           </div>
-          {loading ? (
-            <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-          ) : (
-            <>
-              <SubscriptionsTable
-                rows={subscriptions}
-                labels={labels}
-                onDelete={(id) => void handleDelete(id)}
-                deletingId={deletingId}
-              />
-              {subscriptions.length > 0 || subscriptionsCursors.length > 1 ? (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={loading || subscriptionsCursors.length <= 1}
-                    onClick={previousSubscriptionsPage}
-                  >
-                    {labels.previousPageLabel ?? "Previous"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={loading || !subscriptionsNextCursor}
-                    onClick={nextSubscriptionsPage}
-                  >
-                    {labels.nextPageLabel ?? "Next"}
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          )}
+          <AdminListState
+            loading={loading}
+            error={loadError}
+            itemCount={subscriptions.length}
+            loadingLabel={labels.loadingLabel}
+            retryLabel={labels.retryLabel}
+            onRetry={() => void executeAction("reloadWebhookSubscriptions")}
+            emptyMessage={labels.emptyLabel}
+            pagination={
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading || subscriptionsCursors.length <= 1}
+                  onClick={previousSubscriptionsPage}
+                >
+                  {labels.previousPageLabel ?? "Previous"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading || !subscriptionsNextCursor}
+                  onClick={nextSubscriptionsPage}
+                >
+                  {labels.nextPageLabel ?? "Next"}
+                </Button>
+              </div>
+            }
+          >
+            <SubscriptionsTable
+              rows={subscriptions}
+              labels={labels}
+              onDelete={(id) => void handleDelete(id)}
+              deletingId={deletingId}
+            />
+          </AdminListState>
         </div>
 
         <div className="space-y-3">
           <h3 className="text-sm font-medium">{labels.deliveriesTitle}</h3>
-          {mergeCatalogError(null, deliveriesError) ? (
-            <Alert variant="destructive">
-              <AlertDescription>{mergeCatalogError(null, deliveriesError)}</AlertDescription>
-            </Alert>
-          ) : null}
-          {deliveriesLoading ? (
-            <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-          ) : (
-            <>
-              <OutboundDeliveriesTable
-                rows={deliveries}
-                labels={labels}
-                loading={deliveriesLoading}
-                retryingId={retryingId}
-                error={retryError}
-                onRetry={(id) => void handleRetry(id)}
-              />
-              {deliveries.length > 0 || deliveriesCursors.length > 1 ? (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={deliveriesLoading || deliveriesCursors.length <= 1}
-                    onClick={previousDeliveriesPage}
-                  >
-                    {labels.previousPageLabel ?? "Previous"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={deliveriesLoading || !deliveriesNextCursor}
-                    onClick={nextDeliveriesPage}
-                  >
-                    {labels.nextPageLabel ?? "Next"}
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          )}
+          <AdminListState
+            loading={deliveriesLoading}
+            error={deliveriesError}
+            itemCount={deliveries.length}
+            loadingLabel={labels.loadingLabel}
+            retryLabel={labels.retryLabel}
+            onRetry={() => void executeAction("reloadWebhookOutboundDeliveries")}
+            emptyMessage={labels.deliveriesEmptyLabel}
+            pagination={
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={deliveriesLoading || deliveriesCursors.length <= 1}
+                  onClick={previousDeliveriesPage}
+                >
+                  {labels.previousPageLabel ?? "Previous"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={deliveriesLoading || !deliveriesNextCursor}
+                  onClick={nextDeliveriesPage}
+                >
+                  {labels.nextPageLabel ?? "Next"}
+                </Button>
+              </div>
+            }
+          >
+            <OutboundDeliveriesTable
+              rows={deliveries}
+              labels={labels}
+              loading={deliveriesLoading}
+              retryingId={retryingId}
+              error={retryError}
+              onRetry={(id) => void handleRetry(id)}
+            />
+          </AdminListState>
         </div>
       </CardContent>
     </Card>

@@ -12,7 +12,7 @@ export function createFlagDomain(deps: FlagDomainDeps) {
   const service = createFlagService(deps.storage);
   const routes = createFlagRoutes(service);
 
-  registerFlagListeners();
+  registerFlagListeners(service.invalidateActiveFlags);
 
   return { storage: deps.storage, service, routes };
 }

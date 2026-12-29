@@ -28,6 +28,7 @@ import {
 } from "./login-views";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
+import { getAppLocation, navigateApp } from "../../platform/app-navigation";
 
 export function LoginForm({
   props,
@@ -90,7 +91,7 @@ export function LoginForm({
   const allowPasswordReset = authConfig?.allowPasswordReset !== false;
   const providerIcons = authConfig?.providerIcons ?? {};
 
-  const search = useMemo(() => new URLSearchParams(window.location.search), []);
+  const search = useMemo(() => new URLSearchParams(getAppLocation().search), []);
   const [view, setView] = useState<LoginView>(() => viewFromSearch(search));
 
   const redirectFromQuery = safeRedirect(search.get("redirect"));
@@ -158,11 +159,7 @@ export function LoginForm({
       });
       setInfo(messages.passwordUpdated);
       setView("login");
-      window.history.replaceState(
-        {},
-        "",
-        `/login?redirect=${encodeURIComponent(finalRedirectPath)}`,
-      );
+      navigateApp(`/login?redirect=${encodeURIComponent(finalRedirectPath)}`, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

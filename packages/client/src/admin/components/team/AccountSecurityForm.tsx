@@ -20,6 +20,8 @@ import {
   type AccountSecuritySessionState,
 } from "../../../core/login-state";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { useAppLocation } from "../../../platform/app-navigation";
+import { appQueryValue } from "../../../platform/app-url-state";
 
 type Step = "idle" | "setup" | "enabled" | "unknown";
 
@@ -245,9 +247,9 @@ function AccountSecurityEnrollment({
   const [secret, setSecret] = useState("");
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
-  const searchParams = new URLSearchParams(window.location.search);
-  const mfaRequired = searchParams.get("mfaRequired") === "1";
-  const redirectPath = searchParams.get("redirect");
+  const location = useAppLocation();
+  const mfaRequired = appQueryValue(location, "mfaRequired") === "1";
+  const redirectPath = appQueryValue(location, "redirect");
 
   useEffect(() => {
     if (sessionLoading) return;

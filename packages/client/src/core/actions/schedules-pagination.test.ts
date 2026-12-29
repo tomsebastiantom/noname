@@ -57,7 +57,7 @@ describe("schedules pagination through the shared CursorPager", () => {
     expect(list.items).toEqual([{ id: "s1" }]);
     expect(list.nextCursor).toBe("cursor-2");
     expect(list.pageCursors).toEqual([null]);
-    expect(state[STATE.error]).toBeTruthy();
+    expect(state[STATE.listError]).toBeTruthy();
   });
 
   it("keeps the current page and history when a refresh fails", async () => {
@@ -79,6 +79,6 @@ describe("schedules pagination through the shared CursorPager", () => {
     expect(list.items).toEqual([{ id: "s2" }]);
     expect(list.nextCursor).toBe("cursor-3");
     expect(list.pageCursors).toEqual([null, "cursor-2"]);
-    expect(state[STATE.error]).toBeTruthy();
+    expect(state[STATE.listError]).toBeTruthy();
   });
 });

@@ -224,6 +224,32 @@ describe("PlatformTenantsAdmin", () => {
     expect(container.textContent).toContain(siteLocalesLabels.saveLabel);
   });
 
+  it("writes and clears the tenant in the URL when the Languages disclosure is toggled", async () => {
+    seedRows();
+    await renderAdmin();
+    const languagesButton = (): HTMLButtonElement | undefined =>
+      [...container.querySelectorAll("button")].find(
+        (candidate) => candidate.textContent === (LABELS.languagesLabel ?? "Languages"),
+      );
+
+    expect(window.location.search).toBe("");
+    await act(async () => {
+      languagesButton()?.click();
+      await flush();
+    });
+    expect(window.location.search).toBe("?tenant=org-1");
+    expect(languagesButton()?.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector("#tenant-locales-org-1")).not.toBeNull();
+
+    await act(async () => {
+      languagesButton()?.click();
+      await flush();
+    });
+    expect(window.location.search).toBe("");
+    expect(languagesButton()?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("#tenant-locales-org-1")).toBeNull();
+  });
+
   it("localizes the platform Languages disclosure from manifest.adminLanguage.siteLocalesLabels", async () => {
     const FRENCH = {
       title: "Langues",

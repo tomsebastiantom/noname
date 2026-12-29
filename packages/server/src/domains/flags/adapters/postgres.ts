@@ -6,6 +6,7 @@ import {
   getTableColumns,
   gte,
   ilike,
+  inArray,
   lt,
   lte,
   or,
@@ -22,10 +23,7 @@ import { flagEvaluations, flags } from "../schema";
 /** Default page for evaluation history (the read had no LIMIT). */
 const EVALUATION_LIST_LIMIT = 500;
 
-/** Legacy bounded convenience read; the wire list and count use the shared predicate builder. */
-const FLAG_LIST_LIMIT = 500;
-
-/** Every list, count and legacy read derives its predicates from this one builder. */
+/** Every list, count and search read derives its predicates from this one builder. */
 function flagFilterConditions(orgId: string, filters: FlagFilters) {
   const normalized = normalizeFlagFilters(filters);
   const conditions = [eq(flags.orgId, orgId)];
@@ -35,9 +33,7 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
     conditions.push(
       eq(
         flags.schemaId,
-        normalized.schemaId === null
-          ? (null as unknown as string)
-          : normalized.schemaId,
+        normalized.schemaId === null ? (null as unknown as string) : normalized.schemaId,
       ),
     );
   }
@@ -47,6 +43,10 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
     if (search) conditions.push(search);
   }
   return conditions;
+}
+
+function activeFlagConditions(orgId: string) {
+  return [eq(flags.orgId, orgId), eq(flags.status, "active")];
 }
 
 export function createPostgresFlagStorage(db: Database): FlagStorage {
@@ -89,15 +89,6 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
       return row ? mapFlag(row) : null;
     },
 
-    async list(orgId, filters = {}) {
-      const rows = await db
-        .select()
-        .from(flags)
-        .where(and(...flagFilterConditions(orgId, filters)))
-        .limit(FLAG_LIST_LIMIT);
-      return rows.map(mapFlag);
-    },
-
     async listPage(orgId, filters, page) {
       const conditions = flagFilterConditions(orgId, filters);
       if (page.position) {
@@ -120,6 +111,25 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
         .from(flags)
         .where(and(...flagFilterConditions(orgId, filters)));
       return Number(row?.total ?? 0);
+    },
+
+    async listActive(orgId) {
+      const rows = await db
+        .select()
+        .from(flags)
+        .where(and(...activeFlagConditions(orgId)))
+        .orderBy(flags.key, flags.id);
+      return rows.map(mapFlag);
+    },
+
+    async listActiveByKeys(orgId, keys) {
+      if (keys.length === 0) return [];
+      const rows = await db
+        .select()
+        .from(flags)
+        .where(and(...activeFlagConditions(orgId), inArray(flags.key, [...new Set(keys)])))
+        .orderBy(flags.key, flags.id);
+      return rows.map(mapFlag);
     },
 
     async update(orgId, id, input) {

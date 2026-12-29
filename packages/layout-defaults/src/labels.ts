@@ -566,6 +566,8 @@ export const integrationsCommsDeliveriesLabels = {
   loadingLabel: "Loading deliveries…",
   forbiddenLabel: "Integrations settings require the store admin role.",
   emptyLabel: "No deliveries yet.",
+  noMatchingLabel: "No deliveries match these filters.",
+  clearFiltersLabel: "Clear filters",
   refreshLabel: "Refresh",
   previousPageLabel: "Previous",
   nextPageLabel: "Next",
@@ -587,6 +589,7 @@ export const integrationsCommsDeliveriesLabels = {
 
 export const integrationsCommsContactsLabels = {
   loadingLabel: "Loading people…",
+  retryLabel: "Retry",
   forbiddenLabel: "Integrations settings require the store admin role.",
   emptyLabel: "No people yet.",
   refreshLabel: "Refresh",
@@ -1455,6 +1458,7 @@ export const accessAdminLabels = {
 
 export const sessionReplayAdminLabels = {
   firstPageLabel: "First",
+  retryLabel: "Retry",
   previousPageLabel: "Previous",
   nextPageLabel: "Next",
   pageLabelTemplate: "Page {page}",
@@ -2208,6 +2212,7 @@ export const platformTenantsAdminLabels = {
   title: "Tenants",
   description: null,
   loadingLabel: "Loading…",
+  retryLabel: "Retry",
   emptyLabel: "No tenants yet.",
   onboardingHref: PLATFORM_ONBOARDING_PATH,
   onboardingLinkLabel: "Onboard a tenant",
@@ -2337,6 +2342,7 @@ export const schedulesAdminLabels = {
   description:
     "Scheduled work the platform can do. The list of things that can be scheduled is defined in code; a schedule only chooses when.",
   loadingLabel: "Loading…",
+  retryLabel: "Retry",
   emptyLabel: "No schedules yet.",
   definitionLabel: "Definition",
   definitionPlaceholder: "Choose…",
@@ -3944,6 +3950,8 @@ export const formsAdminLabels = {
   optionsLabel: "Options",
   fieldOptionsPlaceholder: "One option per line",
   noSubmissionsLabel: "No submissions yet.",
+  loadingSubmissionsLabel: "Loading submissions…",
+  noMatchingSubmissionsLabel: "No submissions match these filters.",
   statusLabel: "Status",
   receivedLabel: "Received",
   answerLabel: "Answer",

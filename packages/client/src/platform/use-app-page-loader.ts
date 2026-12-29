@@ -30,6 +30,8 @@ import {
 import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { subscribeAdminLabelsChanged } from "./admin-label-refresh";
+import { appLocationHref, getAppLocation } from "./app-navigation";
+import { appQueryValue, withAppQuery } from "./app-url-state";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   ADMIN_AGENT_REVIEW_PATH,
@@ -231,8 +233,7 @@ function redirectTo(
 
 /** `?previewAudience=<key>` — admin QA override, validated server-side (RFC-PREVIEW-001). */
 function previewAudienceFromLocation(): string | null {
-  if (typeof window === "undefined") return null;
-  const value = new URLSearchParams(window.location.search).get("previewAudience")?.trim();
+  const value = appQueryValue(getAppLocation(), "previewAudience")?.trim();
   return value ? value : null;
 }
 
@@ -350,7 +351,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       // Logged out: no cached shell may survive into the next sign-in.
       revalidationRef.current.reset();
       dropAdminCaches();
-      const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+      const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
       redirectTo(`/login?redirect=${redirect}`, setLoading, setNavigating);
       return;
     }
@@ -375,11 +376,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           adminManifestNeedsFresh = true;
         }
         if (editMode && !sessionCanDraft(session)) {
-          const url = new URL(window.location.href);
-          url.searchParams.delete("edit");
+          const target = withAppQuery(getAppLocation(), { edit: null });
           setLoading(false);
           setNavigating(false);
-          window.location.replace(url.pathname + url.search + url.hash);
+          window.location.replace(appLocationHref(target));
           return;
         }
         const mfaEnrollPath = "/admin/settings/security";
@@ -388,7 +388,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         if (needsMfaGate) {
           const gate = adminMfaGate(session);
           if (gate !== "allow") {
-            const redirect = encodeURIComponent(pathname + window.location.search);
+            const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
             const destination =
               gate === "enroll"
                 ? `${mfaEnrollPath}?redirect=${redirect}&mfaRequired=1`
@@ -402,7 +402,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         if (editMode && isAuthError(err)) {
           clearSession();
           invalidateSessionSnapshot();
-          const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+          const redirect = encodeURIComponent(appLocationHref(getAppLocation()));
           redirectTo(`/login?redirect=${redirect}`, setLoading, setNavigating);
           return;
         }
@@ -639,7 +639,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
       if (body.redirect) {
         const target = new URL(body.redirect.to, window.location.origin);
-        if (!target.search) target.search = window.location.search;
+        if (!target.search) target.search = getAppLocation().search;
         window.location.replace(`${target.pathname}${target.search}${target.hash}`);
         return;
       }

@@ -1,4 +1,5 @@
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
+import { flagStatusSchema, flagTypeSchema, MAX_FLAG_SEARCH_LENGTH } from "@noname/contracts";
 import { z } from "zod";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import {
@@ -288,27 +289,35 @@ export function createReadFeatureFlagsDefinition(deps: AgentToolDeps, scope: Age
     id: "readFeatureFlags",
     effect: "read" as const,
     description:
-      "List this tenant's feature flags with their status and default value — 'did a rollout explain this change'",
+      "List this tenant's feature flags with their status and default value — 'did a rollout explain this change'. Supports search, status/type filters, and reports the exact total plus truncated when the capped page is partial.",
     inputSchema: z.object({
-      status: z.enum(["active", "inactive", "archived"]).optional(),
-      type: z.string().trim().min(1).max(32).optional(),
+      status: flagStatusSchema.optional(),
+      type: flagTypeSchema.optional(),
+      q: z.string().trim().max(MAX_FLAG_SEARCH_LENGTH).optional(),
       limit: z.number().int().min(1).max(AGENT_READ_ROW_CAP).optional(),
     }),
-    execute: async ({ status, type, limit }) => {
+    execute: async ({ status, type, q, limit }) => {
       const denied = authorizeRead(scope, PERMISSIONS.ANALYTICS_VIEW, "readFeatureFlags");
       if (denied) return denied;
       const flags = deps.reads?.flags;
       if (!flags) return refuse("read_port_unavailable", { port: "flags" });
 
-      const rows = (
-        await flags.list(orgId, {
-          ...(status ? { status } : {}),
-          ...(type ? { type: type as never } : {}),
-        })
-      ).slice(0, clampReadLimit(limit));
+      const query = q?.trim();
+      const filters = {
+        ...(status ? { status } : {}),
+        ...(type ? { type } : {}),
+        ...(query ? { q: query } : {}),
+      };
+      const wanted = clampReadLimit(limit);
+      const [page, total] = await Promise.all([
+        flags.listPage(orgId, filters, { limit: wanted, position: null }),
+        flags.count(orgId, filters),
+      ]);
       return {
-        count: rows.length,
-        flags: rows.map((flag) => ({
+        count: page.items.length,
+        total,
+        truncated: total > page.items.length,
+        flags: page.items.map((flag) => ({
           key: flag.key,
           type: flag.type,
           description: flag.description,
