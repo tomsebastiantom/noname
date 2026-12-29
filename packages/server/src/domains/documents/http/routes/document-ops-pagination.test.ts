@@ -94,7 +94,7 @@ function app(ops = OPS, documentType = "layout") {
       stale: { isStale: false, reasons: [] },
     })),
     changeDocumentOwner: vi.fn(async () => {}),
-    unarchiveDocument: vi.fn(async () => DOCUMENT),
+    unarchiveDocument: vi.fn(async () => ({ ...DOCUMENT, type: documentType })),
   };
   const routes = new Hono();
   routes.use("*", async (c, next) => {
@@ -271,6 +271,14 @@ describe("document trust routes", () => {
         payload: { opType: "lifecycle", action: "unarchive" },
       }),
     );
+  });
+
+  it("unarchives an authored content entry whose type is not a platform document type", async () => {
+    const { routes } = app(OPS, "product");
+    const response = await routes.request("/document/doc-1/unarchive", { method: "POST" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { type: string; status: string } };
+    expect(body.data).toMatchObject({ type: "product", status: "draft" });
   });
 
   it("assigns owner from the signed-in user and records the owner diff", async () => {

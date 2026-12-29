@@ -1,7 +1,7 @@
 import {
   type DocumentOpDto,
   type DocumentOpsDto,
-  type DocumentDto,
+  type DocumentRecordDto,
   documentOpRouteTable,
   type ResourceLifecycle,
   type ResourceOwner,
@@ -70,7 +70,7 @@ export async function setDocumentOwner(
 }
 
 /** Archive -> draft only; republishing is a separate explicit operation. */
-export async function unarchiveDocument(documentId: string): Promise<DocumentDto> {
+export async function unarchiveDocument(documentId: string): Promise<DocumentRecordDto> {
   return apiFetchDataParsed(
     documentTrustPath(documentOpRouteTable.documentUnarchive, documentId),
     documentOpRouteTable.documentUnarchive.response,
