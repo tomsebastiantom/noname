@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import { audiencesAdminLabels } from "@noname/layout-defaults";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   permissionAccessState,
@@ -31,6 +32,7 @@ import type {
   ExperienceBinding,
   RegisteredActivityType,
 } from "../../../data/audiences";
+import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import {
@@ -103,6 +105,10 @@ type AudiencesLabels = AudienceAuthoringLabels & {
   bindingsDescription: string;
   pageKeyPlaceholder: string;
   localePlaceholder: string;
+  localeAllOptionLabel?: string;
+  localeOptionsLoadingLabel?: string;
+  localeOptionsErrorLabel?: string;
+  localeOptionsEmptyLabel?: string;
   noLayoutVariantsMessage: string;
   noGoalEventsMessage: string;
   allLocalesLabel: string;
@@ -490,6 +496,8 @@ function AudienceBindingForm({
 }) {
   const [pageKey, setPageKey] = useState("/");
   const [locale, setLocale] = useState("");
+  const [enabledLocales, setEnabledLocales] = useState<string[] | null>(null);
+  const [localeLoadError, setLocaleLoadError] = useState<string | null>(null);
   const [layoutChoice, setLayoutChoice] = useState("");
   const [goalEvent, setGoalEvent] = useState("");
   const [attributionDays, setAttributionDays] = useState("30");
@@ -519,6 +527,25 @@ function AudienceBindingForm({
     limit: 25,
     fetchPage,
   });
+
+  // Match the tenant's enabled site locales, the same allowlist the route editor uses for its
+  // locale selector. "All locales" is the absent value because the locale is optional.
+  useEffect(() => {
+    let cancelled = false;
+    setLocaleLoadError(null);
+    void listEnabledContentLocales()
+      .then(({ locales }) => {
+        if (!cancelled) setEnabledLocales(locales);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setEnabledLocales([]);
+        setLocaleLoadError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const rememberLayouts = useCallback((layouts: readonly LayoutSummary[]) => {
     setSeenLayouts((previous) => {
@@ -572,6 +599,15 @@ function AudienceBindingForm({
     setQ(next);
   };
 
+  const localeAllOptionLabel =
+    labels.localeAllOptionLabel ?? audiencesAdminLabels.localeAllOptionLabel;
+  const localeOptionsLoadingLabel =
+    labels.localeOptionsLoadingLabel ?? audiencesAdminLabels.localeOptionsLoadingLabel;
+  const localeOptionsErrorLabel =
+    labels.localeOptionsErrorLabel ?? audiencesAdminLabels.localeOptionsErrorLabel;
+  const localeOptionsEmptyLabel =
+    labels.localeOptionsEmptyLabel ?? audiencesAdminLabels.localeOptionsEmptyLabel;
+
   async function handleCreateBinding(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
@@ -609,11 +645,35 @@ function AudienceBindingForm({
           />
         </Field>
         <Field label={labels.localeLabel}>
-          <Input
-            value={locale}
-            onChange={(event) => setLocale(event.target.value)}
-            placeholder={labels.localePlaceholder}
-          />
+          <div className="flex flex-col gap-1.5">
+            <select
+              aria-label={labels.localeLabel}
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              value={locale}
+              disabled={enabledLocales === null || localeLoadError !== null}
+              onChange={(event) => setLocale(event.target.value)}
+            >
+              <option value="">{localeAllOptionLabel}</option>
+              {(enabledLocales ?? []).map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {candidate}
+                </option>
+              ))}
+            </select>
+            {enabledLocales === null ? (
+              <span className="text-xs text-muted-foreground" role="status">
+                {localeOptionsLoadingLabel}
+              </span>
+            ) : null}
+            {localeLoadError ? (
+              <span className="text-xs text-destructive" role="alert">
+                {localeOptionsErrorLabel}
+              </span>
+            ) : null}
+            {enabledLocales !== null && !localeLoadError && enabledLocales.length === 0 ? (
+              <span className="text-xs text-muted-foreground">{localeOptionsEmptyLabel}</span>
+            ) : null}
+          </div>
         </Field>
         <Field label={labels.layoutLabel}>
           <div className="flex flex-col gap-1.5">

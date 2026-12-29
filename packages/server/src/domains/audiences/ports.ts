@@ -53,6 +53,13 @@ export type {
   AudienceMembershipStorage,
 } from "./membership";
 
+/**
+ * Reads the tenant's enabled site locales for locale-scoped binding validation.
+ * The composition root supplies the documents locale registry; the audiences domain never
+ * reads tenant settings storage directly.
+ */
+export type AudienceEnabledLocalesReader = (orgId: string) => Promise<readonly string[]>;
+
 /** Aggregate adapter contract retained for the Audience composition root and tests. */
 export interface AudienceStorage
   extends AudienceRuleStorage, AudienceMembershipStorage, AudienceExperienceStorage {}

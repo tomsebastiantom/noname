@@ -1884,6 +1884,12 @@ export const adminComponentSchemas = {
       layoutSelectPlaceholder: z.string(),
       layoutOptionsLoadingLabel: z.string(),
       layoutOptionsErrorLabel: z.string(),
+      // Optional so a panel published before the tenant-locale picker existed still validates;
+      // the component and seed both supply these labels.
+      localeAllOptionLabel: z.string().optional(),
+      localeOptionsLoadingLabel: z.string().optional(),
+      localeOptionsErrorLabel: z.string().optional(),
+      localeOptionsEmptyLabel: z.string().optional(),
       layoutNoMatchesLabel: z.string(),
     }),
     description:

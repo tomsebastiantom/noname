@@ -21,6 +21,9 @@ import {
 } from "./ports";
 import { createAudienceService } from "./service";
 
+/** The locale allowlist these fixtures use; tenant-scoped behavior is tested separately below. */
+const enabledLocales = async (): Promise<readonly string[]> => ["en", "en-US", "fr-CA"];
+
 class MemoryStorage implements AudienceStorage {
   definitions = new Map<string, AudienceDefinition>();
   receipts = new Map<string, "pending" | "processed">();
@@ -358,7 +361,9 @@ async function createRule(
 
 async function prepareLedger(attributionWindowDays = 60_000 / MILLISECONDS_PER_DAY) {
   const storage = new MemoryStorage();
-  const service = createAudienceService(storage, registry());
+  const service = createAudienceService(storage, registry(), {
+    readEnabledLocales: enabledLocales,
+  });
   await createRule(service);
   const now = new Date();
   await service.processActivity(
@@ -387,7 +392,9 @@ const sessionB = "22222222-2222-4222-8222-222222222222";
 
 describe("audience domain service", () => {
   it("rejects unregistered fields/operators and unregistered activity types", async () => {
-    const service = createAudienceService(new MemoryStorage(), registry());
+    const service = createAudienceService(new MemoryStorage(), registry(), {
+      readEnabledLocales: enabledLocales,
+    });
     await service.createDefinition("tenant-a", "buyer", "admin");
     await expect(
       service.createVersion("tenant-a", "buyer", {
@@ -422,7 +429,9 @@ describe("audience domain service", () => {
   });
   it("isolates tenant definitions, activates immutable versions, and expires by trusted occurrence time", async () => {
     const storage = new MemoryStorage();
-    const service = createAudienceService(storage, registry());
+    const service = createAudienceService(storage, registry(), {
+      readEnabledLocales: enabledLocales,
+    });
     await createRule(service);
     expect(await service.listDefinitions("tenant-b", { limit: 50, position: null })).toEqual({
       items: [],
@@ -458,7 +467,9 @@ describe("audience domain service", () => {
   });
   it("deduplicates activity retries, supports revoke and disable", async () => {
     const storage = new MemoryStorage();
-    const service = createAudienceService(storage, registry());
+    const service = createAudienceService(storage, registry(), {
+      readEnabledLocales: enabledLocales,
+    });
     await createRule(service);
     const paid = event("stable-paid-id");
     await service.processActivity(paid);
@@ -486,7 +497,9 @@ describe("audience domain service", () => {
   });
   it("resumes a pending activity receipt without labeling the successful retry duplicate", async () => {
     const storage = new MemoryStorage();
-    const service = createAudienceService(storage, registry());
+    const service = createAudienceService(storage, registry(), {
+      readEnabledLocales: enabledLocales,
+    });
     await createRule(service);
     const paid = event("pending-retry-id");
     storage.failNextCompletion = true;
@@ -500,7 +513,9 @@ describe("audience domain service", () => {
   });
 
   it("supports until-revoked membership only through its registered revocation activity", async () => {
-    const service = createAudienceService(new MemoryStorage(), registry());
+    const service = createAudienceService(new MemoryStorage(), registry(), {
+      readEnabledLocales: enabledLocales,
+    });
     await service.createDefinition("tenant-a", "persistent", "admin");
     const v = await service.createVersion("tenant-a", "persistent", {
       activityType: "sample.order.paid",
@@ -557,7 +572,9 @@ describe("audience domain service", () => {
   });
   it("resolves a compatible active binding without accepting identity from context", async () => {
     const storage = new MemoryStorage();
-    const service = createAudienceService(storage, registry());
+    const service = createAudienceService(storage, registry(), {
+      readEnabledLocales: enabledLocales,
+    });
     await createRule(service);
     await service.processActivity(event("member"));
     const binding = await service.createBinding("tenant-a", "buyer", "admin", {
@@ -811,6 +828,29 @@ describe("audience domain service", () => {
       ),
     ).toBeNull();
   });
+  it("allows a locale-scoped binding only for the tenant's enabled locales", async () => {
+    const service = createAudienceService(new MemoryStorage(), registry(), {
+      readEnabledLocales: async (orgId) => (orgId === "tenant-a" ? ["en-US", "fr-CA"] : ["de-DE"]),
+    });
+    await service.createDefinition("tenant-a", "buyer", "admin");
+    const input = {
+      pageKey: "/products",
+      schemaId: "layout-1",
+      variantId: "variant-1",
+      goalEvent: "sample.order.paid",
+      attributionWindowDays: 30,
+    };
+
+    await expect(
+      service.createBinding("tenant-a", "buyer", "admin", { ...input, locale: "de-DE" }),
+    ).rejects.toThrow(/locale 'de-DE' is not enabled for this tenant/);
+    await expect(
+      service.createBinding("tenant-a", "buyer", "admin", { ...input, locale: "fr-CA" }),
+    ).resolves.toMatchObject({ locale: "fr-CA" });
+    await expect(
+      service.createBinding("tenant-a", "buyer", "admin", { ...input, locale: null }),
+    ).resolves.toMatchObject({ locale: null });
+  });
 });
 
 /**
@@ -868,6 +908,7 @@ describe("audience definition cursor pages", () => {
     });
     const service = createAudienceService(storage, createActivityTypeRegistry(), {
       cursorCodec: codec,
+      readEnabledLocales: enabledLocales,
     });
     for (const key of ["cc", "aa", "bb"]) await service.createDefinition("tenant-a", key, "user-1");
 

@@ -28,13 +28,16 @@ import {
   audienceDefinitionListFingerprint,
   audienceVersionListFingerprint,
 } from "./pagination";
-import type { AudienceService, AudienceStorage } from "./ports";
+import type { AudienceEnabledLocalesReader, AudienceService, AudienceStorage } from "./ports";
 import { evaluateCondition, validateDefinitionVersion } from "./rules";
 
 export function createAudienceService(
   storage: AudienceStorage,
   activityTypes: ActivityTypeRegistry = createActivityTypeRegistry(),
-  options: { cursorCodec?: CursorCodec } = {},
+  options: {
+    cursorCodec?: CursorCodec;
+    readEnabledLocales: AudienceEnabledLocalesReader;
+  },
 ): AudienceService {
   return {
     activityTypes,
@@ -138,8 +141,16 @@ export function createAudienceService(
         input.pageKey.includes("..")
       )
         throw new ValidationError("pageKey", "invalid normalized page key");
-      if (input.locale != null && !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(input.locale))
-        throw new ValidationError("locale", "invalid locale");
+      if (input.locale != null) {
+        if (!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(input.locale))
+          throw new ValidationError("locale", "invalid locale");
+        const enabledLocales = await options.readEnabledLocales(orgId);
+        if (!enabledLocales.includes(input.locale))
+          throw new ValidationError(
+            "locale",
+            `locale '${input.locale}' is not enabled for this tenant`,
+          );
+      }
       if (
         !input.schemaId ||
         !input.variantId ||

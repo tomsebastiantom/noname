@@ -78,7 +78,9 @@ describe.skipIf(!databaseUrl)("an audience draft applies through one audited wri
     drafts = createAgentDraftService({
       storage: createPostgresAgentTaskStorage(db),
       appliers: createAgentDraftAppliers({
-        audiences: createAudienceService(createPostgresAudienceStorage(db), activityRegistry()),
+        audiences: createAudienceService(createPostgresAudienceStorage(db), activityRegistry(), {
+          readEnabledLocales: async () => [],
+        }),
       }),
     });
   });
