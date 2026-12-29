@@ -119,7 +119,12 @@ export interface LayoutDocumentService {
     orgId: string,
     templateName: string,
     segment: string,
-    options?: { surface?: "tenant" | "platform"; environment?: DocumentEnvironment },
+    options?: {
+      surface?: "tenant" | "platform";
+      environment?: DocumentEnvironment;
+      /** Editor and signed page previews may resolve an unpublished working row; public reads may not. */
+      allowUnpublished?: boolean;
+    },
   ): Promise<ResolvedLayout | null>;
   listVersions(
     orgId: string,

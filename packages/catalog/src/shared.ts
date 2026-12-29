@@ -35,6 +35,16 @@ export const resourceHistoryLabelsSchema = z.object({
   unarchivingLabel: z.string(),
 });
 
+/** Extra copy for document-backed history panels (content entries and layouts). */
+export const documentHistoryLabelsSchema = resourceHistoryLabelsSchema.extend({
+  archiveLabel: z.string(),
+  archivingLabel: z.string(),
+  archiveConfirmMessage: z.string(),
+  archivedNotice: z.string(),
+  editHistoryScopeLabel: z.string(),
+  editHistoryScopeSharedLabel: z.string(),
+});
+
 /** Copy for the write-free evaluate-as-subject preview on the flags surface. */
 export const flagPreviewLabelsSchema = z.object({
   previewTitle: z.string(),

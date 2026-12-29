@@ -364,6 +364,7 @@ export function createEdgeService(
         ...(options.previewEnvironment && !previewDraftPage
           ? { environment: "preview" as const }
           : {}),
+        ...(options.edit || previewDraftPage ? { allowUnpublished: true } : {}),
       };
       // Admin routes/panels are resolved from the signed-in caller's manifest on the client now; the
       // edge no longer rewrites or resolves admin templates. The org's surface still governs any

@@ -1768,6 +1768,15 @@ export const resourceHistoryLabels = {
   unarchivingLabel: "Unarchiving…",
 };
 
+export const documentHistoryLabels = {
+  archiveLabel: "Archive",
+  archivingLabel: "Archiving…",
+  archiveConfirmMessage: "Archive this item? It stops serving but is kept and can be unarchived.",
+  archivedNotice: "This item is archived. Unarchive it to return it to draft.",
+  editHistoryScopeLabel: "Published scope",
+  editHistoryScopeSharedLabel: "shared fields",
+};
+
 export const flagPreviewLabels = {
   previewTitle: "Evaluate as a subject",
   previewDescription:
@@ -1785,6 +1794,7 @@ export const flagPreviewLabels = {
 
 export const contentAdminLabels = {
   ...resourceHistoryLabels,
+  ...documentHistoryLabels,
   ...draftPublishLabels,
   ...mediaFieldLabels,
   ...referenceFieldLabels,
@@ -1802,6 +1812,7 @@ export const contentAdminLabels = {
   loadingLabel: "Loading content…",
   entryCreatedMessage: "Entry created as draft.",
   entrySavedMessage: "Entry saved as draft.",
+  entryArchivedMessage: "Entry archived. Unarchive it to return it to draft.",
   entryPublishedMessage: "Entry published.",
   entryDeletedMessage: "Entry deleted.",
   deleteConfirmMessage: "Delete this entry? This cannot be undone.",
@@ -1810,6 +1821,8 @@ export const contentAdminLabels = {
 
 export const layoutAdminLabels = {
   ...draftPublishLabels,
+  ...resourceHistoryLabels,
+  ...documentHistoryLabels,
   ...documentFolderLabels,
   ...documentShareLabels,
   ...documentPublisherShareLabels,

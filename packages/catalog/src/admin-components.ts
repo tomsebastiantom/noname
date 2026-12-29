@@ -16,6 +16,7 @@ import {
   navItemConfigSchema,
   referenceFieldLabelsSchema,
   resourceHistoryLabelsSchema,
+  documentHistoryLabelsSchema,
   richTextEditorLabelsSchema,
   submissionBulkBarLabelsSchema,
 } from "./shared";
@@ -2142,7 +2143,7 @@ export const adminComponentSchemas = {
   ContentEntryAdmin: {
     props: z.object({
       ...panelLabels,
-      ...resourceHistoryLabelsSchema.shape,
+      ...documentHistoryLabelsSchema.shape,
       deleteLabel: z.string(),
       deletingLabel: z.string(),
       createDraftLabel: z.string(),
@@ -2150,6 +2151,7 @@ export const adminComponentSchemas = {
       loadingLabel: z.string(),
       entryCreatedMessage: z.string(),
       entrySavedMessage: z.string(),
+      entryArchivedMessage: z.string(),
       entryPublishedMessage: z.string(),
       entryDeletedMessage: z.string(),
       deleteConfirmMessage: z.string(),
@@ -2173,6 +2175,7 @@ export const adminComponentSchemas = {
   LayoutEntryAdmin: {
     props: z.object({
       ...panelLabels,
+      ...documentHistoryLabelsSchema.shape,
       loadingLabel: z.string(),
       savedMessage: z.string().optional(),
       saveChangesLabel: z.string().optional(),

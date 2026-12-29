@@ -29,6 +29,11 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 function createStore(initial: { locales?: string[]; defaultLocale?: string } = {}) {
   const rows = new Map<string, DocumentDTO>();
   const publications = new Map<string, ContentPublicationSlice[]>();
+  const archiveOps: Array<{
+    operation?: string;
+    audit?: { actorId?: string; actorType?: string };
+    payload?: { opType?: string; action?: string };
+  }> = [];
   let locales = initial.locales ?? ["en-US", "fr-FR", "de-DE"];
   const defaultLocale = initial.defaultLocale ?? "en-US";
   let sequence = 0;
@@ -115,6 +120,32 @@ function createStore(initial: { locales?: string[]; defaultLocale?: string } = {
         updatedAt: new Date(),
       };
       rows.set(id, next);
+      return clone(next);
+    },
+    archiveDocument: async (
+      orgId: string,
+      id: string,
+      _announce?: unknown,
+      op?: (typeof archiveOps)[number],
+    ) => {
+      const row = rows.get(id);
+      if (!row || row.orgId !== orgId) throw new Error(`no row ${id}`);
+      const next: DocumentDTO = { ...row, status: "archived", updatedAt: new Date() };
+      rows.set(id, next);
+      if (op) archiveOps.push(op);
+      return clone(next);
+    },
+    unarchiveDocument: async (orgId: string, id: string, op?: (typeof archiveOps)[number]) => {
+      const row = rows.get(id);
+      if (!row || row.orgId !== orgId) throw new Error(`no row ${id}`);
+      const next: DocumentDTO = {
+        ...row,
+        status: "draft",
+        revision: (row.revision ?? 1) + 1,
+        updatedAt: new Date(),
+      };
+      rows.set(id, next);
+      if (op) archiveOps.push(op);
       return clone(next);
     },
     listDocuments: async (orgId: string, filters: { type?: string } = {}) =>
@@ -214,6 +245,7 @@ function createStore(initial: { locales?: string[]; defaultLocale?: string } = {
     storage,
     rows,
     publications,
+    archiveOps,
     setLocales: (next: string[]) => {
       locales = next;
     },
@@ -251,6 +283,53 @@ async function draftShared(
 }
 
 describe("localized content publishing", () => {
+  it("archives content with a lifecycle op and is idempotent while archived", async () => {
+    const { content, rows, archiveOps } = setup();
+    const created = await createEntry(content);
+    const audit = { actorType: "human", actorId: "user-reviewer" };
+
+    const archived = await content.archive(ORG, TYPE, created.id, audit);
+    expect(archived.status).toBe("archived");
+    expect(rows.get(created.id)?.status).toBe("archived");
+    expect(archiveOps).toHaveLength(1);
+    expect(archiveOps[0]).toMatchObject({
+      operation: "archive",
+      audit,
+      payload: { opType: "lifecycle", action: "archive" },
+    });
+
+    const again = await content.archive(ORG, TYPE, created.id, audit);
+    expect(again.status).toBe("archived");
+    expect(archiveOps).toHaveLength(1);
+  });
+
+  it("stops serving archived content and never resumes serving from unarchive", async () => {
+    const { content, storage } = setup();
+    const created = await createEntry(content);
+    await content.publish(ORG, TYPE, created.id, {
+      locales: ["en-US"],
+      expectedRevision: 1,
+    });
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).not.toBeNull();
+    expect(await content.listPublished(ORG, TYPE, { locale: "en-US" })).toHaveLength(1);
+
+    await content.archive(ORG, TYPE, created.id, {
+      actorType: "human",
+      actorId: "user-reviewer",
+    });
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).toBeNull();
+    expect(await content.listPublished(ORG, TYPE, { locale: "en-US" })).toEqual([]);
+
+    const unarchived = await storage.unarchiveDocument(ORG, created.id, {
+      operation: "unarchive",
+      audit: { actorType: "human", actorId: "user-reviewer" },
+      payload: { opType: "lifecycle", action: "unarchive" },
+    });
+    expect(unarchived.status).toBe("draft");
+    expect(await content.resolve(ORG, TYPE, created.id, "en-US")).toBeNull();
+    expect(await content.listPublished(ORG, TYPE, { locale: "en-US" })).toEqual([]);
+  });
+
   it("does not bump the revision when a save is data-identical", async () => {
     const { content } = setup();
     const created = await createEntry(content);

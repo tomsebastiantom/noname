@@ -279,6 +279,15 @@ export async function publishLayout(id: string): Promise<LayoutRow> {
   return layoutRowFromDto(published);
 }
 
+export async function archiveLayout(id: string): Promise<LayoutRow> {
+  const archived = await apiFetchDataParsed(
+    layoutRouteTable.archive.path.replace(":id", encodeURIComponent(id)),
+    layoutDtoSchema,
+    { method: "PUT" },
+  );
+  return layoutRowFromDto(archived);
+}
+
 /** Create a draft layout row and return it for the editor. */
 export async function createLayoutDraft(input: {
   templateName: string;

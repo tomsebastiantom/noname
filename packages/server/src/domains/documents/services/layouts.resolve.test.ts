@@ -67,12 +67,30 @@ describe("layout.resolve ownership", () => {
     const custom = {
       ...documentRow("layout-1", "layout"),
       key: "custom_page",
+      status: "published" as const,
       data: { spec: { root: "custom", elements: {} } },
     };
     const { service } = serviceWith(custom);
 
     const resolved = await service.resolve(ORG, "custom_page", "default");
     expect(resolved?.spec).toEqual({ root: "custom", elements: {} });
+  });
+
+  it("serves neither archived nor unarchived tenant layouts to public reads", async () => {
+    for (const status of ["archived", "draft"] as const) {
+      const row = {
+        ...documentRow("layout-1", "layout"),
+        key: "custom_page",
+        status,
+        data: { spec: { root: "custom", elements: {} } },
+      };
+      const { service } = serviceWith(row);
+
+      await expect(service.resolve(ORG, "custom_page", "default")).resolves.toBeNull();
+      expect(
+        (await service.resolve(ORG, "custom_page", "default", { allowUnpublished: true }))?.spec,
+      ).toEqual({ root: "custom", elements: {} });
+    }
   });
 
   it("reads the live environment by default and preview only when asked", async () => {

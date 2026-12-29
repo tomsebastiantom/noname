@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   listContentEntriesPage: vi.fn(),
   saveContentEntry: vi.fn(),
   publishContentEntry: vi.fn(),
+  archiveContentEntry: vi.fn(),
   createContentEntry: vi.fn(),
   deleteContentEntry: vi.fn(),
   fetchRefBackrefs: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("../../../documents/content-entries", async (importOriginal) => {
     listContentEntriesPage: api.listContentEntriesPage,
     saveContentEntry: api.saveContentEntry,
     publishContentEntry: api.publishContentEntry,
+    archiveContentEntry: api.archiveContentEntry,
     createContentEntry: api.createContentEntry,
     deleteContentEntry: api.deleteContentEntry,
     fetchRefBackrefs: api.fetchRefBackrefs,
@@ -77,6 +79,11 @@ vi.mock("../../../documents/document-ops", async (importOriginal) => {
 });
 
 import { ContentEntryEditor } from "./content-entry-editor";
+import {
+  getDocumentLifecycle,
+  listDocumentOps,
+  setDocumentOwner,
+} from "../../../documents/document-ops";
 
 const LABELS = (() => {
   const spec = adminContentSpec as
@@ -490,5 +497,128 @@ describe("ContentEntryEditor locale tabs, shared section and dirty guard", () =>
     expect(container.textContent).toContain("Published: en-US.");
     expect(container.textContent).toContain(LABELS.publishResultNoRemainingLabel);
     expect(onSaved).toHaveBeenCalledTimes(2);
+  });
+
+  it("archives the entry through the history panel and shows the archived notice", async () => {
+    api.archiveContentEntry.mockResolvedValueOnce({
+      ...baseEntry(),
+      status: "archived",
+      revision: 3,
+    });
+    await renderHarness("en-US");
+    await flush();
+    confirmMock.mockReturnValueOnce(true);
+
+    const archiveButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.archiveLabel,
+    );
+    if (!archiveButton) throw new Error("archive button not found");
+    api.getContentEntry.mockResolvedValueOnce({
+      ...baseEntry(),
+      status: "archived",
+      revision: 3,
+    });
+    vi.mocked(getDocumentLifecycle).mockResolvedValueOnce({
+      owner: null,
+      archived: true,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: true, reasons: ["owner_missing"] },
+    });
+    await act(async () => {
+      archiveButton.click();
+    });
+    await flush();
+    await flush();
+
+    expect(confirmMock).toHaveBeenCalledWith(LABELS.archiveConfirmMessage);
+    expect(api.archiveContentEntry).toHaveBeenCalledWith("page", "e1");
+    expect(container.textContent).toContain(LABELS.archivedNotice);
+    const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
+    expect(labels).not.toContain(LABELS.saveDraftLabel);
+    expect(labels).not.toContain(LABELS.publishLabel);
+    expect(labels).not.toContain(LABELS.deleteLabel);
+    const readOnlyFieldset = container.querySelector("fieldset[disabled]");
+    expect(readOnlyFieldset).not.toBeNull();
+    expect(readOnlyFieldset?.querySelector("#title")).not.toBeNull();
+    expect(container.textContent).toContain(LABELS.unarchiveLabel);
+  });
+
+  it("keeps unsaved edits and shows no draft-save notice when the owner changes", async () => {
+    vi.mocked(setDocumentOwner).mockResolvedValueOnce({
+      owner: { type: "user", id: "user-1" },
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: false, reasons: [] },
+    });
+    vi.mocked(getDocumentLifecycle).mockResolvedValue({
+      owner: { type: "user", id: "user-1" },
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+      stale: { isStale: false, reasons: [] },
+    });
+    api.getContentEntry.mockResolvedValueOnce({
+      ...baseEntry(),
+      revision: 3,
+      updatedAt: "2026-12-29T16:00:00.000Z",
+    });
+    await renderHarness("en-US");
+    await flush();
+
+    await act(async () => {
+      typeInto(titleInput(), "Unsaved draft title");
+    });
+    const assign = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.assignOwnerLabel,
+    );
+    if (!assign) throw new Error("assign owner button not found");
+    await act(async () => {
+      assign.click();
+    });
+    await flush();
+    await flush();
+
+    expect(vi.mocked(setDocumentOwner)).toHaveBeenCalledWith("e1", undefined);
+    expect(titleInput().value).toBe("Unsaved draft title");
+    expect(container.textContent).not.toContain(LABELS.entrySavedMessage);
+    expect(container.textContent).toContain("user-1");
+  });
+
+  it("shows the published locale and shared scope in history", async () => {
+    vi.mocked(listDocumentOps).mockResolvedValueOnce({
+      documentId: "e1",
+      items: [
+        {
+          id: "op-publish",
+          orgId: "o1",
+          documentId: "e1",
+          serverVersion: 5,
+          operation: "publish",
+          actorType: "human",
+          actorId: "user-editor",
+          onBehalfOf: null,
+          taskId: null,
+          clientId: null,
+          clientSeq: null,
+          payload: {
+            opType: "lifecycle",
+            action: "publish",
+            locales: ["en-US", "fr-FR"],
+            sharedPublished: true,
+          },
+          documentRevision: null,
+          sourceRevision: 4,
+          changes: [],
+          createdAt: "2026-12-29T15:00:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    });
+    await renderHarness("en-US");
+    await flush();
+    await flush();
+
+    expect(container.textContent).toContain(LABELS.editHistoryScopeLabel);
+    expect(container.textContent).toContain(`en-US, fr-FR, ${LABELS.editHistoryScopeSharedLabel}`);
+    expect(container.textContent).toContain("Revision 4");
   });
 });

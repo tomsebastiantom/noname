@@ -4,7 +4,7 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
-import type { ResourceHistoryLabels } from "./resource-history-labels";
+import type { ResourceHistoryLabels, ResourceHistoryPanelLabels } from "./resource-history-labels";
 
 export type ResourceHistoryEntry = {
   id: string;
@@ -13,6 +13,8 @@ export type ResourceHistoryEntry = {
   createdAt: string;
   action: string;
   changes: HistoryChange[];
+  /** Optional domain detail, e.g. the locale/shared scope a publish applied. */
+  scope?: string;
 };
 
 export type ResourceHistoryFilters = {
@@ -24,7 +26,7 @@ export type ResourceHistoryFilters = {
 };
 
 export type ResourceHistoryPanelProps = {
-  labels: ResourceHistoryLabels;
+  labels: ResourceHistoryPanelLabels;
   previousLabel: string;
   nextLabel: string;
   entries: readonly ResourceHistoryEntry[];
@@ -36,12 +38,16 @@ export type ResourceHistoryPanelProps = {
   hasNext: boolean;
   canWrite: boolean;
   unarchiving: boolean;
+  archiving?: boolean;
+  /** Owner assign/clear in flight; keeps the owner buttons visible but disabled. */
+  ownerBusy?: boolean;
   onApplyFilters: (filters: ResourceHistoryFilters) => void;
   onClearFilters: () => void;
   onPrevious: () => void;
   onNext: () => void;
   onAssignOwner: () => void;
   onClearOwner: () => void;
+  onArchive?: () => void;
   onUnarchive: () => void;
 };
 
@@ -101,12 +107,15 @@ export function ResourceHistoryPanel({
   hasNext,
   canWrite,
   unarchiving,
+  archiving = false,
+  ownerBusy = false,
   onApplyFilters,
   onClearFilters,
   onPrevious,
   onNext,
   onAssignOwner,
   onClearOwner,
+  onArchive,
   onUnarchive,
 }: ResourceHistoryPanelProps) {
   const [draft, setDraft] = useState(filters);
@@ -132,10 +141,22 @@ export function ResourceHistoryPanel({
             </p>
             {canWrite ? (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={onAssignOwner}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={ownerBusy}
+                  onClick={onAssignOwner}
+                >
                   {labels.assignOwnerLabel}
                 </Button>
-                <Button type="button" variant="outline" size="sm" onClick={onClearOwner}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={ownerBusy}
+                  onClick={onClearOwner}
+                >
                   {labels.clearOwnerLabel}
                 </Button>
               </div>
@@ -176,6 +197,21 @@ export function ResourceHistoryPanel({
                 onClick={onUnarchive}
               >
                 {unarchiving ? labels.unarchivingLabel : labels.unarchiveLabel}
+              </Button>
+            ) : null}
+            {!lifecycle.archived &&
+            canWrite &&
+            onArchive &&
+            labels.archiveLabel &&
+            labels.archivingLabel ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={archiving}
+                onClick={onArchive}
+              >
+                {archiving ? labels.archivingLabel : labels.archiveLabel}
               </Button>
             ) : null}
           </div>
@@ -267,6 +303,11 @@ export function ResourceHistoryPanel({
                   {labels.editHistoryActionLabel}: {actionText(entry.action)}
                 </Badge>
               </div>
+              {entry.scope && labels.editHistoryScopeLabel ? (
+                <p className="text-xs text-muted-foreground">
+                  {labels.editHistoryScopeLabel}: {entry.scope}
+                </p>
+              ) : null}
               {entry.changes.length === 0 ? null : (
                 <dl className="space-y-1 text-sm">
                   {entry.changes.map((change) => (

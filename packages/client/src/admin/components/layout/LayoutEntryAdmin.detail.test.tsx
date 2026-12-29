@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { adminLayoutSpec } from "@noname/layout-defaults/specs";
+import type { DocumentOpsDto, ResourceLifecycle } from "@noname/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,19 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   execute: vi.fn(async () => undefined),
   fetchScopeCollections: vi.fn(async () => ({ items: [], nextCursor: null })),
+  listDocumentOps: vi.fn(async (documentId: string): Promise<DocumentOpsDto> => ({
+    documentId,
+    items: [],
+    nextCursor: null,
+  })),
+  getDocumentLifecycle: vi.fn(async (): Promise<ResourceLifecycle> => ({
+    owner: null,
+    archived: false,
+    usage: { signal: "publication", windowDays: 90, count: 0, lastUsedAt: null },
+    stale: { isStale: true, reasons: ["owner_missing"] },
+  })),
+  archiveLayout: vi.fn(),
+  unarchiveDocument: vi.fn(),
   routeAccess: {
     state: "allowed" as "allowed" | "denied" | "unavailable" | "loading",
     retry: vi.fn(),
@@ -48,6 +62,21 @@ vi.mock("../../../auth/document-scope", async (importOriginal) => {
   };
 });
 
+vi.mock("../../../documents/document-ops", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/document-ops")>();
+  return {
+    ...actual,
+    listDocumentOps: hoisted.listDocumentOps,
+    getDocumentLifecycle: hoisted.getDocumentLifecycle,
+    unarchiveDocument: hoisted.unarchiveDocument,
+  };
+});
+
+vi.mock("../../../documents/layout-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/layout-entries")>();
+  return { ...actual, archiveLayout: hoisted.archiveLayout };
+});
+
 const LABELS = (() => {
   const spec = adminLayoutSpec as
     { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
@@ -72,6 +101,10 @@ beforeEach(() => {
   hoisted.execute.mockReset();
   hoisted.execute.mockResolvedValue(undefined);
   hoisted.fetchScopeCollections.mockClear();
+  hoisted.listDocumentOps.mockClear();
+  hoisted.getDocumentLifecycle.mockClear();
+  hoisted.archiveLayout.mockReset();
+  hoisted.unarchiveDocument.mockReset();
   hoisted.routeAccess.state = "allowed";
   hoisted.routeAccess.retry = vi.fn();
   window.history.replaceState({}, "", "/admin/layout/home");
@@ -340,5 +373,109 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
 
     expect(container.textContent).toContain(LABELS.contentLocaleUnavailableLabel);
     expect(container.querySelector("select#contentRef")).toBeNull();
+  });
+
+  it("renders layout edit history/lifecycle and archives through the layout service", async () => {
+    hoisted.listDocumentOps.mockResolvedValueOnce({
+      documentId: "layout-1",
+      items: [
+        {
+          id: "op-1",
+          orgId: "org-1",
+          documentId: "layout-1",
+          serverVersion: 2,
+          operation: "publish",
+          actorType: "human",
+          actorId: "user-1",
+          onBehalfOf: null,
+          taskId: null,
+          clientId: null,
+          clientSeq: null,
+          payload: { opType: "lifecycle", action: "publish" },
+          documentRevision: null,
+          sourceRevision: 1,
+          changes: [],
+          createdAt: "2026-12-26T02:00:06.000Z",
+        },
+      ],
+      nextCursor: null,
+    });
+    hoisted.getDocumentLifecycle.mockResolvedValueOnce({
+      owner: { type: "user", id: "user-1" },
+      archived: false,
+      usage: { signal: "publication", windowDays: 90, count: 1, lastUsedAt: null },
+      stale: { isStale: false, reasons: [] },
+    });
+    hoisted.archiveLayout.mockResolvedValueOnce({ id: "layout-1", status: "archived" });
+    const originalConfirm = window.confirm;
+    const confirm = vi.fn(() => true);
+    window.confirm = confirm as unknown as typeof window.confirm;
+    await render();
+    for (let index = 0; index < 10 && !container.textContent?.includes("Revision 1"); index += 1) {
+      await settle();
+    }
+
+    expect(container.textContent).toContain(LABELS.editHistoryTitle);
+    expect(container.textContent).toContain("Revision 1");
+    expect(container.textContent).toContain("publish");
+    expect(container.textContent).toContain("user-1");
+
+    const archive = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === LABELS.archiveLabel,
+    );
+    expect(archive).toBeDefined();
+    await act(async () => {
+      archive?.click();
+      await settle();
+    });
+
+    expect(confirm).toHaveBeenCalledWith(LABELS.archiveConfirmMessage);
+    expect(hoisted.archiveLayout).toHaveBeenCalledWith("layout-1");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "loadLayoutAdmin",
+      params: { templateName: "home", segment: "default" },
+    });
+    window.confirm = originalConfirm;
+  });
+
+  it("renders an archived layout read-only with unarchive and no save/publish", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      status: "archived",
+    };
+    hoisted.getDocumentLifecycle.mockResolvedValueOnce({
+      owner: null,
+      archived: true,
+      usage: { signal: "publication", windowDays: 90, count: 1, lastUsedAt: null },
+      stale: { isStale: false, reasons: [] },
+    });
+    hoisted.unarchiveDocument.mockResolvedValueOnce({ id: "layout-1", status: "draft" });
+    await render();
+    for (
+      let index = 0;
+      index < 10 && !container.textContent?.includes(LABELS.unarchiveLabel);
+      index += 1
+    ) {
+      await settle();
+    }
+
+    expect(container.textContent).toContain(LABELS.archivedNotice);
+    expect(container.querySelector("fieldset[disabled]")).not.toBeNull();
+    expect(container.querySelector("#specJson")?.getAttribute("readonly")).not.toBeNull();
+    expect(container.querySelector("#specJson")?.getAttribute("aria-readonly")).toBe("true");
+    const buttons = [...container.querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttons).not.toContain(LABELS.saveLabel);
+    expect(buttons).not.toContain(LABELS.saveChangesLabel);
+    expect(buttons).not.toContain(LABELS.publishLabel);
+
+    const unarchive = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === LABELS.unarchiveLabel,
+    );
+    expect(unarchive).toBeDefined();
+    await act(async () => {
+      unarchive?.click();
+      await settle();
+    });
+    expect(hoisted.unarchiveDocument).toHaveBeenCalledWith("layout-1");
   });
 });

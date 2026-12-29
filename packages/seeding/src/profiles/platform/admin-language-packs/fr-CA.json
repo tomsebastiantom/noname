@@ -486,7 +486,13 @@
         "usedByRoutesEmpty": "Aucune route ne l'utilise pour le moment.",
         "usedByRoutesLinkLabel": "Ouvrir Routes",
         "usedByRoutesShowMoreLabel": "Afficher plus de routes",
-        "usedByRoutesLoadingLabel": "Chargement des routes…"
+        "usedByRoutesLoadingLabel": "Chargement des routes…",
+        "archiveLabel": "Archiver",
+        "archivingLabel": "Archivage…",
+        "archiveConfirmMessage": "Archiver cet élément? Il cesse d'être servi mais est conservé et peut être désarchivé.",
+        "archivedNotice": "Cet élément est archivé. Désarchivez-le pour le remettre en brouillon.",
+        "editHistoryScopeLabel": "Portée publiée",
+        "editHistoryScopeSharedLabel": "champs partagés"
       }
     },
     "admin_panel.admin_content": {
@@ -508,7 +514,14 @@
         "noContentTypesLabel": "Aucun type de contenu.",
         "saveDraftLabel": "Enregistrer le brouillon",
         "retryLabel": "Réessayer",
-        "forbiddenLabel": "Accès refusé"
+        "forbiddenLabel": "Accès refusé",
+        "archiveLabel": "Archiver",
+        "archivingLabel": "Archivage…",
+        "archiveConfirmMessage": "Archiver cet élément? Il cesse d'être servi mais est conservé et peut être désarchivé.",
+        "archivedNotice": "Cet élément est archivé. Désarchivez-le pour le remettre en brouillon.",
+        "entryArchivedMessage": "Entrée archivée. Désarchivez-la pour la remettre en brouillon.",
+        "editHistoryScopeLabel": "Portée publiée",
+        "editHistoryScopeSharedLabel": "champs partagés"
       }
     },
     "admin_panel.admin_forms": {

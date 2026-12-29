@@ -261,6 +261,8 @@ export {
   documentOpsDtoSchema,
   documentOpsQuerySchema,
   documentOwnerInputSchema,
+  documentPublishOpPayloadSchema,
+  type DocumentPublishOpPayload,
   documentRefBackrefsQuerySchema,
   documentRefRouteTable,
   documentSnapshotRouteTable,
