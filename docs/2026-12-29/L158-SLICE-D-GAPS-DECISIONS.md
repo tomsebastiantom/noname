@@ -97,12 +97,30 @@ smell baseline), Spec, and spec-driven UI.
 - Document-only labels were split out of the flags label bundle; the flags parity source list no
   longer needs the document panel.
 
-Deliberately left out: server-side rejection of generic update/publish requests on archived rows
-(the existing document routes do not encode a general archived-write rule outside this lane; the
-editors hide and guard those actions), and catalog-action migration of the two existing admin
-editors (pre-existing pattern, noted by the UI reviewer as no new route or raw fetch).
+Deliberately left out: catalog-action migration of the two existing admin editors (pre-existing
+pattern, noted by the UI reviewer as no new route or raw fetch).
 
-Live-walk observation: after a layout **Save & publish** the existing editor header/history stayed on
-the previous `draft` state until a reload; the row and history were published and the public edge
-served the new layout. That refresh behaviour predates this lane and is recorded in
-[WALK-L158.md](WALK-L158.md).
+## Follow-up fixes (2026-12-29)
+
+### Archived documents are read-only on every update/publish path
+
+`assertDocumentWritable` in `domains/documents/shared/document-status.ts` throws a typed `409
+CONFLICT` (`"Archived documents are read-only. Unarchive the document before editing or publishing
+it."`) for an archived row. The content service calls it for both tenant content writes and platform
+push paths (including the platform upsert) before validation/storage writes, and on publish; the
+layout service on update/publish; the route service before its update-and-auto-publish; the asset
+service before metadata update or binary promotion; the form service on update, publish, and export
+preset writes. Regression tests cover each service; tests assert no storage mutation/promotion
+occurs.
+
+### Layout header and history refresh after Save & publish
+
+Root cause: the live json-render store snapshot is nested (`state.admin.layout.loaded`), but the
+layout actions read `state[ADMIN_STATE.layout.loaded]` (which only exists in flat unit-test maps).
+`saveLayoutEntry`, `publishLayoutEntry`, `refreshLayoutAdminSession`, and the used-by-routes updates
+therefore never mirrored their result into loaded state live. They now use the existing
+`readStateValue` helper (flat key first, then nested path), which the LLM actions already used for
+the same reason. A nested-snapshot regression test pins both save and publish; live Save & publish
+now updates the header and history immediately without a reload.
+
+The earlier live-walk observation (header/history stale until reload) is fixed by this follow-up.
