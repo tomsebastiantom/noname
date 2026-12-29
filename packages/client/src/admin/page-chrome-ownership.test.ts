@@ -172,4 +172,39 @@ describe("admin page chrome is rendered once by AdminShell", () => {
     expect(/<(?:p|CardDescription)[^>]*>\s*\{description\s*\}/.test(source)).toBe(false);
     expect(source).toContain("{hint}");
   });
+
+  it("does not let page components choose a page-level width", () => {
+    const allowedInnerWidths: Record<string, readonly string[]> = {
+      // Help prose length cap, not a page frame.
+      LayoutEntryAdmin: ["max-w-3xl", "max-w-3xl"],
+      // Confirmation dialog, not a page frame.
+      OrdersAdmin: ["max-w-2xl"],
+    };
+    const pageWidthPattern = /max-w-(?:lg|xl|2xl|3xl|4xl|5xl|6xl|7xl)\b/g;
+    for (const type of Object.keys(PAGE_COMPONENT_SOURCES)) {
+      const allowed = [...(allowedInnerWidths[type] ?? [])];
+      const remaining = (sourceOf(type).match(pageWidthPattern) ?? []).filter((width) => {
+        const index = allowed.indexOf(width);
+        if (index < 0) return true;
+        allowed.splice(index, 1);
+        return false;
+      });
+      expect(remaining, `${type} sets a page-level max-width`).toEqual([]);
+    }
+  });
+
+  it("keeps the one page frame full-width in the shell and AdminPage", () => {
+    const adminPageSource = readFileSync(
+      path.join(process.cwd(), "packages/client/src/admin/components/shared/AdminPage.tsx"),
+      "utf8",
+    );
+    expect(adminPageSource).toContain("w-full");
+    expect(adminPageSource).not.toMatch(/max-w-(?:xl|2xl|3xl|4xl|5xl|6xl|7xl|\[1600px\])/);
+
+    const shellSource = readFileSync(
+      path.join(process.cwd(), "packages/client/src/admin/components/shell/AdminShell.tsx"),
+      "utf8",
+    );
+    expect(shellSource).toContain('data-admin-page-frame="full"');
+  });
 });

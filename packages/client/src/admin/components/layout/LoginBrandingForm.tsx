@@ -272,7 +272,7 @@ function LoginBrandingFormBody({ props }: LoginBrandingFormProps) {
   }
 
   return (
-    <Card className="max-w-3xl">
+    <Card>
       <CardHeader>
         <CardTitle>{labels.title}</CardTitle>
         {labels.description ? <CardDescription>{labels.description}</CardDescription> : null}

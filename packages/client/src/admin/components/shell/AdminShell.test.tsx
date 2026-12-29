@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminPageActions, AdminPageToolbar } from "../shared/AdminPageSlots";
 import { AdminShell } from "./AdminShell";
 
 const workQueue = vi.hoisted(() => ({
@@ -522,5 +523,65 @@ describe("AdminShell responsive navigation", () => {
       );
     });
     expect(container.querySelector('header a[href="/admin/settings/agents/review"]')).toBeNull();
+  });
+});
+
+describe("AdminShell page frame", () => {
+  it("owns one full-width frame and portals page actions and toolbar into it", async () => {
+    await act(async () => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <AdminPageActions>
+            <button type="button">New route</button>
+          </AdminPageActions>
+          <AdminPageToolbar>
+            <input aria-label="Search routes" />
+          </AdminPageToolbar>
+          <p>Page body</p>
+        </AdminShell>,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const frame = container.querySelector('[data-admin-page-frame="full"]');
+    expect(frame).not.toBeNull();
+    expect(frame?.className).toContain("w-full");
+    expect(frame?.className).not.toMatch(/max-w-/);
+    expect(frame?.querySelector("header [data-admin-page-actions] button")?.textContent).toBe(
+      "New route",
+    );
+    expect(
+      frame?.querySelector('[data-admin-page-toolbar] input[aria-label="Search routes"]'),
+    ).not.toBeNull();
+    expect(frame?.querySelector("header [data-admin-page-actions]")?.textContent).toContain(
+      "New route",
+    );
+    expect(frame?.textContent).toContain("Page body");
+  });
+
+  it("uses the same page-action frame for the platform console", async () => {
+    await act(async () => {
+      root.render(
+        <AdminShell
+          props={{ ...(PROPS as object), platformConsole: true } as never}
+          emit={() => {}}
+        >
+          <AdminPageActions>
+            <button type="button">New platform route</button>
+          </AdminPageActions>
+          <p>Platform page body</p>
+        </AdminShell>,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(
+      container.querySelector(
+        '[data-admin-page-frame="full"] header [data-admin-page-actions] button',
+      )?.textContent,
+    ).toBe("New platform route");
+    expect(container.querySelector('[data-admin-page-frame="full"]')?.textContent).toContain(
+      "Platform page body",
+    );
   });
 });

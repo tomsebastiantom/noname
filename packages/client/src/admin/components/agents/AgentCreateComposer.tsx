@@ -298,7 +298,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   };
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <div className="flex justify-end">
         <Button asChild variant="ghost" size="sm">
           <a

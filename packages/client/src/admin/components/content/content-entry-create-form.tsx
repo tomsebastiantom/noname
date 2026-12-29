@@ -67,7 +67,7 @@ export function ContentEntryCreateForm({
   onCancel?: () => void;
 }) {
   return (
-    <div className="flex max-w-2xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <a href="/admin/content" className="text-sm text-muted-foreground hover:text-foreground">
         {labels.allContentTypesLinkLabel}
       </a>

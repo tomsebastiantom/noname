@@ -205,7 +205,7 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
   const nextUrl = pendingSlug ? siteAddressUrl(pendingSlug, globalThis.location) : null;
 
   return (
-    <Card className="max-w-xl">
+    <Card>
       <CardContent className="p-6">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">

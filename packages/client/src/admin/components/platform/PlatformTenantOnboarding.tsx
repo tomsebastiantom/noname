@@ -289,7 +289,7 @@ export function PlatformTenantOnboarding({
       ) : null}
 
       {/* noValidate: our per-field role="alert" copy must render instead of a native required bubble. */}
-      <form className="max-w-2xl space-y-4" onSubmit={onSubmit} noValidate>
+      <form className="space-y-4" onSubmit={onSubmit} noValidate>
         <div className="space-y-1">
           <label className="text-sm font-medium" htmlFor={`${idPrefix}-slug`}>
             {props.slugLabel}
@@ -383,7 +383,7 @@ export function PlatformTenantOnboarding({
 
       {result ? (
         <section
-          className="max-w-2xl space-y-3 rounded-md border border-border p-4"
+          className="space-y-3 rounded-md border border-border p-4"
           aria-labelledby={`${idPrefix}-result`}
         >
           <h2 id={`${idPrefix}-result`} className="text-sm font-semibold">

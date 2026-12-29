@@ -115,7 +115,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   }
 
   return (
-    <Card className="max-w-4xl">
+    <Card>
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

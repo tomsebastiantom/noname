@@ -12,6 +12,7 @@ import { ANALYTICS_ERROR_CODES } from "../../../core/actions/analytics";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { AnalyticsAggregationRow, AnalyticsEventRow } from "../../../data/analytics";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 function AnalyticsTableBody<T>({
@@ -145,7 +146,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <AdminPageActions>
         <Button
           type="button"
           variant="outline"
@@ -170,7 +171,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
         >
           {loading ? labels.refreshingLabel : labels.refreshLabel}
         </Button>
-      </div>
+      </AdminPageActions>
 
       <Card>
         <CardHeader>

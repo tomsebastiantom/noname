@@ -31,6 +31,7 @@ import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/
 import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminPageActions, AdminPageToolbar } from "../shared/AdminPageSlots";
 import { ContentEntryPicker } from "../shared/ContentEntryPicker";
 import { DataTable } from "../shared/DataTable";
 
@@ -406,90 +407,92 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
 
   return (
     <section className="w-full space-y-4">
-      <div className="flex w-full justify-end">
+      <AdminPageActions>
         <a
           href="/admin/routes/new"
           className="inline-flex h-9 shrink-0 items-center rounded-md border border-input px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 hover:bg-muted/40"
         >
           {labels.newRouteLinkLabel}
         </a>
-      </div>
-      <form
-        className="flex w-full min-w-0 flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          applyFilters();
-        }}
-      >
-        <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-4">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="routes-search">{labels.searchLabel}</Label>
-            <Input
-              id="routes-search"
-              value={qDraft}
-              onChange={(event) => setQDraft(event.target.value)}
-              placeholder={labels.searchPlaceholder}
-              className="h-9"
-            />
+      </AdminPageActions>
+      <AdminPageToolbar>
+        <form
+          className="flex w-full min-w-0 flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyFilters();
+          }}
+        >
+          <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-4">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="routes-search">{labels.searchLabel}</Label>
+              <Input
+                id="routes-search"
+                value={qDraft}
+                onChange={(event) => setQDraft(event.target.value)}
+                placeholder={labels.searchPlaceholder}
+                className="h-9"
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="routes-status-filter">{labels.statusFilterLabel}</Label>
+              <select
+                id="routes-status-filter"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                value={statusDraft}
+                onChange={(event) => setStatusDraft(event.target.value as StatusFilter)}
+              >
+                <option value="">{labels.allStatusesOptionLabel}</option>
+                <option value="draft">draft</option>
+                <option value="published">published</option>
+                <option value="archived">archived</option>
+              </select>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="routes-layout-filter">{labels.layoutFilterLabel}</Label>
+              <LayoutPicker
+                id="routes-layout-filter"
+                value={layoutDraft}
+                onChange={setLayoutDraft}
+                labels={labels}
+                extraValues={visibleLayoutValues}
+                placeholder={labels.allLayoutsOptionLabel}
+              />
+              <p className="text-xs text-muted-foreground">{labels.layoutFilterHint}</p>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="routes-locale-filter">{labels.localeFilterLabel}</Label>
+              <select
+                id="routes-locale-filter"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                value={localeDraft}
+                disabled={Boolean(routingLocalesError)}
+                onChange={(event) => setLocaleDraft(event.target.value)}
+              >
+                <option value="">{labels.allLocalesOptionLabel}</option>
+                {locales.map((candidate) => (
+                  <option key={candidate} value={candidate}>
+                    {formatRouteLocaleOption(candidate)}
+                  </option>
+                ))}
+              </select>
+              {routingLocalesError ? (
+                <p role="status" className="text-xs text-destructive">
+                  {labels.localeFilterLoadErrorLabel}
+                </p>
+              ) : null}
+            </div>
           </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="routes-status-filter">{labels.statusFilterLabel}</Label>
-            <select
-              id="routes-status-filter"
-              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              value={statusDraft}
-              onChange={(event) => setStatusDraft(event.target.value as StatusFilter)}
-            >
-              <option value="">{labels.allStatusesOptionLabel}</option>
-              <option value="draft">draft</option>
-              <option value="published">published</option>
-              <option value="archived">archived</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="outline" size="sm">
+              {labels.applyFiltersLabel}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+              {labels.clearFiltersLabel}
+            </Button>
           </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="routes-layout-filter">{labels.layoutFilterLabel}</Label>
-            <LayoutPicker
-              id="routes-layout-filter"
-              value={layoutDraft}
-              onChange={setLayoutDraft}
-              labels={labels}
-              extraValues={visibleLayoutValues}
-              placeholder={labels.allLayoutsOptionLabel}
-            />
-            <p className="text-xs text-muted-foreground">{labels.layoutFilterHint}</p>
-          </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="routes-locale-filter">{labels.localeFilterLabel}</Label>
-            <select
-              id="routes-locale-filter"
-              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              value={localeDraft}
-              disabled={Boolean(routingLocalesError)}
-              onChange={(event) => setLocaleDraft(event.target.value)}
-            >
-              <option value="">{labels.allLocalesOptionLabel}</option>
-              {locales.map((candidate) => (
-                <option key={candidate} value={candidate}>
-                  {formatRouteLocaleOption(candidate)}
-                </option>
-              ))}
-            </select>
-            {routingLocalesError ? (
-              <p role="status" className="text-xs text-destructive">
-                {labels.localeFilterLoadErrorLabel}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="outline" size="sm">
-            {labels.applyFiltersLabel}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
-            {labels.clearFiltersLabel}
-          </Button>
-        </div>
-      </form>
+        </form>
+      </AdminPageToolbar>
 
       {errorText ? (
         <Alert variant="destructive">

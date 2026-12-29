@@ -14,6 +14,7 @@ import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-s
 import { fillLabelTemplate } from "../../../lib/label-template";
 import { ADMIN_AGENT_RUN_ROUTE_PATH, useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentReviewQueueLabels } from "./agent-review-queue-labels";
 import { isDraftActionable, runStatusLabel } from "./agent-workspace-model";
@@ -106,12 +107,12 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
     });
 
   return (
-    <div className="max-w-6xl space-y-6">
-      <div className="flex justify-end">
+    <div className="space-y-6">
+      <AdminPageActions>
         <Button type="button" size="sm" variant="outline" disabled={loading} onClick={refresh}>
           {loading ? props.refreshingLabel : props.refreshLabel}
         </Button>
-      </div>
+      </AdminPageActions>
 
       {loadError ? (
         <Alert variant="destructive">

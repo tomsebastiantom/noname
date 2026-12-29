@@ -328,7 +328,7 @@ function AccountSecurityEnrollment({
   );
 
   if (isAdmin) {
-    return <div className="flex max-w-3xl flex-col gap-6">{card}</div>;
+    return <div className="flex flex-col gap-6">{card}</div>;
   }
 
   return (

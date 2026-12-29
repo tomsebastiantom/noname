@@ -16,6 +16,7 @@ import {
   workflowTime,
 } from "../../../core/workflows/grouping";
 import { navigateApp } from "../../../platform/app-navigation";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 import { RunHistory } from "./RunHistory";
 import { ModalDialog } from "./WorkflowDialogs";
 import { fillWorkflowLabel, type WorkflowsAdminLabels } from "./workflows-admin-labels";
@@ -160,7 +161,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         />
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
+          <AdminPageActions>
             {listActions.canCreate ? (
               <button
                 type="button"
@@ -177,7 +178,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
             >
               {labels.refreshLabel}
             </button>
-          </div>
+          </AdminPageActions>
 
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-sm">

@@ -15,6 +15,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { TraceSpanDto, TraceSummaryDto } from "../../../data/traces";
 import { jaegerTraceUrl } from "../../../lib/trace-url";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 type TracesAdminLabels = {
@@ -210,7 +211,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
         </Alert>
       ) : null}
 
-      <div className="flex justify-end">
+      <AdminPageActions>
         <Button
           type="button"
           variant="outline"
@@ -219,7 +220,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
         >
           {loading ? labels.refreshingLabel : labels.refreshLabel}
         </Button>
-      </div>
+      </AdminPageActions>
 
       <Card>
         <CardContent className="p-6">

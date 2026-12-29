@@ -73,7 +73,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
   return (
     <AdminWriteScope state={write.state} onRetry={write.retry}>
       <div className="space-y-6">
-        <Card className="max-w-4xl">
+        <Card>
           <CardContent className="space-y-4 p-6">
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button

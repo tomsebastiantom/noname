@@ -6,6 +6,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import type { AdminOverviewData } from "../../../core/overview-model";
 import { navigateApp } from "../../../platform/app-navigation";
 import { isPlatformPath } from "../../../platform-routes";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 
 function adminHomeLinkProps(href: string): { href: string; onClick?: (e: MouseEvent) => void } {
   const spa =
@@ -72,7 +73,7 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
 
   if (!data) {
     return (
-      <div className="max-w-4xl">
+      <div>
         {error ? (
           <div
             role="alert"
@@ -99,13 +100,11 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
   const setupVisible = data.setupState === "ok" && data.setup.some((item) => item.done === false);
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <AdminPageActions>
         {loading ? (
-          <p className="text-sm text-muted-foreground">{props.refreshingLabel}</p>
-        ) : (
-          <span />
-        )}
+          <span className="text-xs text-muted-foreground">{props.refreshingLabel}</span>
+        ) : null}
         <button
           type="button"
           onClick={refresh}
@@ -114,7 +113,7 @@ export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
         >
           {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
-      </div>
+      </AdminPageActions>
 
       {data.partialError || error ? (
         <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3">

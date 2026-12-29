@@ -165,7 +165,7 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
     // "Could not verify" is its own answer, not an endless load: show the retry notice and nothing that pretends the
     // page is still arriving.
     return (
-      <div className="flex max-w-3xl flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <AdminWriteStateNotice state={access.state} onRetry={access.retry} />
       </div>
     );
@@ -225,7 +225,7 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   }
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <Card>
         <CardContent className="flex flex-col gap-5 pt-6">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">

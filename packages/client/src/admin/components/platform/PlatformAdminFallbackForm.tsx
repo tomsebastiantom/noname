@@ -61,7 +61,7 @@ function PlatformAdminFallbackFields({
   }
 
   return (
-    <Card className="max-w-xl">
+    <Card>
       <CardContent className="flex flex-col gap-4 p-6">
         <p className="text-sm">{effective}</p>
 

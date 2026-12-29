@@ -308,7 +308,7 @@ function AuthSettingsFormBody({ props }: AuthSettingsFormProps) {
   }
 
   return (
-    <Card className="max-w-3xl">
+    <Card>
       <CardContent className="p-6">
         <AuthSettingsFields
           key={loaded.loadedAt}

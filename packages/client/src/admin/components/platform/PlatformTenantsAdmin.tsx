@@ -18,6 +18,7 @@ import {
   type PurgeSummary,
 } from "../../../core/actions/platform";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 import type { ComponentCtx } from "../../../core/components/types";
 import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
@@ -204,7 +205,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-wrap items-end gap-2">
+      <AdminPageActions>
         {canManagePlatform ? (
           <>
             {/* Onboarding is the only create path: a tenant cannot be created without a default language. */}
@@ -246,7 +247,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
         >
           {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
-      </div>
+      </AdminPageActions>
 
       {displayNotice ? <p className="text-sm text-muted-foreground">{displayNotice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}

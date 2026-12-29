@@ -41,6 +41,7 @@ import {
   ADMIN_PANEL_CAPABILITY_KEYS,
   isRegisteredAdminPanelCapability,
 } from "../../../platform/admin-panel-capabilities";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 
 /**
  * Platform-only manager for admin panels and routes.
@@ -1802,7 +1803,7 @@ export function AdminRoutesManager({ props }: Readonly<ComponentCtx<AdminRoutesM
               {props.panelsTabLabel}
             </button>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <AdminPageActions>
             {tab === "routes" ? (
               <button type="button" className={primaryButtonClass} onClick={() => openNew("route")}>
                 {props.newRouteLabel}
@@ -1812,7 +1813,7 @@ export function AdminRoutesManager({ props }: Readonly<ComponentCtx<AdminRoutesM
                 {props.newPanelLabel}
               </button>
             )}
-          </div>
+          </AdminPageActions>
           <div
             id={`${baseId}-panel-routes`}
             role="tabpanel"

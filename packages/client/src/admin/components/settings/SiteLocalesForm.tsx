@@ -279,7 +279,7 @@ function SiteLocalesFields({
   }
 
   return (
-    <div className="flex max-w-3xl flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <Card>
         <CardContent className="flex flex-col gap-5 p-6">
           {unconfigured ? (

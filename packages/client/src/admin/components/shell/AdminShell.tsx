@@ -9,6 +9,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { useAdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
 import { useAdminWorkQueueCounts } from "../../../core/hooks/useAdminWorkQueueCounts";
 import { type AdminNavigationView, flattenAdminNavLinks } from "../../../platform/admin-manifest";
+import { AdminPageSlotsProvider } from "../shared/AdminPageSlots";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { AdminTopBar } from "./AdminTopBar";
@@ -49,6 +50,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed());
+  const [pageActionsSlot, setPageActionsSlot] = useState<HTMLDivElement | null>(null);
+  const [pageToolbarSlot, setPageToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [closedSections, setClosedSections] = useState(() => readClosedSections());
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
@@ -84,6 +87,12 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
       writeClosedSections(next);
       return next;
     });
+  }, []);
+  const setPageActionsRef = useCallback((node: HTMLDivElement | null) => {
+    setPageActionsSlot(node);
+  }, []);
+  const setPageToolbarRef = useCallback((node: HTMLDivElement | null) => {
+    setPageToolbarSlot(node);
   }, []);
   const handleSignOut = useCallback(() => {
     void execute({ action: "logout" });
@@ -209,10 +218,19 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           signedIn={signedIn}
           onSignOut={handleSignOut}
         />
-        <AdminPageHeader title={title} description={description} />
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-          {children as ReactNode}
-        </div>
+        <AdminPageSlotsProvider actions={pageActionsSlot} toolbar={pageToolbarSlot}>
+          <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col" data-admin-page-frame="full">
+            <AdminPageHeader
+              title={title}
+              description={description}
+              actionsRef={setPageActionsRef}
+            />
+            <div ref={setPageToolbarRef} data-admin-page-toolbar className="w-full" />
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+              {children as ReactNode}
+            </div>
+          </div>
+        </AdminPageSlotsProvider>
       </main>
     </div>
   );

@@ -13,5 +13,5 @@ type AccountPageProps = AdminComponentProps<"AccountPage">;
  * account cards so adding a card does not create a second `title` that would claim the page chrome.
  */
 export function AccountPage({ children }: ComponentCtx<AccountPageProps>) {
-  return <AdminPage measure="reading">{children}</AdminPage>;
+  return <AdminPage>{children}</AdminPage>;
 }
