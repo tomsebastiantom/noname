@@ -3,6 +3,7 @@ import { and, asc, desc, eq, getTableColumns, inArray, ne, sql } from "drizzle-o
 import type { Database } from "../../../drizzle";
 import type { DocumentDTO, DocumentVersionListRow } from "../../../kernel/documents/ports";
 import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
+import { containsLikePattern } from "../../../kernel/sql/like";
 import {
   isPostgresUniqueViolation,
   uniqueViolationConstraint,
@@ -140,7 +141,7 @@ async function listAdminRows(
   }
   const term = filters.q?.trim();
   if (term) {
-    const pattern = `%${term.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+    const pattern = containsLikePattern(term);
     conditions.push(sql`(
       coalesce(${documents.data}->>'title', '') ILIKE ${pattern} ESCAPE '\\'
       OR coalesce(${documents.data}->>'path', '') ILIKE ${pattern} ESCAPE '\\'

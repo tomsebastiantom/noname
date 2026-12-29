@@ -57,10 +57,12 @@ describe("flag reads are bounded", () => {
     expect(listSql).toMatch(/ilike/i);
     expect(listSql).toMatch(/"key".*ilike/i);
     expect(listSql).toMatch(/"description".*ilike/i);
+    expect(listSql.split("ESCAPE '\\'").length - 1).toBe(2);
     expect(queries[0]?.params).toContain(escaped);
     const countSql = queries[1]?.sql ?? "";
     expect(countSql).toMatch(/count\(\*\)/i);
     expect(countSql).toMatch(/from "flags"/i);
+    expect(countSql.split("ESCAPE '\\'").length - 1).toBe(2);
     expect(queries[1]?.params).toContain(escaped);
     expect(queries[1]?.params).toContain("org-1");
   });

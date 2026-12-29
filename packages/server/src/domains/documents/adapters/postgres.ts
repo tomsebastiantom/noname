@@ -22,6 +22,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../drizzle";
+import { containsLikePattern, escapeLikeLiteral } from "../../../kernel/sql/like";
 import { throwIfNotificationTemplateKeyConflict } from "../../../kernel/documents/notification-template-key";
 import type {
   AssetListPageQuery,
@@ -635,7 +636,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (filters.segment) conditions.push(eq(documents.segment, filters.segment));
       if (filters.status) conditions.push(eq(documents.status, filters.status));
       if (filters.q) {
-        const pattern = `%${filters.q.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+        const pattern = containsLikePattern(filters.q);
         conditions.push(
           sql`(${documents.key} ILIKE ${pattern} ESCAPE '\\' OR coalesce(${documents.data}->>'contentRef', '') ILIKE ${pattern} ESCAPE '\\')`,
         );
@@ -698,7 +699,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       }
       const query = filters.query?.trim();
       if (query) {
-        const pattern = `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+        const pattern = containsLikePattern(query);
         const searchPredicates = filters.searchFields.map((field) =>
           field.isLocalizable
             ? sql`(coalesce(${localeSlice.data} ->> ${field.key}, ${baseSlice.data} ->> ${field.key}, ${defaultSlice.data} ->> ${field.key})) ILIKE ${pattern} ESCAPE '\\'`
@@ -1166,7 +1167,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         conditions.push(sql`${documents.data}->>'locale' = ${filter.locale}`);
       }
       if (filter.q) {
-        const pattern = `%${filter.q.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+        const pattern = containsLikePattern(filter.q);
         conditions.push(
           sql`(${documents.data}->>'path' ILIKE ${pattern} ESCAPE '\\' OR ${documents.data}->>'layoutRef' ILIKE ${pattern} ESCAPE '\\' OR coalesce(${documents.data}->>'contentRef', '') ILIKE ${pattern} ESCAPE '\\')`,
         );
@@ -1662,8 +1663,11 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
     async findDocumentsWithDataMentioning(orgId, needle, page) {
       if (!needle.trim()) return [];
-      const pattern = `%${needle}%`;
-      const conditions = [eq(documents.orgId, orgId), sql`${documents.data}::text LIKE ${pattern}`];
+      const pattern = containsLikePattern(needle);
+      const conditions = [
+        eq(documents.orgId, orgId),
+        sql`${documents.data}::text LIKE ${pattern} ESCAPE '\\'`,
+      ];
       if (page.fromId) conditions.push(gte(documents.id, page.fromId));
       const rows = await db
         .select()
@@ -1677,7 +1681,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
     async findDocumentsBySearchText(orgId, type, query) {
       const trimmed = query.trim();
       if (!trimmed) return [];
-      const pattern = `%${trimmed.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+      const pattern = containsLikePattern(trimmed);
       const rows = await db
         .select()
         .from(documents)
@@ -1836,6 +1840,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (input.action) conditions.push(eq(documentOps.operation, input.action));
       if (input.changedField) {
         const field = input.changedField;
+        const escapedField = escapeLikeLiteral(field);
         conditions.push(
           sql`(
             EXISTS (
@@ -1845,8 +1850,8 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             OR EXISTS (
               SELECT 1 FROM jsonb_array_elements(coalesce(${documentOps.payload}->'patch', '[]'::jsonb)) AS p
               WHERE p->>'path' = ${`/${field}`}
-                 OR p->>'path' LIKE ${`/${field}/%`}
-                 OR p->>'path' LIKE ${`/${field}[%`}
+                 OR p->>'path' LIKE ${`/${escapedField}/%`} ESCAPE '\\'
+                 OR p->>'path' LIKE ${`/${escapedField}[%`} ESCAPE '\\'
             )
           )`,
         );

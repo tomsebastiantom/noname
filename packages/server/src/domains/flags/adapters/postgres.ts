@@ -5,7 +5,6 @@ import {
   eq,
   getTableColumns,
   gte,
-  ilike,
   inArray,
   isNull,
   lt,
@@ -16,7 +15,8 @@ import {
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
-import { flagSearchPattern, normalizeFlagFilters } from "../filtering";
+import { containsLikePattern } from "../../../kernel/sql/like";
+import { normalizeFlagFilters } from "../filtering";
 import { valuesEqual } from "../canonical-value";
 import { validateTargeting } from "../flag-validation";
 import type {
@@ -62,8 +62,11 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
     );
   }
   if (normalized.q) {
-    const pattern = flagSearchPattern(normalized.q);
-    const search = or(ilike(flags.key, pattern), ilike(flags.description, pattern));
+    const pattern = containsLikePattern(normalized.q);
+    const search = or(
+      sql`${flags.key} ILIKE ${pattern} ESCAPE '\\'`,
+      sql`${flags.description} ILIKE ${pattern} ESCAPE '\\'`,
+    );
     if (search) conditions.push(search);
   }
   return conditions;

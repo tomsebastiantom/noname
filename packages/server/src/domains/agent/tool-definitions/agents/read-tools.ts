@@ -302,11 +302,10 @@ export function createReadFeatureFlagsDefinition(deps: AgentToolDeps, scope: Age
       const flags = deps.reads?.flags;
       if (!flags) return refuse("read_port_unavailable", { port: "flags" });
 
-      const query = q?.trim();
       const filters = {
-        ...(status ? { status } : {}),
-        ...(type ? { type } : {}),
-        ...(query ? { q: query } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(type !== undefined ? { type } : {}),
+        ...(q !== undefined ? { q } : {}),
       };
       const wanted = clampReadLimit(limit);
       const [page, total] = await Promise.all([
