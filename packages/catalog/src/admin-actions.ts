@@ -15,6 +15,7 @@ import {
   commsTestEmailInputSchema,
   FORM_PASSWORD_MAX_LENGTH,
   FORM_PASSWORD_MIN_LENGTH,
+  flagStatusSchema,
   formDefinitionSchema,
   llmCredentialCreateInputSchema,
   llmCredentialUpdateInputSchema,
@@ -853,8 +854,9 @@ export const adminActionSchemas = {
       targeting: z.array(targetingRuleSchema).optional(),
       schemaId: z.string().nullable().optional(),
       variantId: z.string().nullable().optional(),
+      status: flagStatusSchema.optional(),
     }),
-    description: "Update a feature flag's description, default value, targeting, or scope",
+    description: "Update a feature flag's description, default value, targeting, scope, or status",
   },
   archiveFlag: {
     params: z.object({

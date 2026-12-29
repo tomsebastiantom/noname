@@ -1685,6 +1685,8 @@ export const adminComponentSchemas = {
       ...panelLabels,
       ...resourceHistoryLabelsSchema.shape,
       ...flagPreviewLabelsSchema.shape,
+      activateFlagLabel: requiredLabel,
+      activatingLabel: requiredLabel,
       loadingLabel: requiredLabel,
       retryLabel: requiredLabel,
       empty: requiredLabel,

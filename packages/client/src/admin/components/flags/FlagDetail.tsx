@@ -98,6 +98,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
     string | null | undefined;
   const saveCatalog = useCatalogSubmit();
   const archiveCatalog = useCatalogSubmit();
+  const activateCatalog = useCatalogSubmit();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [subjectKind, setSubjectKind] = useState<"account" | "session" | "global">("account");
   const [subjectKey, setSubjectKey] = useState("");
@@ -239,6 +240,20 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
+            {selected.status === "inactive" && canWrite ? (
+              <Button
+                type="button"
+                disabled={activateCatalog.pending}
+                onClick={() =>
+                  void activateCatalog.submit({
+                    action: "updateFlag",
+                    params: { flagId: current.id, status: "active" },
+                  })
+                }
+              >
+                {activateCatalog.pending ? labels.activatingLabel : labels.activateFlagLabel}
+              </Button>
+            ) : null}
             <Button
               ref={archiveTriggerRef}
               type="button"
@@ -253,6 +268,11 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
         {archiveCatalog.error ? (
           <Alert variant="destructive">
             <AlertDescription>{archiveCatalog.error}</AlertDescription>
+          </Alert>
+        ) : null}
+        {activateCatalog.error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{activateCatalog.error}</AlertDescription>
           </Alert>
         ) : null}
 

@@ -79,6 +79,7 @@ export type FlagUpdateInput = {
   targeting?: FlagRow["targeting"];
   schemaId?: string | null;
   variantId?: string | null;
+  status?: FlagStatus;
 };
 
 /** One flag by id; the detail editor always reads the current row, never a stale list copy. */

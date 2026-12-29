@@ -110,6 +110,8 @@ export type FeatureFlagsAdminLabels = ResourceHistoryLabels &
     confirmArchiveLabel: string;
     cancelLabel: string;
     archivedNotice: string;
+    activateFlagLabel: string;
+    activatingLabel: string;
     matchedRuleLabel: string;
     matchedRuleTemplate: string;
     noMatchedRuleLabel: string;

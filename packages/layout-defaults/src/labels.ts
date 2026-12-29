@@ -2104,6 +2104,8 @@ export const featureFlagsAdminLabels = {
   confirmArchiveLabel: "Archive flag",
   cancelLabel: "Cancel",
   archivedNotice: "This flag is archived. It is read-only and no longer evaluates.",
+  activateFlagLabel: "Activate flag",
+  activatingLabel: "Activating…",
   matchedRuleLabel: "Matched rule",
   matchedRuleTemplate: "Rule {index}",
   noMatchedRuleLabel: "None",

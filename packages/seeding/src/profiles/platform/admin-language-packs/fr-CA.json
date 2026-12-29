@@ -1585,6 +1585,8 @@
         "confirmArchiveLabel": "Archiver l'indicateur",
         "cancelLabel": "Annuler",
         "archivedNotice": "Cet indicateur est archivé. Il est en lecture seule et n'est plus évalué.",
+        "activateFlagLabel": "Activer l'indicateur",
+        "activatingLabel": "Activation…",
         "matchedRuleLabel": "Règle correspondante",
         "matchedRuleTemplate": "Règle {index}",
         "noMatchedRuleLabel": "Aucune",
