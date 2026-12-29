@@ -1288,6 +1288,7 @@ export const adminComponentSchemas = {
       ...panelLabels,
       unknownUserLabel: z.string(),
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       previousLabel: z.string(),
       nextLabel: z.string(),
       forbiddenLabel: z.string(),
@@ -1890,6 +1891,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       loadFailedMessage: z.string(),
       emptyEvents: z.string(),
       emptyAggregations: z.string(),
@@ -2340,6 +2342,7 @@ export const adminComponentSchemas = {
       title: z.string(),
       description: z.string().nullable(),
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       empty: z.string(),
       refreshLabel: z.string(),
       refreshingLabel: z.string(),

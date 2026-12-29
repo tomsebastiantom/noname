@@ -23,6 +23,9 @@ const LABELS = {
   deleteLabel: "Delete",
   deleteConfirm: "Delete agent {slug}? This revokes all folder access.",
   grantFolderLabel: "Grant folder editor access",
+  loadingLabel: "Loading agents",
+  retryLabel: "Retry",
+  emptyRegistryMessage: "No agents yet.",
   previousLabel: "Previous",
   nextLabel: "Next",
   slugColumnHeader: "Slug",
@@ -86,6 +89,8 @@ function render(): void {
         registryNextCursor={null}
         registryCursors={[null]}
         loading={false}
+        error={null}
+        onRetry={() => {}}
         onNextRegistryPage={() => {}}
         onPreviousRegistryPage={() => {}}
       />,

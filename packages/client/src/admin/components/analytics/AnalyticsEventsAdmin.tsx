@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { Alert, AlertDescription } from "../../../components/ui/alert";
+import type { ReactNode } from "react";
 import { Button } from "../../../components/ui/button";
 import {
   Card,
@@ -13,6 +13,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import type { AnalyticsAggregationRow, AnalyticsEventRow } from "../../../data/analytics";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 function AnalyticsTableBody<T>({
@@ -22,6 +23,10 @@ function AnalyticsTableBody<T>({
   rows,
   columns,
   rowKey,
+  error,
+  retryLabel,
+  onRetry,
+  pagination,
 }: Readonly<{
   loading: boolean;
   loadingLabel: string;
@@ -29,20 +34,32 @@ function AnalyticsTableBody<T>({
   rows: T[];
   columns: DataTableColumn<T>[];
   rowKey: (row: T) => string;
+  error: string | null | undefined;
+  retryLabel: string;
+  onRetry: () => void;
+  pagination?: ReactNode;
 }>) {
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">{loadingLabel}</p>;
-  }
-  if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">{emptyLabel}</p>;
-  }
-  return <DataTable columns={columns} rows={rows} rowKey={rowKey} />;
+  return (
+    <AdminListState
+      loading={loading}
+      error={error}
+      itemCount={rows.length}
+      loadingLabel={loadingLabel}
+      retryLabel={retryLabel}
+      onRetry={onRetry}
+      emptyMessage={emptyLabel}
+      pagination={pagination}
+    >
+      <DataTable columns={columns} rows={rows} rowKey={rowKey} />
+    </AdminListState>
+  );
 }
 
 type AnalyticsEventsLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  retryLabel: string;
   loadFailedMessage: string;
   emptyEvents: string;
   emptyAggregations: string;
@@ -140,29 +157,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
 
   return (
     <div className="space-y-6">
-      {loadError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
-      ) : null}
-
       <AdminPageActions>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={loading || !hasPreviousPage}
-          onClick={() => void previousPage()}
-        >
-          {labels.previousPageLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={loading || !nextCursor}
-          onClick={() => void nextPage()}
-        >
-          {labels.nextPageLabel}
-        </Button>
         <Button
           type="button"
           variant="outline"
@@ -188,6 +183,9 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
             rows={aggregations}
             columns={aggregationColumns}
             rowKey={(row) => row.key}
+            error={loadError}
+            retryLabel={labels.retryLabel}
+            onRetry={() => void handleRefresh()}
           />
         </CardContent>
       </Card>
@@ -207,6 +205,31 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
             rows={events}
             columns={eventColumns}
             rowKey={(row) => row.eventId}
+            error={loadError}
+            retryLabel={labels.retryLabel}
+            onRetry={() => void handleRefresh()}
+            pagination={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading || !hasPreviousPage}
+                  onClick={() => void previousPage()}
+                >
+                  {labels.previousPageLabel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading || !nextCursor}
+                  onClick={() => void nextPage()}
+                >
+                  {labels.nextPageLabel}
+                </Button>
+              </div>
+            }
           />
         </CardContent>
       </Card>

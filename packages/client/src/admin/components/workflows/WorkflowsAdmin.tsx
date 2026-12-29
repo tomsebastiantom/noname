@@ -17,6 +17,8 @@ import {
 } from "../../../core/workflows/grouping";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
+import { DataTable } from "../shared/DataTable";
 import { RunHistory } from "./RunHistory";
 import { ModalDialog } from "./WorkflowDialogs";
 import { fillWorkflowLabel, type WorkflowsAdminLabels } from "./workflows-admin-labels";
@@ -106,6 +108,31 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   };
 
   const noticeText = notice?.kind === "savedDraft" ? labels.draftSavedNotice : null;
+  const hasFilters = search.trim().length > 0 || statusFilter !== "";
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("");
+  };
+  const pagerFooter = (
+    <nav className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <button
+        type="button"
+        className="underline disabled:opacity-40"
+        disabled={listCursors.length <= 1 || loading}
+        onClick={previousWorkflowsPage}
+      >
+        {labels.previousLabel}
+      </button>
+      <button
+        type="button"
+        className="underline disabled:opacity-40"
+        disabled={listNextCursor === null || loading}
+        onClick={nextWorkflowsPage}
+      >
+        {labels.nextPageLabel}
+      </button>
+    </nav>
+  );
 
   return (
     <section className="space-y-5">
@@ -135,7 +162,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         ) : null}
       </nav>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error && tab !== "mine" ? <p className="text-sm text-destructive">{error}</p> : null}
       {noticeText ? <p className="text-sm text-muted-foreground">{noticeText}</p> : null}
 
       {tab === "runs" && listActions.canViewRuns ? (
@@ -205,99 +232,113 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
             </label>
           </div>
 
-          {workflows === null ? (
-            <p className="text-sm text-muted-foreground">
-              {loading ? labels.loadingWorkflowsLabel : labels.emptyWorkflowsLabel}
-            </p>
-          ) : manual.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{labels.emptyWorkflowsLabel}</p>
-          ) : visible.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{labels.noMatchingWorkflowsLabel}</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left">
-                  <th className="py-1">{labels.nameColumnHeader}</th>
-                  <th className="py-1">{labels.triggerColumnHeader}</th>
-                  <th className="py-1">{labels.liveVersionColumnHeader}</th>
-                  <th className="py-1">{labels.draftColumnHeader}</th>
-                  <th className="py-1">{labels.lastEditedColumnHeader}</th>
-                  <th className="py-1" />
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((workflow) => {
-                  const summary = workflowStatus(workflow);
-                  return (
-                    <tr key={workflow.id} className="border-t border-border align-top">
-                      <td className="py-1">
-                        <button
-                          type="button"
-                          className="font-medium underline"
-                          onClick={() => openWorkflow(workflow)}
-                        >
-                          {workflow.name}
-                        </button>
-                        <span className="ml-2 text-xs text-muted-foreground">
-                          {statusPill(workflow, labels)}
-                        </span>
-                      </td>
-                      <td className="py-1 font-mono text-xs">{triggerEvent(workflow) || "—"}</td>
-                      <td className="py-1">
-                        {summary.liveVersion !== null
-                          ? fillWorkflowLabel(labels.liveVersionTemplate, {
-                              version: summary.liveVersion,
-                            })
-                          : labels.noLiveVersionLabel}
-                      </td>
-                      <td className="py-1">
-                        {summary.draftVersion !== null
-                          ? fillWorkflowLabel(labels.versionLabelTemplate, {
-                              version: summary.draftVersion,
-                            })
-                          : labels.noDraftLabel}
-                      </td>
-                      <td className="py-1 text-xs text-muted-foreground">
-                        {workflowTime(workflow.updatedAt)}
-                      </td>
-                      <td className="py-1 text-right text-xs">
-                        <button
-                          type="button"
-                          className="underline"
-                          onClick={() => openWorkflow(workflow)}
-                        >
-                          {labels.openWorkflowLabel}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+          <AdminListState
+            loading={loading}
+            error={error}
+            itemCount={visible.length}
+            hasFilters={hasFilters}
+            loadingLabel={labels.loadingWorkflowsLabel}
+            retryLabel={labels.retryLabel}
+            onRetry={() => void executeRef.current({ action: "refreshWorkflows" })}
+            emptyMessage={labels.emptyWorkflowsLabel}
+            emptyAction={
+              listActions.canCreate ? (
+                <button
+                  type="button"
+                  className="rounded border border-border px-3 py-1 text-sm"
+                  onClick={() => navigateApp("/admin/workflows/new")}
+                >
+                  {labels.newWorkflowLabel}
+                </button>
+              ) : null
+            }
+            noMatchesMessage={labels.noMatchingWorkflowsLabel}
+            clearFiltersLabel={labels.clearFiltersLabel}
+            onClearFilters={clearFilters}
+            pagination={pagerFooter}
+          >
+            <DataTable
+              rows={visible}
+              rowKey={(workflow) => workflow.id}
+              columns={[
+                {
+                  key: "name",
+                  header: labels.nameColumnHeader,
+                  cell: (workflow) => (
+                    <span className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="font-medium underline"
+                        onClick={() => openWorkflow(workflow)}
+                      >
+                        {workflow.name}
+                      </button>
+                      <span className="text-xs text-muted-foreground">
+                        {statusPill(workflow, labels)}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  key: "trigger",
+                  header: labels.triggerColumnHeader,
+                  cell: (workflow) => (
+                    <span className="font-mono text-xs">{triggerEvent(workflow) || "\u2014"}</span>
+                  ),
+                },
+                {
+                  key: "live",
+                  header: labels.liveVersionColumnHeader,
+                  cell: (workflow) => {
+                    const summary = workflowStatus(workflow);
+                    return summary.liveVersion !== null
+                      ? fillWorkflowLabel(labels.liveVersionTemplate, {
+                          version: summary.liveVersion,
+                        })
+                      : labels.noLiveVersionLabel;
+                  },
+                },
+                {
+                  key: "draft",
+                  header: labels.draftColumnHeader,
+                  cell: (workflow) => {
+                    const summary = workflowStatus(workflow);
+                    return summary.draftVersion !== null
+                      ? fillWorkflowLabel(labels.versionLabelTemplate, {
+                          version: summary.draftVersion,
+                        })
+                      : labels.noDraftLabel;
+                  },
+                },
+                {
+                  key: "updated",
+                  header: labels.lastEditedColumnHeader,
+                  cell: (workflow) => (
+                    <span className="text-xs text-muted-foreground">
+                      {workflowTime(workflow.updatedAt)}
+                    </span>
+                  ),
+                },
+                {
+                  key: "open",
+                  header: labels.openWorkflowLabel,
+                  cell: (workflow) => (
+                    <button
+                      type="button"
+                      className="text-xs underline"
+                      onClick={() => openWorkflow(workflow)}
+                    >
+                      {labels.openWorkflowLabel}
+                    </button>
+                  ),
+                },
+              ]}
+            />
+          </AdminListState>
         </div>
       )}
 
-      {tab !== "runs" ? (
-        <nav className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <button
-            type="button"
-            className="underline disabled:opacity-40"
-            disabled={listCursors.length <= 1 || loading}
-            onClick={previousWorkflowsPage}
-          >
-            {labels.previousLabel}
-          </button>
-          <button
-            type="button"
-            className="underline disabled:opacity-40"
-            disabled={listNextCursor === null || loading}
-            onClick={nextWorkflowsPage}
-          >
-            {labels.nextPageLabel}
-          </button>
-        </nav>
-      ) : null}
+      {tab === "generated" ? pagerFooter : null}
 
       {copying && listActions.canCopy ? (
         <ModalDialog

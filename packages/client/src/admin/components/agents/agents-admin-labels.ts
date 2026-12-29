@@ -2,6 +2,7 @@ export type AgentsAdminLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  retryLabel: string;
   previousLabel: string;
   nextLabel: string;
   forbiddenLabel: string;

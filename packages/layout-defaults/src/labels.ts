@@ -1607,6 +1607,7 @@ export const sessionReplayAdminLabels = {
 
 export const analyticsEventsAdminLabels = {
   loadingLabel: "Loading analytics…",
+  retryLabel: "Retry",
   loadFailedMessage: "Failed to load analytics",
   emptyEvents: "No events yet. Browse the storefront to generate analytics.",
   emptyAggregations: "No aggregations yet.",
@@ -2430,6 +2431,7 @@ export const adminOverviewLabels = {
 
 export const tracesAdminLabels = {
   loadingLabel: "Loading traces…",
+  retryLabel: "Retry",
   empty: "No traces recorded yet.",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
@@ -2538,6 +2540,7 @@ export const scopeAdminLabels = {
 
 export const agentsAdminLabels = {
   loadingLabel: "Loading agents…",
+  retryLabel: "Retry",
   previousLabel: "Previous",
   nextLabel: "Next",
   forbiddenLabel: "Agents require content draft access.",
@@ -2600,6 +2603,8 @@ export const workflowsAdminLabels = {
   loadingWorkflowsLabel: "Loading workflows...",
   emptyWorkflowsLabel: "No workflows yet. Create one to get started.",
   noMatchingWorkflowsLabel: "No workflows match these filters.",
+  clearFiltersLabel: "Clear filters",
+  retryLabel: "Retry",
   searchLabel: "Search",
   searchWorkflowPlaceholder: "Name or trigger",
   statusFilterAnyLabel: "Any status",
@@ -2947,6 +2952,8 @@ export const workflowsAdminLabels = {
   previousLabel: "Previous",
   nextPageLabel: "Next",
   noRunsLabel: "No runs yet.",
+  loadingRunsLabel: "Loading runs…",
+  noMatchingRunsLabel: "No runs match these filters.",
   stepColumnHeader: "Step",
   startedColumnHeader: "Started",
   parkedUntilColumnHeader: "Parked until / finished",
