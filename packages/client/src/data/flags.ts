@@ -5,6 +5,7 @@ import {
   type FlagPreviewInput,
   type FlagRevision,
   type FlagDto,
+  type FlagMutableStatus,
   type FlagStatus,
   type FlagType,
   flagsRoutes,
@@ -79,7 +80,7 @@ export type FlagUpdateInput = {
   targeting?: FlagRow["targeting"];
   schemaId?: string | null;
   variantId?: string | null;
-  status?: FlagStatus;
+  status?: FlagMutableStatus;
 };
 
 /** One flag by id; the detail editor always reads the current row, never a stale list copy. */

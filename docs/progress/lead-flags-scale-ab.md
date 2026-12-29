@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** DONE — Slice A and Slice B merged, full verify green, live walk passed
-**Branch / SHA:** main @ 8b0c6455 (origin/main); Slice B commit `6f49d19a`; Slice A `b03c85a1`
+**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes and archive/display follow-ups applied in the working tree (commit pending)
+**Branch / SHA:** main (working tree based on current main); Slice B commit `6f49d19a`; Slice A `b03c85a1`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T06:35:00Z
+**Updated:** 2026-12-29T15:05:00-05:00
 
 ## Done
 
@@ -19,14 +19,29 @@
 - Per-merge checks on merged main: typecheck 0, contracts 0, lint 0, 139 focused flags tests 0 failed / 962 expect across 19 files.
 - Live walk on current merged main/stack `8b0c6455` generation 24 passed 19/19 checks; evidence in `docs/2026-12-29/WALK-FLAGS-SLICE-AB.md`. The DSH sidebar path was unavailable (desktop app approval timed out), so the walk used the documented Playwright fallback.
 - Self-review note: the other uncommitted `rfc-slice-d` analysis/RFC belongs to a separate lane in this worktree and is not staged here.
+- **Independent review (not self-review):** three fresh READ-ONLY subagents — `standards-reviewer`, `spec-reviewer`, `ddd-reviewer` — were run in parallel on pinned commits `b03c85a1` (Slice A) and `6f49d19a` (Slice B). The earlier self-review is explicitly NOT counted as the contract's independent dual-axis review.
+- Review verdicts: **NOT clean** — no P0. Independent P1s: (A1/B1) Postgres `schemaId IS NULL` emitted `= NULL`, so the unscoped filter matched nothing on Postgres while the mock matched; (B1) `/evaluate-batch` ignored the `keys` alias, so `keys`-only batch evaluated/recorded the full active roster. Hard standard violation: new `TenantTtlCache`/`tenantId` naming (`CONTEXT.md` requires `org`/`orgId`). P2s: cache invalidation wired through the HTTP/SSE listener; cache entries/`versions` unbounded; at-most-once Redis fanout + 30s TTL bound documented only in code and no remote-delivery test; agent `truncated` raced a second count query; agent read port `Pick<FlagService,"listPage"|"count">` wider than needed; route/filter normalization duplicated; LIKE escaping a third copy; client status/type guards duplicated and limits hardcoded separately; en-US number formatting in fr-CA; DDD scoped score 3.35/5 (C band, mainly pre-existing anemic flag aggregate). Spec acceptance gap noted: cursor mismatch tested only for q; no real Postgres integration test; per-merge live walk was not run individually at `b03c85a1` and `6f49d19a` (one walk at `8b0c6455` covered both). Standards process note: the commits' own ledger/messages still said verify pending; the verify result was recorded later in `cfe24ab0`.
+- **Review fixes applied (working tree):**
+  - Postgres `schemaId === null` now uses `isNull(flags.schemaId)`; SQL-spy test covers list+count `IS NULL` and UUID equality.
+  - `/evaluate-batch` forwards `flagKeys ?? keys`; route test covers `keys` alias and cap/length rejection for both aliases on both routes.
+  - Generic cache renamed to `OrgTtlCache` in `kernel/runtime/org-ttl-cache.ts`, params `orgId`, with tests; `FlagStorage`/`FlagService` unchanged otherwise.
+  - Cache invalidation moved to domain `flags/cache-invalidation.ts`; `http/listeners.ts` is SSE-only; test moved to `cache-invalidation.test.ts`.
+  - Agent `truncated` now derives from `page.nextCursor !== null`; test covers cursor-vs-count disagreement.
+  - `crud.ts` LIST_PAGE uses contract `FLAG_LIST_DEFAULT_LIMIT`/`FLAG_LIST_MAX_LIMIT`.
+  - Client guards (`isFlagStatusFilter`, `isFlagTypeFilter`) exported once and reused by the toolbar/parser; page number formatting uses `document.documentElement.lang` instead of hard-coded en-US.
+- **Owner-reported follow-ups (treated as review findings):**
+  - Inactive/archived flags were rendered as their stored default (`true` → "On") although they are never evaluated/served. `flagValueSummary` now returns `{kind:"inactive"}`; list and detail show new `notServingLabel` ("Not serving"; fr-CA "Non évalué"); editor still shows the stored default. Labels contract, catalog schema, seed spec and fr-CA updated; parity tests pass.
+  - Archiving an active flag is now refused at both service and storage (row-locked Postgres transaction + mock): error "Deactivate the flag before archiving it"; archiving an already archived flag is a no-op. `updateFlag` can no longer set `archived` (new `flagMutableStatusSchema` active/inactive; service rejects archived with ValidationError; client/catalog types tightened). Editor: active flags show **Deactivate flag** (`updateFlag` status inactive), inactive flags show Activate + Archive, archived flags show Unarchive; no Archive button on active flags. New labels `deactivateFlagLabel`/`deactivatingLabel` with fr-CA ("Désactiver l'indicateur"/"Désactivation…"). Tests: `archive-lifecycle.test.ts`, updated `history-integrity.test.ts`, UI deactivate/not-serving/archive-dialog tests updated to inactive fixtures.
+  - OSS precedent checked: LaunchDarkly's "ready to archive" lifecycle criteria default to Inactive in critical environments and archived flags serve fallback values; Unleash/Flagsmith allow archive from the flag view and stop serving archived flags. Chosen stricter safe rule: explicit deactivation first is required in this product.
 
 ## In flight
 
-- None.
+- Review fixes + archive/display follow-ups are verified by focused tests, typecheck, contracts, lint and format; commit, full-suite run and merged-main live walk remain.
 
 ## Next
 
-1. None for Slice A/B; later Slice C/D remain separate/unapproved (Slice D has a separate analysis RFC in this worktree).
+1. Commit the review/follow-up fixes, run full `bun run verify`, restart/re-verify the stack at the merged SHA, and live-walk the flags page (inactive/archived display, Deactivate→Archive, active has no Archive button, labels visible).
+2. Remaining P2 follow-ups (not fixed this round): cache retention bound/LRU/sweep; cross-replica fanout invalidation test (at-most-once Redis + 30s TTL is the documented bound); narrow consumer-owned agent flag-summary port; de-duplicate wire→domain filter mapper; share LIKE-escape helper with forms/runtime; split URL/debounce/filter state out of `FeatureFlagsAdmin`; real Postgres integration fixture for flag list/count; per-merge live walk evidence for historical `b03c85a1`/`6f49d19a` cannot be recreated now that main has moved.
 
 ## Decisions
 
@@ -36,6 +51,8 @@
 | 2026-12-29 | Client page total | (A) add `total` to the wire page (forbidden: page contract unchanged); (B) separate count request mirrored by the component; (C) extend the shared `CursorPager` with an optional `fetchTotal` executed in the same generation as the page. Precedent: Relay connections return a count separately while the cursor connection stays strict. | **C** | Keeps the page contract strict, makes stale count responses impossible by generation/abort, and lets other admin lists adopt the same primitive. Rollback: revert the commit. |
 | 2026-12-29 | Per-tenant active-flag evaluation cache | (A) per-request full read; (B) process cache without invalidation; (C) generic single-flight tenant TTL cache invalidated by flag events + direct write invalidation. Precedent: LaunchDarkly/Unleash SDK flag stores with background refresh and explicit invalidation. | **C** | Removes the per-request full roster read while keeping updates promptly visible; TTL is the safety net for missed events. Rollback: revert the commit. |
 | 2026-12-29 | Targeted evaluation and batch reads | (A) load the roster and filter in memory; (B) cache targeted sets too; (C) one org-scoped active `key IN (...)` read for targeted calls, one roster/cache load for batches, and write only the evaluated rows. Precedent: LaunchDarkly/Unleash targeted flag stores and batch evaluation APIs. | **C** | Bounded work per request, keeps the cache to the evaluate-all path, and prevents unrelated flags from producing evaluation records. Rollback: revert the commit. |
+| 2026-12-29 | Archive requires the flag to be off first | (A) allow archive of active flags (current; matches Unleash/Flagsmith UI but is an implicit turn-off); (B) archive atomically deactivates then archives; (C) require inactive before archive, separate Deactivate/Activate actions, reject `status=archived` through update. Precedent: LaunchDarkly's ready-to-archive lifecycle criteria default to "Inactive" in critical environments and archived flags serve fallback values. | **C** | The owner's review finding: an active flag must not be archived without an explicit turn-off; keeping archive and activation as separate transitions makes the history truthful and prevents an implicit kill switch. Rollback: revert the commit. |
+| 2026-12-29 | Inactive flags show "Not serving" | (A) show stored default ("On" for default true) as before; (B) show "Off"; (C) show a neutral "Not serving" value summary for inactive/archived flags, keeping the stored default in the editor. | **C** | Inactive/archived flags are never evaluated; "Not serving" is true for every flag type (boolean, multivariate, percentage) while the editor still exposes the stored default. Rollback: revert the commit. |
 
 ## Gates
 

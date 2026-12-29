@@ -10,12 +10,10 @@ function broadcastFlagChange(data: unknown): void {
 }
 
 /** SSE: broadcast flag changes to connected admin clients. */
-export function registerFlagListeners(onFlagChange?: (orgId: string) => void): void {
+export function registerFlagListeners(): void {
   for (const event of [FlagEvents.CREATED, FlagEvents.UPDATED, FlagEvents.DELETED] as const) {
     eventBus.subscribe(event, async (data) => {
       broadcastFlagChange(data);
-      const orgId = (data as { orgId?: unknown } | null)?.orgId;
-      if (typeof orgId === "string" && orgId) onFlagChange?.(orgId);
     });
   }
 }

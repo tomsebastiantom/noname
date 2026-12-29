@@ -3,6 +3,7 @@ import type {
   EvaluationRecord as ContractEvaluationRecord,
   EvaluationResult as ContractEvaluationResult,
   CursorPage,
+  FlagMutableStatus,
   FlagRevisionAction,
   FlagStatus,
   FlagType,
@@ -13,6 +14,7 @@ import type {
 } from "@noname/contracts";
 
 export type {
+  FlagMutableStatus,
   FlagRevisionAction,
   FlagStatus,
   FlagType,
@@ -118,7 +120,7 @@ export interface UpdateFlagInput {
   description?: string;
   defaultValue?: unknown;
   targeting?: TargetingRule[];
-  status?: FlagStatus;
+  status?: FlagMutableStatus;
   schemaId?: string | null;
   variantId?: string | null;
 }

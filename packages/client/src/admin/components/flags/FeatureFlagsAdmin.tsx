@@ -26,6 +26,8 @@ import {
   clearFlagListFilters,
   flagsPagerQuery,
   hasFlagListFilters,
+  isFlagStatusFilter,
+  isFlagTypeFilter,
   parseFlagListFilters,
   serializeFlagListFilters,
   type FlagsListFilters,
@@ -40,7 +42,7 @@ import {
 const SEARCH_DEBOUNCE_MS = 300;
 
 function formatNumber(value: number): string {
-  return value.toLocaleString("en-US");
+  return value.toLocaleString(document.documentElement.lang || undefined);
 }
 
 export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabels>) {
@@ -174,12 +176,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
             value={filters.status}
             onChange={(event) => {
               const value = event.target.value;
-              if (
-                value === "" ||
-                value === "active" ||
-                value === "inactive" ||
-                value === "archived"
-              ) {
+              if (isFlagStatusFilter(value)) {
                 applyFilters({ ...filters, status: value });
               }
             }}
@@ -198,12 +195,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
             value={filters.type}
             onChange={(event) => {
               const value = event.target.value;
-              if (
-                value === "" ||
-                value === "boolean" ||
-                value === "multivariate" ||
-                value === "percentage"
-              ) {
+              if (isFlagTypeFilter(value)) {
                 applyFilters({ ...filters, type: value });
               }
             }}
@@ -282,7 +274,9 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                     const summaryLabel =
                       summary.kind === "targeted"
                         ? labels.targetedLabel
-                        : flagValueText(summary.value, labels);
+                        : summary.kind === "inactive"
+                          ? labels.notServingLabel
+                          : flagValueText(summary.value, labels);
                     const quickToggleAvailable = canQuickToggle(flag);
                     const quickToggleCurrent = quickToggleAvailable ? quickToggleValue(flag) : null;
                     const noQuickToggleHint =

@@ -65,7 +65,8 @@ export type FlagDraftUpdate = {
 export type BuildFlagUpdateResult =
   { ok: true; update: FlagDraftUpdate } | { ok: false; error: FlagDraftError };
 
-export type FlagValueSummary = { kind: "value"; value: unknown } | { kind: "targeted" };
+export type FlagValueSummary =
+  { kind: "value"; value: unknown } | { kind: "targeted" } | { kind: "inactive" };
 
 let draftRuleSequence = 0;
 
@@ -379,9 +380,9 @@ export function quickToggleUpdate(
 
 /** The value the definition serves unconditionally, or `targeted` when rules can change it. */
 export function flagValueSummary(flag: FlagRow): FlagValueSummary {
-  // The evaluate endpoint only evaluates active flags, so inactive/archived flags return no
-  // evaluation result; the stored default is all the definition still declares for them.
-  if (flag.status !== "active") return { kind: "value", value: flag.defaultValue };
+  // Inactive and archived flags are not evaluated: presenting their stored default as "On" would
+  // claim a value they never serve. The editor still shows the stored default for editing.
+  if (flag.status !== "active") return { kind: "inactive" };
   // A scoped flag can be scoped out for the current layout/variant, so it is not an unconditional
   // value even when its targeting is one always rule.
   if (flag.variantId !== null || flag.schemaId !== null) return { kind: "targeted" };

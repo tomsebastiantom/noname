@@ -65,6 +65,26 @@ describe("flag reads are bounded", () => {
     expect(queries[1]?.params).toContain("org-1");
   });
 
+  it("uses IS NULL for the unscoped schema filter in both list and count", async () => {
+    const { storage, queries } = offlineAdapter();
+
+    await storage.listPage("org-1", { schemaId: null }, { limit: 50, position: null });
+    await storage.count("org-1", { schemaId: null });
+
+    for (const query of queries) {
+      expect(query.sql).toMatch(/"schema_id" is null/i);
+      expect(query.sql).not.toMatch(/"schema_id" =/i);
+    }
+
+    const schemaId = "00000000-0000-4000-8000-000000000001";
+    await storage.listPage("org-1", { schemaId }, { limit: 50, position: null });
+    await storage.count("org-1", { schemaId });
+    for (const query of queries.slice(2)) {
+      expect(query.sql).toMatch(/"schema_id" =/i);
+      expect(query.params).toContain(schemaId);
+    }
+  });
+
   it("loads the active evaluation set in one ordered tenant query", async () => {
     const { storage, queries } = offlineAdapter();
 

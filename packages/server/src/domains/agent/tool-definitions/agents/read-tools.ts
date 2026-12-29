@@ -316,7 +316,9 @@ export function createReadFeatureFlagsDefinition(deps: AgentToolDeps, scope: Age
       return {
         count: page.items.length,
         total,
-        truncated: total > page.items.length,
+        // The extra-row cursor is the exact per-query "more rows" signal; a separately fetched
+        // total can be a different snapshot under concurrent writes.
+        truncated: page.nextCursor !== null,
         flags: page.items.map((flag) => ({
           key: flag.key,
           type: flag.type,

@@ -157,6 +157,12 @@ export function createInMemoryFlagStorage(): FlagStorage {
       const existing = await this.findById(orgId, id);
       if (!existing) throw new NotFoundError("Flag", id);
       if (existing.status === "archived") return existing;
+      if (existing.status === "active") {
+        throw new ConflictError("Deactivate the flag before archiving it", {
+          flagId: id,
+          status: existing.status,
+        });
+      }
       const before = snapshot(existing, owners.get(id) ?? null);
       const archived: FlagDTO = {
         ...existing,

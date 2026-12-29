@@ -33,6 +33,7 @@ export type FeatureFlagsAdminLabels = ResourceHistoryLabels &
     firstPageLabel: string;
     pageSummaryTemplate: string;
     noMatchesLabel: string;
+    notServingLabel: string;
     onLabel: string;
     offLabel: string;
     togglingLabel: string;
@@ -112,6 +113,8 @@ export type FeatureFlagsAdminLabels = ResourceHistoryLabels &
     archivedNotice: string;
     activateFlagLabel: string;
     activatingLabel: string;
+    deactivateFlagLabel: string;
+    deactivatingLabel: string;
     matchedRuleLabel: string;
     matchedRuleTemplate: string;
     noMatchedRuleLabel: string;

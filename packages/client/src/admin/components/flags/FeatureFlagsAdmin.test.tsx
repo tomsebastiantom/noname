@@ -763,10 +763,26 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     expect(buttonByText(container, label("archiveLabel"))).toBeNull();
   });
 
-  it("requires confirmation before archiving and supports cancel", async () => {
+  it("offers deactivation instead of archive for an active flag", async () => {
     hoisted.state = baseState({
       [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
       [ADMIN_STATE.flags.selected]: SIMPLE_FLAG,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    expect(buttonByText(container, label("archiveLabel"))).toBeNull();
+    await click(buttonByText(container, label("deactivateFlagLabel")));
+    expect(hoisted.bindings).toContainEqual({
+      action: "updateFlag",
+      params: { flagId: SIMPLE_FLAG.id, status: "inactive" },
+    });
+  });
+
+  it("requires confirmation before archiving and supports cancel", async () => {
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.selectedId]: INACTIVE_FLAG.id,
+      [ADMIN_STATE.flags.selected]: INACTIVE_FLAG,
     });
     await renderPanel();
     await settle(GRANTED);
@@ -787,14 +803,14 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
 
     expect(hoisted.bindings).toContainEqual({
       action: "archiveFlag",
-      params: { flagId: SIMPLE_FLAG.id },
+      params: { flagId: INACTIVE_FLAG.id },
     });
   });
 
   it("moves focus into the archive dialog, traps Tab, makes the background inert, and restores focus on Escape", async () => {
     hoisted.state = baseState({
-      [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
-      [ADMIN_STATE.flags.selected]: SIMPLE_FLAG,
+      [ADMIN_STATE.flags.selectedId]: INACTIVE_FLAG.id,
+      [ADMIN_STATE.flags.selected]: INACTIVE_FLAG,
     });
     await renderPanel();
     await settle(GRANTED);
@@ -1002,6 +1018,35 @@ describe("flag list filters, URL state and paging", () => {
     await settle(GRANTED);
     expect(container.textContent).not.toContain("Showing");
     expect(buttonByText(container, label("firstPageLabel"))).toBeNull();
+  });
+
+  it("shows inactive and archived flags as not serving rather than on", async () => {
+    const inactiveOn = flag({
+      id: "flag-inactive-on",
+      key: "inactive_on",
+      status: "inactive",
+      defaultValue: true,
+      targeting: [],
+    });
+    const archivedOn = flag({
+      id: "flag-archived-on",
+      key: "archived_on",
+      status: "archived",
+      defaultValue: true,
+      targeting: [],
+    });
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [inactiveOn, archivedOn],
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    for (const key of ["inactive_on", "archived_on"]) {
+      const row = rowByKey(key);
+      expect(row).not.toBeNull();
+      expect(row!.textContent).toContain(label("notServingLabel"));
+      expect(row!.textContent).not.toContain(label("onLabel"));
+    }
   });
 
   it("renders the no-feature-flags empty state without a Clear action", async () => {

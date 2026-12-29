@@ -99,6 +99,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   const saveCatalog = useCatalogSubmit();
   const archiveCatalog = useCatalogSubmit();
   const activateCatalog = useCatalogSubmit();
+  const deactivateCatalog = useCatalogSubmit();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [subjectKind, setSubjectKind] = useState<"account" | "session" | "global">("account");
   const [subjectKey, setSubjectKey] = useState("");
@@ -131,7 +132,9 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   const currentValue =
     summary.kind === "targeted"
       ? labels.currentValueTargetedLabel
-      : flagValueText(summary.value, labels);
+      : summary.kind === "inactive"
+        ? labels.notServingLabel
+        : flagValueText(summary.value, labels);
   const evaluationResult = evaluation?.evaluation ?? null;
   const hasPreviousHistory = (historyPageCursors?.length ?? 1) > 1;
   const hasPreviousRevisions = (revisionsPageCursors?.length ?? 1) > 1;
@@ -240,6 +243,20 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
+            {selected.status === "active" && canWrite ? (
+              <Button
+                type="button"
+                disabled={deactivateCatalog.pending}
+                onClick={() =>
+                  void deactivateCatalog.submit({
+                    action: "updateFlag",
+                    params: { flagId: current.id, status: "inactive" },
+                  })
+                }
+              >
+                {deactivateCatalog.pending ? labels.deactivatingLabel : labels.deactivateFlagLabel}
+              </Button>
+            ) : null}
             {selected.status === "inactive" && canWrite ? (
               <Button
                 type="button"
@@ -254,15 +271,17 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
                 {activateCatalog.pending ? labels.activatingLabel : labels.activateFlagLabel}
               </Button>
             ) : null}
-            <Button
-              ref={archiveTriggerRef}
-              type="button"
-              variant="outline"
-              disabled={archiveCatalog.pending}
-              onClick={() => setConfirmArchive(true)}
-            >
-              {archiveCatalog.pending ? labels.archivingLabel : labels.archiveLabel}
-            </Button>
+            {selected.status === "inactive" ? (
+              <Button
+                ref={archiveTriggerRef}
+                type="button"
+                variant="outline"
+                disabled={archiveCatalog.pending}
+                onClick={() => setConfirmArchive(true)}
+              >
+                {archiveCatalog.pending ? labels.archivingLabel : labels.archiveLabel}
+              </Button>
+            ) : null}
           </div>
         )}
         {archiveCatalog.error ? (
@@ -273,6 +292,11 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
         {activateCatalog.error ? (
           <Alert variant="destructive">
             <AlertDescription>{activateCatalog.error}</AlertDescription>
+          </Alert>
+        ) : null}
+        {deactivateCatalog.error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{deactivateCatalog.error}</AlertDescription>
           </Alert>
         ) : null}
 

@@ -7,6 +7,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNull,
   lt,
   lte,
   or,
@@ -55,10 +56,9 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
   if (normalized.type) conditions.push(eq(flags.type, normalized.type));
   if (normalized.schemaId !== undefined) {
     conditions.push(
-      eq(
-        flags.schemaId,
-        normalized.schemaId === null ? (null as unknown as string) : normalized.schemaId,
-      ),
+      normalized.schemaId === null
+        ? isNull(flags.schemaId)
+        : eq(flags.schemaId, normalized.schemaId),
     );
   }
   if (normalized.q) {
@@ -294,6 +294,12 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           .for("update");
         if (!existing) throw new StorageError("Failed to update flag");
         if (existing.status === "archived") return mapFlag(existing);
+        if (existing.status === "active") {
+          throw new ConflictError("Deactivate the flag before archiving it", {
+            flagId: id,
+            status: existing.status,
+          });
+        }
         const [row] = await tx
           .update(flags)
           .set({ status: "archived", revision: existing.revision + 1, updated_at: new Date() })

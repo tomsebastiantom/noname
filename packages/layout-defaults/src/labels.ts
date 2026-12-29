@@ -2038,6 +2038,7 @@ export const featureFlagsAdminLabels = {
   statusNoQuickToggleHint:
     "Inactive or archived flags have no quick toggle. Use Edit to view the flag.",
   targetedLabel: "Targeted",
+  notServingLabel: "Not serving",
   statusActiveLabel: "Active",
   statusInactiveLabel: "Inactive",
   statusArchivedLabel: "Archived",
@@ -2106,6 +2107,8 @@ export const featureFlagsAdminLabels = {
   archivedNotice: "This flag is archived. It is read-only and no longer evaluates.",
   activateFlagLabel: "Activate flag",
   activatingLabel: "Activating…",
+  deactivateFlagLabel: "Deactivate flag",
+  deactivatingLabel: "Deactivating…",
   matchedRuleLabel: "Matched rule",
   matchedRuleTemplate: "Rule {index}",
   noMatchedRuleLabel: "None",

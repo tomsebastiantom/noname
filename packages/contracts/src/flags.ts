@@ -17,6 +17,8 @@ import { cursorPageSchema, pageQueryFields } from "./pagination";
  */
 export const flagTypeSchema = z.enum(["boolean", "multivariate", "percentage"]);
 export const flagStatusSchema = z.enum(["active", "inactive", "archived"]);
+/** Statuses an ordinary flag update may set; archiving is its own transition. */
+export const flagMutableStatusSchema = z.enum(["active", "inactive"]);
 export const flagRevisionActionSchema = z.enum([
   "created",
   "updated",
@@ -28,6 +30,7 @@ export type FlagRevisionAction = z.infer<typeof flagRevisionActionSchema>;
 
 export type FlagType = z.infer<typeof flagTypeSchema>;
 export type FlagStatus = z.infer<typeof flagStatusSchema>;
+export type FlagMutableStatus = z.infer<typeof flagMutableStatusSchema>;
 
 export const targetingRuleSchema = z.object({
   priority: z.number(),

@@ -46,7 +46,8 @@ export function registerFlagEvaluateRoutes(routes: Hono, deps: FlagRouteDeps): v
     }
     const body = parseBody(flagEvaluationInputSchema.safeParse(raw), "flag evaluation batch");
     const contexts = (body.contexts ?? []).map((input) => routeContext(orgId, getUserId(c), input));
-    const results = await service.evaluateBatch(orgId, contexts, body.flagKeys);
+    const flagKeys = body.flagKeys ?? body.keys;
+    const results = await service.evaluateBatch(orgId, contexts, flagKeys);
     return ok(
       c,
       parseWire(flagsRouteTable.evaluateBatch.response, { results }, "flag evaluation batch"),

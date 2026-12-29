@@ -14,12 +14,12 @@ export type FlagsListFilters = {
 
 export const EMPTY_FLAG_LIST_FILTERS: FlagsListFilters = { q: "", status: "", type: "" };
 
-function isFlagStatus(value: string): value is FlagStatus {
-  return value === "active" || value === "inactive" || value === "archived";
+export function isFlagStatusFilter(value: string): value is FlagStatusFilter {
+  return value === "" || value === "active" || value === "inactive" || value === "archived";
 }
 
-function isFlagType(value: string): value is FlagType {
-  return value === "boolean" || value === "multivariate" || value === "percentage";
+export function isFlagTypeFilter(value: string): value is FlagTypeFilter {
+  return value === "" || value === "boolean" || value === "multivariate" || value === "percentage";
 }
 
 /** URL filters are canonical working state: trim search, ignore unknown values, never carry a cursor. */
@@ -29,8 +29,8 @@ export function parseFlagListFilters(location: AppLocation): FlagsListFilters {
   const type = appQueryValue(location, "type") ?? "";
   return {
     q,
-    status: isFlagStatus(status) ? status : "",
-    type: isFlagType(type) ? type : "",
+    status: isFlagStatusFilter(status) ? status : "",
+    type: isFlagTypeFilter(type) ? type : "",
   };
 }
 

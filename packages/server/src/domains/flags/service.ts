@@ -1,6 +1,6 @@
-import { ConflictError } from "../../kernel/errors/domain-error";
+import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
-import { TenantTtlCache } from "../../kernel/runtime/tenant-ttl-cache";
+import { OrgTtlCache } from "../../kernel/runtime/org-ttl-cache";
 import { flushEvents } from "../../platform/aggregate-root";
 import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
@@ -41,7 +41,7 @@ export function createFlagService(
   options: FlagServiceOptions = {},
 ): FlagServiceWithCache {
   const codec = () => options.cursorCodec ?? flagCursorCodec();
-  const activeFlags = new TenantTtlCache<FlagDTO[]>({
+  const activeFlags = new OrgTtlCache<FlagDTO[]>({
     load: (orgId) => storage.listActive(orgId),
     ttlMs: options.activeFlagCacheTtlMs ?? DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS,
     ...(options.now ? { now: options.now } : {}),
@@ -116,6 +116,12 @@ export function createFlagService(
 
     async update(orgId, id, input, actor) {
       const existing = await requireFlag(storage, orgId, id);
+      if ((input as { status?: unknown }).status === "archived") {
+        throw new ValidationError(
+          "status",
+          "Archiving is a separate action; deactivate the flag and then archive it",
+        );
+      }
       if (input.defaultValue !== undefined) {
         validateFlagDefaultValue(existing.type, input.defaultValue);
       }
@@ -139,6 +145,13 @@ export function createFlagService(
 
     async archive(orgId, id, actor) {
       const existing = await requireFlag(storage, orgId, id);
+      if (existing.status === "active") {
+        throw new ConflictError("Deactivate the flag before archiving it", {
+          flagId: id,
+          status: existing.status,
+        });
+      }
+      if (existing.status === "archived") return existing;
       const entity = FeatureFlag.fromDTO(existing);
       entity.archive();
       const archived = await storage.archive(orgId, id, historyActor(actor));

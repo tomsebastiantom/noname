@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   evaluationListQuerySchema,
+  FLAG_LIST_DEFAULT_LIMIT,
+  FLAG_LIST_MAX_LIMIT,
   flagCountQuerySchema,
   flagHistoryQuerySchema,
   flagListQuerySchema,
@@ -47,7 +49,10 @@ import type {
 } from "../../ports";
 import type { FlagRouteDeps } from "./deps";
 
-const LIST_PAGE = { defaultLimit: 50, maxLimit: 200 } as const;
+const LIST_PAGE = {
+  defaultLimit: FLAG_LIST_DEFAULT_LIMIT,
+  maxLimit: FLAG_LIST_MAX_LIMIT,
+} as const;
 
 function flagFiltersFromQuery(data: {
   status?: FlagStatus;

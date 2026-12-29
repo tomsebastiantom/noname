@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../../kernel/runtime/event-bus";
-import { createInMemoryFlagStorage } from "../adapters/mock";
-import { resetEvaluationThrottle } from "../evaluation";
-import { FlagEvents } from "../events";
-import { createFlagService } from "../service";
-import { registerFlagListeners } from "./listeners";
+import { eventBus } from "../../kernel/runtime/event-bus";
+import { createInMemoryFlagStorage } from "./adapters/mock";
+import { registerFlagCacheInvalidation } from "./cache-invalidation";
+import { resetEvaluationThrottle } from "./evaluation";
+import { FlagEvents } from "./events";
+import { createFlagService } from "./service";
 
 beforeEach(() => {
   resetEvaluationThrottle();
@@ -22,7 +22,7 @@ describe("flag change events invalidate the evaluation cache", () => {
     });
     const listActive = vi.spyOn(storage, "listActive");
     const service = createFlagService(storage);
-    registerFlagListeners(service.invalidateActiveFlags);
+    registerFlagCacheInvalidation(service.invalidateActiveFlags);
 
     await service.evaluate("org-1", {});
     expect(listActive).toHaveBeenCalledTimes(1);

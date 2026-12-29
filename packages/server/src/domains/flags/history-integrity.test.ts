@@ -20,6 +20,7 @@ describe("flag edit history, preview and lifecycle invariants", () => {
     );
     await service.update("org-1", created.id, { description: "New checkout" }, BOB);
     await service.update("org-1", created.id, { description: "New checkout" }, BOB);
+    await service.update("org-1", created.id, { status: "inactive" }, BOB);
     await service.archive("org-1", created.id, BOB);
     const unarchived = await service.unarchive("org-1", created.id, ALICE);
     await service.changeOwner("org-1", created.id, { type: "team", id: "team-1" }, ALICE);
@@ -35,6 +36,7 @@ describe("flag edit history, preview and lifecycle invariants", () => {
       "owner_changed",
       "unarchived",
       "archived",
+      "updated",
       "updated",
       "created",
     ]);
@@ -163,6 +165,7 @@ describe("flag edit history, preview and lifecycle invariants", () => {
       { key: "stale_check", type: "boolean", defaultValue: false },
       { type: "service", id: "system" },
     );
+    await service.update("org-1", created.id, { status: "inactive" }, ALICE);
     await service.archive("org-1", created.id, ALICE);
     const archived = await service.getLifecycle("org-1", created.id);
     expect(archived?.archived).toBe(true);

@@ -1,3 +1,4 @@
+import { registerFlagCacheInvalidation } from "./cache-invalidation";
 import { createFlagRoutes } from "./http/api";
 import { registerFlagListeners } from "./http/listeners";
 import type { FlagStorage } from "./ports";
@@ -17,7 +18,8 @@ export function createFlagDomain(deps: FlagDomainDeps) {
       : {}),
   });
 
-  registerFlagListeners(service.invalidateActiveFlags);
+  registerFlagCacheInvalidation(service.invalidateActiveFlags);
+  registerFlagListeners();
 
   return { storage: deps.storage, service, routes };
 }

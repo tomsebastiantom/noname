@@ -135,8 +135,12 @@ describe("flag evaluation routes satisfy their descriptors", () => {
     for (const [path, body] of [
       ["/evaluate", { flagKeys: overCap }],
       ["/evaluate-batch", { contexts: [{}], flagKeys: overCap }],
+      ["/evaluate", { keys: overCap }],
+      ["/evaluate-batch", { contexts: [{}], keys: overCap }],
       ["/evaluate", { flagKeys: overLong }],
       ["/evaluate-batch", { contexts: [{}], flagKeys: overLong }],
+      ["/evaluate", { keys: overLong }],
+      ["/evaluate-batch", { contexts: [{}], keys: overLong }],
     ] as const) {
       const response = await routes.request(path, {
         method: "POST",
@@ -146,6 +150,19 @@ describe("flag evaluation routes satisfy their descriptors", () => {
     }
     expect(evaluate).not.toHaveBeenCalled();
     expect(evaluateBatch).not.toHaveBeenCalled();
+  });
+
+  it("forwards the keys alias on /evaluate-batch as the targeted list", async () => {
+    const evaluateBatch = vi.fn(async () => []);
+    const routes = app({ evaluateBatch });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({ contexts: [{}], keys: ["a", "b", "c"] }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(evaluateBatch).toHaveBeenCalledWith("org-1", expect.any(Array), ["a", "b", "c"]);
   });
 
   it("rejects legacy aliases on a batch context's nested subject", async () => {

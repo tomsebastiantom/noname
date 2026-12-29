@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { TenantTtlCache } from "./tenant-ttl-cache";
+import { OrgTtlCache } from "./org-ttl-cache";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -9,11 +9,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-describe("TenantTtlCache", () => {
+describe("OrgTtlCache", () => {
   it("single-flights concurrent loads and reuses the value within the TTL", async () => {
     let now = 1_000;
-    const load = vi.fn(async (tenantId: string) => `value:${tenantId}`);
-    const cache = new TenantTtlCache<string>({ load, ttlMs: 100, now: () => now });
+    const load = vi.fn(async (orgId: string) => `value:${orgId}`);
+    const cache = new OrgTtlCache<string>({ load, ttlMs: 100, now: () => now });
 
     await expect(Promise.all([cache.get("org-1"), cache.get("org-1")])).resolves.toEqual([
       "value:org-1",
@@ -32,8 +32,8 @@ describe("TenantTtlCache", () => {
     const stale = deferred<string>();
     const fresh = deferred<string>();
     const queued = [stale.promise, fresh.promise];
-    const load = vi.fn((_tenantId: string) => queued.shift()!);
-    const cache = new TenantTtlCache<string>({ load, ttlMs: 100, now: () => now });
+    const load = vi.fn((_orgId: string) => queued.shift()!);
+    const cache = new OrgTtlCache<string>({ load, ttlMs: 100, now: () => now });
 
     const staleRead = cache.get("org-1");
     cache.invalidate("org-1");

@@ -107,7 +107,7 @@ describe("flag value summary", () => {
     ).toEqual({ kind: "targeted" });
   });
 
-  it("reports the stored default for an inactive flag, which the evaluate endpoint does not evaluate", () => {
+  it("reports not serving for inactive and archived flags, which are not evaluated", () => {
     expect(
       flagValueSummary(
         flag({
@@ -116,7 +116,10 @@ describe("flag value summary", () => {
           targeting: [{ priority: 0, condition: { type: "audience", key: "staff" }, value: true }],
         }),
       ),
-    ).toEqual({ kind: "value", value: "fallback" });
+    ).toEqual({ kind: "inactive" });
+    expect(
+      flagValueSummary(flag({ status: "archived", defaultValue: true, targeting: [] })),
+    ).toEqual({ kind: "inactive" });
   });
 
   it("treats a scoped single-always flag as targeted because the evaluator may return scope_mismatch", () => {

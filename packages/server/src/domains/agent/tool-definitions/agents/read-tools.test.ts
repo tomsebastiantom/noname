@@ -398,6 +398,34 @@ describe("readOrders / readDeliveries / readReplaySessions", () => {
     );
     expect(count).toHaveBeenCalledWith(FIXTURE_ORG_ID, { q: "checkout", status: "active" });
   });
+
+  it("derives truncated from the page cursor, not a separately fetched total", async () => {
+    const rows = Array.from({ length: 2 }, (_, index) => ({
+      id: `flag-${index}`,
+      orgId: FIXTURE_ORG_ID,
+      key: `checkout_${index}`,
+      type: "boolean" as const,
+      description: "Checkout rollout",
+      defaultValue: false,
+      targeting: [],
+      status: "active" as const,
+      schemaId: null,
+      variantId: null,
+      createdAt: new Date("2026-11-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+    }));
+    const listPage = vi.fn(async () => ({ items: rows, nextCursor: null }));
+    const count = vi.fn(async () => 999);
+    const deps = fixtureToolDeps({
+      reads: { ...fixtureReadPorts(), flags: { listPage, count } },
+    });
+
+    const result = (await execute(deps, "readFeatureFlags", { limit: 99 })) as {
+      truncated: boolean;
+    };
+
+    expect(result.truncated).toBe(false);
+  });
 });
 
 describe("read tools' shared limits", () => {
