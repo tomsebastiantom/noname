@@ -251,6 +251,17 @@ async function draftShared(
 }
 
 describe("localized content publishing", () => {
+  it("does not bump the revision when a save is data-identical", async () => {
+    const { content } = setup();
+    const created = await createEntry(content);
+
+    const changed = await draftShared(content, created.id, { price: 11 });
+    expect(changed.revision).toBe(2);
+
+    const same = await draftShared(content, created.id, { price: 11 });
+    expect(same.revision).toBe(2);
+  });
+
   it("keeps public reads on the published projection when drafts save", async () => {
     const { content } = setup();
     const created = await createEntry(content);

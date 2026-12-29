@@ -80,6 +80,11 @@ function canonical(value: unknown): string {
     .join(",")}}`;
 }
 
+/** Order-insensitive JSON equality for comparing a persisted draft with a new save. */
+export function jsonValuesEqual(left: unknown, right: unknown): boolean {
+  return canonical(left) === canonical(right);
+}
+
 /** Field-level before/after for the top-level document data/spec keys that changed. */
 export function topLevelChanges(
   previous: Record<string, unknown> | undefined,

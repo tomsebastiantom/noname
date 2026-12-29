@@ -2,6 +2,7 @@ import { withWriteAudit } from "@noname/auth";
 import {
   buildDataPatchPayload,
   type DocumentOpEvent,
+  jsonValuesEqual,
 } from "../../../kernel/documents/document-op-payload";
 import { documentHistoryAudit } from "../../../kernel/documents/document-history";
 import type {
@@ -427,6 +428,15 @@ export function createContentService(
         schemaRow !== null
           ? contentSearchMeta(schemaRow.schema, persistedData, existing.meta)
           : existing.meta;
+
+      // A form save can issue a second write for the other field scope even when that scope did
+      // not change. That is not a new draft revision and must not add an empty history row.
+      if (
+        jsonValuesEqual(existing.data, persistedData) &&
+        (collectionId === undefined || collectionId === existing.collectionId)
+      ) {
+        return decorateEntry(orgId, type, existing);
+      }
 
       const updatedPayload = { id: existing.id, orgId, type, data: persistedData };
       const updated = await storage.updateDocument(
