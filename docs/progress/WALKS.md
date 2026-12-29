@@ -519,3 +519,18 @@ group; manifest-driven tenant/flags/platform navigation.
 |---|---|---|
 | **RFC Phase 1 / L142 cutover** | **PASS** — fresh reset+seed creates navigation content type + admin.sidebar/admin.profile; sidebar/profile render from manifest.navigation; no Account group; My account once profile; both account URLs resolve; platform console omits tenant actions; Orders present for admin and pruned for flags user without commerce permission (extension-uninstalled test-covered); fr-CA node labels live and pruned Orders not resurrected; route manager no nav fields; malformed shared menu returns 400 INVALID_NAVIGATION then restores | rfc-nav-sidebar.png, rfc-nav-profile-menu.png, rfc-nav-fr-ca.png, rfc-nav-flags-user-no-orders.png, rfc-nav-flags-fr-ca.png, rfc-nav-route-manager.png, rfc-nav-platform-console.png, rfc-nav-platform-account.png |
 | **Residuals** | Extension-uninstalled state not toggled live (tests); Phase 2 navigation editor/anti-lockout write guard and Phase 3 tenant/site menus remain; route sort title/id tie-breakers test-only | walk doc |
+
+### Results — L134 Needs-review entry and two-pane review queue (2026-12-28)
+
+Rows for [WALK-L134-REVIEW-QUEUE](../2026-12-28/WALK-L134-REVIEW-QUEUE.md); live-walk queue
+`W-20261228-002`/`WS-20261228-002` **failed** on stack `6a5bb6f5` gen 11 (Request changes returned
+200 but queue/top-bar/badge stayed stale until manual Refresh: action handlers read the nested
+json-render snapshot via flat `state[path]`). Defect fix merged `c61ba136` (tag
+`l134-refresh-fix-merged`); rerun `W-20261228-003`/`WS-20261228-003` **passed** on fresh-reset stack
+`a7dbee2c` gen 12, Playwright fallback. Wave gate at `a7dbee2c`: verify 9,510 pass / 159 skip /
+0 fail, lint/format clean, typechecks 0; build 0. L134 merged `84c2f998` (tag `l134-merged`).
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-GEN-18, UX-AGENT-01, UX-AGENT-02, UX-AGENT-06** | **PASS** — top bar Needs review 3 (review route from manifest.routes, no sidebar review link/route in navigation); Agents landing 3; queue Needs 1/Waiting 0/Ready 2 for admin and Waiting 1 for editor; preview/diff/provenance; editor has no Request changes and disabled Approve/Apply/Reject; after Request changes each action GETs /api/agents/reviews 200 and top-bar/badge/actionables fall 3→2→1→0 without Refresh/navigation, entry disappears at zero; bell unchanged; no page errors. | `l134-final-*.png`; `l134-walk-final.out`; issue register `UX-DISC-01` for starter disabled copy residual |
+| **Residuals** | 50-open-request bound; Request changes is terminal rejection (no revision loop); UX-DISC-01 starter disabled-reason copy; registry catalogue-prop warnings affect many pre-existing components, not L134-specific. | L134 and refresh-fix ledgers |

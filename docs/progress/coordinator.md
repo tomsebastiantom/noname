@@ -155,6 +155,28 @@
 > second code slot. RFC Phase 2 (navigation editor) and Phase 3 (tenant/site menus) are explicitly
 > deferred follow-ups, not part of this run unless the owner directs.
 >
+> **Progress 2026-12-28 19:35 — L134 complete:** L134 merged `84c2f998` (tag `l134-merged`) after
+> dual review; full client suite caught a missing required shell label P1, and review fixes closed
+> count drift, raw-agent-id fallback, initial section order and stale shell counts. First live walk
+> W-20261228-002 **failed** on a real refresh defect: Request changes returned 200 but action
+> handlers read the nested json-render snapshot as flat `state[path]`, skipping `GET
+> /api/agents/reviews`; counts stayed stale until Refresh/navigation. Defect fix merged `c61ba136`
+> (tag `l134-refresh-fix-merged`): `getByPath` for `agentReview.reviews` and `agentRun.runId`, with
+> real nested-state tests. Final wave gate at `a7dbee2c`: full verify **9,510 pass / 159 skip /
+> 0 fail**, lint/format clean, typechecks 0; build 0. Fresh reset at `a7dbee2c` (generation 12);
+> rerun W-20261228-003 / WS-20261228-003 **passed**: each Request changes now reloads the queue and
+> shrinks top-bar/badge/actionable counts 3→2→1→0 without manual refresh; Needs/Ready previews and
+> provenance, editor waiting view disabled, no sidebar review link, manifest excludes review route,
+> landing links 3/0, bell personal list, no page errors. Evidence:
+> [WALK-L134-REVIEW-QUEUE.md](../2026-12-28/WALK-L134-REVIEW-QUEUE.md); queue updated. Residual
+> `UX-DISC-01` (starter disabled-reason copy names content write instead of the review gate) is
+> registered in the issue register, owner lead; 50-open-request bound remains. Fixtures cleaned.
+> **Owner direction recorded in agent docs:** full verify/build is batched once per wave on the
+> merged head (and before closure/walks), not after every lane merge; scoped gates stay per lane,
+> docs-only merges skip the gate. Added to `backlog-coordinator`,
+> `noname-backlog-coordinator` and `noname-issue-loop` skills (`6a5bb6f5`). Remaining original rows:
+> 118 P2/P3, plus UX-DISC-01; L134 + rider UX-AGENT-06 closed (4 rows). Next recommended lane L145.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
