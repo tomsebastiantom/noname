@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { AnalyticsSession, AnalyticsSummary } from "@noname/contracts";
 import { useActions, useStateValue } from "@json-render/react";
 import { useEffect, useMemo, useState } from "react";
-import { useAdminSession } from "../../../auth/admin-access";
+import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import {
@@ -123,7 +123,6 @@ type AnalyticsEventsLabels = {
   recentPeopleDescription: string;
   emptyRecentPeopleLabel: string;
   recentPersonMetaTemplate: string;
-  journeyTitle: string;
   personSessionsTitle: string;
   personSessionsDescription: string;
   emptySessions: string;
@@ -131,6 +130,9 @@ type AnalyticsEventsLabels = {
   userIdLabel: string;
   recordingBadgeLabel: string;
   recordingOpenLabel: string;
+  recordingAccessLoadingLabel: string;
+  recordingAccessUnavailableLabel: string;
+  recordingStatusUnavailableLabel: string;
   recordingUnavailableLabel: string;
   recordingRequiresAccessLabel: string;
   sessionTimelineTitle: string;
@@ -197,8 +199,12 @@ function Properties({ meta, label }: { meta: Record<string, unknown>; label: str
 export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsEventsLabels>>) {
   const labels = props;
   const { execute } = useActions();
-  const { session: adminSession } = useAdminSession();
-  const canViewReplay = adminSession?.permissions?.includes(PERMISSIONS.SESSION_REPLAY) ?? false;
+  const { loading: sessionLoading, session: adminSession, retry: retrySession } = useAdminSession();
+  const replayAccess = permissionAccessState(
+    sessionLoading,
+    adminSession,
+    PERMISSIONS.SESSION_REPLAY,
+  );
 
   const [view, setView] = useAppUrlState<AnalyticsViewState>({
     parse: (location) => parseAnalyticsView(location.search),
@@ -220,7 +226,8 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   }, [view.eventType, view.query, view.session]);
 
   const loadParams = useMemo(() => analyticsLoadParams(view, rangeWindow), [view, rangeWindow]);
-  useMountAction("loadAnalyticsAdmin", { ...loadParams });
+  const mountParams = useMemo(() => ({ ...loadParams }), [loadParams]);
+  useMountAction("loadAnalyticsAdmin", mountParams);
 
   const events =
     (useStateValue(ADMIN_STATE.analytics.events) as AnalyticsEventRow[] | undefined) ?? [];
@@ -246,6 +253,10 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   const sessionsErrorRaw = useStateValue(ADMIN_STATE.analytics.sessionsError) as
     string | null | undefined;
   const person = useStateValue(ADMIN_STATE.analytics.person) as AnalyticsPerson | null | undefined;
+  const selectedSession = useStateValue(ADMIN_STATE.analytics.selectedSession) as
+    AnalyticsSession | null | undefined;
+  const selectedSessionError = useStateValue(ADMIN_STATE.analytics.selectedSessionError) as
+    string | null | undefined;
 
   const recentPeople =
     (useStateValue(ADMIN_STATE.analytics.recentPeople) as AnalyticsPerson[] | undefined) ?? [];
@@ -797,7 +808,6 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
 
   function renderPeople() {
     if (!view.query && !view.session) return renderPeopleEmptyState();
-    const selectedSession = sessions.find((session) => session.sessionId === view.session) ?? null;
     return (
       <div className="space-y-6">
         {searchError ? (
@@ -889,20 +899,41 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
               </div>
               {view.session ? (
                 selectedSession?.hasRecording ? (
-                  adminSession === null ? null : canViewReplay ? (
+                  replayAccess === "allowed" ? (
                     <Button asChild variant="outline" size="sm">
                       <a href={`${props.replayPath}?session=${encodeURIComponent(view.session)}`}>
                         {labels.recordingOpenLabel}
                       </a>
                     </Button>
+                  ) : replayAccess === "loading" ? (
+                    <span role="status" className="text-xs text-muted-foreground">
+                      {labels.recordingAccessLoadingLabel}
+                    </span>
+                  ) : replayAccess === "unavailable" ? (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      {labels.recordingAccessUnavailableLabel}
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        onClick={retrySession}
+                      >
+                        {labels.retryLabel}
+                      </Button>
+                    </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-muted-foreground" role="note">
                       {labels.recordingRequiresAccessLabel}
                     </span>
                   )
                 ) : selectedSession ? (
                   <span className="text-xs text-muted-foreground">
                     {labels.recordingUnavailableLabel}
+                  </span>
+                ) : selectedSessionError ? (
+                  <span className="text-xs text-muted-foreground">
+                    {labels.recordingStatusUnavailableLabel}
                   </span>
                 ) : null
               ) : null}

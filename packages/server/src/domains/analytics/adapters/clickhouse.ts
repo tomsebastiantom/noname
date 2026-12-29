@@ -594,8 +594,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
               toString(session_id) AS sessionId,
               minIf(timestamp, event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS firstTimestamp,
               maxIf(timestamp, event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS lastTimestamp,
-              countIf(event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS eventCount,
-              countIf(event_type = '${REPLAY_CHUNK_EVENT_TYPE}') AS chunkCount
+              countIf(event_type != '${REPLAY_CHUNK_EVENT_TYPE}') AS eventCount
             FROM analytics_events
             WHERE ${conditions.join(" AND ")}
             GROUP BY session_id
@@ -612,14 +611,40 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
         firstTimestamp: string;
         lastTimestamp: string;
         eventCount: string;
-        chunkCount: string;
       }>();
+      if (rows.length === 0) return [];
+
+      // Recording availability is a property of the session, not of the event date window:
+      // a chunk just outside the selected window still makes the journey playable. Ask for
+      // chunk rows across the session's whole stored lifetime, scoped only by org and the
+      // session ids on this page.
+      const chunkResult = await state.client!.query({
+        query: `
+          SELECT
+            toString(session_id) AS sessionId,
+            count() AS chunkCount
+          FROM analytics_events
+          WHERE org_id = {orgId:String}
+            AND event_type = '${REPLAY_CHUNK_EVENT_TYPE}'
+            AND session_id IN {sessionIds:Array(String)}
+          GROUP BY session_id
+        `,
+        format: "JSONEachRow",
+        query_params: {
+          orgId: options.orgId,
+          sessionIds: rows.map((row) => String(row.sessionId)),
+        },
+      });
+      const chunkRows = await chunkResult.json<{ sessionId: string; chunkCount: string }>();
+      const recorded = new Set(
+        chunkRows.filter((row) => Number(row.chunkCount) > 0).map((row) => String(row.sessionId)),
+      );
       return rows.map<AnalyticsSessionSummary>((row) => ({
         sessionId: String(row.sessionId),
         firstTimestamp: fromClickHouseTimestamp(String(row.firstTimestamp)),
         lastTimestamp: fromClickHouseTimestamp(String(row.lastTimestamp)),
         eventCount: Number(row.eventCount),
-        hasRecording: Number(row.chunkCount) > 0,
+        hasRecording: recorded.has(String(row.sessionId)),
       }));
     },
 

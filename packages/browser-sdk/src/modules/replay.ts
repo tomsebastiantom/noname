@@ -87,6 +87,7 @@ export async function createReplayModule(
   sampleRate: number,
   maskAllInputs: boolean,
   maxDurationMs: number,
+  getHeaders: () => Record<string, string> = () => ({}),
 ): Promise<ReplayModule & { dispose: () => void; diagnostics: () => ReplayRecorderDiagnostics }> {
   if (typeof window === "undefined") {
     return noopModule();
@@ -227,7 +228,7 @@ export async function createReplayModule(
       if (typeof fetch !== "function") return false;
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/gzip" },
+        headers: { "Content-Type": "application/gzip", ...getHeaders() },
         // No `keepalive`: the Fetch spec caps a keepalive body at 64 KiB and a gzipped full snapshot usually exceeds it.
         body: bytes as unknown as BodyInit,
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),

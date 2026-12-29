@@ -355,24 +355,26 @@ describe("ClickHouse analytics dimensions", () => {
   });
 
   it("lists a person's sessions including unrecorded ones and marks the recorded sessions", async () => {
-    clickhouseClient.query.mockResolvedValue({
-      json: vi.fn(async () => [
-        {
-          sessionId: "s2",
-          firstTimestamp: "2026-12-04 11:00:00.000",
-          lastTimestamp: "2026-12-04 11:10:00.000",
-          eventCount: "4",
-          chunkCount: "1",
-        },
-        {
-          sessionId: "s1",
-          firstTimestamp: "2026-12-04 10:00:00.000",
-          lastTimestamp: "2026-12-04 10:05:00.000",
-          eventCount: "5",
-          chunkCount: "0",
-        },
-      ]),
-    });
+    clickhouseClient.query
+      .mockResolvedValueOnce({
+        json: vi.fn(async () => [
+          {
+            sessionId: "s2",
+            firstTimestamp: "2026-12-04 11:00:00.000",
+            lastTimestamp: "2026-12-04 11:10:00.000",
+            eventCount: "4",
+          },
+          {
+            sessionId: "s1",
+            firstTimestamp: "2026-12-04 10:00:00.000",
+            lastTimestamp: "2026-12-04 10:05:00.000",
+            eventCount: "5",
+          },
+        ]),
+      })
+      .mockResolvedValueOnce({
+        json: vi.fn(async () => [{ sessionId: "s2", chunkCount: "2" }]),
+      });
     const storage = createClickHouseAnalyticsStorage();
 
     await expect(
@@ -406,7 +408,6 @@ describe("ClickHouse analytics dimensions", () => {
       query_params: Record<string, unknown>;
     };
     expect(call.query).toContain("minIf(timestamp, event_type != 'session_replay.chunk')");
-    expect(call.query).toContain("countIf(event_type = 'session_replay.chunk')");
     expect(call.query).toContain("JSONExtractString(meta, 'userId') = {userId:String}");
     expect(call.query).toContain("WHERE eventCount > 0");
     expect(call.query).toContain("ORDER BY lastTimestamp DESC, sessionId DESC");
@@ -416,6 +417,19 @@ describe("ClickHouse analytics dimensions", () => {
       limit: 3,
       cursorAt: "2026-12-04 11:00:00.000",
       cursorSessionId: "s2",
+    });
+    const chunkCall = clickhouseClient.query.mock.calls[1]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(chunkCall.query).toContain("event_type = 'session_replay.chunk'");
+    // Recording availability is looked up for the returned sessions only, without the
+    // event-window bounds: a chunk just outside the window still makes the session playable.
+    expect(chunkCall.query).not.toContain("timestamp >=");
+    expect(chunkCall.query).not.toContain("timestamp <=");
+    expect(chunkCall.query_params).toEqual({
+      orgId: "org-1",
+      sessionIds: ["s2", "s1"],
     });
   });
 

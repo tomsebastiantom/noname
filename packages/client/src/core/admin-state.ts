@@ -289,6 +289,8 @@ export const ADMIN_STATE = {
     sessionsLoading: "/admin/analytics/sessionsLoading",
     sessionsError: "/admin/analytics/sessionsError",
     person: "/admin/analytics/person",
+    selectedSession: "/admin/analytics/selectedSession",
+    selectedSessionError: "/admin/analytics/selectedSessionError",
     recentPeople: "/admin/analytics/recentPeople",
     recentPeopleLoading: "/admin/analytics/recentPeopleLoading",
     recentPeopleError: "/admin/analytics/recentPeopleError",

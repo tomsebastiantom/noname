@@ -38,7 +38,6 @@ type AnalyticsSessionQuery = {
   from?: string;
   to?: string;
 };
-type AnalyticsSessionEntry = AnalyticsSession & { person: AnalyticsPerson | null };
 type AnalyticsTimelineQuery = {
   sessionId: string;
   order: "asc";
@@ -50,7 +49,7 @@ export const ANALYTICS_SESSIONS_PAGE_SIZE = 20;
 export const ANALYTICS_TIMELINE_PAGE_SIZE = 100;
 
 let eventsPager: CursorPager<AnalyticsEventRow, AnalyticsEventFilters> | null = null;
-let sessionsPager: CursorPager<AnalyticsSessionEntry, AnalyticsSessionQuery> | null = null;
+let sessionsPager: CursorPager<AnalyticsSession, AnalyticsSessionQuery> | null = null;
 let timelinePager: CursorPager<AnalyticsEventRow, AnalyticsTimelineQuery | null> | null = null;
 let analyticsSink: ((path: string, value: unknown) => void) | null = null;
 let eventsUnsubscribe: (() => void) | null = null;
@@ -61,6 +60,9 @@ let aggregationsLoading = false;
 let eventsExtraError: string | null = null;
 let eventsGeneration = 0;
 let recentPeopleGeneration = 0;
+let selectedSessionGeneration = 0;
+let sessionsPerson: AnalyticsPerson | null = null;
+let sessionsRequestGeneration = 0;
 
 function mirrorEventsState(): void {
   if (!eventsPager || !analyticsSink) return;
@@ -82,11 +84,7 @@ function mirrorEventsState(): void {
 function mirrorSessionsState(): void {
   if (!sessionsPager || !analyticsSink) return;
   const state = sessionsPager.getState();
-  const person = state.items[0]?.person ?? null;
-  analyticsSink(
-    ADMIN_STATE.analytics.sessions,
-    state.items.map(({ person: _person, ...session }) => session),
-  );
+  analyticsSink(ADMIN_STATE.analytics.sessions, [...state.items]);
   analyticsSink(ADMIN_STATE.analytics.sessionsNextCursor, state.nextCursor);
   analyticsSink(ADMIN_STATE.analytics.sessionsPageCursors, pageCursors(state));
   analyticsSink(ADMIN_STATE.analytics.sessionsPageIndex, state.pageIndex);
@@ -95,7 +93,7 @@ function mirrorSessionsState(): void {
     ADMIN_STATE.analytics.sessionsError,
     state.error ? actionError(state.error, ANALYTICS_ERROR_CODES.sessions) : null,
   );
-  analyticsSink(ADMIN_STATE.analytics.person, person);
+  analyticsSink(ADMIN_STATE.analytics.person, sessionsPerson);
 }
 
 function mirrorTimelineState(): void {
@@ -130,17 +128,16 @@ function attachEventsPager(setState: (path: string, value: unknown) => void) {
 function attachSessionsPager(setState: (path: string, value: unknown) => void) {
   analyticsSink = setState;
   if (!sessionsPager) {
-    sessionsPager = new CursorPager<AnalyticsSessionEntry, AnalyticsSessionQuery>({
+    sessionsPager = new CursorPager<AnalyticsSession, AnalyticsSessionQuery>({
       query: {},
       fetchPage: async ({ query, cursor, signal }) => {
+        const requestGeneration = ++sessionsRequestGeneration;
         const page = await fetchAnalyticsSessions(
           { ...query, ...(cursor !== null ? { cursor } : {}) },
           { signal },
         );
-        return {
-          items: page.items.map((session) => ({ ...session, person: page.person })),
-          nextCursor: page.nextCursor,
-        };
+        if (requestGeneration === sessionsRequestGeneration) sessionsPerson = page.person;
+        return { items: page.items, nextCursor: page.nextCursor };
       },
     });
   }
@@ -177,6 +174,9 @@ function clearSessionsState(setState: (path: string, value: unknown) => void): v
   setState(ADMIN_STATE.analytics.sessionsLoading, false);
   setState(ADMIN_STATE.analytics.sessionsError, null);
   setState(ADMIN_STATE.analytics.person, null);
+  setState(ADMIN_STATE.analytics.selectedSession, null);
+  setState(ADMIN_STATE.analytics.selectedSessionError, null);
+  sessionsPerson = null;
 }
 
 function clearTimelineState(setState: (path: string, value: unknown) => void): void {
@@ -307,9 +307,13 @@ async function loadPeople(
   }
 
   recentPeopleGeneration += 1;
+  sessionsPerson = null;
+  const selectedGeneration = ++selectedSessionGeneration;
   setState(ADMIN_STATE.analytics.recentPeople, []);
   setState(ADMIN_STATE.analytics.recentPeopleLoading, false);
   setState(ADMIN_STATE.analytics.recentPeopleError, null);
+  setState(ADMIN_STATE.analytics.selectedSession, null);
+  setState(ADMIN_STATE.analytics.selectedSessionError, null);
 
   const sessions = attachSessionsPager(setState);
   const timeline = attachTimelinePager(setState);
@@ -322,6 +326,21 @@ async function loadPeople(
     : { sessionId: session };
 
   if (!session) clearTimelineState(setState);
+  const selectedSessionRequest = session
+    ? fetchAnalyticsSessions({ sessionId: session })
+        .then((page) => {
+          if (selectedGeneration !== selectedSessionGeneration) return;
+          setState(ADMIN_STATE.analytics.selectedSession, page.items[0] ?? null);
+        })
+        .catch((error) => {
+          if (selectedGeneration !== selectedSessionGeneration) return;
+          setState(ADMIN_STATE.analytics.selectedSession, null);
+          setState(
+            ADMIN_STATE.analytics.selectedSessionError,
+            actionError(error, ANALYTICS_ERROR_CODES.sessions),
+          );
+        })
+    : Promise.resolve();
   const timelineQuery: AnalyticsTimelineQuery = {
     sessionId: session,
     order: "asc",
@@ -331,6 +350,7 @@ async function loadPeople(
   await Promise.all([
     applyPagerQuery(sessions, sessionQuery, "reload"),
     session ? applyPagerQuery(timeline, timelineQuery, "reload") : Promise.resolve(),
+    selectedSessionRequest,
   ]);
 }
 
@@ -349,6 +369,9 @@ export function resetAnalyticsPagerForTests(): void {
   eventsExtraError = null;
   eventsGeneration = 0;
   recentPeopleGeneration = 0;
+  selectedSessionGeneration = 0;
+  sessionsPerson = null;
+  sessionsRequestGeneration = 0;
 }
 
 export const analyticsActions = {

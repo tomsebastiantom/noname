@@ -158,6 +158,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
         replayPolicy.sampleRate,
         replayPolicy.maskAllInputs,
         replayPolicy.maxDurationMs,
+        getHeaders,
       );
 
   const sdk: BrowserSDK = {

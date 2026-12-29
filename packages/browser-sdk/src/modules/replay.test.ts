@@ -220,6 +220,7 @@ describe("replay recorder chunking", () => {
       1,
       true,
       30_000,
+      () => ({ Authorization: "Bearer test-token" }),
     );
 
     // Incompressible-ish payload: random hex, so gzip stays well above 64 KiB.
@@ -234,6 +235,7 @@ describe("replay recorder chunking", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(init.keepalive).toBeUndefined();
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer test-token");
     const rawBody = init.body as Uint8Array;
     expect(rawBody.byteLength).toBeGreaterThan(64 * 1024);
     expect(postedPayloads()[0]?.events.some((event) => event.type === 3)).toBe(true);

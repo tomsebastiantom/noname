@@ -193,11 +193,16 @@ export function createApiProxyRoutes() {
       } else if (optionalAuth && accessTokenFromRequest(c.req.raw, EDGE_TOKEN_POLICY)) {
         // Public schemas and publishable-key checkout remain anonymous, but a
         // presented credential must validate before its identity is HMAC-signed.
+        // SDK ingest is the exception: its batch carries whatever token the tab has,
+        // so an expired one falls back to anonymous instead of dropping the events.
         const outcome = await parseToken(c.req.raw, c.env);
         if (outcome.kind !== "ok") {
-          return unauthenticatedResponse(c.req.raw, c.env, outcome);
+          if (policyFor(c.req.method, pathname)?.anonymousOnInvalidCredential !== true) {
+            return unauthenticatedResponse(c.req.raw, c.env, outcome);
+          }
+        } else {
+          jwt = outcome.context;
         }
-        jwt = outcome.context;
       } else if (
         !publicLookup &&
         !isPublic &&

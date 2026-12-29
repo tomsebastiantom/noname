@@ -571,6 +571,33 @@ describe("analytics read auth", () => {
     );
   });
 
+  it("GET /sessions validates the window before an unknown email can return an empty page", async () => {
+    const listAnalyticsSessions = vi.fn();
+    const identity: UserIdentityResolver = {
+      resolve: vi.fn(async () => null),
+      resolveMany: vi.fn(async () => ({})),
+      findIdByEmail: vi.fn(async () => null),
+    };
+    const app = testApp(replayService({ listAnalyticsSessions }), null, async () => [], identity);
+    // The mounted app's error middleware turns DomainError into its status; mirror that here.
+    app.onError((error, c) => {
+      const status = (error as { httpStatus?: number }).httpStatus;
+      return c.json({ error: error.message }, status === 400 ? 400 : 500);
+    });
+    const res = await app.request(
+      "/api/analytics/sessions?user=unknown%40example.com&from=not-a-date",
+      {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          "x-org-id": "org-1",
+        },
+      },
+    );
+    expect(res.status).toBe(400);
+    expect(identity.findIdByEmail).not.toHaveBeenCalled();
+    expect(listAnalyticsSessions).not.toHaveBeenCalled();
+  });
+
   it("GET /people returns recent identified visitors with directory profiles", async () => {
     const listAnalyticsPeople = vi.fn(async () => [
       {

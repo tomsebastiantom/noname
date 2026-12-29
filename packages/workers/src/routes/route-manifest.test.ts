@@ -139,6 +139,7 @@ describe("route manifest", () => {
       const policy = policyFor("POST", pathname);
       expect(policy?.public, pathname).toBe(true);
       expect(policy?.optionalAuth, pathname).toBe(true);
+      expect(policy?.anonymousOnInvalidCredential, pathname).toBe(true);
       // Identity crosses as the signed edge assertion; the origin's public ingest routes do not
       // re-verify the bearer themselves.
       expect(forwardsCredential("POST", pathname), pathname).toBe(false);

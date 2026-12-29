@@ -128,6 +128,28 @@ describe("proxy identity contract", () => {
       expect(anonymous.get("x-user-id"), path).toBe("");
     }
   });
+
+  it("treats an invalid bearer as anonymous on SDK ingest without weakening other optional reads", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "invalid",
+      reason: "invalid_token",
+      detail: "expired",
+    });
+    for (const path of ["/api/analytics/track", "/api/analytics/error", "/api/analytics/replay"]) {
+      const headers = await forwardedHeaders("POST", path, "expired-token");
+      expect(headers.get("x-user-id"), path).toBe("");
+      expect(headers.has("Authorization"), path).toBe(false);
+    }
+
+    const fetchMock = mockOrigin();
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/edge/schema/site-1",
+      { headers: { Authorization: "Bearer expired-token" } },
+      env,
+    );
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("edge identity assertion forwarding", () => {

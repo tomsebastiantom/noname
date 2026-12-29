@@ -71,7 +71,23 @@ export function registerAnalyticsPeopleRoutes(routes: Hono, deps: AnalyticsRoute
     if (data.user && search === null) {
       throw new ValidationError("user", "user must be an email or user ID");
     }
+    // Validate the window and page request before the directory lookup: an unknown email
+    // must not turn a bad date or cursor into a successful empty page.
+    const { from, to } = data.user ? dateRangeFromQuery(c) : { from: undefined, to: undefined };
     let userId = search?.userId;
+    const request = parsePageRequest(c, {
+      codec: cursorCodec,
+      kind: ANALYTICS_SESSIONS_CURSOR_KIND,
+      fingerprint: analyticsSessionsFingerprint({
+        userId: userId ?? null,
+        user: data.user ?? null,
+        sessionId: data.sessionId ?? null,
+        from: from ?? null,
+        to: to ?? null,
+      }),
+      defaultLimit: 20,
+      maxLimit: 50,
+    });
     if (search?.userEmail) {
       const resolved = await identity.findIdByEmail(orgId, search.userEmail);
       if (!resolved) {
@@ -86,22 +102,8 @@ export function registerAnalyticsPeopleRoutes(routes: Hono, deps: AnalyticsRoute
       }
       userId = resolved;
     }
-
     // A direct session lookup is a journey for that one session regardless of the shared date window;
     // a person lookup is filtered by the window so the session list and the summary counts agree.
-    const { from, to } = data.user ? dateRangeFromQuery(c) : { from: undefined, to: undefined };
-    const request = parsePageRequest(c, {
-      codec: cursorCodec,
-      kind: ANALYTICS_SESSIONS_CURSOR_KIND,
-      fingerprint: analyticsSessionsFingerprint({
-        userId: userId ?? null,
-        sessionId: data.sessionId ?? null,
-        from: from ?? null,
-        to: to ?? null,
-      }),
-      defaultLimit: 20,
-      maxLimit: 50,
-    });
     const position =
       request.position === null ? null : assertAnalyticsSessionCursorPosition(request.position);
     const page = await service.listAnalyticsSessions(

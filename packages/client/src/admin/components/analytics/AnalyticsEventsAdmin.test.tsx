@@ -10,6 +10,14 @@ import { AnalyticsEventsAdmin } from "./AnalyticsEventsAdmin";
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   bindings: [] as Array<{ action: string; params?: unknown }>,
+  session: {
+    loading: false,
+    session: null as AuthSessionStatus | null,
+    retry: () => {
+      hoisted.retryCalls += 1;
+    },
+  },
+  retryCalls: 0,
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -33,9 +41,10 @@ const GRANTED: AuthSessionStatus = {
   avatarVisibility: "team",
 };
 
-vi.mock("../../../auth/admin-access", () => ({
-  useAdminSession: () => ({ loading: false, session: GRANTED, retry: () => undefined }),
-}));
+vi.mock("../../../auth/admin-access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/admin-access")>();
+  return { ...actual, useAdminSession: () => hoisted.session };
+});
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -66,9 +75,19 @@ beforeEach(() => {
     [ADMIN_STATE.analytics.recentPeopleLoading]: false,
     [ADMIN_STATE.analytics.recentPeople]: [],
     [ADMIN_STATE.analytics.sessions]: [],
+    [ADMIN_STATE.analytics.selectedSession]: null,
+    [ADMIN_STATE.analytics.selectedSessionError]: null,
     [ADMIN_STATE.analytics.timelineEvents]: [],
   };
   hoisted.bindings = [];
+  hoisted.session = {
+    loading: false,
+    session: GRANTED,
+    retry: () => {
+      hoisted.retryCalls += 1;
+    },
+  };
+  hoisted.retryCalls = 0;
   window.history.replaceState({}, "", "/admin/settings/analytics");
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -138,6 +157,15 @@ describe("AnalyticsEventsAdmin workspace", () => {
           hasRecording: true,
         },
       ],
+      [ADMIN_STATE.analytics.selectedSession]: {
+        sessionId: SESSION_ID,
+        firstTimestamp: "2026-12-07T10:00:00.000Z",
+        lastTimestamp: "2026-12-07T10:05:00.000Z",
+        eventCount: 2,
+        userId: "maria",
+        identifiedMidSession: false,
+        hasRecording: true,
+      },
       [ADMIN_STATE.analytics.person]: {
         userId: "maria",
         userEmail: "maria@example.com",
@@ -184,5 +212,61 @@ describe("AnalyticsEventsAdmin workspace", () => {
       query: "maria",
       session: SESSION_ID,
     });
+  });
+
+  it("keeps replay access loading, unknown and denied states distinct", () => {
+    window.history.replaceState(
+      {},
+      "",
+      `/admin/settings/analytics?tab=people&session=${SESSION_ID}`,
+    );
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.analytics.sessions]: [
+        {
+          sessionId: SESSION_ID,
+          firstTimestamp: "2026-12-07T10:00:00.000Z",
+          lastTimestamp: "2026-12-07T10:05:00.000Z",
+          eventCount: 2,
+          userId: "maria",
+          identifiedMidSession: false,
+          hasRecording: true,
+        },
+      ],
+      [ADMIN_STATE.analytics.selectedSession]: {
+        sessionId: SESSION_ID,
+        firstTimestamp: "2026-12-07T10:00:00.000Z",
+        lastTimestamp: "2026-12-07T10:05:00.000Z",
+        eventCount: 2,
+        userId: "maria",
+        identifiedMidSession: false,
+        hasRecording: true,
+      },
+    };
+    const recordingLink = () =>
+      Array.from(container.querySelectorAll("a")).find(
+        (anchor) => anchor.textContent?.trim() === "Open recording",
+      );
+
+    hoisted.session = { ...hoisted.session, loading: true, session: null };
+    renderPanel();
+    expect(container.textContent).toContain("Checking replay access…");
+    expect(recordingLink()).toBeUndefined();
+
+    hoisted.session = { ...hoisted.session, loading: false, session: null };
+    renderPanel();
+    expect(container.textContent).toContain("Replay access could not be verified.");
+    expect(recordingLink()).toBeUndefined();
+    clickByText("Retry");
+    expect(hoisted.retryCalls).toBe(1);
+
+    hoisted.session = {
+      ...hoisted.session,
+      loading: false,
+      session: { ...GRANTED, permissions: ["analytics:view"] },
+    };
+    renderPanel();
+    expect(container.textContent).toContain("Recording requires replay access");
+    expect(recordingLink()).toBeUndefined();
   });
 });
