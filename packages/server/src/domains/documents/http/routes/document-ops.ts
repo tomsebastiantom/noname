@@ -148,7 +148,7 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       ...(actorFilter ? { actor: actorFilter } : {}),
       ...(action ? { action } : {}),
       ...(changedField ? { changedField } : {}),
-      order,
+      ...(order === "desc" ? { order } : {}),
       ...(decoded ? { cursorVersion: decoded[0] } : {}),
       limit: request.limit + 1,
     });
