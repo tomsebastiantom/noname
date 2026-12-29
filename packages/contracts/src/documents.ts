@@ -286,6 +286,19 @@ export const documentOpDtoSchema = z.object({
 
 export type DocumentOpDto = z.infer<typeof documentOpDtoSchema>;
 
+/**
+ * Any stored document row returned by the generic document trust routes: platform documents and
+ * tenant content entries alike. `type` is not the platform-only enum here, and revision/publication
+ * are present when the row comes from a real content row.
+ */
+export const documentRecordDtoSchema = documentRowSchema.extend({
+  type: z.string().regex(/^[a-z0-9_]+$/, "document type names are lowercase snake_case"),
+  revision: z.number().int().positive().optional(),
+  publication: contentPublicationDtoSchema.optional(),
+});
+
+export type DocumentRecordDto = z.infer<typeof documentRecordDtoSchema>;
+
 /** Publish lifecycle payload stored in `document_ops`: which locale/shared slices went live. */
 export const documentPublishOpPayloadSchema = z.object({
   opType: z.literal("lifecycle"),
@@ -579,7 +592,7 @@ export const documentOpRouteTable = {
   documentUnarchive: {
     method: "POST",
     path: "/api/documents/document/:id/unarchive",
-    response: documentDtoSchema,
+    response: documentRecordDtoSchema,
   },
   documentOwner: {
     method: "PUT",
