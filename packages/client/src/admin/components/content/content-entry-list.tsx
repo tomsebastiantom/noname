@@ -5,14 +5,6 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../../../components/ui/table";
-import {
   type ContentTypeSummary,
   listContentEntriesPage,
 } from "../../../documents/content-entries";
@@ -20,6 +12,7 @@ import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
 import { CursorPager } from "../../../lib/pagination";
 import { AdminPageActions, AdminPageToolbar } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
@@ -41,7 +34,6 @@ import type { ContentEntryAdminLabels } from "./content-entry-types";
 import { ContentModal } from "./content-modal";
 
 const SKELETON_ROWS = 6;
-const SKELETON_ROW_KEYS = Array.from({ length: SKELETON_ROWS }, (_, index) => `skeleton-${index}`);
 
 export interface ContentEntryListProps {
   location: ContentAdminLocation;
@@ -134,10 +126,21 @@ export function ContentEntryList({
   }, [pager, refreshToken]);
 
   const pageError = pageState.error ? formatApiError(pageState.error) : null;
-  const initialLoading = pageState.loading && pageState.items.length === 0 && pageError === null;
-  const loadingWithRows = pageState.loading && pageState.items.length > 0;
   const noCriteria = !hasContentListCriteria(filters);
-  const emptyWorkspace = pageState.items.length === 0 && noCriteria;
+  const listError = pageError ?? metaError;
+  const retryList = () => {
+    if (pageError) {
+      if (pageState.items.length === 0) void pager.loadFirst();
+      else void pager.reload();
+      return;
+    }
+    if (metaError) {
+      onRetryMeta();
+      return;
+    }
+    if (pageState.items.length === 0) void pager.loadFirst();
+    else void pager.reload();
+  };
 
   const openEntry = (entry: ContentAdminEntryDto) => {
     onOpenEntry(entry);
@@ -260,162 +263,76 @@ export function ContentEntryList({
         </AdminPageToolbar>
       ) : null}
 
-      {metaError ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-3">
-            <span>{metaError}</span>
-            <Button type="button" variant="outline" size="sm" onClick={onRetryMeta}>
-              {labels.retryLabel}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
       {notice ? (
         <Alert>
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
 
-      {pageError ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-3">
-            <span>{pageError}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (pageState.items.length === 0) void pager.loadFirst();
-                else void pager.reload();
-              }}
-            >
-              {labels.retryLabel}
+      <AdminListState
+        loading={pageState.loading || (metaLoading && pageState.items.length === 0)}
+        error={listError}
+        itemCount={pageState.items.length}
+        hasFilters={!noCriteria}
+        loadingLabel={labels.loadingLabel}
+        loadingRows={SKELETON_ROWS}
+        retryLabel={labels.retryLabel}
+        onRetry={retryList}
+        emptyMessage={
+          types.length === 0 && !metaLoading
+            ? labels.noContentTypesLabel
+            : labels.entriesEmptyMessage
+        }
+        emptyAction={
+          canCreate && (types.length > 0 || selectedType) ? (
+            <Button type="button" variant="outline" size="sm" onClick={newEntry}>
+              {labels.newEntryLabel}
             </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      <div
-        className={`relative min-h-32 overflow-x-auto rounded-lg border border-border ${
-          loadingWithRows ? "opacity-60" : ""
-        }`}
-        aria-busy={pageState.loading}
+          ) : null
+        }
+        noMatchesMessage={labels.noMatchingEntriesLabel}
+        clearFiltersLabel={labels.clearFiltersLabel}
+        onClearFilters={() => onChangeFilters(clearContentListFilters(filters))}
+        pagination={
+          <footer className="flex w-full flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="text-muted-foreground">
+              {fillContentTemplate(labels.pageLabelTemplate, { page: pageState.pageIndex + 1 })}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pageState.previousCursors.length === 0 || pageState.loading}
+                onClick={() => void pager.previous()}
+              >
+                {labels.previousLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pageState.nextCursor === null || pageState.loading}
+                onClick={() => void pager.next()}
+              >
+                {labels.nextLabel}
+              </Button>
+            </div>
+          </footer>
+        }
       >
-        {loadingWithRows ? (
-          <div
-            className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-primary"
-            aria-hidden
-          />
-        ) : null}
-        {initialLoading ? (
-          <div role="status" aria-label={labels.loadingLabel} className="p-3">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{labels.nameColumnHeader}</TableHead>
-                  <TableHead>{labels.contentTypeColumnHeader}</TableHead>
-                  <TableHead>{labels.entryStatusColumnHeader}</TableHead>
-                  {hasFolders ? <TableHead>{labels.folderColumnHeader}</TableHead> : null}
-                  <TableHead>{labels.updatedColumnHeader}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody aria-hidden="true">
-                {SKELETON_ROW_KEYS.map((rowKey) => (
-                  <TableRow key={rowKey}>
-                    <TableCell>
-                      <div className="h-4 w-40 max-w-full animate-pulse rounded bg-muted" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="h-4 w-28 animate-pulse rounded bg-muted" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="h-4 w-20 animate-pulse rounded bg-muted" />
-                    </TableCell>
-                    {hasFolders ? (
-                      <TableCell>
-                        <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-                      </TableCell>
-                    ) : null}
-                    <TableCell>
-                      <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        ) : pageState.items.length > 0 ? (
-          <DataTable
-            columns={columns}
-            rows={[...pageState.items]}
-            rowKey={(entry) => `${entry.type}:${entry.id}`}
-            rowLabel={(entry) =>
-              fillContentTemplate(labels.openEntryLabelTemplate, {
-                name: entry.label || entry.id,
-              })
-            }
-            onRowClick={(entry) => openEntry(entry)}
-          />
-        ) : !pageError && !metaError ? (
-          <div className="flex flex-col items-start gap-3 p-6">
-            {emptyWorkspace ? (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  {types.length === 0 && !metaLoading
-                    ? labels.noContentTypesLabel
-                    : labels.entriesEmptyMessage}
-                </p>
-                {canCreate && (types.length > 0 || selectedType) ? (
-                  <Button type="button" variant="outline" size="sm" onClick={newEntry}>
-                    {labels.newEntryLabel}
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">{labels.noMatchingEntriesLabel}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onChangeFilters(clearContentListFilters(filters))}
-                >
-                  {labels.clearFiltersLabel}
-                </Button>
-              </>
-            )}
-          </div>
-        ) : null}
-      </div>
-
-      {pageState.items.length > 0 || pageState.loading ? (
-        <footer className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span className="text-muted-foreground">
-            {fillContentTemplate(labels.pageLabelTemplate, { page: pageState.pageIndex + 1 })}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pageState.previousCursors.length === 0 || pageState.loading}
-              onClick={() => void pager.previous()}
-            >
-              {labels.previousLabel}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pageState.nextCursor === null || pageState.loading}
-              onClick={() => void pager.next()}
-            >
-              {labels.nextLabel}
-            </Button>
-          </div>
-        </footer>
-      ) : null}
+        <DataTable
+          columns={columns}
+          rows={[...pageState.items]}
+          rowKey={(entry) => `${entry.type}:${entry.id}`}
+          rowLabel={(entry) =>
+            fillContentTemplate(labels.openEntryLabelTemplate, {
+              name: entry.label || entry.id,
+            })
+          }
+          onRowClick={(entry) => openEntry(entry)}
+        />
+      </AdminListState>
 
       {chooserOpen ? (
         <ContentModal

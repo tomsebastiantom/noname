@@ -32,6 +32,7 @@ import { formatApiError } from "../../../lib/api";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AdminPageActions, AdminPageToolbar } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
 import { ContentEntryPicker } from "../shared/ContentEntryPicker";
 import { DataTable } from "../shared/DataTable";
 
@@ -494,39 +495,56 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
         </form>
       </AdminPageToolbar>
 
-      {errorText ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>{errorText}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void pager.loadFirst()}
-            >
-              {labels.retryLabel}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
       {preview.previewError ? (
         <Alert variant="destructive">
           <AlertDescription>{preview.previewError}</AlertDescription>
         </Alert>
       ) : null}
 
-      {state.loading && state.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-      ) : null}
-
-      {!state.loading && !errorText && state.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {hasFilters ? labels.noMatchesMessage : labels.emptyListMessage}
-        </p>
-      ) : null}
-
-      {state.items.length > 0 ? (
+      <AdminListState
+        loading={state.loading}
+        error={errorText}
+        itemCount={state.items.length}
+        hasFilters={hasFilters}
+        loadingLabel={labels.loadingLabel}
+        retryLabel={labels.retryLabel}
+        onRetry={() => void pager.loadFirst()}
+        emptyMessage={labels.emptyListMessage}
+        emptyAction={
+          <a
+            href="/admin/routes/new"
+            className="inline-flex h-9 shrink-0 items-center rounded-md border border-input px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 hover:bg-muted/40"
+          >
+            {labels.newRouteLinkLabel}
+          </a>
+        }
+        noMatchesMessage={labels.noMatchesMessage}
+        clearFiltersLabel={labels.clearFiltersLabel}
+        onClearFilters={clearFilters}
+        pagination={
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={state.loading || state.previousCursors.length === 0}
+              onClick={() => void pager.previous()}
+            >
+              {labels.previousLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={state.loading || state.nextCursor === null}
+              onClick={() => void pager.next()}
+            >
+              {labels.nextLabel}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              {state.items.length} {labels.rowsOnThisPageLabel}
+            </span>
+          </div>
+        }
+      >
         <DataTable
           rows={[...state.items]}
           rowKey={(row) => row.id}
@@ -591,29 +609,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
             },
           ]}
         />
-      ) : null}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={state.loading || state.previousCursors.length === 0}
-          onClick={() => void pager.previous()}
-        >
-          {labels.previousLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={state.loading || state.nextCursor === null}
-          onClick={() => void pager.next()}
-        >
-          {labels.nextLabel}
-        </Button>
-        <span className="text-sm text-muted-foreground">
-          {state.items.length} {labels.rowsOnThisPageLabel}
-        </span>
-      </div>
+      </AdminListState>
     </section>
   );
 }

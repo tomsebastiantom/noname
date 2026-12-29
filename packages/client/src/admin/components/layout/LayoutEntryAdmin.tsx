@@ -33,6 +33,7 @@ import {
 } from "../../layout-entries";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { AdminListState } from "../shared/AdminListState";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
@@ -420,28 +421,53 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
         </Button>
       </form>
 
-      {errorText ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>{errorText}</span>
-            <Button type="button" variant="outline" onClick={() => void pager.loadFirst()}>
-              {labels.retryLabel}
+      <AdminListState
+        loading={state.loading}
+        error={errorText}
+        itemCount={state.items.length}
+        hasFilters={hasFilters}
+        loadingLabel={labels.loadingLabel}
+        retryLabel={labels.retryLabel}
+        onRetry={() => void pager.loadFirst()}
+        emptyMessage={labels.emptyLayoutsMessage}
+        emptyAction={
+          <Button
+            type="button"
+            className="shrink-0 self-start"
+            aria-expanded={creating}
+            disabled={creating}
+            onClick={() => setCreating(true)}
+          >
+            {labels.newLayoutLabel}
+          </Button>
+        }
+        noMatchesMessage={labels.noMatchesMessage}
+        clearFiltersLabel={labels.clearFiltersLabel}
+        onClearFilters={clearFilters}
+        pagination={
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={state.loading || state.previousCursors.length === 0}
+              onClick={() => void pager.previous()}
+            >
+              {labels.previousLabel}
             </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {state.loading && state.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
-      ) : null}
-
-      {!state.loading && !errorText && state.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {hasFilters ? labels.noMatchesMessage : labels.emptyLayoutsMessage}
-        </p>
-      ) : null}
-
-      {state.items.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={state.loading || state.nextCursor === null}
+              onClick={() => void pager.next()}
+            >
+              {labels.nextLabel}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              {state.items.length} {labels.rowsOnThisPageLabel}
+            </span>
+          </div>
+        }
+      >
         <DataTable
           rows={[...state.items]}
           rowKey={(layout) => layout.id}
@@ -480,29 +506,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
             },
           ]}
         />
-      ) : null}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={state.loading || state.previousCursors.length === 0}
-          onClick={() => void pager.previous()}
-        >
-          {labels.previousLabel}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={state.loading || state.nextCursor === null}
-          onClick={() => void pager.next()}
-        >
-          {labels.nextLabel}
-        </Button>
-        <span className="text-sm text-muted-foreground">
-          {state.items.length} {labels.rowsOnThisPageLabel}
-        </span>
-      </div>
+      </AdminListState>
     </section>
   );
 }
