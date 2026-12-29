@@ -34,11 +34,12 @@ export function normalizeFlagListFilters(filters: FlagListFilters = {}): FlagLis
   };
 }
 
-export type FlagListRequest = PageRequestParams & { signal?: AbortSignal };
+/** Client-local fetch options; not a wire declaration (the wire page shape stays in @noname/contracts). */
+export type FlagListFetch = PageRequestParams & { signal?: AbortSignal };
 
 /** One page of tenant flags. The first page omits `cursor`; later pages pass the server token verbatim. */
 export async function listFlags(
-  request: FlagListRequest = {},
+  request: FlagListFetch = {},
   filters: FlagListFilters = {},
 ): Promise<CursorPage<FlagRow>> {
   const { signal, ...page } = request;
