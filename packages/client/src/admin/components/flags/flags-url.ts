@@ -1,8 +1,5 @@
 import { MAX_FLAG_SEARCH_LENGTH, type FlagStatus, type FlagType } from "@noname/contracts";
-import {
-  type FlagListFilters,
-  normalizeFlagListFilters,
-} from "../../../data/flags";
+import { type FlagListFilters, normalizeFlagListFilters } from "../../../data/flags";
 
 export type FlagStatusFilter = "" | FlagStatus;
 export type FlagTypeFilter = "" | FlagType;

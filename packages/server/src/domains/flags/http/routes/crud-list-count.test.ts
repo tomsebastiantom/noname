@@ -145,11 +145,8 @@ describe("flags list/count at scale", () => {
       "beta",
     ]);
     expect(
-      (
-        await payload(
-          await routes.request("/count?q=alpha&status=inactive&type=multivariate"),
-        )
-      ).data,
+      (await payload(await routes.request("/count?q=alpha&status=inactive&type=multivariate")))
+        .data,
     ).toEqual({ total: 1 });
 
     const literal = await payload(await routes.request("/?q=50%25"));
@@ -221,8 +218,6 @@ describe("flags list/count at scale", () => {
       (await payload(await first.request("/?q=shared"))).data as { items: unknown[] },
     ).toMatchObject({ items: [] });
     expect((await payload(await first.request("/count?q=shared"))).data).toEqual({ total: 0 });
-    expect(
-      (await payload(await second.request("/count?q=shared"))).data,
-    ).toEqual({ total: 7 });
+    expect((await payload(await second.request("/count?q=shared"))).data).toEqual({ total: 7 });
   });
 });

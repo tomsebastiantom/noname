@@ -35,9 +35,7 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
     conditions.push(
       eq(
         flags.schemaId,
-        normalized.schemaId === null
-          ? (null as unknown as string)
-          : normalized.schemaId,
+        normalized.schemaId === null ? (null as unknown as string) : normalized.schemaId,
       ),
     );
   }

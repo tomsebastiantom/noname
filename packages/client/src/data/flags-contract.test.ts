@@ -83,10 +83,7 @@ describe("flag list filters and count", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await listFlags(
-      { limit: 50 },
-      { q: "  checkout  ", status: "active", type: "boolean" },
-    );
+    await listFlags({ limit: 50 }, { q: "  checkout  ", status: "active", type: "boolean" });
 
     const url = String(fetchMock.mock.calls[0]?.[0]);
     expect(url).toContain("/api/flags?");

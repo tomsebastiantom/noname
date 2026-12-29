@@ -6,9 +6,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
   const flags = new Map<string, FlagDTO>();
   const evaluations = new Map<string, EvaluationRecord[]>();
   const matchingFlags = (orgId: string, filters: Parameters<FlagStorage["count"]>[1] = {}) =>
-    [...flags.values()].filter(
-      (flag) => flag.orgId === orgId && flagMatchesFilters(flag, filters),
-    );
+    [...flags.values()].filter((flag) => flag.orgId === orgId && flagMatchesFilters(flag, filters));
 
   return {
     async create(orgId, input) {
