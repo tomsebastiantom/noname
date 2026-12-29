@@ -547,3 +547,17 @@ next wave gate (not run for this small commit).
 |---|---|---|
 | **UX-GEN-03** | **PASS** — tenant sidebar renders primary work flat (Dashboard, Routes, Content, Forms, Workflows, Layouts, Orders), AI (AI & LLM, Agents), Targeting (Audiences, Feature flags), Observability (Analytics, Session replay, Traces), Settings last; platform group pruned; no Account group; profile My account once; fr-CA labels IA / Ciblage / Observabilité / Paramètres; no page/console errors. | `l145-sidebar-grouping-en.png`, `l145-sidebar-grouping-profile.png`, `l145-sidebar-grouping-fr-ca.png`; `l145-grouping-walk.out` |
 | **L145 remaining** | UX-GEN-04 (Routes/Layouts/Content headers/cross-links) and UX-GEN-06 (page frame/width) remain open; not started by this small direct coordinator change. | L145 ledger |
+
+### Results — UX-GEN-06 shared full-width admin page frame (2026-12-28)
+
+Rows for [WALK-L145-PAGE-FRAME](../2026-12-28/WALK-L145-PAGE-FRAME.md); walk
+`W-20261228-005`/`WS-20261228-005` **passed** on fresh-reset stack `9fa4d2de` generation 14
+(Playwright fallback). Owner decision: every tenant and platform admin page uses the same full
+available canvas; no reading mode, no page-kind map, no 1600px cap. Implementation `9fa4d2de`.
+Full client suite 1,685 / 0; full wave gate at `9fa4d2de`: verify **9,514 pass / 159 skip / 0
+fail**, lint/format clean, typechecks 0; build 0.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **UX-GEN-06** | **PASS** — `AdminShell` owns one full-width frame wrapping page header and content for tenant and platform pages. Every inspected page at 1440 had frame/header/content 1216px; mobile Routes at 375 had 375px and no horizontal overflow. Header action slot live on dashboard, Routes, review queue, Workflows, Traces, Analytics, platform tenants and platform admin-routes; Routes search/filter form in toolbar slot. Page-root max-width caps removed, inner prose/dialog/control widths kept; source guard prevents re-entry. | `l145-frame-*.png`; `l145-frame-walk.out` |
+| **Residuals** | UX-GEN-04 (Routes/Layouts/Content mental-model headers/cross-links) remains open; embedded create/edit forms and local save footers stay page-owned; one pre-existing platform provisioning 404 unrelated to this frame. | L145 ledger |

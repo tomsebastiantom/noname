@@ -1,8 +1,13 @@
 # UX-GEN-06 — page frame and width: OSS research and a fit for Noname
 
-**Status:** research and recommendation only; no UX-GEN-06 code changed.
+**Status:** research and recommendation; the owner decision below superseded the two-mode
+recommendation and the implementation is carried by `9fa4d2de` / `WALK-L145-PAGE-FRAME.md`.
 **Date:** 2026-12-28.
 **Baseline:** `main` at `a0fdd487` / docs `6059d24e`.
+**Post-research owner decision (implemented):** one full-width page frame for **all** tenant and
+platform admin pages; no reading mode and no page-kind map. Header actions and toolbars use shell
+slots supplied by the page components. The two-mode discussion below is retained as the research
+record, not as the shipped policy.
 **Question:** how do mature open-source admin shells handle page width, header actions and
 toolbars, and what is the right shared page frame for our spec-driven admin?
 

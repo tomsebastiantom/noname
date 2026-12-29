@@ -201,6 +201,25 @@
 > [UX-GEN-06-PAGE-FRAME-RESEARCH.md](../2026-12-28/UX-GEN-06-PAGE-FRAME-RESEARCH.md). No code
 > changed; owner decision pending on wide cap, header-action scope and classification mechanism.
 >
+> **Progress 2026-12-28 22:10 — UX-GEN-06 complete (owner override: one width):** after the OSS
+> research the owner decided **all tenant and platform admin pages use the same full available
+> canvas**; no reading mode, no page-kind map, no 1600 cap. Implemented directly by the
+> coordinator, no agent, in `9fa4d2de`: `AdminShell` owns one `data-admin-page-frame="full"` frame
+> around header + content; page-root max-width caps removed from core pages/cards (intentional
+> inner prose/dialog/control widths kept; source guard added); new `AdminPageActions` and
+> `AdminPageToolbar` portals let page-owned actions/toolbars mount in shell slots. Header actions
+> live on dashboard, Routes, Review queue, Workflows, Traces, Analytics, platform tenants and
+> platform admin-routes; Routes search/filter form lives in the toolbar slot. Full client suite
+> 1,685 / 0; full wave gate at `9fa4d2de`: verify **9,514 pass / 159 skip / 0 fail**, lint/format
+> clean, typechecks 0, build 0. Fresh reset at `9fa4d2de` gen 14; walk
+> `W-20261228-005`/`WS-20261228-005` **passed**: every inspected tenant and platform page had
+> frame/header/content widths equal (1216 at 1440), mobile Routes 375 with no horizontal overflow,
+> header actions/toolbar present where expected, no page/tenant console errors; one pre-existing
+> platform provisioning 404 unrelated to the frame. Evidence
+> [WALK-L145-PAGE-FRAME.md](../2026-12-28/WALK-L145-PAGE-FRAME.md). UX-GEN-06 is closed;
+> **UX-GEN-04 is the only remaining L145 row**. Goal `goal-872133c7-8186-4f77-92f6-d2bfc99eb6e9`
+> used for this implementation.
+>
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
 > declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
