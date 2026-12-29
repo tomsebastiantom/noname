@@ -1,9 +1,14 @@
 import { NotFoundError } from "../../../kernel/errors/domain-error";
+import { flagMatchesFilters } from "../filtering";
 import type { EvaluationRecord, FlagDTO, FlagStorage } from "../ports";
 
 export function createInMemoryFlagStorage(): FlagStorage {
   const flags = new Map<string, FlagDTO>();
   const evaluations = new Map<string, EvaluationRecord[]>();
+  const matchingFlags = (orgId: string, filters: Parameters<FlagStorage["count"]>[1] = {}) =>
+    [...flags.values()].filter(
+      (flag) => flag.orgId === orgId && flagMatchesFilters(flag, filters),
+    );
 
   return {
     async create(orgId, input) {
@@ -40,24 +45,11 @@ export function createInMemoryFlagStorage(): FlagStorage {
     },
 
     async list(orgId, filters = {}) {
-      return [...flags.values()].filter((f) => {
-        if (f.orgId !== orgId) return false;
-        if (filters.status && f.status !== filters.status) return false;
-        if (filters.type && f.type !== filters.type) return false;
-        if (filters.schemaId !== undefined && f.schemaId !== filters.schemaId) return false;
-        return true;
-      });
+      return matchingFlags(orgId, filters);
     },
 
     async listPage(orgId, filters, page) {
-      const rows = [...flags.values()]
-        .filter((f) => {
-          if (f.orgId !== orgId) return false;
-          if (filters.status && f.status !== filters.status) return false;
-          if (filters.type && f.type !== filters.type) return false;
-          if (filters.schemaId !== undefined && f.schemaId !== filters.schemaId) return false;
-          return true;
-        })
+      const rows = matchingFlags(orgId, filters)
         .sort((a, b) => a.key.localeCompare(b.key) || a.id.localeCompare(b.id))
         .filter((f) => {
           if (!page.position) return true;
@@ -66,6 +58,10 @@ export function createInMemoryFlagStorage(): FlagStorage {
           return byKey > 0 || (byKey === 0 && f.id.localeCompare(id) > 0);
         });
       return rows.slice(0, page.limit + 1);
+    },
+
+    async count(orgId, filters) {
+      return matchingFlags(orgId, filters).length;
     },
 
     async update(orgId, id, input) {

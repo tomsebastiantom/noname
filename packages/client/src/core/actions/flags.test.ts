@@ -4,6 +4,7 @@ import { ADMIN_STATE } from "../admin-state";
 
 const hoisted = vi.hoisted(() => ({
   listFlags: vi.fn(),
+  countFlags: vi.fn(),
   getFlag: vi.fn(),
   updateFlag: vi.fn(),
   archiveFlag: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("../../data/flags", async (importOriginal) => {
   return {
     ...actual,
     listFlags: hoisted.listFlags,
+    countFlags: hoisted.countFlags,
     getFlag: hoisted.getFlag,
     updateFlag: hoisted.updateFlag,
     archiveFlag: hoisted.archiveFlag,
@@ -92,6 +94,7 @@ beforeEach(() => {
   resetFlagsPagerForTests();
   resetFlagDetailForTests();
   hoisted.listFlags.mockReset().mockResolvedValue({ items: [FLAG], nextCursor: null });
+  hoisted.countFlags.mockReset().mockResolvedValue(1);
   hoisted.getFlag.mockReset().mockResolvedValue(FLAG);
   hoisted.updateFlag.mockReset().mockResolvedValue(UPDATED);
   hoisted.archiveFlag.mockReset().mockResolvedValue({ ...FLAG, status: "archived" });
@@ -155,6 +158,60 @@ describe("flag detail and history actions", () => {
     });
     expect(state[ADMIN_STATE.flags.history]).toEqual([secondRecord]);
     expect(state[ADMIN_STATE.flags.historyNextCursor]).toBeNull();
+  });
+});
+
+describe("flag list filter actions", () => {
+  it("uses the typed filter query, fetches list and count together, and resets to page one", async () => {
+    hoisted.listFlags
+      .mockResolvedValueOnce({ items: [FLAG], nextCursor: "next-1" })
+      .mockResolvedValueOnce({
+        items: [{ ...FLAG, id: "flag-2", key: "second_flag" }],
+        nextCursor: "next-2",
+      })
+      .mockResolvedValueOnce({ items: [FLAG], nextCursor: null });
+    hoisted.countFlags.mockResolvedValue(1000);
+    const { state, setState } = captureState();
+
+    await flagActions.listFlags(
+      { q: " checkout ", status: "active", type: "boolean" },
+      setState,
+    );
+    expect(hoisted.listFlags).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      { q: "checkout", status: "active", type: "boolean" },
+    );
+    expect(hoisted.countFlags).toHaveBeenCalledWith(
+      { q: "checkout", status: "active", type: "boolean" },
+      expect.any(AbortSignal),
+    );
+    expect(state[ADMIN_STATE.flags.total]).toBe(1000);
+    expect(state[ADMIN_STATE.flags.nextCursor]).toBe("next-1");
+
+    await flagActions.nextFlagsPage({}, setState);
+    expect(state[ADMIN_STATE.flags.pageCursors]).toEqual([null, "next-1"]);
+
+    await flagActions.listFlags({ q: "other" }, setState);
+    expect(hoisted.listFlags.mock.calls[2]?.[0]).not.toHaveProperty("cursor");
+    expect(hoisted.listFlags.mock.calls[2]?.[1]).toEqual({ q: "other" });
+    expect(state[ADMIN_STATE.flags.pageCursors]).toEqual([null]);
+    expect(state[ADMIN_STATE.flags.total]).toBe(1000);
+  });
+
+  it("retries the current filtered page and its count", async () => {
+    const { state, setState } = captureState();
+
+    await flagActions.listFlags({ status: "archived" }, setState);
+    await flagActions.retryFlags({}, setState);
+
+    expect(hoisted.listFlags).toHaveBeenCalledTimes(2);
+    expect(hoisted.countFlags).toHaveBeenCalledTimes(2);
+    expect(hoisted.listFlags).toHaveBeenLastCalledWith(
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      { status: "archived" },
+    );
+    expect(state[ADMIN_STATE.flags.pageCursors]).toEqual([null]);
   });
 });
 

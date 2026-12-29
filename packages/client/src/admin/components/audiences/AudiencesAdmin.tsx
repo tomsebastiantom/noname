@@ -32,6 +32,7 @@ import type {
   RegisteredActivityType,
 } from "../../../data/audiences";
 import { type LayoutSummary, listLayoutSummariesPage } from "../../../documents/layout-entries";
+import { loadSiteLocales } from "../../../documents/site-locales";
 import type { CursorPageFetcher } from "../../../lib/pagination";
 import {
   type AudienceAuthoringLabels,
@@ -102,7 +103,10 @@ type AudiencesLabels = AudienceAuthoringLabels & {
   noRuleVersionsMessage: string;
   bindingsDescription: string;
   pageKeyPlaceholder: string;
-  localePlaceholder: string;
+  localeAllOptionLabel: string;
+  localeOptionsLoadingLabel: string;
+  localeOptionsErrorLabel: string;
+  localeOptionsEmptyLabel: string;
   noLayoutVariantsMessage: string;
   noGoalEventsMessage: string;
   allLocalesLabel: string;
@@ -490,6 +494,8 @@ function AudienceBindingForm({
 }) {
   const [pageKey, setPageKey] = useState("/");
   const [locale, setLocale] = useState("");
+  const [enabledLocales, setEnabledLocales] = useState<string[] | null>(null);
+  const [localeLoadError, setLocaleLoadError] = useState<string | null>(null);
   const [layoutChoice, setLayoutChoice] = useState("");
   const [goalEvent, setGoalEvent] = useState("");
   const [attributionDays, setAttributionDays] = useState("30");
@@ -519,6 +525,25 @@ function AudienceBindingForm({
     limit: 25,
     fetchPage,
   });
+
+  // The tenant's canonical site locale registry is the same authority the server validates
+  // against. "All locales" is the absent value because the locale is optional.
+  useEffect(() => {
+    let cancelled = false;
+    setLocaleLoadError(null);
+    void loadSiteLocales()
+      .then(({ locales }) => {
+        if (!cancelled) setEnabledLocales(locales);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setEnabledLocales([]);
+        setLocaleLoadError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const rememberLayouts = useCallback((layouts: readonly LayoutSummary[]) => {
     setSeenLayouts((previous) => {
@@ -609,11 +634,37 @@ function AudienceBindingForm({
           />
         </Field>
         <Field label={labels.localeLabel}>
-          <Input
-            value={locale}
-            onChange={(event) => setLocale(event.target.value)}
-            placeholder={labels.localePlaceholder}
-          />
+          <div className="flex flex-col gap-1.5">
+            <select
+              aria-label={labels.localeLabel}
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              value={locale}
+              disabled={enabledLocales === null || localeLoadError !== null}
+              onChange={(event) => setLocale(event.target.value)}
+            >
+              <option value="">{labels.localeAllOptionLabel}</option>
+              {(enabledLocales ?? []).map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {candidate}
+                </option>
+              ))}
+            </select>
+            {enabledLocales === null ? (
+              <span className="text-xs text-muted-foreground" role="status">
+                {labels.localeOptionsLoadingLabel}
+              </span>
+            ) : null}
+            {localeLoadError ? (
+              <span className="text-xs text-destructive" role="alert">
+                {labels.localeOptionsErrorLabel}
+              </span>
+            ) : null}
+            {enabledLocales !== null && !localeLoadError && enabledLocales.length === 0 ? (
+              <span className="text-xs text-muted-foreground">
+                {labels.localeOptionsEmptyLabel}
+              </span>
+            ) : null}
+          </div>
         </Field>
         <Field label={labels.layoutLabel}>
           <div className="flex flex-col gap-1.5">

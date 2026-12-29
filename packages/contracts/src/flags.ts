@@ -133,12 +133,35 @@ export const flagEvaluationInputSchema = z
 
 export type FlagEvaluationInput = z.infer<typeof flagEvaluationInputSchema>;
 
-/** Admin flag list query. Only the declared filters plus the standard page fields are accepted. */
-export const flagListQuerySchema = z.strictObject({
+/** Maximum length of the flag list/count search text, after trimming. */
+export const MAX_FLAG_SEARCH_LENGTH = 100;
+export const FLAG_LIST_DEFAULT_LIMIT = 50;
+export const FLAG_LIST_MAX_LIMIT = 200;
+
+const flagFilterQueryFields = {
   status: flagStatusSchema.optional(),
   type: flagTypeSchema.optional(),
-  schemaId: z.string().optional(),
-  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+  q: z.string().trim().max(MAX_FLAG_SEARCH_LENGTH).optional(),
+  schemaId: z.union([z.literal(""), z.string().uuid()]).optional(),
+};
+
+/** Admin flag list query. Only the declared filters plus the standard page fields are accepted. */
+export const flagListQuerySchema = z.strictObject({
+  ...flagFilterQueryFields,
+  ...pageQueryFields({
+    defaultLimit: FLAG_LIST_DEFAULT_LIMIT,
+    maxLimit: FLAG_LIST_MAX_LIMIT,
+  }),
+});
+
+/** Admin flag count query: the list's filters, without page fields. */
+export const flagCountQuerySchema = z.strictObject({
+  ...flagFilterQueryFields,
+});
+
+/** Exact total for the same tenant and filters as the flag list. */
+export const flagCountSchema = z.strictObject({
+  total: z.number().int().nonnegative(),
 });
 
 /** Public flag list query: standard page fields only. */
@@ -190,6 +213,12 @@ export const flagsRouteTable = {
     query: flagListQuerySchema,
     response: flagsPageSchema,
   },
+  count: {
+    method: "GET",
+    path: "/api/flags/count",
+    query: flagCountQuerySchema,
+    response: flagCountSchema,
+  },
   create: { method: "POST", path: "/api/flags", response: flagDtoSchema },
   publicList: {
     method: "GET",
@@ -223,6 +252,7 @@ export const flagsRouteTable = {
 /** Concrete paths built from the table, so a client cannot spell one the table does not name. */
 export const flagsRoutes = {
   list: flagsRouteTable.list.path,
+  count: flagsRouteTable.count.path,
   public: flagsRouteTable.publicList.path,
   byId: (id: string) => `/api/flags/${encodeURIComponent(id)}`,
   evaluate: flagsRouteTable.evaluate.path,

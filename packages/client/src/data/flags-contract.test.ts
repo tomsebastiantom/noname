@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   archiveFlag,
+  countFlags,
   evaluateFlagKey,
   getFlag,
   listFlagEvaluations,
@@ -71,6 +72,46 @@ describe("listFlags parses the contract", () => {
     expect(url).toContain("/api/flags?");
     expect(url).toContain("limit=25");
     expect(url).toContain("cursor=pc1.k1.opaque");
+  });
+});
+
+describe("flag list filters and count", () => {
+  it("normalizes and sends typed filters to the list endpoint", async () => {
+    const fetchMock = vi.fn(
+      async (..._args: unknown[]) =>
+        new Response(JSON.stringify({ data: { items: [row], nextCursor: null } }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await listFlags(
+      { limit: 50 },
+      { q: "  checkout  ", status: "active", type: "boolean" },
+    );
+
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain("/api/flags?");
+    expect(url).toContain("q=checkout");
+    expect(url).toContain("status=active");
+    expect(url).toContain("type=boolean");
+  });
+
+  it("parses the exact count for the same filters without page fields", async () => {
+    const fetchMock = vi.fn(
+      async (..._args: unknown[]) =>
+        new Response(JSON.stringify({ data: { total: 1000 } }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(countFlags({ q: " checkout ", status: "active", type: "boolean" })).resolves.toBe(
+      1000,
+    );
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain("/api/flags/count?");
+    expect(url).toContain("q=checkout");
+    expect(url).toContain("status=active");
+    expect(url).toContain("type=boolean");
+    expect(url).not.toContain("limit=");
+    expect(url).not.toContain("cursor=");
   });
 });
 

@@ -1,16 +1,53 @@
-import { and, desc, eq, getTableColumns, gte, lt, lte, sql } from "drizzle-orm";
+import {
+  and,
+  count as rowCount,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  ilike,
+  lt,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
+import { flagSearchPattern, normalizeFlagFilters } from "../filtering";
 import { validateTargeting } from "../flag-validation";
-import type { EvaluationRecord, FlagDTO, FlagStorage } from "../ports";
+import type { EvaluationRecord, FlagDTO, FlagFilters, FlagStorage } from "../ports";
 import { flagEvaluations, flags } from "../schema";
 
 /** Default page for evaluation history (the read had no LIMIT). */
 const EVALUATION_LIST_LIMIT = 500;
 
-/** Default page for the flag list (also unbounded). */
+/** Legacy bounded convenience read; the wire list and count use the shared predicate builder. */
 const FLAG_LIST_LIMIT = 500;
+
+/** Every list, count and legacy read derives its predicates from this one builder. */
+function flagFilterConditions(orgId: string, filters: FlagFilters) {
+  const normalized = normalizeFlagFilters(filters);
+  const conditions = [eq(flags.orgId, orgId)];
+  if (normalized.status) conditions.push(eq(flags.status, normalized.status));
+  if (normalized.type) conditions.push(eq(flags.type, normalized.type));
+  if (normalized.schemaId !== undefined) {
+    conditions.push(
+      eq(
+        flags.schemaId,
+        normalized.schemaId === null
+          ? (null as unknown as string)
+          : normalized.schemaId,
+      ),
+    );
+  }
+  if (normalized.q) {
+    const pattern = flagSearchPattern(normalized.q);
+    const search = or(ilike(flags.key, pattern), ilike(flags.description, pattern));
+    if (search) conditions.push(search);
+  }
+  return conditions;
+}
 
 export function createPostgresFlagStorage(db: Database): FlagStorage {
   return {
@@ -53,35 +90,16 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
     },
 
     async list(orgId, filters = {}) {
-      const conditions = [eq(flags.orgId, orgId)];
-      if (filters.status) conditions.push(eq(flags.status, filters.status));
-      if (filters.type) conditions.push(eq(flags.type, filters.type));
-      if (filters.schemaId !== undefined) {
-        conditions.push(
-          filters.schemaId === null
-            ? eq(flags.schemaId, null as unknown as string)
-            : eq(flags.schemaId, filters.schemaId),
-        );
-      }
       const rows = await db
         .select()
         .from(flags)
-        .where(and(...conditions))
+        .where(and(...flagFilterConditions(orgId, filters)))
         .limit(FLAG_LIST_LIMIT);
       return rows.map(mapFlag);
     },
 
     async listPage(orgId, filters, page) {
-      const conditions = [eq(flags.orgId, orgId)];
-      if (filters.status) conditions.push(eq(flags.status, filters.status));
-      if (filters.type) conditions.push(eq(flags.type, filters.type));
-      if (filters.schemaId !== undefined) {
-        conditions.push(
-          filters.schemaId === null
-            ? eq(flags.schemaId, null as unknown as string)
-            : eq(flags.schemaId, filters.schemaId),
-        );
-      }
+      const conditions = flagFilterConditions(orgId, filters);
       if (page.position) {
         conditions.push(
           sql`(${flags.key}, ${flags.id}) > (${page.position[0]}::text, ${page.position[1]}::uuid)`,
@@ -94,6 +112,14 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
         .orderBy(flags.key, flags.id)
         .limit(page.limit + 1);
       return rows.map(mapFlag);
+    },
+
+    async count(orgId, filters) {
+      const [row] = await db
+        .select({ total: rowCount() })
+        .from(flags)
+        .where(and(...flagFilterConditions(orgId, filters)));
+      return Number(row?.total ?? 0);
     },
 
     async update(orgId, id, input) {

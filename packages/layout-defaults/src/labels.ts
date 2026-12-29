@@ -1893,10 +1893,17 @@ export const pageEntryAdminLabels = {
 export const featureFlagsAdminLabels = {
   loadingLabel: "Loading flags…",
   retryLabel: "Retry",
-  empty: "No flags yet.",
+  empty: "No feature flags yet",
   onLabel: "On",
   offLabel: "Off",
   togglingLabel: "Saving…",
+  searchLabel: "Search flags",
+  searchPlaceholder: "Search keys and descriptions",
+  allLabel: "All",
+  clearFiltersLabel: "Clear filters",
+  firstPageLabel: "First",
+  pageSummaryTemplate: "Showing {start}–{end} of {total} · Page {page} of {pages}",
+  noMatchesLabel: "No flags match these filters",
   previousLabel: "Previous",
   nextLabel: "Next",
   editLabel: "Edit",
@@ -2065,7 +2072,6 @@ export const audiencesAdminLabels = {
   bindingsDescription:
     "Bindings select published finite layouts for a normalized page/route and optional locale. Membership never depends on these request fields.",
   pageKeyPlaceholder: "/products",
-  localePlaceholder: "en-US (optional)",
   noLayoutVariantsMessage: "No published layout variants are available.",
   noGoalEventsMessage: "No registered outcome events are available.",
   allLocalesLabel: "all locales",
@@ -2112,6 +2118,12 @@ export const audiencesAdminLabels = {
   layoutOptionsLoadingLabel: "Loading layouts…",
   layoutOptionsErrorLabel: "Layouts could not be loaded.",
   layoutNoMatchesLabel: "No layouts match.",
+  localeAllOptionLabel: "All locales",
+  localeOptionsLoadingLabel: "Loading locales…",
+  localeOptionsErrorLabel:
+    "Enabled locales could not be loaded. Bindings can still target all locales.",
+  localeOptionsEmptyLabel:
+    "No locales are enabled for this site yet. Bindings can only target all locales.",
 };
 
 /** The platform onboarding route; seeded on the tenant console link and its fallback for older panels. */

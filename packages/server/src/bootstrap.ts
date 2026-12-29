@@ -349,7 +349,9 @@ export async function createApp(): Promise<Hono> {
   });
   authProviderPublished.set(auth.onAuthProviderPublished);
 
-  const { audiences, commerceAudienceActivityProjector } = mountAudienceRoutes(app, db);
+  const { audiences, commerceAudienceActivityProjector } = mountAudienceRoutes(app, db, {
+    readEnabledLocales: async (orgId) => (await docs.service.siteLocales.read(orgId)).locales,
+  });
 
   const flags = mountFlagRoutes(app, db);
 
