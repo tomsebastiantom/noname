@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -7,9 +7,10 @@ import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import type { FlagRow } from "../../../data/flags";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminListState } from "../shared/AdminListState";
 import { FlagDetail } from "./FlagDetail";
 import { flagStatusText, flagTypeText, flagValueText } from "./flag-display";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
@@ -19,21 +20,6 @@ import {
   quickToggleUpdate,
   quickToggleValue,
 } from "./flags-model";
-
-function flagListBody(
-  loading: boolean,
-  flags: FlagRow[],
-  labels: { loadingLabel: string; empty: string },
-  renderFlags: () => ReactNode,
-): ReactNode {
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-  }
-  if (flags.length === 0) {
-    return <p className="text-sm text-muted-foreground">{labels.empty}</p>;
-  }
-  return renderFlags();
-}
 
 export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabels>) {
   const labels = props;
@@ -68,37 +54,47 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
     void execute({ action: "loadFlagHistory", params: { flagId: flag.id } });
   }
 
-  const displayError = mergeCatalogError(error, loadError);
+  const pager = (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={loading || !hasPreviousPage}
+        onClick={() => void execute({ action: "previousFlagsPage" })}
+      >
+        {labels.previousLabel}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={loading || !nextCursor}
+        onClick={() => void execute({ action: "nextFlagsPage" })}
+      >
+        {labels.nextLabel}
+      </Button>
+    </div>
+  );
 
   return (
     <AdminWriteScope state={write.state} onRetry={write.retry}>
       <div className="space-y-6">
         <Card>
           <CardContent className="space-y-4 p-6">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={loading || !hasPreviousPage}
-                onClick={() => void execute({ action: "previousFlagsPage" })}
-              >
-                {labels.previousLabel}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={loading || !nextCursor}
-                onClick={() => void execute({ action: "nextFlagsPage" })}
-              >
-                {labels.nextLabel}
-              </Button>
-            </div>
-            {displayError ? (
+            {error ? (
               <Alert variant="destructive">
-                <AlertDescription>{displayError}</AlertDescription>
+                <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
-            {flagListBody(loading, flags, labels, () => (
+            <AdminListState
+              loading={loading}
+              error={loadError}
+              itemCount={flags.length}
+              loadingLabel={labels.loadingLabel}
+              retryLabel={labels.retryLabel}
+              onRetry={() => void execute({ action: "listFlags" })}
+              emptyMessage={labels.empty}
+              pagination={pager}
+            >
               <ul className="divide-y rounded-md border">
                 {flags.map((flag) => {
                   const summary = flagValueSummary(flag);
@@ -159,7 +155,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                   );
                 })}
               </ul>
-            ))}
+            </AdminListState>
           </CardContent>
         </Card>
         <FlagDetail key={selectedId ?? "closed"} labels={labels} />

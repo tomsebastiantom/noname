@@ -9,6 +9,7 @@ export type FeatureFlagsAdminLabels = {
   title: string;
   description: string | null;
   loadingLabel: string;
+  retryLabel: string;
   empty: string;
   onLabel: string;
   offLabel: string;

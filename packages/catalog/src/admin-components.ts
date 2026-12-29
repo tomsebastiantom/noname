@@ -1210,6 +1210,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
+      retryLabel: z.string(),
       previousLabel: z.string(),
       nextLabel: z.string(),
       inviteButtonLabel: z.string(),
@@ -1678,6 +1679,7 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: requiredLabel,
+      retryLabel: requiredLabel,
       empty: requiredLabel,
       onLabel: requiredLabel,
       offLabel: requiredLabel,

@@ -1374,6 +1374,7 @@ export const integrationsOAuthLabels = {
 
 export const usersAdminLabels = {
   loadingLabel: "Loading team members…",
+  retryLabel: "Retry",
   previousLabel: "Previous",
   nextLabel: "Next",
   inviteButtonLabel: "Invite member",
@@ -1887,6 +1888,7 @@ export const pageEntryAdminLabels = {
 
 export const featureFlagsAdminLabels = {
   loadingLabel: "Loading flags…",
+  retryLabel: "Retry",
   empty: "No flags yet.",
   onLabel: "On",
   offLabel: "Off",
