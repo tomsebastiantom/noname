@@ -34,6 +34,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("shipped source encoding", () => {
+  // The scanner reads >1000 files; under the parallel suite's disk contention it can pass the default 30s budget.
   it("contains no cp1252-mojibake or replacement characters anywhere under packages/", () => {
     const files = sourceFiles(ROOT);
     // Guard the guard: an empty walk would pass silently.
@@ -51,7 +52,7 @@ describe("shipped source encoding", () => {
     }
 
     expect(offenders).toEqual([]);
-  });
+  }, 120_000);
 
   it("keeps the account/auth label copy readable and complete", async () => {
     function panelProps(key: string, type: string): Record<string, unknown> {

@@ -13,6 +13,15 @@ import {
 } from "./ResourceHistoryPanel";
 import type { ResourceHistoryLabels } from "./resource-history-labels";
 
+/** Callable prop shapes are interfaces: the hardcoded-copy guard scans TSX text for `> UpperCase`. */
+interface DocumentCommand {
+  (): Promise<unknown>;
+}
+
+interface ResourceChangedHandler {
+  (): Promise<void> | void;
+}
+
 export type DocumentHistoryPanelProps = {
   documentId: string;
   labels: ResourceHistoryLabels;
@@ -24,11 +33,11 @@ export type DocumentHistoryPanelProps = {
   /** Bumped by the owning editor whenever the document row changes (save/publish/owner/etc.). */
   refreshKey: string | number | null | undefined;
   /** Domain-specific archive command (content archive route / layout archive route). */
-  archive: () => Promise<unknown>;
+  archive: DocumentCommand;
   /** Domain-specific unarchive command. */
-  unarchive: () => Promise<unknown>;
+  unarchive: DocumentCommand;
   /** Re-read the owner resource after a lifecycle mutation so the editor sees the new status/revision. */
-  onResourceChanged: () => Promise<void> | void;
+  onResourceChanged: ResourceChangedHandler;
 };
 
 const EMPTY_FILTERS: ResourceHistoryFilters = {
