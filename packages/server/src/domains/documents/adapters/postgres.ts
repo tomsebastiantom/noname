@@ -1596,7 +1596,6 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       const [usage] = await db
         .select({
           count: sql<number>`count(*)::int`,
-          lastUsedAt: sql<Date | null>`max(${documentOps.created_at})`,
         })
         .from(documentOps)
         .where(
@@ -1617,7 +1616,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(documentOps.operation, "publish"),
           ),
         );
-      const lastUsedAt = lastPublish?.at ?? null;
+      // `max(timestamp)` is returned as text by the driver, not decoded as a timestamp column.
+      // Normalise before comparing it.
+      const lastUsedAt = lastPublish?.at ? new Date(lastPublish.at) : null;
       const archived = row.status === "archived";
       const owner: ResourceOwnerDTO | null =
         row.ownerType === "user" || row.ownerType === "team"
