@@ -132,6 +132,8 @@ import { mountEdgeRoutes } from "./routes/edge";
 import { mountEvalRoutes } from "./routes/eval";
 import { mountEvidenceRoutes } from "./routes/evidence";
 import { mountFlagRoutes } from "./routes/flags";
+import { createFlagSummaryReader } from "./domains/flags/agent-summaries";
+import type { FlagSummaryReader } from "./domains/agent/flag-summary-port";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountIntegrationRoutes } from "./routes/integrations";
@@ -354,6 +356,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const flags = mountFlagRoutes(app, db);
+  const flagSummaryReader: FlagSummaryReader = createFlagSummaryReader(flags.storage);
 
   // ClickHouse is a sink: boot must succeed without it, and the schema ensure retries in the background.
   void startClickHouseEnsure();
@@ -534,7 +537,7 @@ export async function createApp(): Promise<Hono> {
         orders: createPostgresOrderRowSource(db),
         deliveries: createPostgresDeliveryRowSource(db),
         datasets: () => reports.registry,
-        flags: flags.service,
+        flags: flagSummaryReader,
         activityTypes: audiences.service.activityTypes,
       },
       // AR-B2: the first-slice agent tools execute through the shared internal capability seam

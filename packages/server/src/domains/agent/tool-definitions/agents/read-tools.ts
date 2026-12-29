@@ -302,30 +302,18 @@ export function createReadFeatureFlagsDefinition(deps: AgentToolDeps, scope: Age
       const flags = deps.reads?.flags;
       if (!flags) return refuse("read_port_unavailable", { port: "flags" });
 
-      const filters = {
+      const wanted = clampReadLimit(limit);
+      const page = await flags.summarizeFlags(orgId, {
         ...(status !== undefined ? { status } : {}),
         ...(type !== undefined ? { type } : {}),
         ...(q !== undefined ? { q } : {}),
-      };
-      const wanted = clampReadLimit(limit);
-      const [page, total] = await Promise.all([
-        flags.listPage(orgId, filters, { limit: wanted, position: null }),
-        flags.count(orgId, filters),
-      ]);
+        limit: wanted,
+      });
       return {
         count: page.items.length,
-        total,
-        // The extra-row cursor is the exact per-query "more rows" signal; a separately fetched
-        // total can be a different snapshot under concurrent writes.
-        truncated: page.nextCursor !== null,
-        flags: page.items.map((flag) => ({
-          key: flag.key,
-          type: flag.type,
-          description: flag.description,
-          status: flag.status,
-          defaultValue: flag.defaultValue,
-          updatedAt: flag.updatedAt.toISOString(),
-        })),
+        total: page.total,
+        truncated: page.truncated,
+        flags: page.items,
       };
     },
   });

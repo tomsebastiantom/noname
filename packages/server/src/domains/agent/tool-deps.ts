@@ -9,7 +9,6 @@ import type { AnalyticsService } from "../analytics/ports";
 import type { ActivityTypeRegistry } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
 import type { OrderRowSource } from "../commerce/read-order-rows";
-import type { FlagService } from "../flags/ports";
 import type { IntegrationsService } from "../integrations/ports";
 import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
 import type { DatasetRegistry } from "../reports/ports";
@@ -18,6 +17,7 @@ import type { ArtifactCollector } from "./artifacts";
 import type { AgentCapabilityRuntime } from "./capabilities/runtime";
 import type { AgentCollabRuntime } from "./collab/agent-collab-runtime";
 import type { AgentRunContext, TokenAccumulator } from "./context";
+import type { FlagSummaryReader } from "./flag-summary-port";
 import type { AgentDraftSink } from "./tools";
 
 /**
@@ -54,7 +54,7 @@ export interface AgentToolReadPorts {
   orders: OrderRowSource;
   deliveries: DeliveryRowSource;
   datasets: () => DatasetRegistry;
-  flags: Pick<FlagService, "listPage" | "count">;
+  flags: FlagSummaryReader;
   activityTypes: ActivityTypeRegistry;
 }
 

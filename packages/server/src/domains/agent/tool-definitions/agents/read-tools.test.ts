@@ -353,26 +353,23 @@ describe("readOrders / readDeliveries / readReplaySessions", () => {
   });
 
   it("returns an explicit total/truncated signal and forwards search filters", async () => {
-    const rows = Array.from({ length: AGENT_READ_ROW_CAP }, (_, index) => ({
-      id: `flag-${index}`,
-      orgId: FIXTURE_ORG_ID,
+    const summaries = Array.from({ length: AGENT_READ_ROW_CAP }, (_, index) => ({
       key: `checkout_${index}`,
       type: "boolean" as const,
       description: "Checkout rollout",
       defaultValue: false,
-      targeting: [],
       status: "active" as const,
-      schemaId: null,
-      variantId: null,
-      createdAt: new Date("2026-11-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+      updatedAt: "2026-11-02T00:00:00.000Z",
     }));
-    const listPage = vi.fn(async () => ({ items: rows, nextCursor: "more" }));
-    const count = vi.fn(async () => 350);
+    const summarizeFlags = vi.fn(async () => ({
+      items: summaries,
+      total: 350,
+      truncated: true,
+    }));
     const deps = fixtureToolDeps({
       reads: {
         ...fixtureReadPorts(),
-        flags: { listPage, count },
+        flags: { summarizeFlags },
       },
     });
 
@@ -393,40 +390,43 @@ describe("readOrders / readDeliveries / readReplaySessions", () => {
     expect(result.total).toBe(350);
     expect(result.truncated).toBe(true);
     expect(result.flags).toHaveLength(AGENT_READ_ROW_CAP);
-    expect(listPage).toHaveBeenCalledWith(
-      FIXTURE_ORG_ID,
-      { q: "checkout", status: "active" },
-      { limit: AGENT_READ_ROW_CAP, position: null },
-    );
-    expect(count).toHaveBeenCalledWith(FIXTURE_ORG_ID, { q: "checkout", status: "active" });
+    expect(summarizeFlags).toHaveBeenCalledWith(FIXTURE_ORG_ID, {
+      q: "checkout",
+      status: "active",
+      limit: AGENT_READ_ROW_CAP,
+    });
   });
 
-  it("derives truncated from the page cursor, not a separately fetched total", async () => {
-    const rows = Array.from({ length: 2 }, (_, index) => ({
-      id: `flag-${index}`,
-      orgId: FIXTURE_ORG_ID,
+  it("forwards the summary port's total and truncated signal", async () => {
+    const summaries = Array.from({ length: 2 }, (_, index) => ({
       key: `checkout_${index}`,
       type: "boolean" as const,
       description: "Checkout rollout",
       defaultValue: false,
-      targeting: [],
       status: "active" as const,
-      schemaId: null,
-      variantId: null,
-      createdAt: new Date("2026-11-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+      updatedAt: "2026-11-02T00:00:00.000Z",
     }));
-    const listPage = vi.fn(async () => ({ items: rows, nextCursor: null }));
-    const count = vi.fn(async () => 999);
+    const summarizeFlags = vi.fn(async () => ({
+      items: summaries,
+      total: 999,
+      truncated: true,
+    }));
     const deps = fixtureToolDeps({
-      reads: { ...fixtureReadPorts(), flags: { listPage, count } },
+      reads: { ...fixtureReadPorts(), flags: { summarizeFlags } },
     });
 
     const result = (await execute(deps, "readFeatureFlags", { limit: 99 })) as {
+      count: number;
+      total: number;
       truncated: boolean;
+      flags: unknown[];
     };
 
-    expect(result.truncated).toBe(false);
+    expect(result.count).toBe(2);
+    expect(result.total).toBe(999);
+    expect(result.truncated).toBe(true);
+    expect(result.flags).toHaveLength(2);
+    expect(summarizeFlags).toHaveBeenCalledWith(FIXTURE_ORG_ID, { limit: 99 });
   });
 });
 
