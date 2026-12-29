@@ -192,6 +192,14 @@
 > IA/Ciblage/Observabilité/Paramètres; no errors. Evidence
 > [WALK-L145-SIDEBAR-GROUPING.md](../2026-12-28/WALK-L145-SIDEBAR-GROUPING.md). Full verify/build
 > for `a0fdd487` still owed at the next wave gate; L145 UX-GEN-04/06 remain open.
+> **UX-GEN-06 research (2026-12-28):** compared Shopify Polaris, Sentry layout primitives, Grafana
+> page styles, Elastic EUI page template, React-Admin layouts, Supabase page containers, GitLab
+> Pajamas, Atlassian grid guidance and Shopify's admin Remix engineering post. Recommendation:
+> shell-owned frame wrapping header + content (not per-page `max-w-*`), wide = full canvas and
+> reading = max-w-3xl, a typed page-kind classification guard, and a header-action slot after the
+> width/frame step. Sources, trade-offs and the Noname-specific fit are in
+> [UX-GEN-06-PAGE-FRAME-RESEARCH.md](../2026-12-28/UX-GEN-06-PAGE-FRAME-RESEARCH.md). No code
+> changed; owner decision pending on wide cap, header-action scope and classification mechanism.
 >
 > **EARLIER RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
 > residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
