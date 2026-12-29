@@ -1,10 +1,10 @@
 # lead-flags-scale-ab — flags at 1,000 (Slice A + Slice B)
 
-**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes + archive/display follow-ups committed (`e15ef73a`) and live-verified (12/12)
+**State:** Slice A/B merged; independent dual-axis + DDD reviews completed; review fixes + archive/display follow-ups committed (`e15ef73a`), live-verified (12/12), full verify green (9,446 pass / 0 fail)
 **Branch / SHA:** main `e15ef73a` (contained in later main commits by other lanes; current main at reading time `00ee7b5b`); Slice B `6f49d19a`; Slice A `b03c85a1`
 **Wave:** owner-directed follow-up to admin UX rollout
 **Owns:** flag list/count/evaluation/agent-read paths and their shared primitives
-**Updated:** 2026-12-29T15:10:00-05:00
+**Updated:** 2026-12-29T15:20:00-05:00
 
 ## Done
 
@@ -39,6 +39,8 @@
 ## In flight
 
 - Review fixes are committed and live-verified; a separate full-suite `bun run verify` on `e15ef73a` has not been run by this session yet (a full verify for the later main head was observed running by another lane). Push of main is also pending because local main carries 20 unpushed commits from multiple lanes.
+- Full `bun run verify` ran on the quiet machine against current main head `c86d5e62` (contains `e15ef73a`): exit 0 — contracts, lint, format and typecheck clean; **9,446 pass, 160 skip, 0 fail, 44,008 expect, 1,273 files (370.23s)**.
+- Push remains pending: local main is ahead of `origin/main` by ~21 commits, most of them from other lanes; `git fetch origin` hung on network at the last attempt.
 
 ## Next
 
@@ -80,6 +82,7 @@
 | Follow-up typecheck | `bun run typecheck` (full), then `bun --filter @noname/client typecheck` | 0 | all workspaces initial clean; client 852 files clean after fixing `FlagListFilters` vs `FlagUpdateInput` status type |
 | Follow-up contracts/lint/format | `bun run check:contracts`; `bun run lint`; `bun run format:check` | 0 | wire names 0; lint 3144 files; format 3214 files |
 | Live walk inactive/archive | Playwright fallback, stack gen 34 (`e15ef73a` source) | pass | 12/12; report `docs/2026-12-29/WALK-FLAGS-ARCHIVE-AND-INACTIVE.md` |
+| Full verify after review fixes | `bun run verify` on main head `c86d5e62` (contains `e15ef73a`) | 0 | contracts/lint/format/typecheck clean; 9446 pass, 160 skip, 0 fail, 44008 expect, 1273 files, 370.23s |
 
 ## Evidence
 
