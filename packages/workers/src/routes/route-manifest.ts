@@ -205,7 +205,9 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     method: POST,
     pattern: /^\/api\/analytics\/track$/,
     public: true,
-    optionalAuth: false,
+    // A presented bearer validates at the edge and its verified actor is asserted to the origin.
+    // The origin never trusts the browser-supplied userId; anonymous callers stay anonymous.
+    optionalAuth: true,
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
@@ -215,7 +217,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     method: POST,
     pattern: /^\/api\/analytics\/error$/,
     public: true,
-    optionalAuth: false,
+    optionalAuth: true,
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
@@ -225,7 +227,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     method: POST,
     pattern: /^\/api\/analytics\/replay$/,
     public: true,
-    optionalAuth: false,
+    optionalAuth: true,
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,

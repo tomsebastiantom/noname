@@ -130,6 +130,21 @@ describe("route manifest", () => {
     expect(policyFor("GET", "/api/flags/stream")?.stripOrg).toBe("query");
   });
 
+  it("validates a presented bearer on browser ingest so the actor can be asserted", () => {
+    for (const pathname of [
+      "/api/analytics/track",
+      "/api/analytics/error",
+      "/api/analytics/replay",
+    ]) {
+      const policy = policyFor("POST", pathname);
+      expect(policy?.public, pathname).toBe(true);
+      expect(policy?.optionalAuth, pathname).toBe(true);
+      // Identity crosses as the signed edge assertion; the origin's public ingest routes do not
+      // re-verify the bearer themselves.
+      expect(forwardsCredential("POST", pathname), pathname).toBe(false);
+    }
+  });
+
   it("returns null for routes that are not declared (authenticated by default)", () => {
     expect(policyFor("GET", "/api/documents/content-types")).toBeNull();
     expect(policyFor("POST", "/api/documents/content-types")).toBeNull();

@@ -116,6 +116,18 @@ describe("proxy identity contract", () => {
     expect(headers.has("Authorization")).toBe(false);
     expect(headers.get("x-user-id")).toBe("");
   });
+
+  it("asserts the verified actor on browser ingest while keeping anonymous ingest anonymous", async () => {
+    for (const path of ["/api/analytics/track", "/api/analytics/error", "/api/analytics/replay"]) {
+      const signedIn = await forwardedHeaders("POST", path, "user-token");
+      expect(signedIn.get("x-user-id"), path).toBe("account-1");
+      expect(signedIn.has("Authorization"), path).toBe(false);
+      expect(signedIn.get("x-auth-hmac"), path).toBeTruthy();
+
+      const anonymous = await forwardedHeaders("POST", path, null);
+      expect(anonymous.get("x-user-id"), path).toBe("");
+    }
+  });
 });
 
 describe("edge identity assertion forwarding", () => {
