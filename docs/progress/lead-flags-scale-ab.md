@@ -59,6 +59,99 @@
 | 2026-12-29 | Archive requires the flag to be off first | (A) allow archive of active flags (current; matches Unleash/Flagsmith UI but is an implicit turn-off); (B) archive atomically deactivates then archives; (C) require inactive before archive, separate Deactivate/Activate actions, reject `status=archived` through update. Precedent: LaunchDarkly's ready-to-archive lifecycle criteria default to "Inactive" in critical environments and archived flags serve fallback values. | **C** | The owner's review finding: an active flag must not be archived without an explicit turn-off; keeping archive and activation as separate transitions makes the history truthful and prevents an implicit kill switch. Rollback: revert the commit. |
 | 2026-12-29 | Inactive flags show "Not serving" | (A) show stored default ("On" for default true) as before; (B) show "Off"; (C) show a neutral "Not serving" value summary for inactive/archived flags, keeping the stored default in the editor. | **C** | Inactive/archived flags are never evaluated; "Not serving" is true for every flag type (boolean, multivariate, percentage) while the editor still exposes the stored default. Rollback: revert the commit. |
 
+## P2 follow-up notes (why / how) — 2026-12-29
+
+1. **Unbounded cache retention / sweep (`kernel/runtime/org-ttl-cache.ts`).**
+   - Why: TTL is only checked lazily on `get(orgId)`. An org evaluated once leaves its full active
+     `FlagDTO[]` (including targeting/default JSON) in `entries` forever if it never calls `get` again
+     or is invalidated; `versions` also grows one entry per org and is never removed. TTL is a freshness
+     bound, not a memory bound, so memory grows with the number of orgs ever evaluated per API process.
+   - How: add a bound (e.g. `maxEntries`, configurable) with lazy pruning on get/set: drop expired
+     entries first, then evict the oldest (Map insertion order / LRU on hit by delete+set) until under
+     the cap; remove `versions` only when that org has no entry or in-flight load (an old in-flight
+     promise must not repopulate after eviction). Inject `now` in tests to start expired entries and
+     assert the cap, eviction, reload-on-demand and that `invalidate` still fences an in-flight load.
+     Prefer the existing dependency set over a new cache library. Effort: S–M, low risk.
+
+2. **No remote Redis-fanout invalidation test; at-most-once + 30s TTL is the bound
+   (`kernel/runtime/event-bus.ts`, `kernel/runtime/redis-fanout.ts`, `domains/flags/service.ts`).**
+   - Why: `cache-invalidation.test.ts` publishes on `eventBus`, which is delivered by local
+     `dispatchLocal` first; it never exercises the cross-replica Redis message path. `redis-fanout.ts`
+     is explicitly at-most-once (no outbox/replay; bounded best-effort publish; failures logged), so if
+     Redis is down a message is lost and another API replica keeps its cached active flags until its
+     local TTL expires. The TTL default (`DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS = 30_000`) is hard-coded in
+     `service.ts` and `createFlagDomain` currently does not expose it.
+   - How: add a test mirroring `kernel/auth/service-authorizations-fanout.test.ts` — mock
+     `createRedisFanout` to capture `onMessage`, call `initEventBus()` and register domain invalidation
+     (`registerFlagCacheInvalidation` or `createFlagDomain`), then feed a remote-origin
+     `{event: flag.updated, payload: {orgId,key}}` message, await the microtask, and assert
+     `storage.listActive` is called again by `service.evaluate`; also assert a local-origin echo does
+     not double-invalidate. Document the worst-case staleness bound (30s default, Redis at-most-once)
+     in the flag lifecycle RFC/service comment. If 30s is not acceptable, thread an
+     `activeFlagCacheTtlMs` option through `createFlagDomain`/bootstrap from config; durable
+     cross-replica delivery (outbox) is a separate architectural decision. Effort: S for the fake-fanout
+     test + documentation; M if exposing config/Redis integration.
+
+3. **Wider-than-needed agent flag read port (`domains/agent/tool-deps.ts`,
+   `tool-definitions/agents/read-tools.ts`).**
+   - Why: `AgentToolReadPorts.flags` is `Pick<FlagService, "listPage" | "count">`. The agent tool only
+     needs bounded flag summaries (`key`, `type`, `description`, `status`, `defaultValue`, `updatedAt`)
+     plus total/truncated; instead it depends on flags' application service, full `FlagDTO` rows
+     (targeting/scope/owner) and a signed cursor page. `listPage` also asks the cursor codec to sign a
+     cursor the tool only tests for null. Changes to flags' service/cursor API ripple into the agent
+     domain and its fixtures.
+   - How: define a consumer-owned narrow port in the agent domain, e.g.
+     `flags: { summarizeFlags(orgId, { q?, status?, type?, limit }): Promise<{ items: FlagSummary[]; total: number; truncated: boolean }> }`.
+     Implement the adapter in the flags domain or composition root using `storage.listPage` (raw rows,
+     `limit + 1` for truncated) + `storage.count` and the same `flagMatchesFilters`/predicate builder
+     and field mapping; wire it in `bootstrap.ts` and update `fixtureReadPorts`, `read-tools.ts` and
+     tests. No cursor signing and no targeting fields leave the flags domain. Effort: S–M.
+
+4. **Duplicate wire→domain filter mapping and LIKE-escape helper.**
+   - Why (filters): `http/routes/crud.ts:flagFiltersFromQuery` does the wire mapping (status/type,
+     `schemaId ""` → `null`, q trim), `flags/filtering.ts:normalizeFlagFilters` trims again and drops
+     undefineds, `pagination.ts:flagListFingerprint` normalizes for the fingerprint, the Postgres
+     builder and mock matcher have their own predicate paths, and the agent tool builds filters again.
+     Currently consistent, but each new filter touches several places; a missed fingerprint or mapper
+     would let a target query reuse a stale cursor or drift between list/count/agent.
+     How: keep one canonical mapper in the flags domain (e.g. `flagFiltersFromQuery` moved next to or
+     folded into `normalizeFlagFilters`) used by list, count, fingerprint and the agent read; make the
+     route only validate wire shape and delegate. Add table-driven tests (trim/empty q, schemaId
+     `""`/UUID, each status/type, fingerprint changes for every filter). Effort: S.
+   - Why (LIKE escaping): the same rule exists three times — `flags/filtering.ts:escapeLikePattern`
+     (`\\$&`), `forms/search.ts:escapeLikeTerm` (callback) and an inline replace at
+     `runtime/adapters/postgres.ts:342`. `%`, `_` and `\\` are search literals; a fix applied to one
+     copy silently diverges from the others (and from the SQL `ESCAPE` clause).
+     How: extract a small kernel/server helper (e.g. `kernel/sql/like.ts`) exporting
+     `escapeLikeLiteral` and `containsLikePattern`; call it from flags, forms and runtime and delete
+     the local copies; keep the existing domain tests plus one helper test covering `%`, `_`, `\\` and
+     mixed input, and make the escape character explicit in the SQL where the adapter builds ILIKE.
+     Effort: S.
+
+5. **No real Postgres integration fixture for flag list/count.**
+   - Why: all list/count/filter/cursor tests use the in-memory adapter plus an offline drizzle
+     `pg-proxy` capturing SQL fragments (`bounded-reads.test.ts`). That proves generated clauses/params,
+     not that Postgres executes them with the intended semantics — `schemaId IS NULL` passed the mock
+     and the q-only SQL spy while Postgres matched nothing. Real DB behaviour (NULL/`IS NULL`, ILIKE
+     case folding and escaping incl. the ESCAPE clause, `(key,id)` row comparison with UUID cast,
+     `ORDER BY`/collation, count/list snapshot parity) can only be proven against Postgres.
+   - How: add `packages/server/src/domains/flags/adapters/postgres.integration.test.ts` following the
+     existing pattern (`describe.skipIf(!DATABASE_URL)`, `createDatabase(databaseUrl)`, unique org
+     suffix, cleanup of that org's flags/revisions/evaluations in `afterAll`). Seed two orgs with
+     active/inactive/archived and boolean/multivariate/percentage rows, null and UUID `schemaId`, and
+     descriptions containing `%`, `_`, `\\`; exercise `createPostgresFlagStorage` (and/or the service)
+     for: q case-insensitive + literal-wildcard search, `schemaId ""` (only NULL) vs UUID, each
+     status/type, listPage/list count parity, cross-tenant isolation, cursor walk (bulk-insert 1,050
+     rows for the full walk), and a mismatched filter cursor being rejected through the service/route.
+     Run it with `bun run test:db packages/server/src/domains/flags/adapters/postgres.integration.test.ts`
+     (or `bun run verify:db`); the script refuses to run without `DATABASE_URL` so the proof cannot pass
+     as skipped. Add it to the CI DB job. Effort: M; needs the DB gate.
+
+Also recorded, smaller P2s not listed in the owner's question: cache TTL is not threaded through
+composition; `FeatureFlagsAdmin` still mixes URL/debounce/filter state with rendering (extract a
+`useFlagListState` hook); cursor-mismatch tests cover only `q`, not every filter; historical per-merge
+live walks for `b03c85a1`/`6f49d19a` cannot be recreated after main moved.
+
 ## Gates
 
 | Gate | Command | Exit | Counts |
