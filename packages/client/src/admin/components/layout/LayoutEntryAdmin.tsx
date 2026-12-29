@@ -32,6 +32,7 @@ import {
   parseSpecJson,
 } from "../../layout-entries";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { AdminPageActions } from "../shared/AdminPageSlots";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
@@ -348,8 +349,8 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
 
   return (
     <section className="w-full space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <p className="max-w-3xl text-sm text-muted-foreground">{labels.layoutsHelp}</p>
+      <p className="max-w-3xl text-sm text-muted-foreground">{labels.layoutsHelp}</p>
+      <AdminPageActions>
         <Button
           type="button"
           className="shrink-0 self-start"
@@ -359,7 +360,7 @@ function LayoutsList({ labels }: { labels: LayoutEntryLabels }) {
         >
           {labels.newLayoutLabel}
         </Button>
-      </div>
+      </AdminPageActions>
 
       {creating ? (
         <LayoutCreatePanel

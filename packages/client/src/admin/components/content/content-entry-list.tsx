@@ -19,6 +19,7 @@ import {
 import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
 import { CursorPager } from "../../../lib/pagination";
+import { AdminPageActions, AdminPageToolbar } from "../shared/AdminPageSlots";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
@@ -237,23 +238,27 @@ export function ContentEntryList({
       hidden={hidden}
       style={hidden ? { display: "none" } : undefined}
     >
-      <header className="flex flex-wrap items-start justify-end gap-3">
-        {canCreate ? (
+      {!hidden && canCreate ? (
+        <AdminPageActions>
           <Button type="button" disabled={types.length === 0 && !selectedType} onClick={newEntry}>
             {labels.newEntryLabel}
           </Button>
-        ) : null}
-      </header>
+        </AdminPageActions>
+      ) : null}
 
-      <ContentEntryToolbar
-        filters={filters}
-        types={types}
-        folderLabels={folderLabels}
-        onFoldersLoaded={onFoldersLoaded}
-        folderAccess={folderAccess}
-        labels={labels}
-        onChange={onChangeFilters}
-      />
+      {!hidden ? (
+        <AdminPageToolbar>
+          <ContentEntryToolbar
+            filters={filters}
+            types={types}
+            folderLabels={folderLabels}
+            onFoldersLoaded={onFoldersLoaded}
+            folderAccess={folderAccess}
+            labels={labels}
+            onChange={onChangeFilters}
+          />
+        </AdminPageToolbar>
+      ) : null}
 
       {metaError ? (
         <Alert variant="destructive">
