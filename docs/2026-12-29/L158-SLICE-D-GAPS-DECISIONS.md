@@ -35,6 +35,16 @@ including authored `page` entries, uses `CONTENT_DRAFT_WRITE` through `ContentEn
 `page -> PAGE_DRAFT_WRITE` special case split the lifecycle for content editors (archive allowed,
 history/unarchive refused) and was removed.
 
+### Generic unarchive responses are not platform-only
+
+The live walk found that unarchiving a tenant content entry (`product`) committed `archived -> draft`
+but returned HTTP 500: the generic unarchive route validated its response against
+`documentDtoSchema`, whose `type` is the platform-only enum. `documentOpRouteTable.documentUnarchive`
+now uses `documentRecordDtoSchema` (any stored document row: tenant content type allowed, optional
+`revision`/`publication`), and the client `unarchiveDocument` returns that type. A route test covers a
+`product`-type entry. This was fixed in `b421ccee`, merged as `388465cc`; the stack must be restarted
+for the API to load the contracts change because `bun --watch` does not watch `packages/contracts`.
+
 ### Shared panel, shared labels, shared publish payload
 
 `DocumentHistoryPanel` is the shared owner of document history/lifecycle reads and mutations for
@@ -91,3 +101,8 @@ Deliberately left out: server-side rejection of generic update/publish requests 
 (the existing document routes do not encode a general archived-write rule outside this lane; the
 editors hide and guard those actions), and catalog-action migration of the two existing admin
 editors (pre-existing pattern, noted by the UI reviewer as no new route or raw fetch).
+
+Live-walk observation: after a layout **Save & publish** the existing editor header/history stayed on
+the previous `draft` state until a reload; the row and history were published and the public edge
+served the new layout. That refresh behaviour predates this lane and is recorded in
+[WALK-L158.md](WALK-L158.md).
