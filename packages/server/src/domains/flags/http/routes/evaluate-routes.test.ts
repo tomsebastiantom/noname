@@ -125,6 +125,29 @@ describe("flag evaluation routes satisfy their descriptors", () => {
     expect(evaluateBatch).not.toHaveBeenCalled();
   });
 
+  it("rejects over-cap flagKeys and over-long keys on both evaluation routes", async () => {
+    const evaluate = vi.fn(async () => []);
+    const evaluateBatch = vi.fn(async () => []);
+    const routes = app({ evaluate, evaluateBatch });
+    const overCap = Array.from({ length: 101 }, (_, index) => `key_${index}`);
+    const overLong = ["a".repeat(256)];
+
+    for (const [path, body] of [
+      ["/evaluate", { flagKeys: overCap }],
+      ["/evaluate-batch", { contexts: [{}], flagKeys: overCap }],
+      ["/evaluate", { flagKeys: overLong }],
+      ["/evaluate-batch", { contexts: [{}], flagKeys: overLong }],
+    ] as const) {
+      const response = await routes.request(path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      expect(response.status, `${path} ${JSON.stringify(body).slice(0, 60)}`).toBe(400);
+    }
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(evaluateBatch).not.toHaveBeenCalled();
+  });
+
   it("rejects legacy aliases on a batch context's nested subject", async () => {
     const evaluateBatch = vi.fn(async () => []);
     const routes = app({ evaluateBatch });

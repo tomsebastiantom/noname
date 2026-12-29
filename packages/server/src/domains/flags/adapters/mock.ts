@@ -7,6 +7,8 @@ export function createInMemoryFlagStorage(): FlagStorage {
   const evaluations = new Map<string, EvaluationRecord[]>();
   const matchingFlags = (orgId: string, filters: Parameters<FlagStorage["count"]>[1] = {}) =>
     [...flags.values()].filter((flag) => flag.orgId === orgId && flagMatchesFilters(flag, filters));
+  const orderByKeyAndId = (left: FlagDTO, right: FlagDTO) =>
+    left.key.localeCompare(right.key) || left.id.localeCompare(right.id);
 
   return {
     async create(orgId, input) {
@@ -42,13 +44,9 @@ export function createInMemoryFlagStorage(): FlagStorage {
       return null;
     },
 
-    async list(orgId, filters = {}) {
-      return matchingFlags(orgId, filters);
-    },
-
     async listPage(orgId, filters, page) {
       const rows = matchingFlags(orgId, filters)
-        .sort((a, b) => a.key.localeCompare(b.key) || a.id.localeCompare(b.id))
+        .sort(orderByKeyAndId)
         .filter((f) => {
           if (!page.position) return true;
           const [key, id] = page.position;
@@ -60,6 +58,17 @@ export function createInMemoryFlagStorage(): FlagStorage {
 
     async count(orgId, filters) {
       return matchingFlags(orgId, filters).length;
+    },
+
+    async listActive(orgId) {
+      return matchingFlags(orgId, { status: "active" }).sort(orderByKeyAndId);
+    },
+
+    async listActiveByKeys(orgId, keys) {
+      const wanted = new Set(keys);
+      return matchingFlags(orgId, { status: "active" })
+        .filter((flag) => wanted.has(flag.key))
+        .sort(orderByKeyAndId);
     },
 
     async update(orgId, id, input) {

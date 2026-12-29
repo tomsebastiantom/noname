@@ -1,6 +1,6 @@
-import { MAX_PAGE_LIMIT } from "@noname/contracts";
-import { ConflictError, StorageError } from "../../kernel/errors/domain-error";
+import { ConflictError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
+import { TenantTtlCache } from "../../kernel/runtime/tenant-ttl-cache";
 import { flushEvents } from "../../platform/aggregate-root";
 import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
@@ -14,39 +14,41 @@ import {
   flagEvaluationFingerprint,
   flagListFingerprint,
 } from "./pagination";
-import type { FlagCursorPosition, FlagDTO, FlagService, FlagStorage } from "./ports";
+import type { FlagDTO, FlagService, FlagStorage } from "./ports";
 
-/**
- * Read every active flag through the adapter's internal keyset pages.
- *
- * `storage.list()` is a bounded convenience read (it stops at the adapter's page cap), which is the
- * wrong primitive for evaluation: missing a flag beyond that cap silently changes the evaluation
- * result for the whole tenant. The internal iterator walks the stable `(key, id)` keyset until a
- * short page; there is no wire cursor and the caller never sees a partial set.
- */
-async function listAllActiveFlags(storage: FlagStorage, orgId: string): Promise<FlagDTO[]> {
-  const pageSize = MAX_PAGE_LIMIT;
-  const flags: FlagDTO[] = [];
-  let position: FlagCursorPosition | null = null;
-  for (;;) {
-    const rows = await storage.listPage(orgId, { status: "active" }, { limit: pageSize, position });
-    flags.push(...rows.slice(0, pageSize));
-    if (rows.length <= pageSize) return flags;
-    const boundary = rows[pageSize - 1];
-    if (!boundary) return flags;
-    const next: FlagCursorPosition = [boundary.key, boundary.id];
-    if (position && next[0] === position[0] && next[1] === position[1]) {
-      throw new StorageError("flag evaluation page did not advance past its keyset boundary");
-    }
-    position = next;
-  }
+const DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS = 30_000;
+
+export interface FlagServiceOptions {
+  cursorCodec?: CursorCodec;
+  /** Test/deployment seam for the active-flag cache safety TTL. */
+  activeFlagCacheTtlMs?: number;
+  now?: () => number;
 }
+
+export type FlagServiceWithCache = FlagService & {
+  invalidateActiveFlags(orgId: string): void;
+};
 
 export function createFlagService(
   storage: FlagStorage,
-  options: { cursorCodec?: CursorCodec } = {},
-): FlagService {
+  options: FlagServiceOptions = {},
+): FlagServiceWithCache {
   const codec = () => options.cursorCodec ?? flagCursorCodec();
+  const activeFlags = new TenantTtlCache<FlagDTO[]>({
+    load: (orgId) => storage.listActive(orgId),
+    ttlMs: options.activeFlagCacheTtlMs ?? DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS,
+    ...(options.now ? { now: options.now } : {}),
+  });
+  async function flagsForEvaluation(
+    orgId: string,
+    flagKeys: string[] | undefined,
+  ): Promise<FlagDTO[]> {
+    if (flagKeys !== undefined) {
+      return flagKeys.length === 0 ? [] : storage.listActiveByKeys(orgId, flagKeys);
+    }
+    return activeFlags.get(orgId);
+  }
+
   return {
     async create(orgId, input) {
       validateFlagKey(input.key);
@@ -80,12 +82,9 @@ export function createFlagService(
         schemaId: flag.schemaId,
         variantId: flag.variantId,
       });
+      activeFlags.invalidate(orgId);
       flushEvents(flag);
       return saved;
-    },
-
-    async list(orgId, filters) {
-      return storage.list(orgId, normalizeFlagFilters(filters));
     },
 
     async listPage(orgId, filters, page) {
@@ -122,6 +121,7 @@ export function createFlagService(
       );
 
       const updated = await storage.update(orgId, id, input);
+      activeFlags.invalidate(orgId);
       flushEvents(entity);
       return updated;
     },
@@ -131,33 +131,42 @@ export function createFlagService(
       const entity = FeatureFlag.fromDTO(existing);
       entity.archive();
       const archived = await storage.archive(orgId, id);
+      activeFlags.invalidate(orgId);
       flushEvents(entity);
       return archived;
     },
 
     async evaluate(orgId, context, flagKeys) {
       const ctx = normalizeEvaluationContext(orgId, context);
-      const flags = await listAllActiveFlags(storage, orgId);
-      const toEvaluate = flagKeys ? flags.filter((f) => flagKeys.includes(f.key)) : flags;
-
-      const evaluated = toEvaluate.map((flag) => ({ flag, ctx, result: evaluateFlag(flag, ctx) }));
+      const flags = await flagsForEvaluation(orgId, flagKeys);
+      const evaluated = flags.map((flag) => ({ flag, ctx, result: evaluateFlag(flag, ctx) }));
       await recordEvaluations(storage, evaluated);
 
       return evaluated.map((e) => e.result);
     },
 
     async evaluateBatch(orgId, contexts, flagKeys) {
-      const batch = await Promise.all(
-        contexts.map(async (rawCtx) => {
-          const ctx = normalizeEvaluationContext(orgId, rawCtx);
-          return {
-            subjectKind: ctx.subject.kind,
-            evaluations: await this.evaluate(orgId, ctx, flagKeys),
-          };
-        }),
+      const normalizedContexts = contexts.map((rawCtx) =>
+        normalizeEvaluationContext(orgId, rawCtx),
       );
-      return batch;
+      if (normalizedContexts.length === 0) return [];
+
+      const flags = await flagsForEvaluation(orgId, flagKeys);
+      const evaluated = normalizedContexts.flatMap((ctx) =>
+        flags.map((flag) => ({ flag, ctx, result: evaluateFlag(flag, ctx) })),
+      );
+      await recordEvaluations(storage, evaluated);
+
+      return normalizedContexts.map((ctx, index) => ({
+        subjectKind: ctx.subject.kind,
+        evaluations: evaluated
+          .slice(index * flags.length, (index + 1) * flags.length)
+          .map(({ result }) => result),
+      }));
     },
+
+    /** Called by the flag-change event listener for cross-replica cache invalidation. */
+    invalidateActiveFlags: (orgId: string) => activeFlags.invalidate(orgId),
 
     listEvaluations: async (orgId, flagId, filters) => {
       await requireFlag(storage, orgId, flagId);

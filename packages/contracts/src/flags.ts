@@ -65,6 +65,13 @@ export const evaluationResultSchema = z.object({
 
 export type EvaluationResult = z.infer<typeof evaluationResultSchema>;
 
+/** Bound the targeted-evaluation key list so one request cannot ask for an unbounded IN query. */
+export const MAX_EVALUATION_FLAG_KEYS = 100;
+export const MAX_EVALUATION_FLAG_KEY_LENGTH = 255;
+const evaluationFlagKeyListSchema = z
+  .array(z.string().min(1).max(MAX_EVALUATION_FLAG_KEY_LENGTH))
+  .max(MAX_EVALUATION_FLAG_KEYS);
+
 /** A stored evaluation, as the history endpoint returns it. */
 export const evaluationRecordSchema = z.object({
   id: z.string(),
@@ -125,8 +132,8 @@ export const flagEvaluationInputSchema = z
     context: flagEvaluationContextInputSchema.optional(),
     /** Accepted only as an anonymous, non-authoritative rollout key. */
     sessionKey: z.string().optional(),
-    flagKeys: z.array(z.string()).optional(),
-    keys: z.array(z.string()).optional(),
+    flagKeys: evaluationFlagKeyListSchema.optional(),
+    keys: evaluationFlagKeyListSchema.optional(),
     contexts: z.array(flagEvaluationContextEnvelopeSchema).optional(),
   })
   .passthrough();

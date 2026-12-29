@@ -106,11 +106,14 @@ export interface FlagStorage {
   create(orgId: string, input: CreateFlagInput): Promise<FlagDTO>;
   findById(orgId: string, id: string): Promise<FlagDTO | null>;
   findByKey(orgId: string, key: string): Promise<FlagDTO | null>;
-  list(orgId: string, filters?: FlagFilters): Promise<FlagDTO[]>;
   /** Keyset page over flags ordered by `key ASC, id ASC`; returns at most `limit + 1` rows. */
   listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<FlagDTO[]>;
   /** Exact count for the same tenant and filters as `listPage`. */
   count(orgId: string, filters: FlagFilters): Promise<number>;
+  /** Every active flag for one tenant, ordered by key/id: the evaluation-all cache source. */
+  listActive(orgId: string): Promise<FlagDTO[]>;
+  /** Active flags for exactly the requested keys, in one org-scoped query. */
+  listActiveByKeys(orgId: string, keys: readonly string[]): Promise<FlagDTO[]>;
   update(orgId: string, id: string, input: UpdateFlagInput): Promise<FlagDTO>;
   archive(orgId: string, id: string): Promise<FlagDTO>;
   recordEvaluation(record: Omit<EvaluationRecord, "id">): Promise<void>;
@@ -151,7 +154,6 @@ export interface EvaluationFilters {
 
 export interface FlagService {
   create(orgId: string, input: CreateFlagInput): Promise<FlagDTO>;
-  list(orgId: string, filters?: FlagFilters): Promise<FlagDTO[]>;
   listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<CursorPage<FlagDTO>>;
   count(orgId: string, filters: FlagFilters): Promise<number>;
   get(orgId: string, id: string): Promise<FlagDTO | null>;

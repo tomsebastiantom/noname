@@ -34,8 +34,10 @@ function storageWith(rows: FlagDTO[]): FlagStorage {
     create: async () => rows[0]!,
     findById: async (_orgId, id) => rows.find((row) => row.id === id) ?? null,
     findByKey: async (_orgId, key) => rows.find((row) => row.key === key) ?? null,
-    list: async () => rows,
     listPage: async () => rows,
+    count: async () => rows.length,
+    listActive: async () => rows,
+    listActiveByKeys: async (_orgId, keys) => rows.filter((row) => keys.includes(row.key)),
     update: async () => rows[0]!,
     archive: async () => rows[0]!,
     recordEvaluation: notUsed,
@@ -49,7 +51,7 @@ describe("flags wire contract", () => {
   it("accepts what the service returns for the admin list", async () => {
     const service = createFlagService(storageWith([flag()]));
 
-    const rows = await service.list("org-1");
+    const rows = (await service.listPage("org-1", {}, { limit: 50, position: null })).items;
     // Exactly what the response serializer does: dates become ISO strings.
     const parsed = flagDtoSchema.array().safeParse(JSON.parse(JSON.stringify(rows)));
 
@@ -58,7 +60,9 @@ describe("flags wire contract", () => {
 
   it("accepts the public projection the route builds", async () => {
     const service = createFlagService(storageWith([flag()]));
-    const rows = await service.list("org-1", { status: "active" });
+    const rows = (
+      await service.listPage("org-1", { status: "active" }, { limit: 50, position: null })
+    ).items;
 
     const projected = rows.map((row) => ({
       key: row.key,
@@ -78,7 +82,7 @@ describe("flags wire contract", () => {
 
   it("rejects a row whose status the client would render as empty", async () => {
     const service = createFlagService(storageWith([flag({ status: "enabled" as never })]));
-    const rows = await service.list("org-1");
+    const rows = (await service.listPage("org-1", {}, { limit: 50, position: null })).items;
 
     expect(flagDtoSchema.array().safeParse(JSON.parse(JSON.stringify(rows))).success).toBe(false);
   });

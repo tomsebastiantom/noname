@@ -187,6 +187,13 @@ describe("flags list/count at scale", () => {
     expect(wrongQ.status).toBe(400);
     expect((await payload(wrongQ)).code).toBe("INVALID_CURSOR");
 
+    const unfiltered = await payload(await routes.request("/?limit=1"));
+    const unfilteredCursor = (unfiltered.data as { nextCursor: string | null }).nextCursor;
+    const blankQuery = await routes.request(
+      `/?limit=1&q=%20%20%20&cursor=${encodeURIComponent(unfilteredCursor ?? "")}`,
+    );
+    expect(blankQuery.status).toBe(200);
+
     for (const query of [
       "?schemaId=not-a-uuid",
       `?q=${"a".repeat(101)}`,
@@ -200,6 +207,7 @@ describe("flags list/count at scale", () => {
       expect(response.status, query).toBe(400);
     }
     expect((await routes.request("/count?q=not-a-uuid-schema&schemaId=bad")).status).toBe(400);
+    expect((await routes.request(`/count?q=${"a".repeat(101)}`)).status).toBe(400);
     expect((await routes.request("/count?limit=50")).status).toBe(400);
   });
 
