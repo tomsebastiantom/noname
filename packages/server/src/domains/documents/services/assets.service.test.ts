@@ -38,7 +38,7 @@ function fakeBinary(overrides: Partial<AssetBinaryStorage> = {}): AssetBinarySto
   };
 }
 
-function assetRow(status: "draft" | "published" = "draft"): DocumentDTO {
+function assetRow(status: "draft" | "published" | "archived" = "draft"): DocumentDTO {
   const row = documentRow(ASSET_ID, "asset");
   return {
     ...row,
@@ -139,5 +139,35 @@ describe("assets.publish", () => {
     expect((published.data.variants as Record<string, { url: string }>).original?.url).toBe(
       `https://cdn.test/${ORIGINAL_KEY}`,
     );
+  });
+});
+
+describe("archived assets are read-only", () => {
+  it("refuses update and publish without promoting bytes or updating the row", async () => {
+    vi.stubEnv("ASSET_PUBLIC_BASE_URL", "https://cdn.test");
+    const row = assetRow("archived");
+    const promote = vi.fn(async () => undefined);
+    const updateDocument = vi.fn(async () => row);
+    const publishDocument = vi.fn(async () => row);
+    const storage = {
+      findDocumentById: async (orgId: string, id: string) =>
+        id === ASSET_ID && orgId === ORG ? row : null,
+      updateDocument,
+      publishDocument,
+    } as unknown as DocumentStorage;
+    const { assets } = createDocumentsService(storage, undefined, {
+      assetBinary: fakeBinary({ promote }),
+    });
+    const grant = grantAssetRead({ orgId: ORG, actorId: "u" });
+
+    await expect(assets.update(ORG, ASSET_ID, { altText: "Blocked" }, grant)).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    await expect(assets.publish(ORG, ASSET_ID, grant)).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    expect(updateDocument).not.toHaveBeenCalled();
+    expect(publishDocument).not.toHaveBeenCalled();
+    expect(promote).not.toHaveBeenCalled();
   });
 });

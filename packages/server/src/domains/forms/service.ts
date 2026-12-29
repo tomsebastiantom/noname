@@ -12,6 +12,7 @@ import {
   validatePublishableForm,
 } from "@noname/documents";
 import type { DocumentDTO } from "../../kernel/documents/ports";
+import { assertDocumentWritable } from "../documents/shared/document-status";
 import {
   ConflictError,
   DomainError,
@@ -338,6 +339,7 @@ export function createFormsService(deps: {
 
     async update(orgId, formId, patch, expectedBaseHash) {
       const row = required(await loadForm(orgId, formId), formId);
+      assertDocumentWritable(row);
       const current = definitionOf(row);
       // A save that names the draft it was derived from must not overwrite a concurrent one. The client
       // sends the digest of the row it read immediately before writing; the comparison is against the
@@ -469,6 +471,7 @@ export function createFormsService(deps: {
 
     async publish(orgId, formId): Promise<PublishFormResult> {
       const row = required(await loadForm(orgId, formId), formId);
+      assertDocumentWritable(row);
       const definition = definitionOf(row);
       const validation = validateFormDefinition(definition);
       if (!validation.valid) throwValidation(validation.errors);
@@ -631,6 +634,7 @@ export function createFormsService(deps: {
     row: DocumentDTO,
     presets: FormExportPreset[],
   ): Promise<FormExportPreset[]> {
+    assertDocumentWritable(row);
     const validation = validateExportPresets(presets);
     if (!validation.valid) throwValidation(validation.errors);
     const updated = await storage.updateDocument(orgId, formId, {

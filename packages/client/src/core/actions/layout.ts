@@ -20,6 +20,7 @@ import { listRoutesPage } from "../../data/routing-entries";
 import { formatApiError } from "../../lib/api";
 import { formatCollectionId } from "../../lib/collection-id";
 import { ADMIN_STATE } from "../admin-state";
+import { readStateValue } from "./llm";
 import type { CatalogActionHandler } from "./types";
 
 /** Re-entry guard for page-by-page used-by route loads (same template + cursor). */
@@ -184,7 +185,10 @@ export const layoutActions = {
   }) satisfies CatalogActionHandler,
 
   refreshLayoutAdminSession: (async (_params, setState, state) => {
-    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    const current = readStateValue<LayoutAdminLoaded | null | undefined>(
+      state,
+      ADMIN_STATE.layout.loaded,
+    );
     if (current?.mode !== "detail") return;
     setState(ADMIN_STATE.layout.loaded, {
       ...current,
@@ -197,7 +201,10 @@ export const layoutActions = {
       templateName?: string;
       cursor?: string | null;
     };
-    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    const current = readStateValue<LayoutAdminLoaded | null | undefined>(
+      state,
+      ADMIN_STATE.layout.loaded,
+    );
     if (
       !templateName ||
       current?.mode !== "detail" ||
@@ -248,7 +255,10 @@ export const layoutActions = {
     };
     const spec = parseSpecJson(specJson);
     const saved = await saveLayout({ id, spec, contentRef, collectionId });
-    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    const current = readStateValue<LayoutAdminLoaded | null | undefined>(
+      state,
+      ADMIN_STATE.layout.loaded,
+    );
     if (current?.mode === "detail" && current.layoutId === id) {
       setState(ADMIN_STATE.layout.loaded, {
         ...current,
@@ -262,7 +272,10 @@ export const layoutActions = {
   publishLayoutEntry: (async (params, setState, state) => {
     const { id } = params as { id: string };
     const published = await publishLayout(id);
-    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    const current = readStateValue<LayoutAdminLoaded | null | undefined>(
+      state,
+      ADMIN_STATE.layout.loaded,
+    );
     if (current?.mode === "detail" && current.layoutId === id) {
       setState(ADMIN_STATE.layout.loaded, {
         ...current,

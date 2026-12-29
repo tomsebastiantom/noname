@@ -152,6 +152,17 @@ describe("forms service", () => {
     expect(page.items.map((row) => row.id)).toEqual([b.id]);
   });
 
+  it("refuses to update or publish an archived form", async () => {
+    const form = await forms.create(ORG, validForm);
+    await forms.archive(ORG, form.id);
+
+    await expect(forms.update(ORG, form.id, { title: "Blocked edit" })).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    await expect(forms.publish(ORG, form.id)).rejects.toThrow("Archived documents are read-only");
+    expect((await forms.get(ORG, form.id))?.status).toBe("archived");
+  });
+
   it("does not leak another tenant's form", async () => {
     const form = await forms.create(ORG, validForm);
     expect(await forms.get("org-2", form.id)).toBeNull();

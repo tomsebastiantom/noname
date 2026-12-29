@@ -301,6 +301,17 @@ describe("localized content publishing", () => {
     const again = await content.archive(ORG, TYPE, created.id, audit);
     expect(again.status).toBe("archived");
     expect(archiveOps).toHaveLength(1);
+
+    // Archived rows are read-only server-side, not just hidden in the editor.
+    await expect(
+      draftLocale(content, created.id, "en-US", { title: "Blocked edit" }),
+    ).rejects.toThrow("Archived documents are read-only");
+    await expect(draftShared(content, created.id, { price: 12 })).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    await expect(
+      content.publish(ORG, TYPE, created.id, { locales: ["en-US"], expectedRevision: 1 }),
+    ).rejects.toThrow("Archived documents are read-only");
   });
 
   it("stops serving archived content and never resumes serving from unarchive", async () => {

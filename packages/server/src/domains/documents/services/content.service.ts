@@ -68,6 +68,7 @@ import {
   documentTypeRuleFor,
   isAdminRegistryDocumentType,
 } from "../validation/document-type-rules";
+import { assertDocumentWritable } from "../shared/document-status";
 import { contentValidator } from "../validation/validator";
 import { filterReadFields, prepareContentWrite } from "./content-write";
 import { requireContentEntry } from "./document-guards";
@@ -213,6 +214,7 @@ export function createContentService(
     });
 
     const audit = opts?.audit;
+    if (existing) assertDocumentWritable(existing);
     const persistedData = await persistReady(orgId, type, data, audit?.actorId);
 
     if (existing) {
@@ -408,6 +410,7 @@ export function createContentService(
       }
 
       const existing = await requireContentEntry(storage, orgId, type, id);
+      assertDocumentWritable(existing);
       const { collectionId, data: contentData } = extractCollectionFromBody(data);
 
       const { data: builtData } = await prepareContentWrite(
@@ -503,6 +506,7 @@ export function createContentService(
     async publish(orgId, type, id, publishOptions = {}) {
       if (isAdminRegistryDocumentType(type)) throw new NotFoundError("ContentType", type);
       const existing = await requireContentEntry(storage, orgId, type, id);
+      assertDocumentWritable(existing);
       const typeRule = documentTypeRuleFor(type);
       if (typeRule) {
         // Platform documents (the redirect map) are whole-row singletons, not localized content.

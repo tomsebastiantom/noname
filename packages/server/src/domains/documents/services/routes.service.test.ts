@@ -733,3 +733,22 @@ describe("createRoutesService", () => {
 function microsForTest(): string {
   return "1797000000000000";
 }
+
+describe("archived routes are read-only", () => {
+  it("refuses an update that would otherwise auto-publish the row", async () => {
+    const archived = row(
+      "route-archived",
+      "route",
+      { path: "/archived", locale: "en-US", layoutRef: "home" },
+      { status: "archived" },
+    );
+    const { storage, rows } = routeStorage([archived]);
+    const routes = createRoutesService(storage);
+
+    await expect(routes.updateRoute(ORG, archived.id, { path: "/renamed" })).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    expect(rows.get(archived.id)?.status).toBe("archived");
+    expect(rows.get(archived.id)?.data.path).toBe("/archived");
+  });
+});

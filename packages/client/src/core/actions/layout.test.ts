@@ -140,6 +140,40 @@ describe("layout action server response", () => {
     );
   });
 
+  it("mirrors save and publish state from the nested live json-render snapshot", async () => {
+    const saved = savedRow("draft", "2026-12-26T03:00:00.000Z");
+    const published = savedRow("published", "2026-12-26T04:00:00.000Z");
+    hoisted.saveLayout.mockResolvedValue(saved);
+    hoisted.publishLayout.mockResolvedValue(published);
+    const setState = vi.fn();
+    const nested = { admin: { layout: { loaded: loaded("draft") } } };
+
+    await layoutActions.saveLayoutEntry(
+      { id: "layout-1", specJson: SPEC_JSON, collectionId: "collection-1" },
+      setState,
+      nested,
+    );
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        status: "draft",
+        updatedAt: "2026-12-26T03:00:00.000Z",
+      }),
+    );
+
+    setState.mockClear();
+    await layoutActions.publishLayoutEntry({ id: "layout-1" }, setState, {
+      admin: { layout: { loaded: { ...loaded("draft"), updatedAt: saved.updatedAt } } },
+    });
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        status: "published",
+        updatedAt: "2026-12-26T04:00:00.000Z",
+      }),
+    );
+  });
+
   it("maps one session read to the layout permission flags", async () => {
     hoisted.fetchSession.mockResolvedValue({
       permissions: ["layout:publish", "scope:manage"],

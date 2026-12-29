@@ -38,7 +38,7 @@ import {
 } from "../../../kernel/http/pagination";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { RouteEvents } from "../events";
-import { isPublished } from "../shared/document-status";
+import { assertDocumentWritable, isPublished } from "../shared/document-status";
 import type { SettingsReader } from "../shared/settings-reader";
 import { storageSettingsReader } from "../shared/settings-reader";
 import { isReservedRoutePath } from "./reserved-paths";
@@ -461,6 +461,7 @@ export function createRoutesService(
 
     async updateRoute(orgId, id, input: UpdateRouteInput) {
       const existing = await requireRoute(orgId, id);
+      assertDocumentWritable(existing);
       const current = routeData(existing);
       const site = await siteLocales(orgId);
       const data = validateRouteShape(

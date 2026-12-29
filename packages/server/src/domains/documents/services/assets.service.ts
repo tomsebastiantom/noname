@@ -10,6 +10,7 @@ import { DomainError } from "../../../kernel/errors/domain-error";
 import type { AssetBinaryStorage } from "../assets/binary";
 import { projectAssetUrls, storedVariantEntries, validateAssetMime } from "../assets/enrich";
 import { AssetEvents } from "../events";
+import { assertDocumentWritable } from "../shared/document-status";
 import { publishDocumentEvent } from "../publish-document-event";
 import { requireAssetDocument } from "./document-guards";
 
@@ -96,6 +97,7 @@ export function createAssetsService(
 
     async update(orgId, documentId, input, grant) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
+      assertDocumentWritable(existing);
       const data = { ...existing.data };
       if (input.altText !== undefined) data.altText = input.altText;
       if (input.caption !== undefined) data.caption = input.caption;
@@ -126,6 +128,7 @@ export function createAssetsService(
 
     async publish(orgId, documentId, grant) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
+      assertDocumentWritable(existing);
       // Publication is what makes the bytes public, so the copy happens **before** the status flip: a row
       // that says `published` always has its objects in the public bucket. Promotion is idempotent.
       const keys = Object.values(storedVariantEntries(existing.data)).map((entry) => entry.key);

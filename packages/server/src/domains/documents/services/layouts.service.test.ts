@@ -305,3 +305,30 @@ describe("archive is the cleanup path for a leftover org row", () => {
     expect(storage.archiveDocument).toHaveBeenCalledOnce();
   });
 });
+
+describe("archived layouts are read-only", () => {
+  it("refuses update and publish without touching storage", async () => {
+    const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
+    const archived = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "archived" as const,
+      data: { spec },
+    };
+    const storage = {
+      findDocumentById: vi.fn(async () => archived),
+      updateDocument: vi.fn(),
+      publishDocument: vi.fn(),
+    } as unknown as Parameters<typeof createLayoutService>[0];
+    const service = createLayoutService(storage);
+
+    await expect(service.update(ORG, "layout-1", { spec })).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    await expect(service.publish(ORG, "layout-1")).rejects.toThrow(
+      "Archived documents are read-only",
+    );
+    expect(storage.updateDocument).not.toHaveBeenCalled();
+    expect(storage.publishDocument).not.toHaveBeenCalled();
+  });
+});

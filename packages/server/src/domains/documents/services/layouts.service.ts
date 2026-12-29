@@ -41,7 +41,7 @@ import { LayoutDocument } from "../entity";
 import { LayoutEvents } from "../events";
 import { applyOverrides, deepClone } from "../merge";
 import { LAYOUT_VERSIONS_CURSOR_KIND, layoutVersionsFingerprint } from "../pagination";
-import { isPublished } from "../shared/document-status";
+import { assertDocumentWritable, isPublished } from "../shared/document-status";
 import { requireLayoutDocument, requirePublishedLayout } from "./document-guards";
 import {
   readContentRef,
@@ -195,6 +195,7 @@ export function createLayoutService(
 
     async update(orgId, id, input, options) {
       const existing = await requireLayoutDocument(storage, id, orgId);
+      assertDocumentWritable(existing);
       assertOrgMayOwnLayout(existing.key);
       if (options?.ifMatchUpdatedAt) {
         const expected = options.ifMatchUpdatedAt.replace(/^W\//, "").replace(/^"|"$/g, "");
@@ -357,6 +358,7 @@ export function createLayoutService(
 
     async publish(orgId, id, audit) {
       const existing = await requireLayoutDocument(storage, id, orgId);
+      assertDocumentWritable(existing);
       assertOrgMayOwnLayout(existing.key);
       // Going live is the last gate before a visitor sees it, so it re-validates what is *stored* rather than trusting
       // that some earlier write did: a row from before this gate existed, or one written by a path that skipped it, would
