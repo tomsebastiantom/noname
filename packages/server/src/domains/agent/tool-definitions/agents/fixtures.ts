@@ -171,26 +171,29 @@ export function fixtureReadPorts(overrides: Partial<AgentToolReadPorts> = {}): A
       list: () => [],
     }),
     flags: {
-      async list() {
-        return [
-          {
-            id: "flag-1",
-            orgId: FIXTURE_ORG_ID,
-            key: "new-checkout",
-            type: "boolean" as never,
-            description: "Checkout rollout",
-            defaultValue: false,
-            targeting: [],
-            status: "active" as never,
-            schemaId: null,
-            variantId: null,
-            createdAt: new Date("2026-11-01T00:00:00.000Z"),
-            updatedAt: new Date("2026-11-02T00:00:00.000Z"),
-          },
-        ];
+      async listPage() {
+        return {
+          items: [
+            {
+              id: "flag-1",
+              orgId: FIXTURE_ORG_ID,
+              key: "new-checkout",
+              type: "boolean" as never,
+              description: "Checkout rollout",
+              defaultValue: false,
+              targeting: [],
+              status: "active" as never,
+              schemaId: null,
+              variantId: null,
+              createdAt: new Date("2026-11-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+            },
+          ],
+          nextCursor: null,
+        };
       },
-      async get() {
-        return null;
+      async count() {
+        return 1;
       },
     },
     activityTypes: {

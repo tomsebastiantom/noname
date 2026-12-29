@@ -173,10 +173,7 @@ describe("flag list filter actions", () => {
     hoisted.countFlags.mockResolvedValue(1000);
     const { state, setState } = captureState();
 
-    await flagActions.listFlags(
-      { q: " checkout ", status: "active", type: "boolean" },
-      setState,
-    );
+    await flagActions.listFlags({ q: " checkout ", status: "active", type: "boolean" }, setState);
     expect(hoisted.listFlags).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),

@@ -346,6 +346,8 @@ export {
   evaluationResultsDtoSchema,
   FLAG_LIST_DEFAULT_LIMIT,
   FLAG_LIST_MAX_LIMIT,
+  MAX_EVALUATION_FLAG_KEY_LENGTH,
+  MAX_EVALUATION_FLAG_KEYS,
   MAX_FLAG_SEARCH_LENGTH,
   type FlagDto,
   type FlagEvaluationInput,

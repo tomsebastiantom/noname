@@ -90,8 +90,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
   const nextCursor = useStateValue(ADMIN_STATE.flags.nextCursor) as string | null | undefined;
   const total = useStateValue(ADMIN_STATE.flags.total) as number | null | undefined;
   const pageCursors = useStateValue(ADMIN_STATE.flags.pageCursors) as
-    | Array<string | null>
-    | undefined;
+    Array<string | null> | undefined;
   const pageIndex = Math.max(0, (pageCursors?.length ?? 1) - 1);
   const hasPreviousPage = pageIndex > 0;
   const loadError = useStateValue(ADMIN_STATE.flags.error) as string | null | undefined;
@@ -302,9 +301,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                             <Badge variant={flag.status === "active" ? "default" : "secondary"}>
                               {flagStatusText(flag.status, labels)}
                             </Badge>
-                            <Badge
-                              variant={summary.kind === "targeted" ? "outline" : "secondary"}
-                            >
+                            <Badge variant={summary.kind === "targeted" ? "outline" : "secondary"}>
                               {summaryLabel}
                             </Badge>
                           </div>

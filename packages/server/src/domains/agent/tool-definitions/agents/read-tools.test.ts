@@ -351,6 +351,53 @@ describe("readOrders / readDeliveries / readReplaySessions", () => {
     };
     expect(result.flags[0]).toMatchObject({ key: "new-checkout", status: "active" });
   });
+
+  it("returns an explicit total/truncated signal and forwards search filters", async () => {
+    const rows = Array.from({ length: AGENT_READ_ROW_CAP }, (_, index) => ({
+      id: `flag-${index}`,
+      orgId: FIXTURE_ORG_ID,
+      key: `checkout_${index}`,
+      type: "boolean" as const,
+      description: "Checkout rollout",
+      defaultValue: false,
+      targeting: [],
+      status: "active" as const,
+      schemaId: null,
+      variantId: null,
+      createdAt: new Date("2026-11-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-11-02T00:00:00.000Z"),
+    }));
+    const listPage = vi.fn(async () => ({ items: rows, nextCursor: "more" }));
+    const count = vi.fn(async () => 350);
+    const deps = fixtureToolDeps({
+      reads: {
+        ...fixtureReadPorts(),
+        flags: { listPage, count },
+      },
+    });
+
+    const result = (await execute(deps, "readFeatureFlags", {
+      q: "  checkout  ",
+      status: "active",
+      limit: AGENT_READ_ROW_CAP,
+    })) as {
+      count: number;
+      total: number;
+      truncated: boolean;
+      flags: unknown[];
+    };
+
+    expect(result.count).toBe(AGENT_READ_ROW_CAP);
+    expect(result.total).toBe(350);
+    expect(result.truncated).toBe(true);
+    expect(result.flags).toHaveLength(AGENT_READ_ROW_CAP);
+    expect(listPage).toHaveBeenCalledWith(
+      FIXTURE_ORG_ID,
+      { q: "checkout", status: "active" },
+      { limit: AGENT_READ_ROW_CAP, position: null },
+    );
+    expect(count).toHaveBeenCalledWith(FIXTURE_ORG_ID, { q: "checkout", status: "active" });
+  });
 });
 
 describe("read tools' shared limits", () => {

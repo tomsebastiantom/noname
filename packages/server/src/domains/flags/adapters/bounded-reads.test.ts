@@ -65,12 +65,38 @@ describe("flag reads are bounded", () => {
     expect(queries[1]?.params).toContain("org-1");
   });
 
-  it("keeps the legacy internal list read bounded to its adapter page", async () => {
+  it("loads the active evaluation set in one ordered tenant query", async () => {
     const { storage, queries } = offlineAdapter();
 
-    await storage.list("org-1");
+    await storage.listActive("org-1");
 
-    const limitParam = queries[0]?.params.at(-1);
-    expect(Number(limitParam)).toBeLessThanOrEqual(1000);
+    expect(queries).toHaveLength(1);
+    const sql = queries[0]?.sql ?? "";
+    expect(sql).toMatch(/from "flags"/i);
+    expect(sql).toMatch(/"org_id" =/i);
+    expect(sql).toMatch(/"status" =/i);
+    expect(sql).toMatch(/order by .*"key".*"id"/i);
+    expect(queries[0]?.params).toContain("org-1");
+    expect(queries[0]?.params).toContain("active");
+    expect(sql).not.toMatch(/\blimit\b/i);
+  });
+
+  it("targeted evaluation fetches only the requested keys in one active tenant query", async () => {
+    const { storage, queries } = offlineAdapter();
+
+    await storage.listActiveByKeys("org-1", ["checkout_v2", "checkout_v2", "new_nav"]);
+    await storage.listActiveByKeys("org-1", []);
+
+    expect(queries).toHaveLength(1);
+    const sql = queries[0]?.sql ?? "";
+    expect(sql).toMatch(/from "flags"/i);
+    expect(sql).toMatch(/"org_id" =/i);
+    expect(sql).toMatch(/"status" =/i);
+    expect(sql).toMatch(/"key" in/i);
+    expect(queries[0]?.params).toContain("org-1");
+    expect(queries[0]?.params).toContain("active");
+    expect(queries[0]?.params).toContain("checkout_v2");
+    expect(queries[0]?.params).toContain("new_nav");
+    expect(sql).not.toMatch(/\blimit\b/i);
   });
 });

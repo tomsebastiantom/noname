@@ -296,13 +296,11 @@ describe("CursorPager", () => {
   it("loads an optional total in the same generation and ignores a stale count", async () => {
     const pageRequests: Array<ReturnType<typeof deferred<CursorPage<Row>>>> = [];
     const totalRequests: Array<ReturnType<typeof deferred<number>>> = [];
-    const fetchTotal = vi.fn(
-      (_request: { query: { q: string }; signal: AbortSignal }) => {
-        const pending = deferred<number>();
-        totalRequests.push(pending);
-        return pending.promise;
-      },
-    );
+    const fetchTotal = vi.fn((_request: { query: { q: string }; signal: AbortSignal }) => {
+      const pending = deferred<number>();
+      totalRequests.push(pending);
+      return pending.promise;
+    });
     const pager = new CursorPager<Row, { q: string }>({
       query: { q: "a" },
       fetchPage: async () => {

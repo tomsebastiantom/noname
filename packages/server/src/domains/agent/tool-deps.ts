@@ -54,7 +54,7 @@ export interface AgentToolReadPorts {
   orders: OrderRowSource;
   deliveries: DeliveryRowSource;
   datasets: () => DatasetRegistry;
-  flags: Pick<FlagService, "list" | "get">;
+  flags: Pick<FlagService, "listPage" | "count">;
   activityTypes: ActivityTypeRegistry;
 }
 

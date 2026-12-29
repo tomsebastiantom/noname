@@ -1,0 +1,35 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { eventBus } from "../../../kernel/runtime/event-bus";
+import { createInMemoryFlagStorage } from "../adapters/mock";
+import { resetEvaluationThrottle } from "../evaluation";
+import { FlagEvents } from "../events";
+import { createFlagService } from "../service";
+import { registerFlagListeners } from "./listeners";
+
+beforeEach(() => {
+  resetEvaluationThrottle();
+});
+
+describe("flag change events invalidate the evaluation cache", () => {
+  it("invalidates on flag.created, flag.updated, and flag.archived for the changed tenant", async () => {
+    const storage = createInMemoryFlagStorage();
+    await storage.create("org-1", {
+      key: "alpha",
+      type: "boolean",
+      description: "",
+      defaultValue: false,
+      targeting: [],
+    });
+    const listActive = vi.spyOn(storage, "listActive");
+    const service = createFlagService(storage);
+    registerFlagListeners(service.invalidateActiveFlags);
+
+    await service.evaluate("org-1", {});
+    expect(listActive).toHaveBeenCalledTimes(1);
+    for (const event of [FlagEvents.CREATED, FlagEvents.UPDATED, FlagEvents.DELETED]) {
+      await eventBus.publish(event, { orgId: "org-1", key: "alpha" });
+      await service.evaluate("org-1", {});
+    }
+    expect(listActive).toHaveBeenCalledTimes(4);
+  });
+});
