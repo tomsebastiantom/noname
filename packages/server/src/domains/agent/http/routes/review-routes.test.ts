@@ -184,6 +184,7 @@ function app(
   };
   const storage = {
     findOpenReviewRequest: vi.fn(async () => null),
+    findById: vi.fn(async (_org: string, id: string) => taskFor(id)),
     createReviewRequest: vi.fn(
       async (
         _org: string,
@@ -383,7 +384,7 @@ describe("AR-AA1 review queue pagination and whole-queue counts", () => {
         requestedAt: new Date(BASE - index * 60_000),
       });
     });
-    const { routes, draftService, serviceGet } = app({
+    const { routes, draftService, storage } = app({
       requests: backlog,
       cursorCodec: TEST_CODEC,
     });
@@ -410,7 +411,7 @@ describe("AR-AA1 review queue pagination and whole-queue counts", () => {
       actionable: 55,
     });
     expect(draftService.listAllForTask).toHaveBeenCalledTimes(51);
-    expect(serviceGet).toHaveBeenCalledTimes(51);
+    expect(storage.findById).toHaveBeenCalledTimes(51);
 
     const second = await routes.request(
       `/reviews?cursor=${encodeURIComponent(firstBody.data.nextCursor ?? "")}`,
@@ -1498,7 +1499,7 @@ describe("AR-AA1 review queue sections and provenance", () => {
   });
 
   it("reads every queue row for the caller's own org only", async () => {
-    const { routes, draftService, storage, serviceGet } = app({
+    const { routes, draftService, storage } = app({
       orgId: "org-2",
       requests: [reviewRequest({ orgId: "org-2" })],
     });
@@ -1508,7 +1509,7 @@ describe("AR-AA1 review queue sections and provenance", () => {
       limit: 100,
       position: null,
     });
-    expect(serviceGet).toHaveBeenCalledWith("org-2", RUN_ID);
+    expect(storage.findById).toHaveBeenCalledWith("org-2", RUN_ID);
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-2", RUN_ID);
   });
 

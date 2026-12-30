@@ -884,7 +884,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       ];
       if (page.position) {
         conditions.push(
-          sql`(${agentReviewRequests.requestedAt} AT TIME ZONE 'UTC', ${agentReviewRequests.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+          sql`(${agentReviewRequests.requestedAt}, ${agentReviewRequests.id}) < ((${page.position[0]}::timestamp AT TIME ZONE 'UTC'), ${page.position[1]}::uuid)`,
         );
       }
       const rows = await db

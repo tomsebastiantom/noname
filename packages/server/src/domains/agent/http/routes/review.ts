@@ -829,7 +829,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     const scanner = createReviewQueueScanner(taskStorage, draftService, orgId, auth, position);
     const confirmed: Array<{
       entry: ClassifiedReviewQueueEntry;
-      task: NonNullable<Awaited<ReturnType<AgentService["get"]>>>;
+      task: NonNullable<Awaited<ReturnType<AgentTaskStorage["findById"]>>>;
       selected: AgentDraftDTO[];
     }> = [];
     // Confirm full rows before choosing the page: a row that became terminal or lost its run
@@ -838,7 +838,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     while (confirmed.length < limit + 1) {
       const entry = await scanner.next();
       if (entry === null) break;
-      const task = await service.get(orgId, entry.candidate.request.runId);
+      const task = await taskStorage.findById(orgId, entry.candidate.request.runId);
       if (!task) continue;
       const items = await draftService.listAllForTask(orgId, task.id);
       const wanted = new Set(entry.candidate.request.draftIds);
