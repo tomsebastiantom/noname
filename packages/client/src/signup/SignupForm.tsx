@@ -9,6 +9,7 @@ import { SITE_LOCALES } from "@noname/documents";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { runBrowserBackground } from "../platform/browser-observability";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import type { SignupOutcome, SignupSlugOutcome } from "../core/actions/signup";
@@ -219,7 +220,10 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
     let delay = pollIntervalMs;
 
     const tick = async () => {
-      await executeRef.current({ action: "loadSignupStatus", params: { statusToken } });
+      // Provisioning polls are background, never a user action or its child.
+      await runBrowserBackground(() =>
+        executeRef.current({ action: "loadSignupStatus", params: { statusToken } }),
+      );
       if (cancelled) return;
       const outcome = readOutcome<SignupStatusResultDto>(
         storeRef.current,

@@ -1,219 +1,591 @@
 import { onUnload } from "../core/lifecycle";
 import { Batcher, sendBeacon, sendWithRetry } from "../core/transport";
-import type { BrowserSpanExport, TraceModule } from "../types";
+import type {
+  BrowserSpanAttributeKey,
+  BrowserSpanExport,
+  BrowserSpanKind,
+  BrowserSpanStatus,
+  TraceContext,
+  TraceModule,
+} from "../types";
 
-function generateTraceId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+/**
+ * The browser trace module: one trace per explicit user action or page load.
+ *
+ * Shape:
+ * - `runAction(name, work)` opens an explicit action root in a fresh trace. Fetches started while
+ *   that action is the only open action are children of the root. The parent is captured at fetch
+ *   call time in a local closure — there is no shared mutable `currentSpanId`, so concurrent fetches
+ *   never re-parent one another and a fetch's traceparent points at the fetch span that produced it.
+ * - `runBackground(work)` marks mount/polling/scheduled work. Fetches started inside it become their
+ *   own fetch-root traces (or propagate an explicitly supplied traceparent), never a user-action
+ *   child or the page-load root.
+ * - A page-load root starts at `performance.timeOrigin` and ends on the `load` event; fetches made
+ *   before the load completes join it when no action is open.
+ * - A fetch made outside both contexts gets its own fetch-root trace, so background polling is
+ *   honest rather than labeled as an action.
+ * - Sampling is decided once when a trace is created and inherited by every child. Unsampled traces
+ *   still propagate a W3C `traceparent` with flags `00`; sampled export is all-or-nothing per trace.
+ * - Async scoping is deliberate rather than magical: JS has no browser async context, and zone.js
+ *   does not preserve context across `await` under Bun (measured). The action/background lifetime is
+ *   the explicit scope; two overlapping actions are treated as ambiguous so neither receives fetch
+ *   children (no misattribution). Callers isolate background work with `runBackground`.
+ *
+ * Strict data: names are the closed kind vocabulary, attributes are limited to the server's closed
+ * allowlist with safe patterns, and raw URLs/query/fragment/headers/bodies/cookies/exception text
+ * are never read or sent. Server ingest sanitizes again; the server is the untrusted-input boundary.
+ */
+const MAX_SPAN_DURATION_MS = 10 * 60 * 1000;
+/** The wire contract accepts at most 100 spans per ingest request/beacon. */
+const MAX_SPANS_PER_BATCH = 100;
+const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
+/** The server side (`x-session-id` / error boundary) accepts UUID session correlation only. */
+const SESSION_HEADER_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+const ACTION_NAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+const PAGE_KEY_RE = /^\/?[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$/;
+const HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 
-function generateSpanId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+type ActionScope = {
+  kind: "action";
+  traceId: string;
+  spanId: string;
+  sampled: boolean;
+  actionName: string;
+  startTimeMs: number;
+  pageKey: string | null;
+};
 
-function sanitizeUrl(url: string): string {
-  try {
-    const parsed = new URL(url, typeof window !== "undefined" ? window.location.origin : undefined);
-    return `${parsed.pathname}${parsed.search ? "?…" : ""}`;
-  } catch {
-    return url.split("?")[0] ?? url;
-  }
-}
+type BackgroundScope = { kind: "background" };
 
-function sanitizeAttributes(attrs: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(attrs)) {
-    if (key.length > 128 || value.length > 512) continue;
-    out[key] = value;
-  }
+type Scope = ActionScope | BackgroundScope;
+
+type RootContext = {
+  traceId: string;
+  spanId: string;
+  sampled: boolean;
+  startTimeMs: number;
+  pageKey: string | null;
+};
+
+function hexFromRandomBytes(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
   return out;
 }
 
-export function createTraceModule(options: {
+function generateTraceId(): string {
+  for (;;) {
+    const id = hexFromRandomBytes(16);
+    if (id !== "0".repeat(32)) return id;
+  }
+}
+
+function generateSpanId(): string {
+  for (;;) {
+    const id = hexFromRandomBytes(8);
+    if (id !== "0".repeat(16)) return id;
+  }
+}
+
+function buildTraceparent(traceId: string, spanId: string, sampled: boolean): string {
+  return `00-${traceId}-${spanId}-${sampled ? "01" : "00"}`;
+}
+
+function parseTraceparent(
+  value: string | null,
+): { traceId: string; spanId: string; sampled: boolean } | null {
+  const match = value ? TRACEPARENT_RE.exec(value.trim()) : null;
+  if (!match) return null;
+  const [, traceId, spanId, flags] = match;
+  if (!traceId || !spanId || traceId === "0".repeat(32) || spanId === "0".repeat(16)) return null;
+  return { traceId, spanId, sampled: (Number.parseInt(flags ?? "00", 16) & 0x01) === 0x01 };
+}
+
+function safeActionName(name: string): string {
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  return ACTION_NAME_RE.test(trimmed) ? trimmed : "action";
+}
+
+/** A route/page key only: no scheme, query, fragment, percent escape or parent traversal. */
+function safePageKey(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || !PAGE_KEY_RE.test(trimmed)) return null;
+  if (trimmed.includes("..") || trimmed.includes("//")) return null;
+  return trimmed;
+}
+
+function safeHttpMethod(method: string): string {
+  const upper = method.toUpperCase();
+  return HTTP_METHODS.has(upper) ? upper : "GET";
+}
+
+function clampDuration(durationMs: number): number {
+  return Math.max(0, Math.min(MAX_SPAN_DURATION_MS, Math.round(durationMs)));
+}
+
+function urlPath(url: string): string {
+  try {
+    const base =
+      typeof window !== "undefined" && window.location?.origin
+        ? window.location.origin
+        : "http://localhost";
+    return new URL(url, base).pathname;
+  } catch {
+    return url.split(/[?#]/)[0] ?? url;
+  }
+}
+
+function pageOrigin(): string {
+  if (typeof window === "undefined") return "http://localhost";
+  const origin = window.location?.origin;
+  if (typeof origin === "string" && origin.length > 0 && origin !== "null") return origin;
+  const href = window.location?.href;
+  if (typeof href === "string") {
+    try {
+      return new URL(href).origin;
+    } catch {
+      // fall through to the relative base
+    }
+  }
+  return "http://localhost";
+}
+
+/**
+ * Trace headers and fetch spans are only for our own origin. R2 presigned uploads, avatar/CDN
+ * origins and third-party APIs must never receive `traceparent`/`x-session-id` nor a browser span.
+ */
+function isSameOrigin(url: string): boolean {
+  try {
+    return new URL(url, pageOrigin()).origin === pageOrigin();
+  } catch {
+    return false;
+  }
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (typeof URL !== "undefined" && input instanceof URL) return input.href;
+  if (typeof Request !== "undefined" && input instanceof Request) return input.url;
+  return String(input);
+}
+
+function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
+  if (init?.method) return safeHttpMethod(init.method);
+  if (typeof Request !== "undefined" && input instanceof Request)
+    return safeHttpMethod(input.method);
+  return "GET";
+}
+
+function requestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
+  if (init?.headers) return new Headers(init.headers);
+  if (typeof Request !== "undefined" && input instanceof Request) return new Headers(input.headers);
+  return new Headers();
+}
+
+export interface TraceModuleOptions {
   enabled: boolean;
-  serviceName?: string;
   propagateFetch?: boolean;
   exportSpans?: boolean;
+  /** 0..1; decided once per trace. */
   sampleRate?: number;
   endpoint?: string;
   getHeaders?: () => Record<string, string>;
+  /** Opaque browser session id (the SDK's own session). Validated before export. */
+  getSessionId?: () => string;
+  /** App route/page key; never a raw URL. */
+  getPageKey?: () => string | null;
+  /** SDK-owned telemetry endpoints whose own requests must never be traced. */
+  ignoreUrls?: readonly string[];
   batchSize?: number;
   flushIntervalMs?: number;
-}): TraceModule & {
-  flush: () => Promise<void>;
-  dispose: () => void;
-  /** This instance's current trace context — instance-scoped, so two SDKs do not share an id. */
-  getContext: () => { traceId: string; spanId: string };
-} {
-  // Per-instance state: module scope meant a second SDK overwrote the first one's trace id.
-  const traceId: string = generateTraceId();
-  let currentSpanId: string = generateSpanId();
-  const propagateFetch = options.propagateFetch ?? false;
-  let exportSpans = options.exportSpans ?? false;
-  const serviceName = options.serviceName ?? "noname-browser";
+  now?: () => number;
+  random?: () => number;
+}
 
-  if (exportSpans && (options.sampleRate ?? 1) < 1) {
-    if (Math.random() >= (options.sampleRate ?? 1)) {
-      exportSpans = false;
-    }
-  }
-
-  let disposeUnload: () => void = () => {};
+export function createTraceModule(
+  options: TraceModuleOptions,
+): TraceModule & { flush: () => Promise<void>; dispose: () => void } {
+  const enabled = options.enabled;
+  const propagateFetch = options.propagateFetch ?? true;
+  const exportSpans = options.exportSpans ?? true;
+  const sampleRate = Math.min(1, Math.max(0, options.sampleRate ?? 1));
+  const requestedBatchSize = Math.trunc(options.batchSize ?? 20);
+  const batchSize = Math.min(
+    MAX_SPANS_PER_BATCH,
+    Math.max(1, Number.isFinite(requestedBatchSize) ? requestedBatchSize : 20),
+  );
   const endpoint = options.endpoint ?? "/api/analytics/spans";
   const getHeaders = options.getHeaders ?? (() => ({}));
-  let batcher: Batcher<BrowserSpanExport> | null = null;
+  const getSessionId = options.getSessionId ?? (() => "");
+  const getPageKey = options.getPageKey ?? (() => null);
+  const now = options.now ?? (() => Date.now());
+  const random = options.random ?? (() => Math.random());
+  const ignoredPaths = new Set((options.ignoreUrls ?? []).map(urlPath));
 
-  function enqueueSpan(record: BrowserSpanExport): void {
-    if (!exportSpans || !batcher) return;
-    batcher.push(record);
+  const scopes: Scope[] = [];
+  let pageLoad: (RootContext & { ended: boolean }) | null = null;
+  let pageLoadActive = false;
+  let removeLoadListener: (() => void) | null = null;
+  let restoreFetch: (() => void) | null = null;
+  let batcher: Batcher<BrowserSpanExport> | null = null;
+  let disposeUnloadRef: (() => void) | null = null;
+  let currentPageKey: string | null = safePageKey(getPageKey());
+
+  function shouldSample(): boolean {
+    return sampleRate >= 1 || random() < sampleRate;
   }
 
-  if (exportSpans) {
+  /** Parent for a fetch started right now: sole open action, else the active page load, else none. */
+  function fetchParent(): RootContext | null {
+    const top = scopes[scopes.length - 1];
+    if (top?.kind === "background") return null;
+    if (top?.kind === "action") {
+      const openActions = scopes.filter((scope) => scope.kind === "action").length;
+      // Overlapping actions cannot be told apart without async context: do not guess a parent.
+      if (openActions > 1) return null;
+      return top;
+    }
+    if (pageLoad && pageLoadActive && !pageLoad.ended) {
+      return {
+        traceId: pageLoad.traceId,
+        spanId: pageLoad.spanId,
+        sampled: pageLoad.sampled,
+        startTimeMs: pageLoad.startTimeMs,
+        pageKey: pageLoad.pageKey,
+      };
+    }
+    return null;
+  }
+
+  function currentRoot(): RootContext | null {
+    const top = scopes[scopes.length - 1];
+    if (top?.kind === "background") return null;
+    if (top?.kind === "action") {
+      const openActions = scopes.filter((scope) => scope.kind === "action").length;
+      return openActions > 1 ? null : top;
+    }
+    if (pageLoad && pageLoadActive && !pageLoad.ended) {
+      return {
+        traceId: pageLoad.traceId,
+        spanId: pageLoad.spanId,
+        sampled: pageLoad.sampled,
+        startTimeMs: pageLoad.startTimeMs,
+        pageKey: pageLoad.pageKey,
+      };
+    }
+    return null;
+  }
+
+  function validSessionId(): string | null {
+    const raw = getSessionId();
+    return typeof raw === "string" && SESSION_ID_RE.test(raw) ? raw : null;
+  }
+
+  function validSessionHeader(): string | null {
+    const raw = getSessionId();
+    return typeof raw === "string" && SESSION_HEADER_RE.test(raw) ? raw : null;
+  }
+
+  function safeAttributes(
+    kind: BrowserSpanKind,
+    attributes: Partial<Record<BrowserSpanAttributeKey, string | null | undefined>>,
+  ): Partial<Record<BrowserSpanAttributeKey, string>> {
+    const out: Partial<Record<BrowserSpanAttributeKey, string>> = {};
+    for (const [key, raw] of Object.entries(attributes)) {
+      if (typeof raw !== "string") continue;
+      if (key === "action.name" && kind === "action" && ACTION_NAME_RE.test(raw)) out[key] = raw;
+      if (key === "page.key" && safePageKey(raw)) out[key] = raw;
+      if (key === "http.method" && kind === "fetch" && HTTP_METHODS.has(raw)) out[key] = raw;
+      if (key === "http.status_code" && kind === "fetch" && /^[1-5][0-9]{2}$/.test(raw))
+        out[key] = raw;
+    }
+    return out;
+  }
+
+  function enqueueSpan(record: Omit<BrowserSpanExport, "sessionId">, sampled: boolean): void {
+    if (!enabled || !exportSpans || !sampled || !batcher) return;
+    const sessionId = validSessionId();
+    if (!sessionId) return;
+    if (
+      !disposeUnloadRef &&
+      typeof window !== "undefined" &&
+      typeof window.addEventListener === "function"
+    ) {
+      // Registered lazily: a tab that never finishes a sampled span needs no unload listener (and
+      // tests that never export never touch the global lifecycle registry).
+      disposeUnloadRef = onUnload(() => {
+        const batch = batcher?.drainForBeacon() ?? [];
+        // navigator.sendBeacon has tight payload limits and the ingest contract caps one request
+        // at 100 spans: send bounded chunks instead of one oversized beacon.
+        for (let start = 0; start < batch.length; start += MAX_SPANS_PER_BATCH) {
+          sendBeacon(
+            endpoint,
+            JSON.stringify({ spans: batch.slice(start, start + MAX_SPANS_PER_BATCH) }),
+          );
+        }
+      });
+    }
+    batcher.push({
+      ...record,
+      sessionId,
+      startTimeMs: Math.max(0, Math.round(record.startTimeMs)),
+      durationMs: clampDuration(record.durationMs),
+      attributes: safeAttributes(record.kind, record.attributes ?? {}),
+    });
+  }
+
+  if (enabled && exportSpans) {
     batcher = new Batcher<BrowserSpanExport>(
       async (batch) => {
-        await sendWithRetry(endpoint, JSON.stringify({ spans: batch }), 1, getHeaders());
+        for (let start = 0; start < batch.length; start += MAX_SPANS_PER_BATCH) {
+          await sendWithRetry(
+            endpoint,
+            JSON.stringify({ spans: batch.slice(start, start + MAX_SPANS_PER_BATCH) }),
+            1,
+            getHeaders(),
+          );
+        }
       },
-      { batchSize: options.batchSize ?? 20, flushIntervalMs: options.flushIntervalMs ?? 5000 },
+      { batchSize, flushIntervalMs: options.flushIntervalMs ?? 5000 },
     );
+  }
 
-    disposeUnload = onUnload(() => {
-      const batch = batcher?.drainForBeacon() ?? [];
-      if (batch.length > 0) {
-        sendBeacon(endpoint, JSON.stringify({ spans: batch }));
-      }
-    });
+  function finishPageLoad(): void {
+    if (!pageLoad || pageLoad.ended) return;
+    pageLoad.ended = true;
+    pageLoadActive = false;
+    const root = pageLoad;
+    const pageKey = safePageKey(getPageKey()) ?? currentPageKey ?? root.pageKey;
+    enqueueSpan(
+      {
+        traceId: root.traceId,
+        spanId: root.spanId,
+        kind: "page_load",
+        name: "page_load",
+        startTimeMs: root.startTimeMs,
+        durationMs: clampDuration(now() - root.startTimeMs),
+        status: "ok",
+        attributes: pageKey ? { "page.key": pageKey } : {},
+      },
+      root.sampled,
+    );
+  }
 
-    if (typeof window !== "undefined") {
-      const pageStart = performance.timeOrigin;
-      const recordPageLoad = () => {
-        enqueueSpan({
-          traceId,
-          spanId: currentSpanId,
-          name: "document.load",
-          startTimeMs: Math.round(pageStart),
-          durationMs: Math.max(0, Math.round(performance.now())),
-          attributes: sanitizeAttributes({
-            "browser.service": serviceName,
-            "page.path": window.location.pathname,
-          }),
-          status: "ok",
-        });
-      };
-      if (document.readyState === "complete") {
-        recordPageLoad();
-      } else {
-        window.addEventListener("load", recordPageLoad, { once: true });
-      }
+  if (enabled && typeof window !== "undefined" && typeof document !== "undefined") {
+    const timeOrigin =
+      typeof performance !== "undefined" && typeof performance.timeOrigin === "number"
+        ? performance.timeOrigin
+        : now();
+    pageLoad = {
+      traceId: generateTraceId(),
+      spanId: generateSpanId(),
+      sampled: exportSpans ? shouldSample() : true,
+      startTimeMs: Math.round(timeOrigin),
+      pageKey: currentPageKey,
+      ended: false,
+    };
+    pageLoadActive = true;
+    if (document.readyState === "complete") {
+      finishPageLoad();
+    } else if (typeof window.addEventListener === "function") {
+      const onLoad = () => finishPageLoad();
+      window.addEventListener("load", onLoad, { once: true });
+      removeLoadListener = () => window.removeEventListener("load", onLoad);
     }
   }
 
-  let restoreFetch: (() => void) | null = null;
-
-  if (typeof window !== "undefined" && propagateFetch) {
-    const origFetch = window.fetch;
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      if (!headers.has("traceparent")) {
-        headers.set("traceparent", buildTraceParent(traceId, currentSpanId));
+  if (
+    enabled &&
+    propagateFetch &&
+    typeof window !== "undefined" &&
+    typeof window.fetch === "function"
+  ) {
+    const originalFetch = window.fetch;
+    const patchedFetch: typeof fetch = (input, init) => {
+      const url = requestUrl(input);
+      if (ignoredPaths.has(urlPath(url)) || typeof window === "undefined") {
+        return originalFetch(input, init);
+      }
+      // Cross-origin calls (R2 presigned upload, avatar origin, third party) are passed through
+      // untouched: no trace headers, no session header and no browser span.
+      if (!isSameOrigin(url)) {
+        return originalFetch(input, init);
+      }
+      const headers = requestHeaders(input, init);
+      const provided = parseTraceparent(headers.get("traceparent"));
+      let traceId: string;
+      let parentSpanId: string | undefined;
+      let sampled: boolean;
+      if (provided) {
+        traceId = provided.traceId;
+        parentSpanId = provided.spanId;
+        sampled = provided.sampled;
+      } else {
+        const parent = fetchParent();
+        if (parent) {
+          traceId = parent.traceId;
+          parentSpanId = parent.spanId;
+          sampled = parent.sampled;
+        } else {
+          traceId = generateTraceId();
+          parentSpanId = undefined;
+          sampled = exportSpans ? shouldSample() : true;
+        }
       }
 
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : "url" in input
-              ? input.url
-              : String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      const parentSpanId = currentSpanId;
       const spanId = generateSpanId();
-      currentSpanId = spanId;
-      const start = Date.now();
-      const attrs: Record<string, string> = sanitizeAttributes({
-        "browser.service": serviceName,
+      headers.set("traceparent", buildTraceparent(traceId, spanId, sampled));
+      if (!headers.has("x-session-id")) {
+        const sessionHeader = validSessionHeader();
+        if (sessionHeader) headers.set("x-session-id", sessionHeader);
+      }
+      const method = requestMethod(input, init);
+      const startTimeMs = now();
+      const pageKey = safePageKey(getPageKey());
+      const baseAttributes: Partial<Record<BrowserSpanAttributeKey, string>> = {
         "http.method": method,
-        "http.url": sanitizeUrl(url),
-      });
-
-      const finish = (status: "ok" | "error", extra?: Record<string, string>) => {
-        currentSpanId = parentSpanId;
-        enqueueSpan({
-          traceId,
-          spanId,
-          parentSpanId,
-          name: `fetch ${method} ${sanitizeUrl(url)}`,
-          startTimeMs: start,
-          durationMs: Math.max(0, Date.now() - start),
-          attributes: { ...attrs, ...extra },
-          status,
-        });
+        ...(pageKey ? { "page.key": pageKey } : {}),
       };
 
-      return origFetch(input, { ...init, headers })
-        .then((res) => {
-          finish(res.ok ? "ok" : "error", { "http.status_code": String(res.status) });
-          return res;
-        })
-        .catch((err) => {
-          finish("error");
-          throw err;
-        });
-    };
+      const finish = (status: BrowserSpanStatus, statusCode?: number): void => {
+        enqueueSpan(
+          {
+            traceId,
+            spanId,
+            ...(parentSpanId ? { parentSpanId } : {}),
+            kind: "fetch",
+            name: "fetch",
+            startTimeMs,
+            durationMs: clampDuration(now() - startTimeMs),
+            status,
+            attributes: {
+              ...baseAttributes,
+              ...(statusCode !== undefined ? { "http.status_code": String(statusCode) } : {}),
+            },
+          },
+          sampled,
+        );
+      };
 
-    const patched = window.fetch;
-    // Restore only if nothing else patched over us in the meantime; clobbering a later patch would be worse.
-    restoreFetch = () => {
-      if (window.fetch === patched) window.fetch = origFetch;
+      let pending: Promise<Response>;
+      try {
+        pending = originalFetch(input, { ...init, headers });
+      } catch (error) {
+        finish("error");
+        throw error;
+      }
+      return pending.then(
+        (response) => {
+          // A 4xx is an expected rejection (the server outcome is "rejected"), not a span error;
+          // 5xx and network failures are errors callers need to see.
+          finish(response.status >= 500 ? "error" : "ok", response.status);
+          return response;
+        },
+        (error) => {
+          finish("error");
+          throw error;
+        },
+      );
     };
+    window.fetch = patchedFetch;
+    restoreFetch = () => {
+      if (window.fetch === patchedFetch) window.fetch = originalFetch;
+    };
+  }
+
+  async function runAction<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+    if (!enabled) return await work();
+    // An explicit action always opens its own root, even when a mount/polling background scope is
+    // open (a click during background work must still be traced). Pushing/popping restores the
+    // background scope afterwards.
+
+    const traceId = generateTraceId();
+    const spanId = generateSpanId();
+    const sampled = exportSpans ? shouldSample() : true;
+    const startTimeMs = now();
+    const pageKey = safePageKey(getPageKey());
+    const actionName = safeActionName(name);
+    const scope: ActionScope = {
+      kind: "action",
+      traceId,
+      spanId,
+      sampled,
+      actionName,
+      startTimeMs,
+      pageKey,
+    };
+    scopes.push(scope);
+    let status: BrowserSpanStatus = "ok";
+    try {
+      return await work();
+    } catch (error) {
+      status = "error";
+      throw error;
+    } finally {
+      const index = scopes.lastIndexOf(scope);
+      if (index >= 0) scopes.splice(index, 1);
+      enqueueSpan(
+        {
+          traceId,
+          spanId,
+          kind: "action",
+          name: "action",
+          startTimeMs,
+          durationMs: clampDuration(now() - startTimeMs),
+          status,
+          attributes: {
+            "action.name": actionName,
+            ...(pageKey ? { "page.key": pageKey } : {}),
+          },
+        },
+        sampled,
+      );
+    }
+  }
+
+  async function runBackground<T>(work: () => T | Promise<T>): Promise<T> {
+    if (!enabled) return await work();
+    const scope: BackgroundScope = { kind: "background" };
+    scopes.push(scope);
+    try {
+      return await work();
+    } finally {
+      const index = scopes.lastIndexOf(scope);
+      if (index >= 0) scopes.splice(index, 1);
+    }
   }
 
   return {
-    startSpan(name, attributes) {
-      const spanId = generateSpanId();
-      const parentSpanId = currentSpanId;
-      currentSpanId = spanId;
+    async runAction(name, work) {
+      return await runAction(name, work);
+    },
 
-      const start = Date.now();
-      const attrs: Record<string, string> = sanitizeAttributes({
-        "browser.service": serviceName,
-        ...attributes,
-      });
-
-      return {
-        traceId,
-        spanId,
-        end() {
-          const durationMs = Math.max(0, Date.now() - start);
-          attrs.duration_ms = String(durationMs);
-          attrs["span.name"] = name;
-          currentSpanId = parentSpanId;
-          enqueueSpan({
-            traceId,
-            spanId,
-            parentSpanId,
-            name,
-            startTimeMs: start,
-            durationMs,
-            attributes: attrs,
-            status: "ok",
-          });
-        },
-        setAttribute(key, value) {
-          attrs[key] = value;
-        },
-      };
+    async runBackground(work) {
+      return await runBackground(work);
     },
 
     getTraceHeaders() {
-      return { traceparent: buildTraceParent(traceId, currentSpanId) };
+      const root = currentRoot();
+      if (!root) return {};
+      const sessionHeader = validSessionHeader();
+      return {
+        traceparent: buildTraceparent(root.traceId, root.spanId, root.sampled),
+        ...(sessionHeader ? { "x-session-id": sessionHeader } : {}),
+      };
     },
 
-    getContext() {
-      return { traceId, spanId: currentSpanId };
+    getContext(): TraceContext {
+      const root = currentRoot();
+      return root ? { traceId: root.traceId, spanId: root.spanId } : { traceId: "", spanId: "" };
+    },
+
+    setPageKey(key) {
+      currentPageKey = safePageKey(key);
+      if (pageLoad && !pageLoad.ended) pageLoad.pageKey = currentPageKey;
     },
 
     flush() {
@@ -221,14 +593,15 @@ export function createTraceModule(options: {
     },
 
     dispose() {
-      disposeUnload();
+      finishPageLoad();
+      removeLoadListener?.();
+      removeLoadListener = null;
       restoreFetch?.();
       restoreFetch = null;
+      disposeUnloadRef?.();
+      disposeUnloadRef = null;
+      scopes.length = 0;
       void batcher?.flush();
     },
   };
-}
-
-function buildTraceParent(traceId: string, spanId: string): string {
-  return `00-${traceId}-${spanId}-01`;
 }

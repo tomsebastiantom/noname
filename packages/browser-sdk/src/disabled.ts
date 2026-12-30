@@ -37,15 +37,18 @@ export const noopErrors: Disposable<ErrorsModule> = {
   dispose: () => undefined,
 };
 
-export const noopTrace: TraceModule = {
-  startSpan: () => ({
-    traceId: "",
-    spanId: "",
-    setAttribute: () => undefined,
-    end: () => undefined,
-  }),
-  getTraceHeaders: () => ({ traceparent: "" }),
+export const noopTrace: Disposable<TraceModule> = {
+  async runAction(_name, work) {
+    return await work();
+  },
+  async runBackground(work) {
+    return await work();
+  },
+  getTraceHeaders: () => ({}),
+  getContext: () => ({ traceId: "", spanId: "" }),
+  setPageKey: () => undefined,
   flush: async () => undefined,
+  dispose: () => undefined,
 };
 
 export const noopPerformance: PerformanceModule = {

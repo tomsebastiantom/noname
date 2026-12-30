@@ -3,6 +3,7 @@ import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { AnalyticsService, AudiencePerformanceLookup } from "../../ports";
 import type { ReplayRetentionStore } from "../../replay-retention-store";
 import type { ReplayBlobStorage } from "../../replay-storage";
+import type { SpanStore } from "../../../../platform/tracing/observability-spans";
 
 export interface AnalyticsRouteDeps {
   service: AnalyticsService;
@@ -10,6 +11,8 @@ export interface AnalyticsRouteDeps {
   getAudiencePerformance: AudiencePerformanceLookup;
   /** Test/deployment injection; production resolves the shared env codec lazily. */
   cursorCodec?: CursorCodec;
+  /** Span read-model writer; tests inject a fake and production resolves the lazy ClickHouse store. */
+  spanStore?: SpanStore;
   /**
    * Replay's identity + retention collaborators.
    *

@@ -1,5 +1,6 @@
 import { useActions } from "@json-render/react";
 import { useEffect, useRef } from "react";
+import { runBrowserBackground } from "../../platform/browser-observability";
 import type { CoreActionName } from "../actions";
 import type { ComponentCtx } from "./types";
 
@@ -29,7 +30,11 @@ export function useMountAction(
   // biome-ignore lint/correctness/useExhaustiveDependencies: paramsKey serializes params for stable mount deps
   useEffect(() => {
     const currentParams = paramsRef.current;
-    void executeRef.current(currentParams ? { action, params: currentParams } : { action });
+    // A mount load is not a user action: fetches get their own fetch-root trace instead of an
+    // action root (and never join a page-load root they did not belong to).
+    void runBrowserBackground(() =>
+      executeRef.current(currentParams ? { action, params: currentParams } : { action }),
+    );
   }, [action, paramsKey]);
 }
 

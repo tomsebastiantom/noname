@@ -15,6 +15,7 @@ import {
 } from "../../auth/agents";
 import { useCursorPager } from "../../components/use-cursor-pager";
 import type { CursorPageFetcher } from "../../lib/pagination";
+import { runBrowserBackground } from "../../platform/browser-observability";
 import {
   type AgentThreadEntry,
   agentThreadFromTasks,
@@ -267,7 +268,8 @@ export function useEditorAgentPanel({
     if (activeTaskIds.length === 0) return;
     const timer = window.setInterval(() => {
       for (const taskId of activeTaskIds) {
-        void refreshTask(taskId).catch(() => {
+        // Background polling: never parented to a user action trace.
+        void runBrowserBackground(() => refreshTask(taskId)).catch(() => {
           // Polling errors surface on next manual refresh.
         });
       }

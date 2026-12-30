@@ -100,7 +100,6 @@ describe("route manifest", () => {
         orgFrom: "host",
         stripOrg: "none",
         resolveSlug: false,
-        forwardSessionId: false,
       }),
     ).toBe(true);
 
@@ -127,6 +126,8 @@ describe("route manifest", () => {
     expect(policyFor("GET", "/api/tenants/yogastore/bootstrap")?.orgFrom).toBe("path");
     expect(policyFor("POST", "/api/analytics/track")?.orgFrom).toBe("host");
     expect(policyFor("POST", "/api/analytics/track")?.stripOrg).toBe("body");
+    expect(policyFor("POST", "/api/analytics/spans")?.orgFrom).toBe("host");
+    expect(policyFor("POST", "/api/analytics/spans")?.stripOrg).toBe("body");
     expect(policyFor("GET", "/api/flags/stream")?.stripOrg).toBe("query");
   });
 
@@ -135,6 +136,7 @@ describe("route manifest", () => {
       "/api/analytics/track",
       "/api/analytics/error",
       "/api/analytics/replay",
+      "/api/analytics/spans",
     ]) {
       const policy = policyFor("POST", pathname);
       expect(policy?.public, pathname).toBe(true);
@@ -265,7 +267,6 @@ describe("route manifest", () => {
       expect(policy?.optionalAuth, `${method} ${pathname}`).toBe(false);
       expect(policy?.orgFrom, `${method} ${pathname}`).toBe("host");
       expect(policy?.stripOrg, `${method} ${pathname}`).toBe("none");
-      expect(policy?.forwardSessionId, `${method} ${pathname}`).toBe(false);
     }
   });
 

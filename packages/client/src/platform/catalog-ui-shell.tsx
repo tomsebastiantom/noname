@@ -12,6 +12,7 @@ import { mergeActionHandlers } from "../catalog-merge";
 import { navigateApp } from "./app-navigation";
 import { withBlockMarkers } from "./block-markers";
 import { getFlagsSnapshot, subscribeFlags } from "./browser-observability";
+import { wrapCatalogActionHandlers } from "./catalog-action-trace";
 import { handlers as createHandlers } from "./handlers";
 import { SurfaceBoundary } from "./surface-boundary";
 
@@ -93,7 +94,9 @@ export function CatalogUiShell({
         `[catalog-ui-shell] action "${conflict.key}" from ${conflict.ignoredFrom} conflicts with ${conflict.keptFrom}; keeping ${conflict.keptFrom}.`,
       );
     }
-    return merged.handlers as unknown as ReturnType<typeof createHandlers>;
+    return wrapCatalogActionHandlers(merged.handlers) as unknown as ReturnType<
+      typeof createHandlers
+    >;
   }, [store, actionHandlerFactories]);
 
   const navigate = useMemo(() => (path: string) => navigateApp(path), []);

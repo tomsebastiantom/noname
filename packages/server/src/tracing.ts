@@ -2,11 +2,17 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { context, propagation, trace } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor, type SpanProcessor } from "@opentelemetry/sdk-trace";
+import { serverEnvironment, serverRelease } from "./platform/deployment";
 import { SpanRedactionProcessor } from "./platform/tracing/span-attributes";
+import {
+  SpanStoreProcessor,
+  combineSpanProcessors,
+  getDefaultSpanStore,
+  type SpanStore,
+} from "./platform/tracing/observability-spans";
 
 const DEFAULT_OTLP_BASE = "http://localhost:4318";
 
@@ -39,14 +45,26 @@ const tracingState: { sdk: NodeSDK | null; started: boolean; stopping: Promise<v
 };
 
 /**
- * Builds the exact SDK the server starts. The explicit instrumentation list is deliberate: the bulk
- * auto-instrumentation package registered overlapping HTTP hooks under Bun, producing either two
- * server spans for one request or none at all. One HttpInstrumentation, an explicit W3C propagator and
- * an AsyncLocalStorage context manager give one server span whose parent is the incoming trace.
+ * Builds the exact SDK the server starts: an explicit W3C propagator and an AsyncLocalStorage context
+ * manager, plus the span processors. There is deliberately no HTTP instrumentation: its span came
+ * from a node:http module-load hook, which under Bun misses an already-loaded builtin (the
+ * http-tracing flake). `kernel/http/http-tracing` starts the SERVER span at the Hono boundary.
  * A processor is injectable so tests exercise this configuration without a collector.
  */
-export function buildTracingSdk(options: { spanProcessor?: SpanProcessor } = {}): NodeSDK {
-  const processor =
+export function buildTracingSdk(
+  options: {
+    /** Test/deployment override for the export pipeline. */
+    spanProcessor?: SpanProcessor;
+    /**
+     * The ClickHouse span-store writer. Omitted in production (the lazy default ClickHouse store
+     * is used); provided in tests to capture rows; `null` disables storage (e.g. a test that only
+     * inspects the exporter). When an exporter processor is injected and no writer is named,
+     * storage stays off so tests never touch a live database.
+     */
+    spanWriter?: SpanStore | null;
+  } = {},
+): NodeSDK {
+  const exporterProcessor =
     options.spanProcessor ??
     new BatchSpanProcessor({
       exporter: new OTLPTraceExporter({
@@ -57,18 +75,29 @@ export function buildTracingSdk(options: { spanProcessor?: SpanProcessor } = {})
       scheduledDelayMillis: 5000,
       exportTimeoutMillis: 30000,
     });
+
+  const storeWriter =
+    options.spanWriter !== undefined
+      ? options.spanWriter
+      : options.spanProcessor !== undefined
+        ? null
+        : getDefaultSpanStore();
+  const processors: SpanProcessor[] = [exporterProcessor];
+  if (storeWriter) {
+    // Sits inside SpanRedactionProcessor, so it observes only already-redacted finished spans.
+    processors.push(new SpanStoreProcessor({ writer: storeWriter }));
+  }
+
   return new NodeSDK({
     resource: resourceFromAttributes({
       "service.name": "noname-server",
-      "deployment.environment": process.env.NODE_ENV || "development",
+      "service.version": serverRelease(),
+      "deployment.environment": serverEnvironment(),
     }),
     textMapPropagator: new W3CTraceContextPropagator(),
     contextManager: new AsyncLocalStorageContextManager(),
-    spanProcessors: [new SpanRedactionProcessor(processor)],
-    instrumentations: [
-      // Incoming request spans are named by kernel/http/http-tracing once Hono has matched the route.
-      new HttpInstrumentation(),
-    ],
+    spanProcessors: [new SpanRedactionProcessor(combineSpanProcessors(processors))],
+    instrumentations: [],
   });
 }
 

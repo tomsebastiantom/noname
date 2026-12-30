@@ -8,6 +8,7 @@ import type {
 import { agentActorLabel, agentPageAddressSchema } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseOrchestrateOutput } from "../../../auth/agents";
+import { runBrowserBackground } from "../../../platform/browser-observability";
 import { EffectApprovalCard } from "../../../components/agents/effect-approval-card";
 import { guardedApprovalRequests } from "../../../components/agents/effect-approval-model";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -111,7 +112,10 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
     if (!runId || status === null) return;
     if (status !== "pending" && status !== "running" && status !== "awaiting_approval") return;
     const timer = window.setInterval(() => {
-      void executeRef.current({ action: "loadAgentRunWorkspace", params: { runId } });
+      // Polling is background: never label a run refresh as a user action or parent it to one.
+      void runBrowserBackground(() =>
+        executeRef.current({ action: "loadAgentRunWorkspace", params: { runId } }),
+      );
     }, 2_000);
     return () => window.clearInterval(timer);
   }, [runId, status]);

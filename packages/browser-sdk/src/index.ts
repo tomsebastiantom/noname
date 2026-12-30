@@ -79,15 +79,18 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
 
   const trace = createTraceModule({
     enabled: options.trace?.enabled ?? true,
-    serviceName: options.trace?.serviceName,
-    propagateFetch: options.trace?.propagateFetch,
-    exportSpans: options.trace?.exportSpans,
+    propagateFetch: options.trace?.propagateFetch ?? true,
+    exportSpans: options.trace?.exportSpans ?? true,
     sampleRate: options.trace?.sampleRate,
     endpoint: options.trace?.endpoint ?? DEFAULT_SPANS_ENDPOINT,
     getHeaders,
+    getSessionId: () => identity.getSessionId(),
+    getPageKey: () => analyticsContext.pageKey,
+    ignoreUrls: telemetryEndpoints,
     batchSize: options.trace?.batchSize,
     flushIntervalMs: options.trace?.flushIntervalMs,
   });
+  trace.setPageKey(analyticsContext.pageKey);
 
   // Each leaf switches its own subsystem (BSDK-02). Before this, the SDK accepted the options and always constructed the real
   // module, so "disable telemetry" was a lie for everything except tracing.
@@ -183,6 +186,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
           // Explicit false on a normal page, so a client-side navigation out of a preview drops the tag.
           preview: context.preview ?? false,
         };
+        trace.setPageKey(analyticsContext.pageKey);
       },
       flush: analytics.flush.bind(analytics),
     },
@@ -192,8 +196,11 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       setUser: errors.setUser.bind(errors),
     },
     trace: {
-      startSpan: trace.startSpan.bind(trace),
+      runAction: trace.runAction.bind(trace),
+      runBackground: trace.runBackground.bind(trace),
       getTraceHeaders: trace.getTraceHeaders.bind(trace),
+      getContext: trace.getContext.bind(trace),
+      setPageKey: trace.setPageKey.bind(trace),
       flush: trace.flush.bind(trace),
     },
     performance: {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listDocumentOps } from "../../documents/document-ops";
+import { runBrowserBackground } from "../../platform/browser-observability";
 import {
   type DocumentActivityLabels,
   formatDocumentActivity,
@@ -36,8 +37,12 @@ export function useDocumentActivity(
       }
     };
 
-    void load(refreshKey);
-    const timer = window.setInterval(() => void load(refreshKey), POLL_MS);
+    // Activity polling is background; it must not become a user-action child.
+    void runBrowserBackground(() => load(refreshKey));
+    const timer = window.setInterval(
+      () => void runBrowserBackground(() => load(refreshKey)),
+      POLL_MS,
+    );
     return () => {
       cancelled = true;
       window.clearInterval(timer);
