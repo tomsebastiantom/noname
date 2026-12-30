@@ -37,6 +37,7 @@ export function flagListFingerprint(filters: FlagFilters): string {
     filters: {
       q: normalized.q ?? null,
       status: normalized.status ?? null,
+      serving: normalized.serving ?? null,
       type: normalized.type ?? null,
       // An absent filter and an explicit `schemaId IS NULL` filter are different queries.
       schemaId:
@@ -51,7 +52,7 @@ export function flagListFingerprint(filters: FlagFilters): string {
 }
 
 export function publicFlagListFingerprint(): string {
-  return pageCursorFingerprint({ filters: { status: "active" }, sort: FLAG_LIST_SORT });
+  return pageCursorFingerprint({ filters: { serving: true }, sort: FLAG_LIST_SORT });
 }
 
 export function flagEvaluationFingerprint(flagId: string, filters: EvaluationFilters): string {

@@ -97,12 +97,14 @@ function ValueDraftEditor({
   labels,
   describe,
   onChange,
+  disabled = false,
 }: Readonly<{
   id: string;
   value: FlagValueDraft;
   labels: FeatureFlagsAdminLabels;
   describe: (value: FlagValueDraft) => string;
   onChange: (next: FlagValueDraft) => void;
+  disabled?: boolean;
 }>) {
   if (value.mode === "boolean") {
     return (
@@ -111,6 +113,7 @@ function ValueDraftEditor({
         aria-label={describe(value)}
         className={FIELD_CLASS}
         value={value.input}
+        disabled={disabled}
         onChange={(event) => onChange({ mode: "boolean", input: event.target.value })}
       >
         <option value="false">{labels.offLabel}</option>
@@ -123,6 +126,7 @@ function ValueDraftEditor({
       id={id}
       aria-label={describe(value)}
       value={value.input}
+      disabled={disabled}
       onChange={(event) => onChange({ mode: "json", input: event.target.value })}
     />
   );
@@ -336,6 +340,22 @@ export function FlagDetailFields({
             />
           </Field>
           {draft.defaultValue.mode === "json" ? (
+            <p className="text-xs text-muted-foreground">{labels.valueJsonLabel}</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5">
+          <Field id="flag-off-value" label={labels.offValueLabel} hint={labels.offValueHint}>
+            <ValueDraftEditor
+              id="flag-off-value"
+              value={draft.offValue}
+              labels={labels}
+              describe={() => labels.offValueLabel}
+              disabled={flag.type !== "multivariate"}
+              onChange={(next) => edit((current) => ({ ...current, offValue: next }))}
+            />
+          </Field>
+          {draft.offValue.mode === "json" && flag.type === "multivariate" ? (
             <p className="text-xs text-muted-foreground">{labels.valueJsonLabel}</p>
           ) : null}
         </div>

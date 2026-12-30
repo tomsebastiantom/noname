@@ -6,7 +6,13 @@ import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
 import { normalizeFlagFilters } from "./filtering";
 import { requireFlag } from "./flag-guards";
-import { normalizeTargeting, validateFlagDefaultValue, validateFlagKey } from "./flag-validation";
+import {
+  createFlagOffValue,
+  normalizeTargeting,
+  validateFlagDefaultValue,
+  validateFlagKey,
+  validateFlagOffValue,
+} from "./flag-validation";
 import {
   FLAG_EVALUATIONS_CURSOR_KIND,
   FLAG_LIST_CURSOR_KIND,
@@ -52,8 +58,8 @@ export function createFlagService(
   options: FlagServiceOptions = {},
 ): FlagServiceWithCache {
   const codec = () => options.cursorCodec ?? flagCursorCodec();
-  const activeFlags = new OrgTtlCache<FlagDTO[]>({
-    load: (orgId) => storage.listActive(orgId),
+  const servingFlags = new OrgTtlCache<FlagDTO[]>({
+    load: (orgId) => storage.listServing(orgId),
     ttlMs: options.activeFlagCacheTtlMs ?? DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS,
     maxEntries: options.activeFlagCacheMaxEntries ?? DEFAULT_ACTIVE_FLAG_CACHE_MAX_ENTRIES,
     ...(options.now ? { now: options.now } : {}),
@@ -63,16 +69,18 @@ export function createFlagService(
     flagKeys: string[] | undefined,
   ): Promise<FlagDTO[]> {
     if (flagKeys !== undefined) {
-      return flagKeys.length === 0 ? [] : storage.listActiveByKeys(orgId, flagKeys);
+      return flagKeys.length === 0 ? [] : storage.listServingByKeys(orgId, flagKeys);
     }
-    return activeFlags.get(orgId);
+    return servingFlags.get(orgId);
   }
 
   return {
     async create(orgId, input, actor) {
       validateFlagKey(input.key);
       validateFlagDefaultValue(input.type, input.defaultValue);
+      if (input.offValue !== undefined) validateFlagOffValue(input.type, input.offValue);
       normalizeTargeting(input.targeting);
+      const offValue = createFlagOffValue(input.type, input.defaultValue, input.offValue);
 
       const existing = await storage.findByKey(orgId, input.key);
       if (existing) {
@@ -85,9 +93,8 @@ export function createFlagService(
         input.type,
         input.description || "",
         input.defaultValue,
-        input.targeting || [
-          { priority: 0, condition: { type: "always" }, value: input.defaultValue },
-        ],
+        offValue,
+        input.targeting || [],
         input.schemaId ?? null,
         input.variantId ?? null,
       );
@@ -99,13 +106,14 @@ export function createFlagService(
           type: flag.type,
           description: flag.description,
           defaultValue: flag.defaultValue,
+          offValue: flag.offValue,
           targeting: flag.targeting,
           schemaId: flag.schemaId,
           variantId: flag.variantId,
         },
         historyActor(actor),
       );
-      activeFlags.invalidate(orgId);
+      servingFlags.invalidate(orgId);
       flushEvents(flag);
       return saved;
     },
@@ -131,11 +139,14 @@ export function createFlagService(
       if ((input as { status?: unknown }).status === "archived") {
         throw new ValidationError(
           "status",
-          "Archiving is a separate action; deactivate the flag and then archive it",
+          "Archiving is a separate action; turn the flag off and then archive it",
         );
       }
       if (input.defaultValue !== undefined) {
         validateFlagDefaultValue(existing.type, input.defaultValue);
+      }
+      if (input.offValue !== undefined) {
+        validateFlagOffValue(existing.type, input.offValue);
       }
       if (input.targeting) normalizeTargeting(input.targeting);
 
@@ -143,6 +154,7 @@ export function createFlagService(
       entity.update(
         input.description,
         input.defaultValue,
+        input.offValue,
         input.targeting,
         input.status,
         input.schemaId,
@@ -150,7 +162,7 @@ export function createFlagService(
       );
 
       const updated = await storage.update(orgId, id, input, historyActor(actor));
-      activeFlags.invalidate(orgId);
+      servingFlags.invalidate(orgId);
       flushEvents(entity);
       return updated;
     },
@@ -158,7 +170,7 @@ export function createFlagService(
     async archive(orgId, id, actor) {
       const existing = await requireFlag(storage, orgId, id);
       if (existing.status === "active") {
-        throw new ConflictError("Deactivate the flag before archiving it", {
+        throw new ConflictError("Turn the flag off before archiving it", {
           flagId: id,
           status: existing.status,
         });
@@ -167,7 +179,7 @@ export function createFlagService(
       const entity = FeatureFlag.fromDTO(existing);
       entity.archive();
       const archived = await storage.archive(orgId, id, historyActor(actor));
-      activeFlags.invalidate(orgId);
+      servingFlags.invalidate(orgId);
       flushEvents(entity);
       return archived;
     },
@@ -183,7 +195,7 @@ export function createFlagService(
       const entity = FeatureFlag.fromDTO(existing);
       entity.unarchive();
       const unarchived = await storage.unarchive(orgId, id, historyActor(actor));
-      activeFlags.invalidate(orgId);
+      servingFlags.invalidate(orgId);
       flushEvents(entity);
       return unarchived;
     },
@@ -224,7 +236,7 @@ export function createFlagService(
     },
 
     /** Called by the flag-change event listener for cross-replica cache invalidation. */
-    invalidateActiveFlags: (orgId: string) => activeFlags.invalidate(orgId),
+    invalidateActiveFlags: (orgId: string) => servingFlags.invalidate(orgId),
 
     listEvaluations: async (orgId, flagId, filters) => {
       await requireFlag(storage, orgId, flagId);
@@ -275,7 +287,7 @@ export function createFlagService(
         result,
         evaluatedRevision: flag.revision,
         status: flag.status,
-        wouldServe: flag.status === "active" && result.reason !== "scope_mismatch",
+        wouldServe: flag.status !== "archived" && result.reason !== "scope_mismatch",
       };
     },
   };

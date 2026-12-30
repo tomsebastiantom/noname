@@ -28,6 +28,7 @@ const FLAG: FlagDto = {
   type: "boolean",
   description: "Seasonal banner",
   defaultValue: true,
+  offValue: false,
   targeting: [],
   status: "active",
   schemaId: null,

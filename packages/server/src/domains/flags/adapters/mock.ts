@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
 import { flagMatchesFilters } from "../filtering";
+import { createFlagOffValue } from "../flag-validation";
 import { valuesEqual } from "../canonical-value";
 import type {
   EvaluationRecord,
@@ -23,6 +24,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
       type: flag.type,
       description: flag.description,
       defaultValue: flag.defaultValue,
+      offValue: flag.offValue,
       targeting: flag.targeting,
       status: flag.status,
       schemaId: flag.schemaId,
@@ -75,6 +77,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
         type: input.type,
         description: input.description || "",
         defaultValue: input.defaultValue,
+        offValue: createFlagOffValue(input.type, input.defaultValue, input.offValue),
         targeting: input.targeting || [],
         status: "active",
         schemaId: input.schemaId ?? null,
@@ -119,13 +122,13 @@ export function createInMemoryFlagStorage(): FlagStorage {
       return matchingFlags(orgId, filters).length;
     },
 
-    async listActive(orgId) {
-      return matchingFlags(orgId, { status: "active" }).sort(orderByKeyAndId);
+    async listServing(orgId) {
+      return matchingFlags(orgId, { serving: true }).sort(orderByKeyAndId);
     },
 
-    async listActiveByKeys(orgId, keys) {
+    async listServingByKeys(orgId, keys) {
       const wanted = new Set(keys);
-      return matchingFlags(orgId, { status: "active" })
+      return matchingFlags(orgId, { serving: true })
         .filter((flag) => wanted.has(flag.key))
         .sort(orderByKeyAndId);
     },
@@ -138,6 +141,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
         ...existing,
         description: input.description ?? existing.description,
         defaultValue: input.defaultValue ?? existing.defaultValue,
+        offValue: input.offValue === undefined ? existing.offValue : input.offValue,
         targeting: input.targeting ?? existing.targeting,
         status: input.status ?? existing.status,
         schemaId: "schemaId" in input ? input.schemaId! : existing.schemaId,
@@ -158,7 +162,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
       if (!existing) throw new NotFoundError("Flag", id);
       if (existing.status === "archived") return existing;
       if (existing.status === "active") {
-        throw new ConflictError("Deactivate the flag before archiving it", {
+        throw new ConflictError("Turn the flag off before archiving it", {
           flagId: id,
           status: existing.status,
         });

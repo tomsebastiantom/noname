@@ -24,6 +24,7 @@ function flag(overrides: Partial<FlagDTO> = {}): FlagDTO {
     type: "boolean",
     description: "Seasonal banner",
     defaultValue: true,
+    offValue: false,
     targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
     status: "active",
     schemaId: null,
@@ -73,6 +74,25 @@ describe("flags CRUD routes satisfy their descriptors", () => {
     expect(response.status).toBe(200);
     expect(
       flagsRouteTable.list.response.safeParse((payload as { data: unknown }).data).success,
+    ).toBe(true);
+  });
+
+  it("lists every serving flag, including Off flags, through the public route", async () => {
+    const offFlag = flag({ status: "inactive" });
+    const listPage = vi.fn(async () => ({ items: [offFlag], nextCursor: null }));
+    const routes = app({ listPage });
+
+    const response = await routes.request("/public");
+    const payload = await body(response);
+
+    expect(response.status).toBe(200);
+    expect(listPage).toHaveBeenCalledWith(
+      "org-1",
+      { serving: true },
+      expect.objectContaining({ limit: 50, position: null }),
+    );
+    expect(
+      flagsRouteTable.publicList.response.safeParse((payload as { data: unknown }).data).success,
     ).toBe(true);
   });
 

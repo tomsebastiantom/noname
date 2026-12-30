@@ -86,6 +86,8 @@ export interface FlagDTO {
   type: FlagType;
   description: string;
   defaultValue: unknown;
+  /** Served to everyone while the flag is Off; boolean/percentage flags always carry false. */
+  offValue: unknown;
   targeting: TargetingRule[];
   status: FlagStatus;
   schemaId: string | null;
@@ -111,6 +113,7 @@ export interface CreateFlagInput {
   type: FlagType;
   description?: string;
   defaultValue: unknown;
+  offValue?: unknown;
   targeting?: TargetingRule[];
   schemaId?: string | null;
   variantId?: string | null;
@@ -119,6 +122,7 @@ export interface CreateFlagInput {
 export interface UpdateFlagInput {
   description?: string;
   defaultValue?: unknown;
+  offValue?: unknown;
   targeting?: TargetingRule[];
   status?: FlagMutableStatus;
   schemaId?: string | null;
@@ -133,10 +137,10 @@ export interface FlagStorage {
   listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<FlagDTO[]>;
   /** Exact count for the same tenant and filters as `listPage`. */
   count(orgId: string, filters: FlagFilters): Promise<number>;
-  /** Every active flag for one tenant, ordered by key/id: the evaluation-all cache source. */
-  listActive(orgId: string): Promise<FlagDTO[]>;
-  /** Active flags for exactly the requested keys, in one org-scoped query. */
-  listActiveByKeys(orgId: string, keys: readonly string[]): Promise<FlagDTO[]>;
+  /** Every serving (non-archived) flag for one tenant, ordered by key/id: the evaluation-all cache source. */
+  listServing(orgId: string): Promise<FlagDTO[]>;
+  /** Serving flags for exactly the requested keys, in one org-scoped query. */
+  listServingByKeys(orgId: string, keys: readonly string[]): Promise<FlagDTO[]>;
   update(orgId: string, id: string, input: UpdateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
   archive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
   unarchive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
@@ -177,6 +181,8 @@ export interface FlagStorage {
 
 export interface FlagFilters {
   status?: FlagStatus;
+  /** true = every non-archived flag; false = archived flags only. Internal read filter, not a wire query. */
+  serving?: boolean;
   schemaId?: string | null;
   type?: FlagType;
   /** Trimmed, non-empty case-insensitive search over key and description. */

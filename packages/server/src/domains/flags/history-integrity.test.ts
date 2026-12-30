@@ -181,7 +181,12 @@ describe("flag edit history, preview and lifecycle invariants", () => {
     const service = createFlagService(storage, { cursorCodec: codec });
     const created = await service.create(
       "org-1",
-      { key: "key_order", type: "boolean", defaultValue: false },
+      {
+        key: "key_order",
+        type: "boolean",
+        defaultValue: false,
+        targeting: [{ priority: 0, condition: { type: "always" }, value: false }],
+      },
       ALICE,
     );
     const reordered = [{ condition: { type: "always" as const }, value: false, priority: 0 }];

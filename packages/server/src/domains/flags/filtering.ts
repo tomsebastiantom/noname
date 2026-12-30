@@ -8,6 +8,7 @@ export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
   const q = filters.q?.trim();
   return {
     ...(filters.status !== undefined ? { status: filters.status } : {}),
+    ...(filters.serving !== undefined ? { serving: filters.serving } : {}),
     ...(filters.type !== undefined ? { type: filters.type } : {}),
     ...(filters.schemaId !== undefined
       ? { schemaId: filters.schemaId === "" ? null : filters.schemaId }
@@ -20,6 +21,10 @@ export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
 export function flagMatchesFilters(flag: FlagDTO, filters: FlagFilters): boolean {
   const normalized = normalizeFlagFilters(filters);
   if (normalized.status && flag.status !== normalized.status) return false;
+  if (normalized.serving !== undefined) {
+    const archived = flag.status === "archived";
+    if (normalized.serving !== !archived) return false;
+  }
   if (normalized.type && flag.type !== normalized.type) return false;
   if (normalized.schemaId !== undefined && flag.schemaId !== normalized.schemaId) return false;
   if (normalized.q) {

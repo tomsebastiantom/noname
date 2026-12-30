@@ -53,13 +53,13 @@ export function flagReasonText(
   labels: Pick<
     FeatureFlagsAdminLabels,
     | "reasonDefaultValueLabel"
-    | "reasonFlagInactiveLabel"
+    | "reasonFlagOffLabel"
     | "reasonScopeMismatchLabel"
     | "reasonTargetingRuleTemplate"
   >,
 ): string {
   if (reason === "default_value") return labels.reasonDefaultValueLabel;
-  if (reason === "flag_inactive") return labels.reasonFlagInactiveLabel;
+  if (reason === "flag_off") return labels.reasonFlagOffLabel;
   if (reason === "scope_mismatch") return labels.reasonScopeMismatchLabel;
   const targetingRule = /^targeting_rule_(\d+)$/.exec(reason);
   if (targetingRule) {

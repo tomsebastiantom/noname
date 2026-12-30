@@ -10,6 +10,7 @@ export class FeatureFlag extends AggregateRoot {
     public type: FlagType,
     public description: string,
     public defaultValue: unknown,
+    public offValue: unknown,
     public targeting: TargetingRule[],
     public status: FlagStatus,
     public schemaId: string | null,
@@ -26,6 +27,7 @@ export class FeatureFlag extends AggregateRoot {
     type: FlagType,
     description: string,
     defaultValue: unknown,
+    offValue: unknown,
     targeting: TargetingRule[],
     schemaId: string | null,
     variantId: string | null,
@@ -37,6 +39,7 @@ export class FeatureFlag extends AggregateRoot {
       type,
       description,
       defaultValue,
+      offValue,
       targeting,
       "active",
       schemaId,
@@ -61,6 +64,7 @@ export class FeatureFlag extends AggregateRoot {
       dto.type,
       dto.description,
       dto.defaultValue,
+      dto.offValue,
       dto.targeting,
       dto.status,
       dto.schemaId,
@@ -73,6 +77,7 @@ export class FeatureFlag extends AggregateRoot {
   update(
     description?: string,
     defaultValue?: unknown,
+    offValue?: unknown,
     targeting?: TargetingRule[],
     status?: FlagStatus,
     schemaId?: string | null,
@@ -80,6 +85,7 @@ export class FeatureFlag extends AggregateRoot {
   ): void {
     if (description !== undefined) this.description = description;
     if (defaultValue !== undefined) this.defaultValue = defaultValue;
+    if (offValue !== undefined) this.offValue = offValue;
     if (targeting !== undefined) this.targeting = targeting;
     if (status !== undefined) this.status = status;
     if (schemaId !== undefined) this.schemaId = schemaId;

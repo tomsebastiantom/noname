@@ -83,7 +83,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
   });
 
   /**
-   * Public storefront metadata for any visitor — every ACTIVE flag with safe
+   * Public storefront metadata for any visitor — every SERVING (non-archived) flag with safe
    * fields only (no targeting rules, defaults, or descriptions; those remain
    * behind FLAGS_WRITE below). Values themselves come from /evaluate and SSE.
    * Must be registered before "/:id".
@@ -100,7 +100,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     });
     const page = await service.listPage(
       orgId,
-      { status: "active" },
+      { serving: true },
       {
         limit: request.limit,
         position: request.position === null ? null : assertFlagCursorPosition(request.position),

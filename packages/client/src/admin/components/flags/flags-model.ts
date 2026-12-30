@@ -1,4 +1,4 @@
-import type { FlagRow, FlagUpdateInput } from "../../../data/flags";
+import type { FlagRow } from "../../../data/flags";
 
 export type FlagTargetingRule = FlagRow["targeting"][number];
 export type FlagValueMode = "boolean" | "json";
@@ -41,6 +41,7 @@ export type FlagRuleDraft = {
 export type FlagDraft = {
   description: string;
   defaultValue: FlagValueDraft;
+  offValue: FlagValueDraft;
   variantId: string;
   schemaId: string;
   rules: FlagRuleDraft[];
@@ -57,6 +58,7 @@ export type FlagDraftError =
 export type FlagDraftUpdate = {
   description: string;
   defaultValue: unknown;
+  offValue?: unknown;
   targeting: FlagRow["targeting"];
   schemaId: string | null;
   variantId: string | null;
@@ -66,7 +68,10 @@ export type BuildFlagUpdateResult =
   { ok: true; update: FlagDraftUpdate } | { ok: false; error: FlagDraftError };
 
 export type FlagValueSummary =
-  { kind: "value"; value: unknown } | { kind: "targeted" } | { kind: "inactive" };
+  | { kind: "value"; value: unknown }
+  | { kind: "targeted" }
+  | { kind: "off"; value: unknown }
+  | { kind: "archived" };
 
 let draftRuleSequence = 0;
 
@@ -184,6 +189,7 @@ export function draftFromFlag(flag: FlagRow): FlagDraft {
   return {
     description: flag.description,
     defaultValue: valueDraftFromValue(flag.type, flag.defaultValue),
+    offValue: valueDraftFromValue(flag.type, flag.offValue),
     variantId: flag.variantId ?? "",
     schemaId: flag.schemaId ?? "",
     rules: sorted.map((rule) => ({
@@ -312,6 +318,8 @@ function parseRuleDraft(
 export function buildFlagUpdate(flag: FlagRow, draft: FlagDraft): BuildFlagUpdateResult {
   const defaultValue = parseValueDraft(draft.defaultValue);
   if (!defaultValue.ok) return { ok: false, error: "invalidJsonValue" };
+  const offValue = parseValueDraft(draft.offValue);
+  if (!offValue.ok) return { ok: false, error: "invalidJsonValue" };
 
   const targeting: FlagTargetingRule[] = [];
   for (const ruleDraft of draft.rules) {
@@ -331,6 +339,7 @@ export function buildFlagUpdate(flag: FlagRow, draft: FlagDraft): BuildFlagUpdat
     update: {
       description: draft.description,
       defaultValue: defaultValue.value,
+      ...(flag.type === "multivariate" ? { offValue: offValue.value } : {}),
       targeting,
       schemaId: schemaId.value,
       variantId: variantId.value,
@@ -338,51 +347,11 @@ export function buildFlagUpdate(flag: FlagRow, draft: FlagDraft): BuildFlagUpdat
   };
 }
 
-/**
- * A quick toggle is safe only for an active boolean flag with no schema/variant scope and a
- * boolean default: targeting is empty (default only) or one `always` rule with a boolean value.
- * Anything else may only be edited explicitly.
- */
-export function canQuickToggle(flag: FlagRow): boolean {
-  if (flag.status !== "active" || flag.type !== "boolean") return false;
-  if (flag.variantId !== null || flag.schemaId !== null) return false;
-  if (typeof flag.defaultValue !== "boolean") return false;
-  if (flag.targeting.length === 0) return true;
-  if (flag.targeting.length !== 1) return false;
-  const [rule] = flag.targeting;
-  return !!rule && conditionTypeOf(rule.condition) === "always" && typeof rule.value === "boolean";
-}
-
-export function quickToggleValue(flag: FlagRow): boolean | null {
-  if (!canQuickToggle(flag)) return null;
-  if (flag.targeting.length === 0) return flag.defaultValue as boolean;
-  return flag.targeting[0]?.value as boolean;
-}
-
-/**
- * A sentinel toggle changes the default; when a single always rule exists it is kept in step. A
- * default-only flag receives no synthesized rule.
- */
-export function quickToggleUpdate(
-  flag: FlagRow,
-  next: boolean,
-): Pick<FlagUpdateInput, "defaultValue" | "targeting"> {
-  const [rule] = flag.targeting;
-  if (!canQuickToggle(flag)) {
-    throw new Error("quick toggle is unavailable for this flag");
-  }
-  if (!rule) return { defaultValue: next };
-  return {
-    defaultValue: next,
-    targeting: [{ priority: rule.priority, condition: rule.condition, value: next }],
-  };
-}
-
-/** The value the definition serves unconditionally, or `targeted` when rules can change it. */
+/** The value the definition serves while On, or `targeted` when rules can change it. */
 export function flagValueSummary(flag: FlagRow): FlagValueSummary {
-  // Inactive and archived flags are not evaluated: presenting their stored default as "On" would
-  // claim a value they never serve. The editor still shows the stored default for editing.
-  if (flag.status !== "active") return { kind: "inactive" };
+  // Archived flags are not served at all; Off flags are served the fixed off value to everyone.
+  if (flag.status === "archived") return { kind: "archived" };
+  if (flag.status === "inactive") return { kind: "off", value: flag.offValue };
   // A scoped flag can be scoped out for the current layout/variant, so it is not an unconditional
   // value even when its targeting is one always rule.
   if (flag.variantId !== null || flag.schemaId !== null) return { kind: "targeted" };

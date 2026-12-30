@@ -98,8 +98,8 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
     string | null | undefined;
   const saveCatalog = useCatalogSubmit();
   const archiveCatalog = useCatalogSubmit();
-  const activateCatalog = useCatalogSubmit();
-  const deactivateCatalog = useCatalogSubmit();
+  const turnOnCatalog = useCatalogSubmit();
+  const turnOffCatalog = useCatalogSubmit();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [subjectKind, setSubjectKind] = useState<"account" | "session" | "global">("account");
   const [subjectKey, setSubjectKey] = useState("");
@@ -132,7 +132,7 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
   const currentValue =
     summary.kind === "targeted"
       ? labels.currentValueTargetedLabel
-      : summary.kind === "inactive"
+      : summary.kind === "archived"
         ? labels.notServingLabel
         : flagValueText(summary.value, labels);
   const evaluationResult = evaluation?.evaluation ?? null;
@@ -246,29 +246,29 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
             {selected.status === "active" && canWrite ? (
               <Button
                 type="button"
-                disabled={deactivateCatalog.pending}
+                disabled={turnOffCatalog.pending}
                 onClick={() =>
-                  void deactivateCatalog.submit({
+                  void turnOffCatalog.submit({
                     action: "updateFlag",
                     params: { flagId: current.id, status: "inactive" },
                   })
                 }
               >
-                {deactivateCatalog.pending ? labels.deactivatingLabel : labels.deactivateFlagLabel}
+                {turnOffCatalog.pending ? labels.turningOffLabel : labels.turnOffFlagLabel}
               </Button>
             ) : null}
             {selected.status === "inactive" && canWrite ? (
               <Button
                 type="button"
-                disabled={activateCatalog.pending}
+                disabled={turnOnCatalog.pending}
                 onClick={() =>
-                  void activateCatalog.submit({
+                  void turnOnCatalog.submit({
                     action: "updateFlag",
                     params: { flagId: current.id, status: "active" },
                   })
                 }
               >
-                {activateCatalog.pending ? labels.activatingLabel : labels.activateFlagLabel}
+                {turnOnCatalog.pending ? labels.turningOnLabel : labels.turnOnFlagLabel}
               </Button>
             ) : null}
             {selected.status === "inactive" ? (
@@ -289,14 +289,14 @@ export function FlagDetail({ labels }: Readonly<{ labels: FeatureFlagsAdminLabel
             <AlertDescription>{archiveCatalog.error}</AlertDescription>
           </Alert>
         ) : null}
-        {activateCatalog.error ? (
+        {turnOnCatalog.error ? (
           <Alert variant="destructive">
-            <AlertDescription>{activateCatalog.error}</AlertDescription>
+            <AlertDescription>{turnOnCatalog.error}</AlertDescription>
           </Alert>
         ) : null}
-        {deactivateCatalog.error ? (
+        {turnOffCatalog.error ? (
           <Alert variant="destructive">
-            <AlertDescription>{deactivateCatalog.error}</AlertDescription>
+            <AlertDescription>{turnOffCatalog.error}</AlertDescription>
           </Alert>
         ) : null}
 

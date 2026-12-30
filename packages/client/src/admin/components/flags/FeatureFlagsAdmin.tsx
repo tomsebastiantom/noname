@@ -7,6 +7,7 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
+import { Switch } from "../../../components/ui/switch";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useMountAction } from "../../../core/components/MountAction";
@@ -20,7 +21,7 @@ import { AdminListState } from "../shared/AdminListState";
 import { AdminPageToolbar } from "../shared/AdminPageSlots";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { FlagDetail } from "./FlagDetail";
-import { flagStatusText, flagTypeText, flagValueText } from "./flag-display";
+import { flagStatusText, flagTypeText } from "./flag-display";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
 import {
   clearFlagListFilters,
@@ -32,12 +33,7 @@ import {
   serializeFlagListFilters,
   type FlagsListFilters,
 } from "./flags-url";
-import {
-  canQuickToggle,
-  flagValueSummary,
-  quickToggleUpdate,
-  quickToggleValue,
-} from "./flags-model";
+import { flagValueSummary } from "./flags-model";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -133,12 +129,10 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
     applyFilters(clearFlagListFilters());
   }
 
-  async function toggleDefault(flag: FlagRow) {
-    const current = quickToggleValue(flag);
-    if (current === null) return;
+  async function toggleServing(flag: FlagRow, nextOn: boolean) {
     await submit({
       action: "updateFlag",
-      params: { flagId: flag.id, ...quickToggleUpdate(flag, !current) },
+      params: { flagId: flag.id, status: nextOn ? "active" : "inactive" },
       onPendingChange: (pending) => setToggling(pending ? flag.id : null),
     });
   }
@@ -271,18 +265,13 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                 <ul className="divide-y rounded-md border">
                   {flags.map((flag) => {
                     const summary = flagValueSummary(flag);
+                    const archived = flag.status === "archived";
                     const summaryLabel =
                       summary.kind === "targeted"
                         ? labels.targetedLabel
-                        : summary.kind === "inactive"
+                        : summary.kind === "archived"
                           ? labels.notServingLabel
-                          : flagValueText(summary.value, labels);
-                    const quickToggleAvailable = canQuickToggle(flag);
-                    const quickToggleCurrent = quickToggleAvailable ? quickToggleValue(flag) : null;
-                    const noQuickToggleHint =
-                      flag.status === "active"
-                        ? labels.noQuickToggleHint
-                        : labels.statusNoQuickToggleHint;
+                          : null;
                     return (
                       <li
                         key={flag.id}
@@ -298,30 +287,29 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                             <Badge variant={flag.status === "active" ? "default" : "secondary"}>
                               {flagStatusText(flag.status, labels)}
                             </Badge>
-                            <Badge variant={summary.kind === "targeted" ? "outline" : "secondary"}>
-                              {summaryLabel}
-                            </Badge>
+                            {summaryLabel ? (
+                              <Badge
+                                variant={summary.kind === "targeted" ? "outline" : "secondary"}
+                              >
+                                {summaryLabel}
+                              </Badge>
+                            ) : null}
                           </div>
                         </div>
-                        <div className="flex max-w-md flex-wrap items-center justify-end gap-2">
-                          {quickToggleAvailable ? (
-                            <Button
-                              type="button"
-                              variant={quickToggleCurrent === true ? "outline" : "default"}
+                        <div className="flex max-w-md flex-wrap items-center justify-end gap-3">
+                          {archived ? null : (
+                            <Switch
+                              checked={flag.status === "active"}
                               disabled={toggling === flag.id}
-                              onClick={() => void toggleDefault(flag)}
-                            >
-                              {toggling === flag.id
-                                ? labels.togglingLabel
-                                : quickToggleCurrent === true
-                                  ? labels.setDefaultOffLabel
-                                  : labels.setDefaultOnLabel}
-                            </Button>
-                          ) : (
-                            <p className="max-w-xs text-xs text-muted-foreground">
-                              {noQuickToggleHint}
-                            </p>
+                              aria-label={labels.servingSwitchLabel}
+                              onCheckedChange={(nextOn) => void toggleServing(flag, nextOn)}
+                            />
                           )}
+                          {toggling === flag.id ? (
+                            <span className="text-xs text-muted-foreground">
+                              {labels.togglingLabel}
+                            </span>
+                          ) : null}
                           <Button type="button" variant="outline" onClick={() => openDetail(flag)}>
                             {labels.editLabel}
                           </Button>

@@ -267,6 +267,13 @@
       "when": 1798643832709,
       "tag": "0037_freezing_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798651809567,
+      "tag": "0038_mean_ultimates",
+      "breakpoints": true
     }
   ]
 }

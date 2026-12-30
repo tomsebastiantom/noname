@@ -105,7 +105,7 @@ export function createFlagsModule(
         applyEvaluation(ev.flagKey, ev.value, sequence);
       }
       if (flagKeys === undefined) {
-        // A successful full evaluation is the complete active set: a missing key was archived or disabled.
+        // A successful full evaluation is the complete serving set: a missing key was archived.
         for (const key of [...cache.keys()]) {
           if (!returned.has(key)) removeEvaluation(key, sequence);
         }

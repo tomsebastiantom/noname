@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { FlagRow } from "../../../data/flags";
 import {
   buildFlagUpdate,
-  canQuickToggle,
   draftFromFlag,
   flagValueSummary,
   newConditionDraft,
-  quickToggleUpdate,
   type FlagDraft,
 } from "./flags-model";
 
@@ -20,6 +18,7 @@ function flag(overrides: Partial<FlagRow> = {}): FlagRow {
     type: "boolean",
     description: "New checkout",
     defaultValue: false,
+    offValue: false,
     targeting: [{ priority: 0, condition: { type: "always" }, value: false }],
     status: "active",
     schemaId: null,
@@ -34,49 +33,13 @@ function draft(overrides: Partial<FlagDraft> = {}): FlagDraft {
   return {
     description: "Edited flag",
     defaultValue: { mode: "boolean", input: "true" },
+    offValue: { mode: "boolean", input: "false" },
     variantId: "",
     schemaId: "",
     rules: [],
     ...overrides,
   };
 }
-
-describe("quick toggle safety", () => {
-  it("allows only an active simple boolean flag with no scope (default-only or one always rule)", () => {
-    expect(canQuickToggle(flag())).toBe(true);
-    expect(canQuickToggle(flag({ targeting: [] }))).toBe(true);
-    expect(canQuickToggle(flag({ targeting: [], status: "inactive" }))).toBe(false);
-    expect(
-      canQuickToggle(
-        flag({
-          targeting: [
-            { priority: 0, condition: { type: "always" }, value: false },
-            { priority: 1, condition: { type: "audience", key: "staff" }, value: true },
-          ],
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      canQuickToggle(
-        flag({
-          targeting: [{ priority: 0, condition: { type: "audience", key: "staff" }, value: true }],
-        }),
-      ),
-    ).toBe(false);
-    expect(canQuickToggle(flag({ type: "multivariate" }))).toBe(false);
-    expect(canQuickToggle(flag({ variantId: SCOPE_ID }))).toBe(false);
-    expect(canQuickToggle(flag({ schemaId: SCOPE_ID }))).toBe(false);
-    expect(canQuickToggle(flag({ status: "archived" }))).toBe(false);
-  });
-
-  it("changes the default and its single always rule without replacing anything else", () => {
-    expect(quickToggleUpdate(flag(), true)).toEqual({
-      defaultValue: true,
-      targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
-    });
-    expect(quickToggleUpdate(flag({ targeting: [] }), true)).toEqual({ defaultValue: true });
-  });
-});
 
 describe("flag value summary", () => {
   it("uses the default when no rule exists and the always value when one always rule exists", () => {
@@ -107,19 +70,29 @@ describe("flag value summary", () => {
     ).toEqual({ kind: "targeted" });
   });
 
-  it("reports not serving for inactive and archived flags, which are not evaluated", () => {
+  it("reports the fixed off value for inactive flags and not-serving for archived flags", () => {
     expect(
       flagValueSummary(
         flag({
           status: "inactive",
+          offValue: false,
           defaultValue: "fallback",
           targeting: [{ priority: 0, condition: { type: "audience", key: "staff" }, value: true }],
         }),
       ),
-    ).toEqual({ kind: "inactive" });
+    ).toEqual({ kind: "off", value: false });
+    expect(
+      flagValueSummary(
+        flag({
+          status: "inactive",
+          type: "multivariate",
+          offValue: { plan: "none" },
+        }),
+      ),
+    ).toEqual({ kind: "off", value: { plan: "none" } });
     expect(
       flagValueSummary(flag({ status: "archived", defaultValue: true, targeting: [] })),
-    ).toEqual({ kind: "inactive" });
+    ).toEqual({ kind: "archived" });
   });
 
   it("treats a scoped single-always flag as targeted because the evaluator may return scope_mismatch", () => {
@@ -173,9 +146,10 @@ describe("buildFlagUpdate", () => {
 
   it("writes non-boolean JSON defaults and rule values", () => {
     const built = buildFlagUpdate(
-      flag({ type: "multivariate", defaultValue: "legacy", targeting: [] }),
+      flag({ type: "multivariate", defaultValue: "legacy", offValue: "legacy", targeting: [] }),
       draft({
         defaultValue: { mode: "json", input: '"enterprise"' },
+        offValue: { mode: "json", input: '"retired"' },
         rules: [
           {
             key: "a",
@@ -192,6 +166,7 @@ describe("buildFlagUpdate", () => {
       update: {
         description: "Edited flag",
         defaultValue: "enterprise",
+        offValue: "retired",
         schemaId: null,
         variantId: null,
         targeting: [
@@ -347,18 +322,24 @@ describe("draft initialization", () => {
     );
     expect(initialized.rules.map((rule) => rule.priority)).toEqual(["0", "2"]);
     expect(initialized.defaultValue).toEqual({ mode: "boolean", input: "false" });
+    expect(initialized.offValue).toEqual({ mode: "boolean", input: "false" });
     expect(initialized.rules[0]?.value).toEqual({ mode: "boolean", input: "false" });
 
     const nonBoolean = draftFromFlag(
       flag({
         type: "multivariate",
         defaultValue: { plan: "pro" },
+        offValue: { plan: "none" },
         targeting: [{ priority: 0, condition: { type: "always" }, value: { plan: "max" } }],
       }),
     );
     expect(nonBoolean.defaultValue).toEqual({
       mode: "json",
       input: '{"plan":"pro"}',
+    });
+    expect(nonBoolean.offValue).toEqual({
+      mode: "json",
+      input: '{"plan":"none"}',
     });
     expect(nonBoolean.rules[0]?.value).toEqual({
       mode: "json",
