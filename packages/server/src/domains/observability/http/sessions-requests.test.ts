@@ -42,6 +42,10 @@ const NOW = new Date("2026-12-02T00:00:00Z");
 const QUERY = `from=${encodeURIComponent(FROM.toISOString())}&to=${encodeURIComponent(TO.toISOString())}`;
 const codec = createCursorCodec({ keys: [{ version: "test", secret: "r".repeat(32) }] });
 
+function sessionRequestsPath(): string {
+  return `/api/observability/sessions/${SESSION}/requests?${QUERY}`;
+}
+
 function app() {
   const store = createMemoryObservabilityReadStore({
     events: [
@@ -68,6 +72,8 @@ function app() {
         sessionId: SESSION,
         timestamp: new Date("2026-12-01T10:01:00Z"),
         traceId: TRACE,
+        spanId: "3".repeat(16),
+        requestId: "req-1",
       }),
     ],
     spans: [
@@ -75,12 +81,14 @@ function app() {
         spanId: "2".repeat(16),
         traceId: TRACE,
         sessionId: SESSION,
+        userId: "user-1",
         startTime: new Date("2026-12-01T10:02:00Z"),
         name: "POST /api/checkout",
         route: "/api/checkout",
         kind: "server",
         outcome: "error",
         status: "error",
+        attributes: { "session.id": SESSION, "user.id": "user-1", "http.method": "POST" },
       }),
     ],
     chunks: [
@@ -265,8 +273,60 @@ describe("observability permissions", () => {
       `/api/observability/sessions/${SESSION}/timeline?${QUERY}`,
       { headers: auth(ANALYST) },
     );
-    const timelineBody = (await timeline.json()) as { data: { items: Array<{ kind: string }> } };
-    expect(timelineBody.data.items.map((item) => item.kind)).toEqual(["event", "error", "request"]);
+    const timelineBody = (await timeline.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(timelineBody.data.items.map((item) => item.kind)).toEqual(["event", "error"]);
+    const analystError = timelineBody.data.items.find((item) => item.kind === "error");
+    expect(analystError).toMatchObject({ traceId: null });
+    expect(JSON.stringify(timelineBody)).not.toContain(TRACE);
+
+    const analystErrors = await routes.request(
+      `/api/observability/sessions/${SESSION}/errors?${QUERY}`,
+      { headers: auth(ANALYST) },
+    );
+    const analystErrorsBody = (await analystErrors.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(analystErrorsBody.data.items[0]).toMatchObject({
+      traceId: null,
+      spanId: null,
+      requestId: null,
+    });
+    expect(JSON.stringify(analystErrorsBody)).not.toContain(TRACE);
+
+    // A caller with analytics + traces reads both markers and trace identifiers.
+    const adminTimeline = await routes.request(
+      `/api/observability/sessions/${SESSION}/timeline?${QUERY}`,
+      { headers: auth(ADMIN) },
+    );
+    const adminTimelineBody = (await adminTimeline.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(adminTimelineBody.data.items.map((item) => item.kind)).toEqual([
+      "event",
+      "error",
+      "request",
+    ]);
+    expect(adminTimelineBody.data.items.find((item) => item.kind === "error")).toMatchObject({
+      traceId: TRACE,
+    });
+    expect(adminTimelineBody.data.items.find((item) => item.kind === "request")).toMatchObject({
+      traceId: TRACE,
+      route: "/api/checkout",
+    });
+    const adminErrors = await routes.request(
+      `/api/observability/sessions/${SESSION}/errors?${QUERY}`,
+      { headers: auth(ADMIN) },
+    );
+    const adminErrorsBody = (await adminErrors.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(adminErrorsBody.data.items[0]).toMatchObject({
+      traceId: TRACE,
+      spanId: "3".repeat(16),
+      requestId: "req-1",
+    });
   });
 
   it("gates session requests and the Requests surface on traces:view only", async () => {
@@ -386,5 +446,122 @@ describe("observability permissions", () => {
     const body = (await rejected.json()) as { code?: string; details?: { reason?: string } };
     expect(body.code).toBe("INVALID_CURSOR");
     expect(body.details?.reason).toBe("wrong_query");
+  });
+
+  it("omits session and user correlation for traces-only request readers", async () => {
+    const routes = app();
+    const list = await routes.request(`/api/observability/requests?${QUERY}`, {
+      headers: auth(TRACE_VIEWER),
+    });
+    expect(list.status).toBe(200);
+    const listBody = (await list.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(listBody.data.items[0]).toMatchObject({ sessionId: null, userId: null });
+    expect(JSON.stringify(listBody)).not.toContain(SESSION);
+    expect(JSON.stringify(listBody)).not.toContain("user-1");
+
+    const traceOnly = await routes.request(`/api/observability/requests/${TRACE}`, {
+      headers: auth(TRACE_VIEWER),
+    });
+    expect(traceOnly.status).toBe(200);
+    const traceOnlyBody = (await traceOnly.json()) as {
+      data: { summary: Record<string, unknown>; spans: Array<Record<string, unknown>> };
+    };
+    expect(traceOnlyBody.data.summary).toMatchObject({ sessionId: null, userId: null });
+    expect(traceOnlyBody.data.spans[0]).toMatchObject({
+      sessionId: null,
+      attributes: { "http.method": "POST" },
+    });
+    expect(JSON.stringify(traceOnlyBody)).not.toContain(SESSION);
+    expect(JSON.stringify(traceOnlyBody)).not.toContain("user-1");
+
+    const sessionRequests = await routes.request(sessionRequestsPath(), {
+      headers: auth(TRACE_VIEWER),
+    });
+    expect(sessionRequests.status).toBe(200);
+    const sessionBody = (await sessionRequests.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(sessionBody.data.items[0]).toMatchObject({ sessionId: null, userId: null });
+
+    const adminList = await routes.request(`/api/observability/requests?${QUERY}`, {
+      headers: auth(ADMIN),
+    });
+    const adminListBody = (await adminList.json()) as {
+      data: { items: Array<Record<string, unknown>> };
+    };
+    expect(adminListBody.data.items[0]).toMatchObject({
+      sessionId: SESSION,
+      userId: "user-1",
+    });
+    const adminTrace = await routes.request(`/api/observability/requests/${TRACE}`, {
+      headers: auth(ADMIN),
+    });
+    const adminTraceBody = (await adminTrace.json()) as {
+      data: { summary: Record<string, unknown>; spans: Array<Record<string, unknown>> };
+    };
+    expect(adminTraceBody.data.summary).toMatchObject({
+      sessionId: SESSION,
+      userId: "user-1",
+    });
+    expect(adminTraceBody.data.spans[0]).toMatchObject({
+      sessionId: SESSION,
+      attributes: { "http.method": "POST", "session.id": SESSION, "user.id": "user-1" },
+    });
+  });
+
+  it("returns 404 for unknown sessions on timeline, errors, session requests and session filter", async () => {
+    const routes = app();
+    const unknown = "99999999-9999-4999-8999-999999999999";
+    for (const path of [
+      `/api/observability/sessions/${unknown}/timeline?${QUERY}`,
+      `/api/observability/sessions/${unknown}/errors?${QUERY}`,
+    ]) {
+      expect((await routes.request(path, { headers: auth(ADMIN) })).status).toBe(404);
+    }
+    expect(
+      (
+        await routes.request(`/api/observability/sessions/${unknown}/requests?${QUERY}`, {
+          headers: auth(ADMIN),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await routes.request(`/api/observability/requests?${QUERY}&sessionId=${unknown}`, {
+          headers: auth(ADMIN),
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("bounds one-sided trace detail windows to 30 days", async () => {
+    const routes = app();
+    const fromOnly = `from=${encodeURIComponent("2026-11-01T00:00:00Z")}`;
+    const toOnly = `to=${encodeURIComponent(TO.toISOString())}`;
+    // from-only is derived to from + 30 days: 2026-11-01 -> 2026-12-01T00:00Z, before the span.
+    expect(
+      (
+        await routes.request(`/api/observability/requests/${TRACE}?${fromOnly}`, {
+          headers: auth(ADMIN),
+        })
+      ).status,
+    ).toBe(404);
+    // to-only is derived from to - 30 days: 2026-12-02 -> 2026-11-02, which includes the span.
+    expect(
+      (
+        await routes.request(`/api/observability/requests/${TRACE}?${toOnly}`, {
+          headers: auth(ADMIN),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await routes.request(`/api/observability/requests/${TRACE}?from=not-a-date`, {
+          headers: auth(ADMIN),
+        })
+      ).status,
+    ).toBe(400);
   });
 });

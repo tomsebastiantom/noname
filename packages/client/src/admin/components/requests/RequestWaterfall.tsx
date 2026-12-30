@@ -1,5 +1,6 @@
 import type { AdminComponentProps } from "@noname/catalog";
 import {
+  isObservabilitySessionId,
   STORED_SPAN_ATTRIBUTE_KEYS,
   type RequestOutcome,
   type RequestSpan,
@@ -7,6 +8,7 @@ import {
 } from "@noname/contracts";
 import { appHref } from "../../../platform/app-url-state";
 import { fillLabelTemplate } from "../../../lib/label-template";
+import { formatMilliseconds } from "../shared/format-duration";
 import { criticalPathSpanIds, traceDisplayDuration, waterfallBar } from "./request-waterfall-model";
 
 type RequestsLabels = AdminComponentProps<"RequestsAdmin">;
@@ -41,6 +43,7 @@ export function RequestWaterfall({
   const critical = criticalPathSpanIds(detail.spans);
   const totalMs = traceDisplayDuration(detail.spans);
   const sessionId = detail.summary.sessionId;
+  const validSessionId = sessionId && isObservabilitySessionId(sessionId) ? sessionId : null;
   const replayAt = Date.parse(detail.summary.startTime);
 
   function renderSpan(span: RequestSpan) {
@@ -72,7 +75,8 @@ export function RequestWaterfall({
             </span>
           ) : null}
           <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-            {formatOffset(span)} · {span.durationMs} ms
+            {formatOffset(span)} ·{" "}
+            {formatMilliseconds(span.durationMs, labels.durationMillisecondsTemplate)}
           </span>
         </div>
         <div className="mt-1.5 h-2 w-full overflow-hidden rounded bg-muted">
@@ -93,9 +97,7 @@ export function RequestWaterfall({
           <dl className="mt-2 grid grid-cols-[minmax(0,auto)_1fr] gap-x-3 gap-y-1 text-xs">
             <dt className="font-mono text-muted-foreground">{labels.waterfallSpanIdLabel}</dt>
             <dd className="break-all font-mono">{span.spanId}</dd>
-            <dt className="font-mono text-muted-foreground">
-              {labels.waterfallParentSpanIdLabel}
-            </dt>
+            <dt className="font-mono text-muted-foreground">{labels.waterfallParentSpanIdLabel}</dt>
             <dd className="break-all font-mono">{span.parentSpanId ?? "—"}</dd>
             {span.route ? (
               <>
@@ -137,30 +139,30 @@ export function RequestWaterfall({
         </span>
         <span>{outcomeLabel(labels, detail.summary.outcome)}</span>
         <span className="tabular-nums text-muted-foreground">
-          {detail.summary.durationMs} ms
+          {formatMilliseconds(detail.summary.durationMs, labels.durationMillisecondsTemplate)}
         </span>
         <span className="text-muted-foreground">
           {labels.spansColumnHeader}: {detail.summary.spanCount}
         </span>
-        {sessionId && sessionAllowed ? (
+        {validSessionId && sessionAllowed ? (
           <a
             className="underline"
             href={appHref(sessionsPath, {
               from: window.from,
               to: window.to,
-              session: sessionId,
+              session: validSessionId,
             })}
           >
             {labels.openSessionLabel}
           </a>
         ) : null}
-        {sessionId && replayAllowed ? (
+        {validSessionId && replayAllowed ? (
           <a
             className="underline"
             href={appHref(sessionsPath, {
               from: window.from,
               to: window.to,
-              session: sessionId,
+              session: validSessionId,
               tab: "replay",
               at: Number.isFinite(replayAt) ? String(replayAt) : null,
             })}

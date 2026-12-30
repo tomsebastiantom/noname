@@ -175,10 +175,13 @@ async function querySessions(db: Queryable, query: SessionQuery): Promise<Sessio
           toString(session_id) AS sessionId,
           min(timestamp) AS firstTs,
           max(timestamp) AS lastTs,
-          countIf(event_type != 'session_replay.chunk') AS eventCount,
+          countIf(
+            event_type NOT IN ('session_replay.chunk', 'frontend.error')
+          ) AS eventCount,
           uniqExactIf(
             toString(ifNull(page_key, '')),
-            event_type != 'session_replay.chunk' AND ifNull(page_key, '') != ''
+            event_type NOT IN ('session_replay.chunk', 'frontend.error')
+              AND ifNull(page_key, '') != ''
           ) AS pageCount,
           toUInt64(0) AS errorCount,
           toUInt64(0) AS requestCount,
@@ -279,7 +282,6 @@ function mapTimelineRow(row: Record<string, unknown>): TimelineStoreRow {
       timestamp,
       eventType: String(row.eventType ?? ""),
       pageKey: nullableText(row.pageKey),
-      meta: jsonObject(row.meta),
     };
   }
   if (kind === "error") {
@@ -359,7 +361,11 @@ export function createClickHouseObservabilityReadStore(
       "expires_at > now64(3)",
     ];
     if (params.sessionId) {
-      inner.push("lower(ifNull(session_id, '')) = {sessionId:String}");
+      // Select the traces that contain this session first, then aggregate every span of those
+      // traces: a server/worker child span may carry no session of its own and must still count.
+      inner.push(
+        "trace_id IN (SELECT trace_id FROM observability_spans FINAL WHERE org_id = {orgId:String} AND started_at >= {from:DateTime64(3)} AND started_at <= {to:DateTime64(3)} AND expires_at > now64(3) AND lower(ifNull(session_id, '')) = {sessionId:String})",
+      );
       queryParams.sessionId = params.sessionId;
     }
     if (params.traceId) {
@@ -511,7 +517,7 @@ export function createClickHouseObservabilityReadStore(
       });
     },
 
-    async sessionTimeline({ orgId, sessionId, window, direction, key, limit }) {
+    async sessionTimeline({ orgId, sessionId, window, includeRequests, direction, key, limit }) {
       const params: Record<string, unknown> = {
         orgId,
         sessionId,
@@ -519,14 +525,18 @@ export function createClickHouseObservabilityReadStore(
         to: toClickHouseTimestamp(window.to),
         limit,
       };
-      let keyFilter = "";
+      const outer: string[] = [];
+      if (!includeRequests) outer.push("kind != 'request'");
       if (key) {
         params.boundaryTs = toClickHouseTimestamp(new Date(key[0]));
         params.boundaryRank = key[1];
         params.boundaryId = key[2];
         const operator = direction === "after" ? ">" : "<";
-        keyFilter = `WHERE (timestamp, kindRank, id) ${operator} (toDateTime64({boundaryTs:String}, 3), {boundaryRank:UInt8}, {boundaryId:String})`;
+        outer.push(
+          `(timestamp, kindRank, id) ${operator} (toDateTime64({boundaryTs:String}, 3), {boundaryRank:UInt8}, {boundaryId:String})`,
+        );
       }
+      const where = outer.length > 0 ? `WHERE ${outer.join(" AND ")}` : "";
       const order = direction === "after" ? "ASC" : "DESC";
       const rootArg = `(${ROOT_KEY_SQL})`;
       const sql = `
@@ -538,7 +548,6 @@ export function createClickHouseObservabilityReadStore(
             toUInt8(0) AS kindRank,
             toString(any(event_type)) AS eventType,
             any(page_key) AS pageKey,
-            any(meta) AS meta,
             '' AS issueId,
             '' AS errorType,
             '' AS message,
@@ -568,7 +577,6 @@ export function createClickHouseObservabilityReadStore(
             toUInt8(1) AS kindRank,
             '' AS eventType,
             toNullable('') AS pageKey,
-            '{}' AS meta,
             issue_id AS issueId,
             type AS errorType,
             message AS message,
@@ -596,7 +604,6 @@ export function createClickHouseObservabilityReadStore(
             toUInt8(2) AS kindRank,
             '' AS eventType,
             toNullable('') AS pageKey,
-            '{}' AS meta,
             '' AS issueId,
             '' AS errorType,
             '' AS message,
@@ -625,7 +632,7 @@ export function createClickHouseObservabilityReadStore(
             AND expires_at > now64(3)
           GROUP BY trace_id
         )
-        ${keyFilter}
+        ${where}
         ORDER BY timestamp ${order}, kindRank ${order}, id ${order}
         LIMIT {limit:UInt32}
       `;

@@ -92,7 +92,6 @@ export const sessionTimelineEventSchema = z.strictObject({
   timestamp: z.string(),
   eventType: z.string(),
   pageKey: z.string().nullable(),
-  meta: z.record(z.string(), z.unknown()),
 });
 
 export const sessionTimelineErrorSchema = z.strictObject({

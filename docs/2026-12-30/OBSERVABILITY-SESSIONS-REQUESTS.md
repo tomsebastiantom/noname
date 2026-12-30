@@ -1,9 +1,9 @@
 # Observability Sessions and Requests (L165) — target shape and decisions
 
 Status: implemented on `lane/L165-observability-sessions` (base `8da6056f`, local main with merged
-L163 + L164). This is the dated record for the public read shapes, permission boundaries and
-stored-query choices introduced by L165. The binding lane brief and gate evidence live in
-[`docs/progress/L165.md`](../progress/L165.md).
+L163 + L164), then amended in the lead dual-review fix round
+([`docs/progress/L165.md`](../progress/L165.md)). This is the dated record for the public read
+shapes, permission boundaries and stored-query choices introduced by L165.
 
 ## Read model
 
@@ -27,11 +27,11 @@ session. All reads are scoped by the trusted edge org; no client-supplied org is
 |---|---|---|
 | `GET /api/observability/sessions` | any-of `analytics:view`, `session:replay` | concrete `from`/`to` (≤30 days), `q` (session UUID, verified user id, or email resolved server-side), `limit`/`cursor`; returns `items`, `nextCursor`, `previousCursor` |
 | `GET /api/observability/sessions/:sessionId` | any-of `analytics:view`, `session:replay` | identity, window, allowed sections; replay references only when `session:replay`; restricted sections/counts are omitted |
-| `GET /api/observability/sessions/:sessionId/timeline` | `analytics:view` | deduplicated product events (excluding `session_replay.chunk` and legacy `frontend.error`), occurrences FINAL, one marker per request trace; ascending timestamp/kind/id keyset |
-| `GET /api/observability/sessions/:sessionId/errors` | `analytics:view` | sanitized occurrences FINAL, newest first, keyset |
-| `GET /api/observability/sessions/:sessionId/requests` | `traces:view` | trace summaries filtered to session |
-| `GET /api/observability/requests` | `traces:view` | per-trace aggregate over spans FINAL: root null-parent first then earliest, worst outcome (error > rejected > ok), duration, span count, session/user/route; filters outcome/route/min-max duration/trace/session; keyset `(startTime, traceId)` |
-| `GET /api/observability/requests/:traceId` | `traces:view` | summary + span tree with depth, relative start offsets, effective parent, stored safe attributes only; explicit `truncated` at the 1000-span cap |
+| `GET /api/observability/sessions/:sessionId/timeline` | `analytics:view` | deduplicated product events (excluding `session_replay.chunk` and legacy `frontend.error`; **no event `meta` in the contract, query or response**), occurrences FINAL, one marker per request trace only when the caller also has `traces:view`; error markers carry `traceId` only with `traces:view`; ascending timestamp/kind/id keyset; unknown/out-of-window session is 404 |
+| `GET /api/observability/sessions/:sessionId/errors` | `analytics:view` | sanitized occurrences FINAL, newest first, keyset; `traceId`/`spanId`/`requestId` are null without `traces:view`; unknown/out-of-window session is 404 |
+| `GET /api/observability/sessions/:sessionId/requests` | `traces:view` | trace summaries filtered to session; unknown/out-of-window session is 404 |
+| `GET /api/observability/requests` | `traces:view` | per-trace aggregate over spans FINAL: root null-parent first then earliest, worst outcome (error > rejected > ok), duration, span count, session/user/route; `sessionId`/`userId` are null unless the caller also has `analytics:view` or `session:replay`; filters outcome/route/min-max duration/trace/session; session filter requires a known session (404) and aggregates **all spans of the matching traces**, including session-less children; keyset `(startTime, traceId)` |
+| `GET /api/observability/requests/:traceId` | `traces:view` | summary + span tree with depth, relative start offsets, effective parent, stored safe attributes only; `sessionId`/`userId` and span `session.id`/`user.id` attributes are removed unless the caller also has `analytics:view` or `session:replay`; explicit `truncated` at the 1000-span cap; a one-sided `from`/`to` window is bounded to 30 days |
 
 Every route requires a **human** actor (`resolveObservabilityAccess`) and a trusted org. An agent or
 service principal is refused even with a matching grant.
@@ -40,11 +40,18 @@ service principal is refused even with a matching grant.
 
 - `eventCount`, `pageCount`, `errorCount` require `analytics:view`; `requestCount` requires
   `traces:view`; `hasRecording` and the replay payload require `session:replay`. Omitted fields are
-  absent, never zero.
+  absent, never zero. `eventCount`/`pageCount` exclude `session_replay.chunk` **and legacy
+  `frontend.error`**, matching the timeline's product events.
 - Identity: latest verified user id from spans/occurrences, then analytics meta; email/display name
   only through the authorized directory resolver.
-- Timeline and request markers never expose replay chunk payloads. The admin UI hides trace IDs and
-  session/replay links the caller cannot open; Errors IDs are hidden without the corresponding view.
+- Server-side permission gating is by field, not by UI: timeline request markers are omitted and
+  timeline error markers drop `traceId` without `traces:view`; session errors drop
+  `traceId`/`spanId`/`requestId` without `traces:view`; Requests list/detail drop `sessionId`,
+  `userId` and the `session.id`/`user.id` span attributes without `analytics:view` or
+  `session:replay`. Replay chunk payloads are never in timeline/request markers.
+- The admin UI additionally gates session/replay links with the UUID session-id contract: a
+  non-UUID/opaque id is never turned into a Sessions link. Errors IDs are hidden without the
+  corresponding view.
 - No invented "slow" policy: no owner threshold exists, so Requests shows truthful duration and
   outcome filters rather than labelling a request slow.
 
@@ -56,7 +63,9 @@ Server cursors are bidirectional keyset positions: `fetchCursorPageWithPrevious`
 `previousCursor` for the page before the current one. The client never keeps cursor history and does
 not use the client-only `CursorPager` for Sessions/Requests. `previousCursor` is a new extension of
 the strict page contract (`cursorPageWithPreviousSchema`); the existing forward-only
-`cursorPageSchema` is unchanged.
+`cursorPageSchema` is unchanged. Required list windows are concrete and at most 30 days; the trace
+detail's optional `from`/`to` pair is validated the same way, and a one-sided bound derives the
+other end 30 days away (`from` → `to = from + 30d`; `to` → `from = to − 30d`).
 
 ## Replay playback seek
 
@@ -90,11 +99,26 @@ finishes loading.
   walk.
 - `analytics_events` is a MergeTree (no FINAL): timeline product events are deduplicated by
   `event_id`, while session event/page counts count stored rows. Retried analytics writes could
-  overcount event totals, not timeline entries.
-- A session's `hasRecording` is based on any stored chunk row (all time), not the window.
+  overcount event totals, not timeline entries (D-057).
+- A session's `hasRecording` is based on any stored chunk row (all time), not the window, and
+  expired chunks remain in the playback attempt (D-049).
 - Request `route` filters match the trace's summary route (root route, else earliest route), not
-  any child span route.
+  any child span route. No "slow" policy exists (D-056).
 - The 1000-span trace-detail cap is explicit; callers receive `truncated: true` and the total
   `spanCount`. Session list pages cap at 100 rows and windows at 30 days.
 - Sessions `q` matches the resolved (latest verified/meta) identity, not every historical identity;
-  directory-name search is not supported.
+  directory-name search is not supported (D-055).
+
+## Accepted review residuals (2026-12-30)
+
+The L165 dual review @ `69b349cb` left these accepted residuals, recorded as **OPEN** rows in
+[`docs/progress/discoveries.md`](../progress/discoveries.md): D-049 (window-agnostic recording
+availability / expired chunks attempted), D-050 (outbound HTTP client spans absent after
+`HttpInstrumentation` removal), D-051 (browser action context lifetime-scoped rather than
+lineage-exact), D-052 (SpanStore 5,000-trace eviction / first-wins `request.id`), D-053 (unused
+editor agent-failure trace labels/schema), D-054 (a conflicting trace identity drops the first
+tenant's later spans too), D-055 (no directory-name search), D-056 (no slow-request policy),
+D-057 (`analytics_events` MergeTree counts may overcount retried writes), D-059
+(`stripOrgFromPublicJsonBody` leaves bare arrays untouched). Candidate D-048 (session-filtered trace
+aggregate undercount) and D-058 (unknown session returned an empty page) were fixed in this round
+and have no row; D-048 is already used by the earlier 2026-12-26 agent-token entry.

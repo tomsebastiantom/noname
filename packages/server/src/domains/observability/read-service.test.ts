@@ -107,6 +107,14 @@ function baseSeed(): MemoryObservabilitySeed {
         meta: { userId: "user-anon" },
       },
       {
+        eventId: "legacy-error",
+        sessionId: sid(1),
+        timestamp: at(3),
+        eventType: "frontend.error",
+        pageKey: "/legacy",
+        meta: {},
+      },
+      {
         eventId: "chunk-r",
         sessionId: sid(4),
         timestamp: at(6),
@@ -532,7 +540,7 @@ describe("session timeline — dedup, ordering and request markers", () => {
           timestamp: at(0),
           eventType: "page_view",
           pageKey: "/home",
-          meta: {},
+          meta: { token: "secret-token-value" },
         },
         {
           eventId: "ev-1",
@@ -580,6 +588,7 @@ describe("session timeline — dedup, ordering and request markers", () => {
           timestamp: at(5),
           userId: "user-1",
           message: "payment failed",
+          traceId: traceId(1),
         }),
       ],
       spans: [
@@ -617,10 +626,16 @@ describe("session timeline — dedup, ordering and request markers", () => {
 
   it("orders events, errors and one marker per trace, excluding replay chunks and legacy frontend.error", async () => {
     const read = service(timelineSeed());
-    const page = await read.getSessionTimeline(ORG, sid(1).toUpperCase(), WINDOW, {
-      limit: 50,
-      position: null,
-    });
+    const page = await read.getSessionTimeline(
+      ORG,
+      sid(1).toUpperCase(),
+      WINDOW,
+      {
+        limit: 50,
+        position: null,
+      },
+      ALL,
+    );
     expect(page.items.map((item) => `${item.kind}:${item.id}`)).toEqual([
       "event:ev-1",
       "event:ev-2",
@@ -635,6 +650,37 @@ describe("session timeline — dedup, ordering and request markers", () => {
       route: "/api/checkout",
       outcome: "error",
       spanCount: 2,
+    });
+    expect(JSON.stringify(page)).not.toContain("secret-token-value");
+    for (const event of page.items.filter((item) => item.kind === "event")) {
+      expect(event).not.toHaveProperty("meta");
+    }
+  });
+
+  it("omits request markers and trace ids for analytics-only callers; trace viewers get both", async () => {
+    const read = service(timelineSeed());
+    const analyticsOnly = await read.getSessionTimeline(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 50, position: null },
+      ANALYTICS,
+    );
+    expect(analyticsOnly.items.some((item) => item.kind === "request")).toBe(false);
+    const errorMarker = analyticsOnly.items.find((item) => item.kind === "error");
+    expect(errorMarker).toMatchObject({ kind: "error", traceId: null });
+    expect(JSON.stringify(analyticsOnly)).not.toContain(traceId(1));
+
+    const withTraces = await read.getSessionTimeline(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 50, position: null },
+      ALL,
+    );
+    expect(withTraces.items.filter((item) => item.kind === "request")).toHaveLength(2);
+    expect(withTraces.items.find((item) => item.kind === "error")).toMatchObject({
+      traceId: traceId(1),
     });
   });
 
@@ -660,7 +706,7 @@ describe("session timeline — dedup, ordering and request markers", () => {
     const seen: string[] = [];
     let position = null as null | readonly (string | number | boolean | null)[];
     for (let index = 0; index < 5; index += 1) {
-      const page = await read.getSessionTimeline(ORG, sid(1), WINDOW, { limit: 20, position });
+      const page = await read.getSessionTimeline(ORG, sid(1), WINDOW, { limit: 20, position }, ALL);
       for (const item of page.items) seen.push(item.id);
       if (!page.nextCursor) {
         expect(page.items.length).toBeGreaterThan(0);
@@ -674,22 +720,40 @@ describe("session timeline — dedup, ordering and request markers", () => {
     expect(seen).toHaveLength(65);
     expect(new Set(seen).size).toBe(65);
     // Walking back from page 3 to page 2 replays the exact page 2 rows.
-    const page1 = await read.getSessionTimeline(ORG, sid(1), WINDOW, { limit: 20, position: null });
-    const page2 = await read.getSessionTimeline(ORG, sid(1), WINDOW, {
-      limit: 20,
-      position: codec.decode(page1.nextCursor!, {
-        kind: "observability.sessionTimeline",
-        fingerprint,
-      }),
-    });
+    const page1 = await read.getSessionTimeline(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 20, position: null },
+      ALL,
+    );
+    const page2 = await read.getSessionTimeline(
+      ORG,
+      sid(1),
+      WINDOW,
+      {
+        limit: 20,
+        position: codec.decode(page1.nextCursor!, {
+          kind: "observability.sessionTimeline",
+          fingerprint,
+        }),
+      },
+      ALL,
+    );
     expect(page2.previousCursor).toBeTruthy();
-    const back = await read.getSessionTimeline(ORG, sid(1), WINDOW, {
-      limit: 20,
-      position: codec.decode(page2.previousCursor!, {
-        kind: "observability.sessionTimeline",
-        fingerprint,
-      }),
-    });
+    const back = await read.getSessionTimeline(
+      ORG,
+      sid(1),
+      WINDOW,
+      {
+        limit: 20,
+        position: codec.decode(page2.previousCursor!, {
+          kind: "observability.sessionTimeline",
+          fingerprint,
+        }),
+      },
+      ALL,
+    );
     expect(back.items.map((item) => item.id)).toEqual(page1.items.map((item) => item.id));
   });
 });
@@ -704,7 +768,13 @@ describe("session errors page", () => {
       }),
     );
     const read = service({ occurrences });
-    const first = await read.getSessionErrors(ORG, sid(1), WINDOW, { limit: 2, position: null });
+    const first = await read.getSessionErrors(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 2, position: null },
+      ALL,
+    );
     expect(first.items.map((item) => item.occurrenceId)).toEqual(["occ-3", "occ-2"]);
     const fingerprint = sessionErrorsFingerprint({
       orgId: ORG,
@@ -712,23 +782,86 @@ describe("session errors page", () => {
       from: FROM,
       to: TO,
     });
-    const second = await read.getSessionErrors(ORG, sid(1), WINDOW, {
-      limit: 2,
-      position: codec.decode(first.nextCursor!, {
-        kind: "observability.sessionErrors",
-        fingerprint,
-      }),
-    });
+    const second = await read.getSessionErrors(
+      ORG,
+      sid(1),
+      WINDOW,
+      {
+        limit: 2,
+        position: codec.decode(first.nextCursor!, {
+          kind: "observability.sessionErrors",
+          fingerprint,
+        }),
+      },
+      ALL,
+    );
     expect(second.items.map((item) => item.occurrenceId)).toEqual(["occ-1"]);
     expect(second.previousCursor).toBeTruthy();
-    const back = await read.getSessionErrors(ORG, sid(1), WINDOW, {
-      limit: 2,
-      position: codec.decode(second.previousCursor!, {
-        kind: "observability.sessionErrors",
-        fingerprint,
-      }),
-    });
+    const back = await read.getSessionErrors(
+      ORG,
+      sid(1),
+      WINDOW,
+      {
+        limit: 2,
+        position: codec.decode(second.previousCursor!, {
+          kind: "observability.sessionErrors",
+          fingerprint,
+        }),
+      },
+      ALL,
+    );
     expect(back.items.map((item) => item.occurrenceId)).toEqual(["occ-3", "occ-2"]);
+  });
+
+  it("omits trace, span and request ids for analytics-only callers; trace viewers get them", async () => {
+    const occurrences = [
+      memoryOccurrence({
+        occurrenceId: "occ-trace",
+        sessionId: sid(1),
+        timestamp: at(3),
+        traceId: traceId(4),
+        spanId: spanId(7),
+        requestId: "req-7",
+      }),
+    ];
+    const read = service({ occurrences });
+    const analyticsOnly = await read.getSessionErrors(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 10, position: null },
+      ANALYTICS,
+    );
+    expect(analyticsOnly.items[0]).toMatchObject({
+      occurrenceId: "occ-trace",
+      traceId: null,
+      spanId: null,
+      requestId: null,
+    });
+    const withTraces = await read.getSessionErrors(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 10, position: null },
+      ALL,
+    );
+    expect(withTraces.items[0]).toMatchObject({
+      traceId: traceId(4),
+      spanId: spanId(7),
+      requestId: "req-7",
+    });
+  });
+
+  it("answers null for an unknown session (route 404)", async () => {
+    const read = service({
+      occurrences: [memoryOccurrence({ occurrenceId: "occ-1", sessionId: sid(1) })],
+    });
+    expect(
+      await read.getSessionErrors(ORG, sid(99), WINDOW, { limit: 10, position: null }, ALL),
+    ).toBeNull();
+    expect(
+      await read.getSessionTimeline(ORG, sid(99), WINDOW, { limit: 10, position: null }, ALL),
+    ).toBeNull();
   });
 });
 
@@ -747,6 +880,11 @@ describe("requests list and trace detail", () => {
           name: "action",
           kind: "action",
           durationMs: 100,
+          attributes: {
+            "session.id": sid(1),
+            "user.id": "user-jane",
+            "http.method": "POST",
+          },
         }),
         memorySpan({
           spanId: spanId(2),
@@ -805,6 +943,7 @@ describe("requests list and trace detail", () => {
       ORG,
       { from: FROM, to: TO },
       { limit: 25, position: null },
+      ALL,
     );
     expect(page.items.map((item) => item.traceId)).toEqual([traceId(2), traceId(1)]);
     const trace1 = page.items.find((item) => item.traceId === traceId(1));
@@ -830,36 +969,138 @@ describe("requests list and trace detail", () => {
     });
   });
 
+  it("omits session/user correlation for traces-only callers and restores it with session access", async () => {
+    const read = service(requestSeed());
+    const tracesOnly = await read.listRequests(
+      ORG,
+      { from: FROM, to: TO },
+      { limit: 25, position: null },
+      TRACES,
+    );
+    const trace1 = tracesOnly.items.find((item) => item.traceId === traceId(1));
+    expect(trace1).toMatchObject({ sessionId: null, userId: null });
+    const detail = await read.getRequestTrace(ORG, traceId(1), undefined, TRACES);
+    expect(detail?.summary).toMatchObject({ sessionId: null, userId: null });
+    for (const span of detail?.spans ?? []) {
+      expect(span.sessionId).toBeNull();
+      expect(span.attributes).not.toHaveProperty("session.id");
+      expect(span.attributes).not.toHaveProperty("user.id");
+    }
+    expect(detail?.spans[0]?.attributes).toMatchObject({ "http.method": "POST" });
+
+    const tracesAndReplay = { analytics: false, replay: true, traces: true };
+    const withReplay = await read.listRequests(
+      ORG,
+      { from: FROM, to: TO },
+      { limit: 25, position: null },
+      tracesAndReplay,
+    );
+    expect(withReplay.items.find((item) => item.traceId === traceId(1))).toMatchObject({
+      sessionId: sid(1),
+      userId: "user-jane",
+    });
+    const fullDetail = await read.getRequestTrace(ORG, traceId(1), undefined, ALL);
+    expect(fullDetail?.summary).toMatchObject({ sessionId: sid(1), userId: "user-jane" });
+    expect(fullDetail?.spans[0]?.sessionId).toBe(sid(1));
+    expect(fullDetail?.spans[0]?.attributes).toMatchObject({
+      "session.id": sid(1),
+      "user.id": "user-jane",
+    });
+  });
+
+  it("aggregates all spans of traces matched by a session filter, including session-less children", async () => {
+    const spans = [
+      memorySpan({
+        spanId: spanId(1),
+        traceId: traceId(5),
+        sessionId: sid(2),
+        startTime: at(0),
+        name: "root",
+        kind: "server",
+        durationMs: 100,
+      }),
+      memorySpan({
+        spanId: spanId(2),
+        traceId: traceId(5),
+        parentSpanId: spanId(1),
+        sessionId: null,
+        startTime: offset(at(0), 10),
+        name: "child",
+        durationMs: 50,
+      }),
+      memorySpan({
+        spanId: spanId(3),
+        traceId: traceId(5),
+        parentSpanId: spanId(2),
+        sessionId: null,
+        startTime: offset(at(0), 20),
+        name: "grandchild",
+        durationMs: 20,
+      }),
+    ];
+    const read = service({ spans });
+    const page = await read.listRequests(
+      ORG,
+      { from: FROM, to: TO, sessionId: sid(2) },
+      { limit: 25, position: null },
+      ALL,
+    );
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      traceId: traceId(5),
+      spanCount: 3,
+      sessionId: sid(2),
+      durationMs: 100,
+    });
+  });
+
+  it("answers null for an unknown session filter (route 404)", async () => {
+    const read = service(requestSeed());
+    expect(
+      await read.listRequests(
+        ORG,
+        { from: FROM, to: TO, sessionId: sid(99) },
+        { limit: 25, position: null },
+        ALL,
+      ),
+    ).toBeNull();
+  });
+
   it("filters by outcome, route, duration, trace and session", async () => {
     const read = service(requestSeed());
     const byOutcome = await read.listRequests(
       ORG,
       { from: FROM, to: TO, outcome: "error" },
       { limit: 25, position: null },
+      ALL,
     );
     expect(byOutcome.items.map((item) => item.traceId)).toEqual([traceId(1)]);
     const byRoute = await read.listRequests(
       ORG,
       { from: FROM, to: TO, route: "/api/cart" },
       { limit: 25, position: null },
+      ALL,
     );
     expect(byRoute.items.map((item) => item.traceId)).toEqual([traceId(2)]);
     const byDuration = await read.listRequests(
       ORG,
       { from: FROM, to: TO, minDurationMs: 50 },
       { limit: 25, position: null },
+      ALL,
     );
     expect(byDuration.items.map((item) => item.traceId)).toEqual([traceId(1)]);
     const byTrace = await read.listRequests(
       ORG,
       { from: FROM, to: TO, traceId: traceId(2) },
       { limit: 25, position: null },
+      ALL,
     );
     expect(byTrace.items.map((item) => item.traceId)).toEqual([traceId(2)]);
     const bySession = await read.listRequests(
       ORG,
       { from: FROM, to: TO, sessionId: sid(2) },
       { limit: 25, position: null },
+      ALL,
     );
     expect(bySession.items.map((item) => item.traceId)).toEqual([traceId(2)]);
   });
@@ -885,6 +1126,7 @@ describe("requests list and trace detail", () => {
       ORG,
       { from: FROM, to: TO },
       { limit: 20, position: null },
+      ALL,
     );
     expect(first.items).toHaveLength(20);
     const second = await read.listRequests(
@@ -894,6 +1136,7 @@ describe("requests list and trace detail", () => {
         limit: 20,
         position: codec.decode(first.nextCursor!, { kind: "observability.requests", fingerprint }),
       },
+      ALL,
     );
     expect(second.items).toHaveLength(20);
     const back = await read.listRequests(
@@ -906,6 +1149,7 @@ describe("requests list and trace detail", () => {
           fingerprint,
         }),
       },
+      ALL,
     );
     expect(back.items.map((item) => item.traceId)).toEqual(first.items.map((item) => item.traceId));
     let position = first.nextCursor;
@@ -918,6 +1162,7 @@ describe("requests list and trace detail", () => {
           limit: 20,
           position: codec.decode(position, { kind: "observability.requests", fingerprint }),
         },
+        ALL,
       );
       for (const item of page.items) {
         expect(seen.has(item.traceId)).toBe(false);
@@ -976,7 +1221,7 @@ describe("requests list and trace detail", () => {
       }),
     ];
     const read = service({ spans });
-    const detail = await read.getRequestTrace(ORG, traceId(1));
+    const detail = await read.getRequestTrace(ORG, traceId(1), undefined, ALL);
     expect(detail?.truncated).toBe(false);
     expect(detail?.spanCount).toBe(6);
     expect(detail?.spans.map((span) => span.spanId)).toEqual([
@@ -1005,7 +1250,7 @@ describe("requests list and trace detail", () => {
       );
     }
     const capped = service({ spans: many });
-    const big = await capped.getRequestTrace(ORG, traceId(9));
+    const big = await capped.getRequestTrace(ORG, traceId(9), undefined, ALL);
     expect(big?.truncated).toBe(true);
     expect(big?.spanCount).toBe(1005);
     expect(big?.spans).toHaveLength(1000);
@@ -1014,12 +1259,17 @@ describe("requests list and trace detail", () => {
 
   it("returns null for an unknown or out-of-window trace", async () => {
     const read = service(requestSeed());
-    expect(await read.getRequestTrace(ORG, traceId(99))).toBeNull();
+    expect(await read.getRequestTrace(ORG, traceId(99), undefined, ALL)).toBeNull();
     expect(
-      await read.getRequestTrace(ORG, traceId(1), {
-        from: new Date("2026-12-03T00:00:00.000Z"),
-        to: new Date("2026-12-04T00:00:00.000Z"),
-      }),
+      await read.getRequestTrace(
+        ORG,
+        traceId(1),
+        {
+          from: new Date("2026-12-03T00:00:00.000Z"),
+          to: new Date("2026-12-04T00:00:00.000Z"),
+        },
+        ALL,
+      ),
     ).toBeNull();
   });
 });

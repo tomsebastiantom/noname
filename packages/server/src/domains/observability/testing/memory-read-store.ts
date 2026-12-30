@@ -1,5 +1,9 @@
 import { isObservabilitySessionId } from "@noname/contracts";
-import type { ObservabilitySpanKind, ObservabilitySpanOutcome, ObservabilitySpanStatus } from "../../../platform/tracing/observability-spans";
+import type {
+  ObservabilitySpanKind,
+  ObservabilitySpanOutcome,
+  ObservabilitySpanStatus,
+} from "../../../platform/tracing/observability-spans";
 import type { ErrorOccurrenceRecord } from "../ports";
 import type {
   ObservabilityReadStore,
@@ -37,7 +41,10 @@ export type MemoryObservabilitySeed = {
 
 const TIMELINE_RANK = { event: 0, error: 1, request: 2 } as const;
 
-function compareTimeline(left: { timestamp: Date; kind: keyof typeof TIMELINE_RANK; id: string }, right: { timestamp: Date; kind: keyof typeof TIMELINE_RANK; id: string }): number {
+function compareTimeline(
+  left: { timestamp: Date; kind: keyof typeof TIMELINE_RANK; id: string },
+  right: { timestamp: Date; kind: keyof typeof TIMELINE_RANK; id: string },
+): number {
   const time = left.timestamp.getTime() - right.timestamp.getTime();
   if (time !== 0) return time;
   const rank = TIMELINE_RANK[left.kind] - TIMELINE_RANK[right.kind];
@@ -49,10 +56,7 @@ function inWindow(time: Date, window: { from: Date; to: Date }): boolean {
   return time.getTime() >= window.from.getTime() && time.getTime() <= window.to.getTime();
 }
 
-function latestBy<T>(
-  items: readonly T[],
-  timeOf: (item: T) => number,
-): T | undefined {
+function latestBy<T>(items: readonly T[], timeOf: (item: T) => number): T | undefined {
   let best: T | undefined;
   for (const item of items) {
     if (best === undefined || timeOf(item) > timeOf(best)) best = item;
@@ -76,7 +80,10 @@ export function createMemoryObservabilityReadStore(
       }
     }
     for (const occurrence of occurrences) {
-      if (inWindow(occurrence.timestamp, window) && isObservabilitySessionId(occurrence.sessionId)) {
+      if (
+        inWindow(occurrence.timestamp, window) &&
+        isObservabilitySessionId(occurrence.sessionId)
+      ) {
         sessionIds.add(occurrence.sessionId.toLowerCase());
       }
     }
@@ -92,21 +99,24 @@ export function createMemoryObservabilityReadStore(
       );
       const sessionOccurrences = occurrences.filter(
         (occurrence) =>
-          occurrence.sessionId.toLowerCase() === sessionId && inWindow(occurrence.timestamp, window),
+          occurrence.sessionId.toLowerCase() === sessionId &&
+          inWindow(occurrence.timestamp, window),
       );
       const sessionSpans = spans.filter(
-        (span) => (span.sessionId ?? "").toLowerCase() === sessionId && inWindow(span.startTime, window),
+        (span) =>
+          (span.sessionId ?? "").toLowerCase() === sessionId && inWindow(span.startTime, window),
       );
       const times: Date[] = [
         ...sessionEvents.map((event) => event.timestamp),
         ...sessionOccurrences.map((occurrence) => occurrence.timestamp),
         ...sessionSpans.map((span) => span.startTime),
       ];
-      const productEvents = sessionEvents.filter((event) => event.eventType !== "session_replay.chunk");
+      const productEvents = sessionEvents.filter(
+        (event) =>
+          event.eventType !== "session_replay.chunk" && event.eventType !== "frontend.error",
+      );
       const pageKeys = new Set(
-        productEvents
-          .map((event) => event.pageKey ?? "")
-          .filter((key) => key.length > 0),
+        productEvents.map((event) => event.pageKey ?? "").filter((key) => key.length > 0),
       );
       const verified = [
         ...sessionSpans
@@ -138,10 +148,7 @@ export function createMemoryObservabilityReadStore(
     return rows;
   }
 
-  function compareSessions(
-    left: SessionAggregateRow,
-    right: SessionAggregateRow,
-  ): number {
+  function compareSessions(left: SessionAggregateRow, right: SessionAggregateRow): number {
     const time = right.lastTimestamp.getTime() - left.lastTimestamp.getTime();
     if (time !== 0) return time;
     return right.sessionId.localeCompare(left.sessionId);
@@ -188,7 +195,9 @@ export function createMemoryObservabilityReadStore(
     async sessionRecordings(_orgId, sessionIds) {
       const out: Record<string, boolean> = {};
       for (const sessionId of sessionIds) {
-        out[sessionId] = chunks.some((chunk) => chunk.sessionId.toLowerCase() === sessionId.toLowerCase());
+        out[sessionId] = chunks.some(
+          (chunk) => chunk.sessionId.toLowerCase() === sessionId.toLowerCase(),
+        );
       }
       return out;
     },
@@ -210,7 +219,8 @@ export function createMemoryObservabilityReadStore(
       for (const event of events) {
         if (event.sessionId.toLowerCase() !== query.sessionId) continue;
         if (!inWindow(event.timestamp, query.window)) continue;
-        if (event.eventType === "session_replay.chunk" || event.eventType === "frontend.error") continue;
+        if (event.eventType === "session_replay.chunk" || event.eventType === "frontend.error")
+          continue;
         if (seenEvents.has(event.eventId)) continue;
         seenEvents.add(event.eventId);
         rows.push({
@@ -219,7 +229,6 @@ export function createMemoryObservabilityReadStore(
           timestamp: event.timestamp,
           eventType: event.eventType ?? "event",
           pageKey: event.pageKey ?? null,
-          meta: event.meta ?? {},
         });
       }
       for (const occurrence of occurrences) {
@@ -238,29 +247,31 @@ export function createMemoryObservabilityReadStore(
           traceId: occurrence.traceId || null,
         });
       }
-      const traceSpans = new Map<string, StoredSpanRow[]>();
-      for (const span of spans) {
-        if ((span.sessionId ?? "").toLowerCase() !== query.sessionId) continue;
-        if (!inWindow(span.startTime, query.window)) continue;
-        const list = traceSpans.get(span.traceId) ?? [];
-        list.push(span);
-        traceSpans.set(span.traceId, list);
-      }
-      for (const [traceId, list] of traceSpans) {
-        const summary = summarizeTraceSpans(list);
-        if (!summary) continue;
-        rows.push({
-          kind: "request",
-          id: traceId,
-          timestamp: summary.startTime,
-          traceId,
-          rootName: summary.rootName,
-          rootService: summary.rootService,
-          route: summary.route,
-          outcome: summary.outcome,
-          durationMs: summary.durationMs,
-          spanCount: summary.spanCount,
-        });
+      if (query.includeRequests) {
+        const traceSpans = new Map<string, StoredSpanRow[]>();
+        for (const span of spans) {
+          if ((span.sessionId ?? "").toLowerCase() !== query.sessionId) continue;
+          if (!inWindow(span.startTime, query.window)) continue;
+          const list = traceSpans.get(span.traceId) ?? [];
+          list.push(span);
+          traceSpans.set(span.traceId, list);
+        }
+        for (const [traceId, list] of traceSpans) {
+          const summary = summarizeTraceSpans(list);
+          if (!summary) continue;
+          rows.push({
+            kind: "request",
+            id: traceId,
+            timestamp: summary.startTime,
+            traceId,
+            rootName: summary.rootName,
+            rootService: summary.rootService,
+            route: summary.route,
+            outcome: summary.outcome,
+            durationMs: summary.durationMs,
+            spanCount: summary.spanCount,
+          });
+        }
       }
       const display = rows.sort((left, right) =>
         compareTimeline(
@@ -305,10 +316,8 @@ export function createMemoryObservabilityReadStore(
         const boundary = new Date(boundaryTs).getTime();
         filtered = rows.filter((row) => {
           const time = row.timestamp.getTime();
-          const after =
-            time < boundary || (time === boundary && row.occurrenceId < boundaryId);
-          const before =
-            time > boundary || (time === boundary && row.occurrenceId > boundaryId);
+          const after = time < boundary || (time === boundary && row.occurrenceId < boundaryId);
+          const before = time > boundary || (time === boundary && row.occurrenceId > boundaryId);
           return query.direction === "after" ? after : before;
         });
         if (query.direction === "before") filtered.reverse();
@@ -318,12 +327,19 @@ export function createMemoryObservabilityReadStore(
 
     async listRequestSummaries(query) {
       let selectedSpans = spans.filter((span) => inWindow(span.startTime, query.window));
-      if (query.sessionId) {
-        selectedSpans = selectedSpans.filter(
-          (span) => (span.sessionId ?? "").toLowerCase() === query.sessionId,
-        );
+      if (query.traceId) {
+        selectedSpans = selectedSpans.filter((span) => span.traceId === query.traceId);
       }
-      if (query.traceId) selectedSpans = selectedSpans.filter((span) => span.traceId === query.traceId);
+      if (query.sessionId) {
+        // Aggregate every span of the traces that contain this session: a child span may carry no
+        // session itself and must still count in the trace summary.
+        const matchingTraceIds = new Set(
+          selectedSpans
+            .filter((span) => (span.sessionId ?? "").toLowerCase() === query.sessionId)
+            .map((span) => span.traceId),
+        );
+        selectedSpans = selectedSpans.filter((span) => matchingTraceIds.has(span.traceId));
+      }
       const byTrace = new Map<string, StoredSpanRow[]>();
       for (const span of selectedSpans) {
         const list = byTrace.get(span.traceId) ?? [];
@@ -333,13 +349,18 @@ export function createMemoryObservabilityReadStore(
       let summaries = [...byTrace.values()]
         .map((list) => summarizeTraceSpans(list))
         .filter((summary): summary is RequestSummaryRow => summary !== null);
-      if (query.outcome) summaries = summaries.filter((summary) => summary.outcome === query.outcome);
+      if (query.outcome)
+        summaries = summaries.filter((summary) => summary.outcome === query.outcome);
       if (query.route) summaries = summaries.filter((summary) => summary.route === query.route);
       if (query.minDurationMs != null) {
-        summaries = summaries.filter((summary) => summary.durationMs >= (query.minDurationMs as number));
+        summaries = summaries.filter(
+          (summary) => summary.durationMs >= (query.minDurationMs as number),
+        );
       }
       if (query.maxDurationMs != null) {
-        summaries = summaries.filter((summary) => summary.durationMs <= (query.maxDurationMs as number));
+        summaries = summaries.filter(
+          (summary) => summary.durationMs <= (query.maxDurationMs as number),
+        );
       }
       summaries.sort((left, right) => {
         const time = right.startTime.getTime() - left.startTime.getTime();
@@ -350,8 +371,7 @@ export function createMemoryObservabilityReadStore(
         const boundary = new Date(boundaryTs).getTime();
         summaries = summaries.filter((summary) => {
           const time = summary.startTime.getTime();
-          const after =
-            time < boundary || (time === boundary && summary.traceId < boundaryTraceId);
+          const after = time < boundary || (time === boundary && summary.traceId < boundaryTraceId);
           const before =
             time > boundary || (time === boundary && summary.traceId > boundaryTraceId);
           return query.direction === "after" ? after : before;

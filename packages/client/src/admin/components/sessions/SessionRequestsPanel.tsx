@@ -6,6 +6,7 @@ import { Input } from "../../../components/ui/input";
 import { appHref } from "../../../platform/app-url-state";
 import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { formatMilliseconds } from "../shared/format-duration";
 import { PagerButtons } from "../shared/PagerButtons";
 
 type SessionsLabels = AdminComponentProps<"SessionsAdmin">;
@@ -51,10 +52,10 @@ export function SessionRequestsPanel({
 }>) {
   const hasFilters = Boolean(
     filters.outcome ||
-      filters.route.trim() ||
-      filters.minDurationMs.trim() ||
-      filters.maxDurationMs.trim() ||
-      filters.traceId.trim(),
+    filters.route.trim() ||
+    filters.minDurationMs.trim() ||
+    filters.maxDurationMs.trim() ||
+    filters.traceId.trim(),
   );
 
   function outcomeText(outcome: "ok" | "error" | "rejected"): string {
@@ -72,7 +73,9 @@ export function SessionRequestsPanel({
       route: String(data.get("route") ?? "").trim(),
       minDurationMs: String(data.get("minDurationMs") ?? "").trim(),
       maxDurationMs: String(data.get("maxDurationMs") ?? "").trim(),
-      traceId: String(data.get("traceId") ?? "").trim().toLowerCase(),
+      traceId: String(data.get("traceId") ?? "")
+        .trim()
+        .toLowerCase(),
     });
   }
 
@@ -99,7 +102,11 @@ export function SessionRequestsPanel({
     {
       key: "duration",
       header: labels.requestDurationColumnHeader,
-      cell: (row) => <span className="text-xs tabular-nums">{row.durationMs} ms</span>,
+      cell: (row) => (
+        <span className="text-xs tabular-nums">
+          {formatMilliseconds(row.durationMs, labels.durationMillisecondsTemplate)}
+        </span>
+      ),
     },
     {
       key: "spans",

@@ -60,7 +60,6 @@ export type TimelineStoreRow =
       timestamp: Date;
       eventType: string;
       pageKey: string | null;
-      meta: Record<string, unknown>;
     }
   | {
       kind: "error";
@@ -91,6 +90,8 @@ export type TimelineStoreQuery = {
   orgId: string;
   sessionId: string;
   window: ObservabilityWindow;
+  /** Request markers are trace evidence: only a caller with traces:view may receive them. */
+  includeRequests: boolean;
   direction: PageDirection;
   key: TimelineCursorKey | null;
   limit: number;

@@ -1695,6 +1695,7 @@ export const sessionsAdminLabels = {
   recordedPresentLabel: "Recorded",
   recordedAbsentLabel: "Not recorded",
   routeUnavailableLabel: "No route",
+  durationMillisecondsTemplate: "{milliseconds} ms",
 };
 
 export const analyticsEventsAdminLabels = {
@@ -2729,8 +2730,9 @@ export const requestsAdminLabels = {
   waterfallNoAttributesLabel: "No safe attributes stored for this span.",
   waterfallTruncatedTemplate:
     "{shown} of {total} spans are shown; the server omitted the rest after its explicit span cap.",
-  waterfallOffsetTemplate: "+{offset}",
+  waterfallOffsetTemplate: "+{offset} ms",
   routeUnavailableLabel: "No route",
+  durationMillisecondsTemplate: "{milliseconds} ms",
 };
 
 export const errorsAdminLabels = {

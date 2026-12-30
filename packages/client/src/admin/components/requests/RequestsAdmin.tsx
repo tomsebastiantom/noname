@@ -1,6 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
 import {
+  isObservabilitySessionId,
   OBSERVABILITY_SESSION_ID_RE,
   TRACE_ID_RE,
   type RequestTraceDetail,
@@ -11,7 +12,13 @@ import { permissionAccessState, useAdminSession } from "../../../auth/admin-acce
 import { PERMISSIONS } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../../../components/ui/card";
 import { Input } from "../../../components/ui/input";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { REQUEST_ERROR_CODES } from "../../../core/actions/requests";
@@ -20,10 +27,10 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { appHref, useAppUrlState } from "../../../platform/app-url-state";
 import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { formatMilliseconds } from "../shared/format-duration";
 import { PagerButtons } from "../shared/PagerButtons";
 import { RequestWaterfall } from "./RequestWaterfall";
 import {
-  EMPTY_REQUEST_RANGE,
   REQUEST_RANGES,
   parseRequestsView,
   requestRangeWindow,
@@ -64,10 +71,7 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
     serialize: (value, location) => requestsViewHref(value, location),
   });
   const [windowAnchor] = useState(() => new Date());
-  const window = useMemo(
-    () => requestsViewWindow(view, windowAnchor),
-    [view.range, view.from, view.to, windowAnchor],
-  );
+  const window = useMemo(() => requestsViewWindow(view, windowAnchor), [view, windowAnchor]);
   const viewRef = useRef(view);
   viewRef.current = view;
   const executeRef = useRef(execute);
@@ -99,15 +103,13 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
   useMountAction("loadRequestsAdmin", listParams);
 
   const detailParams = useMemo(
-    () =>
-      view.trace
-        ? { traceId: view.trace, from: window.from, to: window.to }
-        : null,
+    () => (view.trace ? { traceId: view.trace, from: window.from, to: window.to } : null),
     [view.trace, window.from, window.to],
   );
   useMountAction("loadRequestTrace", detailParams);
 
-  const items = (useStateValue(ADMIN_STATE.requests.items) as RequestTraceSummary[] | undefined) ?? [];
+  const items =
+    (useStateValue(ADMIN_STATE.requests.items) as RequestTraceSummary[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.requests.loading) as boolean | undefined) ?? true;
   const loadError = errorText(
     labels,
@@ -115,19 +117,13 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
   );
   const nextCursor = useStateValue(ADMIN_STATE.requests.nextCursor) as string | null | undefined;
   const previousCursor = useStateValue(ADMIN_STATE.requests.previousCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const detail = useStateValue(ADMIN_STATE.requests.detail) as
-    | RequestTraceDetail
-    | null
-    | undefined;
+    RequestTraceDetail | null | undefined;
   const detailLoading =
     (useStateValue(ADMIN_STATE.requests.detailLoading) as boolean | undefined) ?? false;
   const selectedTraceId = useStateValue(ADMIN_STATE.requests.selectedTraceId) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const detailError = errorText(
     labels,
     useStateValue(ADMIN_STATE.requests.detailError) as string | null | undefined,
@@ -153,8 +149,12 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
     const route = String(data.get("route") ?? "").trim();
     const minRaw = String(data.get("minDurationMs") ?? "").trim();
     const maxRaw = String(data.get("maxDurationMs") ?? "").trim();
-    const traceRaw = String(data.get("traceId") ?? "").trim().toLowerCase();
-    const sessionRaw = String(data.get("sessionId") ?? "").trim().toLowerCase();
+    const traceRaw = String(data.get("traceId") ?? "")
+      .trim()
+      .toLowerCase();
+    const sessionRaw = String(data.get("sessionId") ?? "")
+      .trim()
+      .toLowerCase();
     updateView(
       {
         outcome: outcome === "ok" || outcome === "error" || outcome === "rejected" ? outcome : "",
@@ -205,11 +205,11 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
 
   const hasFilters = Boolean(
     view.outcome ||
-      view.route.trim() ||
-      view.minDurationMs.trim() ||
-      view.maxDurationMs.trim() ||
-      view.traceId ||
-      view.sessionId,
+    view.route.trim() ||
+    view.minDurationMs.trim() ||
+    view.maxDurationMs.trim() ||
+    view.traceId ||
+    view.sessionId,
   );
 
   function outcomeText(outcome: RequestTraceSummary["outcome"]): string {
@@ -245,9 +245,7 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
     {
       key: "route",
       header: labels.routeColumnHeader,
-      cell: (row) => (
-        <span className="text-xs">{row.route ?? labels.routeUnavailableLabel}</span>
-      ),
+      cell: (row) => <span className="text-xs">{row.route ?? labels.routeUnavailableLabel}</span>,
     },
     {
       key: "outcome",
@@ -257,7 +255,11 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
     {
       key: "duration",
       header: labels.durationColumnHeader,
-      cell: (row) => <span className="text-xs tabular-nums">{row.durationMs} ms</span>,
+      cell: (row) => (
+        <span className="text-xs tabular-nums">
+          {formatMilliseconds(row.durationMs, labels.durationMillisecondsTemplate)}
+        </span>
+      ),
     },
     {
       key: "spans",
@@ -268,19 +270,25 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
       key: "session",
       header: labels.sessionColumnHeader,
       cell: (row) => {
-        if (!row.sessionId) return <span className="text-xs text-muted-foreground">—</span>;
-        if (!sessionAllowed) return <span className="text-xs text-muted-foreground">—</span>;
+        const sessionId = row.sessionId;
+        if (!sessionId || !isObservabilitySessionId(sessionId) || !sessionAllowed) {
+          return <span className="text-xs text-muted-foreground">—</span>;
+        }
         return (
           <a
             className="font-mono text-xs underline"
             href={appHref(props.sessionsPath, {
               from: window.from,
               to: window.to,
-              session: row.sessionId,
+              session: sessionId,
             })}
             onClick={(event) => event.stopPropagation()}
           >
-            #{row.sessionId.replace(/[^A-Za-z0-9]/g, "").slice(-4).toUpperCase()}
+            #
+            {sessionId
+              .replace(/[^A-Za-z0-9]/g, "")
+              .slice(-4)
+              .toUpperCase()}
           </a>
         );
       },
@@ -444,12 +452,7 @@ export function RequestsAdmin({ props }: Readonly<ComponentCtx<RequestsLabels>>)
             <CardDescription>{labels.detailHint}</CardDescription>
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <code className="rounded bg-muted px-2 py-1 font-mono text-xs">{view.trace}</code>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void copyTraceId()}
-              >
+              <Button type="button" variant="outline" size="sm" onClick={() => void copyTraceId()}>
                 {copied ? labels.copiedTraceIdLabel : labels.copyTraceIdLabel}
               </Button>
             </div>

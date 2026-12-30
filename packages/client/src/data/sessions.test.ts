@@ -59,7 +59,6 @@ const TIMELINE_ENTRY = {
   timestamp: "2026-12-01T10:00:00.000Z",
   eventType: "page_view",
   pageKey: "/checkout",
-  meta: {},
 };
 
 const OCCURRENCE = {

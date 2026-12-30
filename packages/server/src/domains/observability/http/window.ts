@@ -51,8 +51,13 @@ export function parseOptionalObservabilityWindow(
   if (to && to.getTime() > now.getTime()) {
     throw new ValidationError("to", "to must not be in the future");
   }
+  // One-sided detail windows are still bounded to the same 30-day maximum as the list reads.
+  const derivedTo =
+    from && !to ? new Date(from.getTime() + OBSERVABILITY_MAX_WINDOW_DAYS * DAY_MS) : to;
+  const derivedFrom =
+    to && !from ? new Date(to.getTime() - OBSERVABILITY_MAX_WINDOW_DAYS * DAY_MS) : from;
   return {
-    ...(from ? { from } : {}),
-    ...(to ? { to } : {}),
+    ...(derivedFrom ? { from: derivedFrom } : {}),
+    ...(derivedTo ? { to: derivedTo } : {}),
   };
 }

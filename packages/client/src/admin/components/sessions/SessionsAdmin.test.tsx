@@ -7,7 +7,6 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { SessionsAdmin } from "./SessionsAdmin";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
-const OTHER_SESSION = "22222222-2222-4222-8222-222222222222";
 const FROM = "2026-12-01T00:00:00.000Z";
 const TO = "2026-12-02T00:00:00.000Z";
 
@@ -236,6 +235,7 @@ describe("SessionsAdmin", () => {
     });
     expect(container.textContent).toContain("Events");
     expect(container.textContent).toContain("Recording");
+    expect(container.textContent).toContain("5m 0s");
     expect(container.textContent).not.toContain("Requests");
     expect(container.textContent).not.toContain("Request");
     expect(renderActions("loadSessionsReplayPrivacy")).not.toHaveLength(0);

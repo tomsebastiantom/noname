@@ -1927,7 +1927,8 @@
         "retentionAppliedSkippedTemplate": "Ignoré : {reason}",
         "retentionAppliedRemovedTemplate": "Supprimé {rows} lignes / {blobs} blocs / {bytes} · {expired} sessions expirées · {evicted} évitées par le plafond.",
         "retentionAppliedFailedBlobsTemplate": "{count} bloc(s) n'ont pas pu être supprimés, leurs lignes ont donc été conservées pour la prochaine exécution.",
-        "noChunksLabel": "Aucun bloc stocké pour cette session."
+        "noChunksLabel": "Aucun bloc stocké pour cette session.",
+        "durationMillisecondsTemplate": "{milliseconds} ms"
       }
     },
     "admin_panel.admin_requests": {
@@ -1976,7 +1977,7 @@
         "waterfallAttributesLabel": "Attributs sûrs",
         "waterfallNoAttributesLabel": "Aucun attribut sûr stocké pour ce span.",
         "waterfallTruncatedTemplate": "{shown} spans sur {total} sont affichés ; le serveur a omis le reste après son plafond explicite.",
-        "waterfallOffsetTemplate": "+{offset}",
+        "waterfallOffsetTemplate": "+{offset} ms",
         "routeUnavailableLabel": "Aucune route",
         "loadingLabel": "Chargement des requêtes…",
         "detailTitle": "Trace de requête",
@@ -1994,7 +1995,8 @@
         "durationColumnHeader": "Durée",
         "spansColumnHeader": "Spans",
         "detailEmptyLabel": "Aucun span enregistré pour cette trace.",
-        "empty": "Aucune trace de requête enregistrée dans cette période."
+        "empty": "Aucune trace de requête enregistrée dans cette période.",
+        "durationMillisecondsTemplate": "{milliseconds} ms"
       }
     }
   }

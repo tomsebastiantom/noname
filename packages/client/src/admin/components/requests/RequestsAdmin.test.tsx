@@ -139,11 +139,7 @@ function renderActions(action: string) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  window.history.replaceState(
-    null,
-    "",
-    `/admin/settings/requests?from=${FROM}&to=${TO}`,
-  );
+  window.history.replaceState(null, "", `/admin/settings/requests?from=${FROM}&to=${TO}`);
   hoisted.state = baseState();
   hoisted.execute.mockClear();
   hoisted.permissions = ["analytics:view", "session:replay", "traces:view"];
@@ -282,6 +278,40 @@ describe("RequestsAdmin", () => {
     expect(container.textContent).not.toContain("Open session");
     expect(container.textContent).not.toContain("Open replay");
     expect(container.innerHTML).not.toContain("/admin/settings/sessions");
+  });
+
+  it("never links an opaque non-UUID session id in the list or the waterfall", async () => {
+    const opaque = { ...SUMMARY, sessionId: "opaque-session-id" };
+    window.history.replaceState(
+      null,
+      "",
+      `/admin/settings/requests?from=${FROM}&to=${TO}&trace=${TRACE}`,
+    );
+    hoisted.state = baseState({
+      [ADMIN_STATE.requests.items]: [opaque],
+      [ADMIN_STATE.requests.detail]: { ...DETAIL, summary: opaque },
+      [ADMIN_STATE.requests.selectedTraceId]: TRACE,
+    });
+    await render();
+    expect(container.textContent).not.toContain("Open session");
+    expect(container.textContent).not.toContain("Open replay");
+    expect(container.innerHTML).not.toContain("/admin/settings/sessions");
+  });
+
+  it("formats durations and waterfall offsets through the spec label templates", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/admin/settings/requests?from=${FROM}&to=${TO}&trace=${TRACE}`,
+    );
+    hoisted.state = baseState({
+      [ADMIN_STATE.requests.detail]: DETAIL,
+      [ADMIN_STATE.requests.selectedTraceId]: TRACE,
+    });
+    await render();
+    expect(container.textContent).toContain("2400 ms");
+    expect(container.textContent).toContain("600 ms");
+    expect(container.textContent).toContain("+1500 ms");
   });
 
   it("shows a load failure through AdminListState", async () => {

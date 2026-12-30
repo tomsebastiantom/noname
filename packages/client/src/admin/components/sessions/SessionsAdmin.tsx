@@ -41,8 +41,8 @@ import { SessionErrorsPanel } from "./SessionErrorsPanel";
 import { SessionReplayPanel } from "./SessionReplayPanel";
 import { SessionRequestsPanel } from "./SessionRequestsPanel";
 import { SessionTimeline } from "./SessionTimeline";
+import { formatSessionDuration } from "./duration";
 import {
-  EMPTY_SESSION_RANGE,
   SESSION_RANGES,
   parseSessionsView,
   sessionRangeWindow,
@@ -56,7 +56,10 @@ import {
 type SessionsLabels = AdminComponentProps<"SessionsAdmin">;
 
 function shortSessionId(sessionId: string): string {
-  const tail = sessionId.replace(/[^A-Za-z0-9]/g, "").slice(-4).toUpperCase();
+  const tail = sessionId
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(-4)
+    .toUpperCase();
   return tail || "----";
 }
 
@@ -66,20 +69,6 @@ function sessionIdentityText(session: SessionSummary, anonymousLabel: string): s
     return `${session.userDisplayName} <${session.userEmail}>`;
   }
   return session.userEmail ?? session.userDisplayName ?? session.userId;
-}
-
-function formatDuration(ms: number, labels: SessionsLabels): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  if (totalSeconds < 60) {
-    return fillLabelTemplate(labels.durationSecondsTemplate, { seconds: totalSeconds });
-  }
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return fillLabelTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
-  }
-  return fillLabelTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
 }
 
 function formatBytes(bytes: number, labels: SessionsLabels): string {
@@ -216,10 +205,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
     serialize: (value, location) => sessionsViewHref(value, location),
   });
   const [windowAnchor] = useState(() => new Date());
-  const window = useMemo(
-    () => sessionsViewWindow(view, windowAnchor),
-    [view.range, view.from, view.to, windowAnchor],
-  );
+  const window = useMemo(() => sessionsViewWindow(view, windowAnchor), [view, windowAnchor]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -246,9 +232,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
 
   const availableTabs = useMemo(
     () => [
-      ...(analyticsAllowed
-        ? [{ id: "timeline", label: labels.sessionTimelineTabLabel }]
-        : []),
+      ...(analyticsAllowed ? [{ id: "timeline", label: labels.sessionTimelineTabLabel }] : []),
       ...(replayAllowed
         ? [
             { id: "replay", label: labels.sessionReplayTabLabel },
@@ -363,7 +347,8 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
   useMountAction("loadSessionsReplayPrivacy");
   useMountAction("loadSessionReplayRetention", { enabled: replayAllowed });
 
-  const sessions = (useStateValue(ADMIN_STATE.sessions.items) as SessionSummary[] | undefined) ?? [];
+  const sessions =
+    (useStateValue(ADMIN_STATE.sessions.items) as SessionSummary[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.sessions.loading) as boolean | undefined) ?? true;
   const listError = listErrorText(
     labels,
@@ -371,9 +356,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
   );
   const nextCursor = useStateValue(ADMIN_STATE.sessions.nextCursor) as string | null | undefined;
   const previousCursor = useStateValue(ADMIN_STATE.sessions.previousCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const detailLoading =
     (useStateValue(ADMIN_STATE.sessions.detailLoading) as boolean | undefined) ?? false;
   const detailError = detailErrorText(
@@ -381,9 +364,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
     useStateValue(ADMIN_STATE.sessions.detailError) as string | null | undefined,
   );
   const selectedSessionId = useStateValue(ADMIN_STATE.sessions.selectedSessionId) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const timelineItems =
     (useStateValue(ADMIN_STATE.sessions.timeline) as SessionTimelineEntry[] | undefined) ?? [];
@@ -394,13 +375,9 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
     useStateValue(ADMIN_STATE.sessions.timelineError) as string | null | undefined,
   );
   const timelineNext = useStateValue(ADMIN_STATE.sessions.timelineNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const timelinePrevious = useStateValue(ADMIN_STATE.sessions.timelinePreviousCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const errorItems =
     (useStateValue(ADMIN_STATE.sessions.errors) as ErrorOccurrence[] | undefined) ?? [];
@@ -411,13 +388,9 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
     useStateValue(ADMIN_STATE.sessions.errorsError) as string | null | undefined,
   );
   const errorsNext = useStateValue(ADMIN_STATE.sessions.errorsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const errorsPrevious = useStateValue(ADMIN_STATE.sessions.errorsPreviousCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const requestItems =
     (useStateValue(ADMIN_STATE.sessions.requests) as RequestTraceSummary[] | undefined) ?? [];
@@ -428,27 +401,21 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
     useStateValue(ADMIN_STATE.sessions.requestsError) as string | null | undefined,
   );
   const requestsNext = useStateValue(ADMIN_STATE.sessions.requestsNextCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const requestsPrevious = useStateValue(ADMIN_STATE.sessions.requestsPreviousCursor) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
 
   const playbackState = useStateValue(ADMIN_STATE.sessions.playback) as
-    | ReplayPlaybackState
-    | null
-    | undefined;
+    ReplayPlaybackState | null | undefined;
   const playback: ReplayPlaybackState | null =
-    playbackState && playbackState.status === "error" && playbackState.message === SESSION_ERROR_CODES.playback
+    playbackState &&
+    playbackState.status === "error" &&
+    playbackState.message === SESSION_ERROR_CODES.playback
       ? { status: "error", message: labels.sessionReplayFailedMessage }
       : (playbackState ?? null);
 
   const retention = useStateValue(ADMIN_STATE.sessions.retention) as
-    | ReplayRetentionUsage
-    | null
-    | undefined;
+    ReplayRetentionUsage | null | undefined;
   const retentionLoading =
     (useStateValue(ADMIN_STATE.sessions.retentionLoading) as boolean | undefined) ?? false;
   const retentionSaving =
@@ -456,18 +423,14 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
   const retentionSaved =
     (useStateValue(ADMIN_STATE.sessions.retentionSaved) as boolean | undefined) ?? false;
   const retentionErrorCode = useStateValue(ADMIN_STATE.sessions.retentionError) as
-    | string
-    | null
-    | undefined;
+    string | null | undefined;
   const retentionError = retentionErrorCode
     ? retentionErrorCode === SESSION_ERROR_CODES.retention
       ? labels.retentionFailedMessage
       : retentionErrorCode
     : null;
   const retentionApplied = useStateValue(ADMIN_STATE.sessions.retentionApplied) as
-    | ReplayRetentionApply
-    | null
-    | undefined;
+    ReplayRetentionApply | null | undefined;
   const privacy = useStateValue(ADMIN_STATE.sessions.privacy) as ReplayPrivacyPolicy | undefined;
 
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -594,7 +557,9 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
       {
         key: "duration",
         header: labels.durationColumnHeader,
-        cell: (row) => <span className="text-xs">{formatDuration(row.durationMs, labels)}</span>,
+        cell: (row) => (
+          <span className="text-xs">{formatSessionDuration(row.durationMs, labels)}</span>
+        ),
       },
       ...(analyticsAllowed
         ? [
@@ -639,21 +604,14 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
               header: labels.recordingColumnHeader,
               cell: (row: SessionSummary) => (
                 <span className="text-xs">
-                  {row.hasRecording
-                    ? labels.recordedPresentLabel
-                    : labels.recordedAbsentLabel}
+                  {row.hasRecording ? labels.recordedPresentLabel : labels.recordedAbsentLabel}
                 </span>
               ),
             },
           ]
         : []),
     ],
-    [
-      labels,
-      analyticsAllowed,
-      tracesAllowed,
-      replayAllowed,
-    ],
+    [labels, analyticsAllowed, tracesAllowed, replayAllowed],
   );
 
   const hasFilters = view.q.length > 0;
@@ -666,7 +624,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
       ? fillLabelTemplate(labels.sessionSummaryTemplate, {
           identity: selectedIdentity,
           lastSeen: new Date(detail.session.lastTimestamp).toLocaleString(),
-          duration: formatDuration(detail.session.durationMs, labels),
+          duration: formatSessionDuration(detail.session.durationMs, labels),
         })
       : "";
 
@@ -713,13 +671,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
         <Button type="submit" size="sm">
           {labels.searchActionLabel}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={loading}
-          onClick={refresh}
-        >
+        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={refresh}>
           {loading ? labels.refreshingLabel : labels.refreshSessionsLabel}
         </Button>
         {hasFilters ? (
@@ -774,9 +726,7 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
           <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
             <div className="space-y-1">
               <CardTitle>{labels.sessionDetailTitle}</CardTitle>
-              {detailMatching ? (
-                <CardDescription>{selectedSummary}</CardDescription>
-              ) : null}
+              {detailMatching ? <CardDescription>{selectedSummary}</CardDescription> : null}
             </div>
             <Button type="button" size="sm" variant="outline" onClick={closeSession}>
               {labels.backToSessionsLabel}
@@ -796,7 +746,12 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
                   <code className="select-all rounded bg-muted px-2 py-1 text-[11px] text-foreground">
                     {detail.session.sessionId}
                   </code>
-                  <Button type="button" size="sm" variant="outline" onClick={() => void copySessionId()}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void copySessionId()}
+                  >
                     {copied ? labels.copiedLabel : labels.copySessionIdLabel}
                   </Button>
                   {replayAllowed ? (
@@ -1001,21 +956,27 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
                                 {labels.retentionUsageChunksLabel} ·{" "}
                                 {formatBytes(retention.usage.bytes, labels)}
                                 {retention.usage.unknownSizeChunks > 0
-                                  ? ` ${fillLabelTemplate(labels.retentionUsageUnknownSizeTemplate, {
-                                      count: retention.usage.unknownSizeChunks,
-                                    })}`
+                                  ? ` ${fillLabelTemplate(
+                                      labels.retentionUsageUnknownSizeTemplate,
+                                      {
+                                        count: retention.usage.unknownSizeChunks,
+                                      },
+                                    )}`
                                   : null}
                                 {retention.usage.expiredSessions > 0
                                   ? ` · ${fillLabelTemplate(labels.retentionUsageExpiredTemplate, {
                                       count: retention.usage.expiredSessions,
                                     })}`
                                   : null}
-                                {retention.usage.overCap ? ` · ${labels.retentionOverCapLabel}` : null}
+                                {retention.usage.overCap
+                                  ? ` · ${labels.retentionOverCapLabel}`
+                                  : null}
                               </p>
                               <p>
                                 {labels.retentionStorageLabel}:{" "}
                                 {retention.storage.configured
-                                  ? (retention.storage.endpoint ?? labels.retentionStorageConfiguredLabel)
+                                  ? (retention.storage.endpoint ??
+                                    labels.retentionStorageConfiguredLabel)
                                   : labels.storageNotConfiguredValueLabel}
                               </p>
                               <p>
@@ -1053,9 +1014,12 @@ export function SessionsAdmin({ props }: Readonly<ComponentCtx<SessionsLabels>>)
                                       evicted: retentionApplied.evictedSessions,
                                     })}
                                     {retentionApplied.failedBlobs > 0
-                                      ? ` ${fillLabelTemplate(labels.retentionAppliedFailedBlobsTemplate, {
-                                          count: retentionApplied.failedBlobs,
-                                        })}`
+                                      ? ` ${fillLabelTemplate(
+                                          labels.retentionAppliedFailedBlobsTemplate,
+                                          {
+                                            count: retentionApplied.failedBlobs,
+                                          },
+                                        )}`
                                       : ""}
                                   </p>
                                 )}

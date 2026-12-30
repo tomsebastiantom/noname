@@ -72,7 +72,7 @@ describe("ClickHouse observability read store — sessions", () => {
     expect(call.query).toContain(
       "match(lower(ifNull(session_id, '')), {sessionUuidPattern:String})",
     );
-    expect(call.query).toContain("event_type != 'session_replay.chunk'");
+    expect(call.query).toContain("event_type NOT IN ('session_replay.chunk', 'frontend.error')");
     expect(call.query).toContain("argMaxIf");
     expect(call.query).toContain("UNION ALL");
     expect(call.query).not.toContain("OFFSET");
@@ -194,7 +194,6 @@ describe("ClickHouse observability read store — session timeline and errors", 
         timestamp: "2026-12-01 10:00:00.000",
         eventType: "page_view",
         pageKey: "/checkout",
-        meta: '{"plan":"pro"}',
       },
       {
         kind: "error",
@@ -226,6 +225,7 @@ describe("ClickHouse observability read store — session timeline and errors", 
       orgId: "org-1",
       sessionId: SESSION,
       window: { from: FROM, to: TO },
+      includeRequests: true,
       direction: "after",
       key: ["2026-12-01T09:30:00.000Z", 1, "occ-0"],
       limit: 51,
@@ -237,7 +237,6 @@ describe("ClickHouse observability read store — session timeline and errors", 
         timestamp: new Date("2026-12-01T10:00:00.000Z"),
         eventType: "page_view",
         pageKey: "/checkout",
-        meta: { plan: "pro" },
       },
       {
         kind: "error",
@@ -266,6 +265,7 @@ describe("ClickHouse observability read store — session timeline and errors", 
     ]);
     const call = fake.calls()[0]!;
     expect(call.query).toContain("event_type NOT IN ('session_replay.chunk', 'frontend.error')");
+    expect(call.query).not.toContain("any(meta)");
     expect(call.query).toContain("GROUP BY event_id");
     expect(call.query).toContain("FROM error_occurrences FINAL");
     expect(call.query).toContain("FROM observability_spans FINAL");
@@ -285,6 +285,18 @@ describe("ClickHouse observability read store — session timeline and errors", 
       boundaryId: "occ-0",
       limit: 51,
     });
+
+    await store.sessionTimeline({
+      orgId: "org-1",
+      sessionId: SESSION,
+      window: { from: FROM, to: TO },
+      includeRequests: false,
+      direction: "after",
+      key: null,
+      limit: 51,
+    });
+    const filtered = fake.calls()[1]!;
+    expect(filtered.query).toContain("WHERE kind != 'request'");
   });
 
   it("reads session occurrences from error_occurrences FINAL with a descending keyset", async () => {
@@ -403,6 +415,7 @@ describe("ClickHouse observability read store — requests and trace detail", ()
     expect(call.query).toContain("max(outcome = 'error') = 1, 'error'");
     expect(call.query).toContain("max(outcome = 'rejected') = 1, 'rejected'");
     expect(call.query).toContain("uniqExact(span_id) AS spanCount");
+    expect(call.query).toContain("trace_id IN (SELECT trace_id FROM observability_spans FINAL");
     expect(call.query).toContain("lower(ifNull(session_id, '')) = {sessionId:String}");
     expect(call.query).toContain("trace_id = {traceId:String}");
     expect(call.query).toContain("outcome = {outcome:String}");

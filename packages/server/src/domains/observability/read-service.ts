@@ -100,22 +100,26 @@ export interface ObservabilityReadService {
     sessionId: string,
     window: ObservabilityWindow,
     page: { limit: number; position: CursorPosition | null },
-  ): Promise<PageWithPrevious<SessionTimelineEntry>>;
+    access: ObservabilityAccess,
+  ): Promise<PageWithPrevious<SessionTimelineEntry> | null>;
   getSessionErrors(
     orgId: string,
     sessionId: string,
     window: ObservabilityWindow,
     page: { limit: number; position: CursorPosition | null },
-  ): Promise<PageWithPrevious<ErrorOccurrence>>;
+    access: ObservabilityAccess,
+  ): Promise<PageWithPrevious<ErrorOccurrence> | null>;
   listRequests(
     orgId: string,
     filters: RequestSearchFilters,
     page: { limit: number; position: CursorPosition | null },
-  ): Promise<PageWithPrevious<RequestTraceSummary>>;
+    access: ObservabilityAccess,
+  ): Promise<PageWithPrevious<RequestTraceSummary> | null>;
   getRequestTrace(
     orgId: string,
     traceId: string,
-    window?: { from?: Date; to?: Date },
+    window: { from?: Date; to?: Date } | undefined,
+    access: ObservabilityAccess,
   ): Promise<RequestTraceDetail | null>;
 }
 
@@ -192,7 +196,7 @@ function sessionSummaryDto(
   };
 }
 
-function timelineDto(row: TimelineStoreRow): SessionTimelineEntry {
+function timelineDto(row: TimelineStoreRow, includeTraceIds: boolean): SessionTimelineEntry {
   switch (row.kind) {
     case "event":
       return {
@@ -201,7 +205,6 @@ function timelineDto(row: TimelineStoreRow): SessionTimelineEntry {
         timestamp: row.timestamp.toISOString(),
         eventType: row.eventType,
         pageKey: row.pageKey,
-        meta: row.meta,
       };
     case "error":
       return {
@@ -214,7 +217,7 @@ function timelineDto(row: TimelineStoreRow): SessionTimelineEntry {
         service: row.service,
         route: row.route,
         httpStatus: row.httpStatus,
-        traceId: row.traceId,
+        traceId: includeTraceIds ? row.traceId : null,
       };
     case "request":
       return {
@@ -232,7 +235,7 @@ function timelineDto(row: TimelineStoreRow): SessionTimelineEntry {
   }
 }
 
-function requestSummaryDto(row: RequestSummaryRow): RequestTraceSummary {
+function requestSummaryDto(row: RequestSummaryRow, allowCorrelation: boolean): RequestTraceSummary {
   return {
     traceId: row.traceId,
     rootSpanId: row.rootSpanId,
@@ -244,8 +247,8 @@ function requestSummaryDto(row: RequestSummaryRow): RequestTraceSummary {
     startTime: row.startTime.toISOString(),
     durationMs: Math.max(0, row.durationMs),
     spanCount: row.spanCount,
-    sessionId: row.sessionId,
-    userId: row.userId,
+    sessionId: allowCorrelation ? row.sessionId : null,
+    userId: allowCorrelation ? row.userId : null,
     requestId: row.requestId,
   };
 }
@@ -253,7 +256,13 @@ function requestSummaryDto(row: RequestSummaryRow): RequestTraceSummary {
 function spanDto(
   span: StoredSpanRow,
   layout: { parentSpanId: string | null; depth: number; startOffsetMs: number },
+  allowCorrelation: boolean,
 ): RequestSpan {
+  const attributes = safeSpanAttributes(span.attributes);
+  if (!allowCorrelation) {
+    delete attributes["session.id"];
+    delete attributes["user.id"];
+  }
   return {
     spanId: span.spanId,
     parentSpanId: layout.parentSpanId,
@@ -267,8 +276,8 @@ function spanDto(
     outcome: span.outcome,
     route: span.route,
     requestId: span.requestId,
-    sessionId: span.sessionId,
-    attributes: safeSpanAttributes(span.attributes),
+    sessionId: allowCorrelation ? span.sessionId : null,
+    attributes,
   };
 }
 
@@ -415,8 +424,10 @@ export function createObservabilityReadService(options: {
       };
     },
 
-    async getSessionTimeline(orgId, sessionId, window, page) {
+    async getSessionTimeline(orgId, sessionId, window, page, access) {
       const normalized = normalizeSessionId(sessionId);
+      const session = await store.getSession({ orgId, sessionId: normalized, window });
+      if (!session) return null;
       const position = timelinePosition(page.position);
       const result = await fetchCursorPageWithPrevious<TimelineStoreRow, TimelineCursorKey>({
         limit: page.limit,
@@ -426,6 +437,7 @@ export function createObservabilityReadService(options: {
             orgId,
             sessionId: normalized,
             window,
+            includeRequests: access.traces,
             direction,
             key,
             limit,
@@ -441,11 +453,18 @@ export function createObservabilityReadService(options: {
           to: window.to,
         }),
       });
-      return { ...result, items: result.items.map(timelineDto) };
+      return {
+        ...result,
+        items: result.items
+          .filter((row) => access.traces || row.kind !== "request")
+          .map((row) => timelineDto(row, access.traces)),
+      };
     },
 
-    async getSessionErrors(orgId, sessionId, window, page) {
+    async getSessionErrors(orgId, sessionId, window, page, access) {
       const normalized = normalizeSessionId(sessionId);
+      const session = await store.getSession({ orgId, sessionId: normalized, window });
+      if (!session) return null;
       const position = sessionErrorPosition(page.position);
       const result = await fetchCursorPageWithPrevious<
         ErrorOccurrenceRecord,
@@ -472,12 +491,23 @@ export function createObservabilityReadService(options: {
           to: window.to,
         }),
       });
-      return { ...result, items: result.items.map(occurrenceDto) };
+      return {
+        ...result,
+        items: result.items.map((occurrence) => {
+          const dto = occurrenceDto(occurrence);
+          return access.traces ? dto : { ...dto, traceId: null, spanId: null, requestId: null };
+        }),
+      };
     },
 
-    async listRequests(orgId, filters, page) {
+    async listRequests(orgId, filters, page, access) {
       const position = requestPosition(page.position);
       const window = { from: filters.from, to: filters.to };
+      const sessionId = filters.sessionId ? normalizeSessionId(filters.sessionId) : null;
+      if (sessionId) {
+        const session = await store.getSession({ orgId, sessionId, window });
+        if (!session) return null;
+      }
       const result = await fetchCursorPageWithPrevious<RequestSummaryRow, RequestCursorKey>({
         limit: page.limit,
         position,
@@ -485,7 +515,7 @@ export function createObservabilityReadService(options: {
           store.listRequestSummaries({
             orgId,
             window,
-            sessionId: filters.sessionId ? normalizeSessionId(filters.sessionId) : null,
+            sessionId,
             traceId: filters.traceId ?? null,
             outcome: filters.outcome ?? null,
             route: filters.route ?? null,
@@ -502,7 +532,7 @@ export function createObservabilityReadService(options: {
           orgId,
           from: window.from,
           to: window.to,
-          sessionId: filters.sessionId ? normalizeSessionId(filters.sessionId) : null,
+          sessionId,
           outcome: filters.outcome ?? null,
           route: filters.route ?? null,
           minDurationMs: filters.minDurationMs ?? null,
@@ -510,12 +540,17 @@ export function createObservabilityReadService(options: {
           traceId: filters.traceId ?? null,
         }),
       });
-      return { ...result, items: result.items.map(requestSummaryDto) };
+      const allowCorrelation = access.analytics || access.replay;
+      return {
+        ...result,
+        items: result.items.map((row) => requestSummaryDto(row, allowCorrelation)),
+      };
     },
 
-    async getRequestTrace(orgId, traceId, window) {
+    async getRequestTrace(orgId, traceId, window, access) {
       const stored = await store.getRequestTrace({ orgId, traceId, window });
       if (!stored) return null;
+      const allowCorrelation = access.analytics || access.replay;
       const ordered = [...stored.spans].sort((left, right) => {
         const start = left.startTime.getTime() - right.startTime.getTime();
         return start !== 0 ? start : left.spanId.localeCompare(right.spanId);
@@ -525,13 +560,17 @@ export function createObservabilityReadService(options: {
       const limited = ordered.slice(0, REQUEST_TRACE_SPAN_CAP);
       const layout = layoutSpanTree(limited);
       return {
-        summary: requestSummaryDto(stored.summary),
+        summary: requestSummaryDto(stored.summary, allowCorrelation),
         spans: layout.map((entry) =>
-          spanDto(entry.span, {
-            parentSpanId: entry.parentSpanId,
-            depth: entry.depth,
-            startOffsetMs: entry.startOffsetMs,
-          }),
+          spanDto(
+            entry.span,
+            {
+              parentSpanId: entry.parentSpanId,
+              depth: entry.depth,
+              startOffsetMs: entry.startOffsetMs,
+            },
+            allowCorrelation,
+          ),
         ),
         truncated,
         spanCount: stored.totalSpanCount,

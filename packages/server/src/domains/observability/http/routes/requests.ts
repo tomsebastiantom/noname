@@ -33,7 +33,7 @@ export function registerObservabilityRequestRoutes(
   routes.get("/requests", async (c) => {
     const resolved = await resolveObservabilityAccess(c, TRACES_VIEW_ONLY);
     if (resolved instanceof Response) return resolved;
-    const { orgId } = resolved;
+    const { orgId, access } = resolved;
 
     const parsed = requestListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
@@ -86,10 +86,16 @@ export function registerObservabilityRequestRoutes(
       defaultLimit: 25,
       maxLimit: 100,
     });
-    const result = await service.listRequests(orgId, filters, {
-      limit: page.limit,
-      position: page.position,
-    });
+    const result = await service.listRequests(
+      orgId,
+      filters,
+      {
+        limit: page.limit,
+        position: page.position,
+      },
+      access,
+    );
+    if (!result) return notFound(c, "Session not found");
     return ok(
       c,
       parseWire(
@@ -103,7 +109,7 @@ export function registerObservabilityRequestRoutes(
   routes.get("/requests/:traceId", async (c) => {
     const resolved = await resolveObservabilityAccess(c, TRACES_VIEW_ONLY);
     if (resolved instanceof Response) return resolved;
-    const { orgId } = resolved;
+    const { orgId, access } = resolved;
     const traceId = c.req.param("traceId");
     if (!TRACE_ID_RE.test(traceId)) {
       throw new ValidationError("traceId", "traceId must be a 32-character lowercase W3C trace id");
@@ -117,7 +123,7 @@ export function registerObservabilityRequestRoutes(
       );
     }
     const window = parseOptionalObservabilityWindow(parsed.data.from, parsed.data.to, now());
-    const detail = await service.getRequestTrace(orgId, traceId, window);
+    const detail = await service.getRequestTrace(orgId, traceId, window, access);
     if (!detail) return notFound(c, "Trace not found");
     return ok(
       c,

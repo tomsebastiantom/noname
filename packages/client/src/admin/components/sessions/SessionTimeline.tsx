@@ -5,18 +5,12 @@ import { appHref } from "../../../platform/app-url-state";
 import { AdminListState } from "../shared/AdminListState";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import { PagerButtons } from "../shared/PagerButtons";
+import { formatSessionDuration } from "./duration";
 
 type SessionsLabels = AdminComponentProps<"SessionsAdmin">;
 
 function formatTime(value: string): string {
   return new Date(value).toLocaleString();
-}
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
 export function SessionTimeline({
@@ -87,9 +81,7 @@ export function SessionTimeline({
           return (
             <span className="text-sm">
               <span className="font-medium">{row.eventType}</span>
-              {row.pageKey ? (
-                <span className="text-muted-foreground"> · {row.pageKey}</span>
-              ) : null}
+              {row.pageKey ? <span className="text-muted-foreground"> · {row.pageKey}</span> : null}
             </span>
           );
         }
@@ -102,10 +94,7 @@ export function SessionTimeline({
                 {row.route ? ` · ${row.route}` : ""}
                 {row.httpStatus ? ` · ${row.httpStatus}` : ""}
               </span>
-              <a
-                className="text-xs underline"
-                href={appHref(errorsPath, { issue: row.issueId })}
-              >
+              <a className="text-xs underline" href={appHref(errorsPath, { issue: row.issueId })}>
                 {labels.timelineOpenIssueLabel}
               </a>
               {replayAllowed ? (
@@ -126,8 +115,9 @@ export function SessionTimeline({
           <span className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium">{row.rootName}</span>
             <span className="text-xs text-muted-foreground">
-              {row.route ?? ""} · {outcomeText(row.outcome)} · {formatDuration(row.durationMs)} ·{" "}
-              {labels.requestSpansColumnHeader}: {row.spanCount}
+              {row.route ?? ""} · {outcomeText(row.outcome)} ·{" "}
+              {formatSessionDuration(row.durationMs, labels)} · {labels.requestSpansColumnHeader}:{" "}
+              {row.spanCount}
             </span>
             {tracesAllowed && row.traceId ? (
               <a
@@ -167,25 +157,25 @@ export function SessionTimeline({
         <p className="text-xs text-muted-foreground">{labels.sessionTimelineHint}</p>
       </div>
       <AdminListState
-      loading={loading}
-      error={error}
-      itemCount={items.length}
-      loadingLabel={labels.sessionTimelineLoadingLabel}
-      retryLabel={labels.retryLabel}
-      onRetry={onRetry}
-      emptyMessage={labels.sessionTimelineEmptyLabel}
-      pagination={
-        <PagerButtons
-          previousLabel={labels.previousPageLabel}
-          nextLabel={labels.nextPageLabel}
-          previousDisabled={loading || !hasPrevious}
-          nextDisabled={loading || !hasNext}
-          onPrevious={onPrevious}
-          onNext={onNext}
-        />
-      }
-    >
-      <DataTable columns={columns} rows={items} rowKey={(row) => `${row.kind}:${row.id}`} />
+        loading={loading}
+        error={error}
+        itemCount={items.length}
+        loadingLabel={labels.sessionTimelineLoadingLabel}
+        retryLabel={labels.retryLabel}
+        onRetry={onRetry}
+        emptyMessage={labels.sessionTimelineEmptyLabel}
+        pagination={
+          <PagerButtons
+            previousLabel={labels.previousPageLabel}
+            nextLabel={labels.nextPageLabel}
+            previousDisabled={loading || !hasPrevious}
+            nextDisabled={loading || !hasNext}
+            onPrevious={onPrevious}
+            onNext={onNext}
+          />
+        }
+      >
+        <DataTable columns={columns} rows={items} rowKey={(row) => `${row.kind}:${row.id}`} />
       </AdminListState>
     </div>
   );

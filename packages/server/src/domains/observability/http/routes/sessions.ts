@@ -126,7 +126,7 @@ export function registerObservabilitySessionRoutes(
   routes.get("/sessions/:sessionId/timeline", async (c) => {
     const resolved = await resolveObservabilityAccess(c, ANALYTICS_VIEW_ONLY);
     if (resolved instanceof Response) return resolved;
-    const { orgId } = resolved;
+    const { orgId, access } = resolved;
     const sessionId = assertSessionId(c.req.param("sessionId"));
 
     const parsed = sessionTimelineQuerySchema.safeParse(c.req.query());
@@ -155,10 +155,17 @@ export function registerObservabilitySessionRoutes(
       defaultLimit: 50,
       maxLimit: 100,
     });
-    const result = await service.getSessionTimeline(orgId, sessionId, window, {
-      limit: page.limit,
-      position: page.position,
-    });
+    const result = await service.getSessionTimeline(
+      orgId,
+      sessionId,
+      window,
+      {
+        limit: page.limit,
+        position: page.position,
+      },
+      access,
+    );
+    if (!result) return notFound(c, "Session not found");
     return ok(
       c,
       parseWire(
@@ -172,7 +179,7 @@ export function registerObservabilitySessionRoutes(
   routes.get("/sessions/:sessionId/errors", async (c) => {
     const resolved = await resolveObservabilityAccess(c, ANALYTICS_VIEW_ONLY);
     if (resolved instanceof Response) return resolved;
-    const { orgId } = resolved;
+    const { orgId, access } = resolved;
     const sessionId = assertSessionId(c.req.param("sessionId"));
 
     const parsed = sessionErrorsQuerySchema.safeParse(c.req.query());
@@ -201,10 +208,17 @@ export function registerObservabilitySessionRoutes(
       defaultLimit: 50,
       maxLimit: 200,
     });
-    const result = await service.getSessionErrors(orgId, sessionId, window, {
-      limit: page.limit,
-      position: page.position,
-    });
+    const result = await service.getSessionErrors(
+      orgId,
+      sessionId,
+      window,
+      {
+        limit: page.limit,
+        position: page.position,
+      },
+      access,
+    );
+    if (!result) return notFound(c, "Session not found");
     return ok(
       c,
       parseWire(
@@ -218,7 +232,7 @@ export function registerObservabilitySessionRoutes(
   routes.get("/sessions/:sessionId/requests", async (c) => {
     const resolved = await resolveObservabilityAccess(c, TRACES_VIEW_ONLY);
     if (resolved instanceof Response) return resolved;
-    const { orgId } = resolved;
+    const { orgId, access } = resolved;
     const sessionId = assertSessionId(c.req.param("sessionId"));
 
     const parsed = sessionRequestsQuerySchema.safeParse(c.req.query());
@@ -266,10 +280,16 @@ export function registerObservabilitySessionRoutes(
       defaultLimit: 25,
       maxLimit: 100,
     });
-    const result = await service.listRequests(orgId, filters, {
-      limit: page.limit,
-      position: page.position,
-    });
+    const result = await service.listRequests(
+      orgId,
+      filters,
+      {
+        limit: page.limit,
+        position: page.position,
+      },
+      access,
+    );
+    if (!result) return notFound(c, "Session not found");
     return ok(
       c,
       parseWire(
