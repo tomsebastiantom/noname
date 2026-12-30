@@ -82,8 +82,10 @@ unavailable/not-running, `4` on protocol mismatch. No secrets in argv or logs. T
   requestTimeoutMs?: number (default 15000), waitPollMs?: number (default 1000), waitTimeoutMs?: number
   (default 600000, capped 3600000) }`. Keep spans short; spawn the service CLI per call via the Host subprocess
   facility, honor the calling signal, and do not block the Host event loop.
-- Caller identity: pass `owner`/`run` from the resolved service config's `identity` if present, else from the
-  calling session id/agent name; always send `requester` = session id. Never use an implicit shared `lead`.
+- Caller identity: the service config's `identity` is the **daemon's lease identity** (e.g. `lead-service`/`host`),
+  never the caller's. For `request`/`cancel`, pass `owner`/`run` from the plugin's configured identity if non-empty,
+  else from the calling session/agent (e.g. owner = agent name or session id, run = session id); always send
+  `requester` = session id. `status`/`wait` need no caller identity. Never use an implicit shared `lead`.
 
 ## 4. Behaviour and errors
 
