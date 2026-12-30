@@ -64,7 +64,9 @@ active).
   failure; a successful merge enqueues `stack_refresh`. `walk_request` forwards to `dev.mjs walk request`.
 - Tests run: `bun test scripts/lead-core.test.mjs --timeout=120000` — 6 pass / 0 fail (queue lifecycle, durable
   withStore, refreshMainCheckout fast-forward + dirty/ahead/branch refusals, CLI request→serve→wait/cancel/unknown
-  kind/protocol mismatch, stack ensure + reset confirm, merge gates + origin advance + failed-gate rollback).
+  kind/protocol mismatch, stack ensure + reset confirm, merge gates + origin advance + failed-gate rollback);
+  final rerun exit 0, 6 pass / 0 fail (`bun test ... *> log`, `$LASTEXITCODE = 0`). `bun run docs:check` exit 0
+  (60 pages, 0 errors). `bun fmt --no-script` + `bun lint --no-script` on the three new scripts: clean.
   Default repo script timeout is 30 s; the slowest test is ~15 s here.
 - Not implemented / residual: generic plugin code (RFC delegated); push-right enforcement (remote hook/credential);
   DSH session cwd routing; generated status view; live stacking of this service against the running dev stack (the
@@ -82,6 +84,9 @@ Next action: hand [RFC-GENERIC-DSH-LEAD-PLUGIN](../2026-12-30/RFC-GENERIC-DSH-LE
 creator-permission agent; then adopt the service (start it when `main == origin/main` and no other holder owns the
 leases, remove session-held lease acquisition from the workflow, add push-right enforcement and the generated status
 view), and run the live dev-stack verification. No plugin code in this repo.
+
+Service implementation commit: `312e0b48` (docs base `7aa9a0fe`; earlier docs commits `37b9dbe9`, `683020f7`,
+`f45f4984`, `29a45b68`).
 
 Start from the commit that adds this ledger and the proposal (`git log -1 -- docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`);
 parent base `7aa9a0fe`.
