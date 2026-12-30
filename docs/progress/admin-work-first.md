@@ -1,70 +1,56 @@
 # admin-work-first — work-first admin UX refactor
 
-**State:** review fixes built; awaiting delta review and final gates
-**Branch / SHA:** lane/L70-admin-work-first @ 8b26ffee (+ uncommitted review fixes)
+**State:** code verified; ready to merge
+**Branch / code SHA:** lane/L70-admin-work-first @ 492a09be (this ledger is a docs-only commit immediately after it)
 **Wave:** 1
-**Owns:** admin dashboard, AI navigation, Draft reviews, Agents tabs and controls, agent policy/stop surfaces, related catalog/labels/spec/seed/tests
-**Updated:** 2026-12-30T02:45:00Z
+**Owns:** admin dashboard, AI navigation, Draft reviews, Agents tabs and controls, agent policy/stop surfaces, related catalog/labels/spec/seed/tests; plus two upstream gate/privacy prerequisites in analytics error-issues
+**Updated:** 2026-12-30T04:05:00Z
 
 ## Done
 
-- Created fresh worktree `C:\Workspace\noname-lane-L70` from `origin/main` `962cd625` and reserved it as `L70-admin-work-first`.
-- Baseline: main == origin/main == `962cd625` at branch creation; primary checkout has unrelated uncommitted docs/AGENTS edits that this lane must not touch. Origin/main has since advanced; rebase before merging.
-- Installed worktree dependencies: `bun install --frozen-lockfile` exit 0, 769 packages.
-- Committed implementation baseline `8b26ffee`: Dashboard Start card, `Create / Draft reviews / Agents / AI & LLM` navigation, one global review count in the top bar, `Waiting on you` overview links, Agents URL tabs, Run limits policy-only view, Access tab, Run history `awaiting_approval` finder, tenant/per-agent stop controls, typed Add agent form, label/schema/seed/test updates.
-- Independent Standards + Spec reviews pinned to `8b26ffee` completed. Findings and fixes:
-  - P1 Access: added shared `AdminWriteScope`/session gate, registry error + retry, folder loading/error + retry, scope-aware route permission, and agent-picker pagination. Access now requires content-draft + scope/auth management; Run history requires content-draft — matching backing reads.
-  - P1 Run history: waits for the ownership probe and surfaces probe errors instead of flashing/settling on a denial. Filter changes use history `replace`.
-  - P1 Stop controls: tenant Stop all runs reloads the registry after the switch so row paused state is truthful; unknown/loading switch state no longer says Running. Per-row state uses server-derived `paused` and reloads the registry after a switch.
-  - P2: filter URL replace; doc records composer preset removal and tab permission honesty; dead kill-switch pager/cursor/registry state and duplicate stop-load reads removed; stop labels shared via one row/tenant shape; typed label props refactored; removed dead `agentLaunch.agent` state; seed uses shared AGENTS_ROUTE_PATHS; tests use labels and cover access/read failure + probe loading/error.
-- Typecheck exit 0; lint exit 0 with one pre-existing DocumentHistoryPanel warning; contract checks exit 0.
-- Full exact `bun run test` at `8b26ffee`: 9514 pass / 163 skip / 1 fail (`AgentsAdmin` needed adding to the public structural-component allowlist); that allowlist fix is in the current uncommitted review fixes. A raw unscoped test run is not the repository gate.
-- `check:surface` exit 1 on pre-existing budgets (`transactions-in-adapters` 11/12, `ports-over-120-lines` 19/21), reproduced on the primary main checkout.
+- Created fresh worktree `C:\Workspace\noname-lane-L70` from `origin/main` `962cd625` and reserved it as `L70-admin-work-first`; installed dependencies (`bun install --frozen-lockfile`, exit 0). Primary checkout has unrelated uncommitted docs/AGENTS edits that this lane must not touch.
+- Rebased onto `origin/main` `70d7e9fa` (includes L161 observability and other merged work); resolved one navigation-seed count conflict (26 sidebar + 2 profile = 28).
+- Implemented baseline `dca7c250`: Dashboard Start card (one landing-page job, no authority/agent identity/review shortcuts, no yoga preset), AI nav `Create / Draft reviews / Agents / AI & LLM`, one global review count in the top bar and no Agents badge/landing count, `Waiting on you` overview links, URL-backed Agents tabs `Agents | Run limits | Access | Run history`, Run history `awaiting_approval` finder, tenant/per-agent stop controls, typed Add agent form, label/schema/seed/test updates.
+- Review-fix commits `c57d207a` and `de54ca1f`: Access is a shared-gated, paginated, error-aware picker with access-aware route rule; grant requires selected agent owner or organization-admin auth; Run limits policy-only; Run history waits for and surfaces ownership probe, uses history replace, and does not treat registry errors as probe failures; stop controls reload registry after tenant stop and never claim Running while state is unknown; dead kill-switch pager/cursor/registry reads, duplicate stop load, duplicate stop labels, and unused launcher agent state removed; composer preset and tab-permission decisions recorded.
+- Upstream prerequisites fixed after rebasing onto current main: `df75372e` counts both malformed-URL catches for the silent-catch gate; `2ce2a3f3` uses `countSwallowed` so malformed userinfo/query URLs never reach logs; `492a09be` adds probe-decoupling/error-recovery tests.
+- Independent reviews: Standards + Spec on `8b26ffee` (pre-rebase equivalent `dca7c250`), delta Standards + Spec on `d6986742` (pre-rebase equivalent `c57d207a`), and final Spec PASS on `de54ca1f`. Final Standards follow-ups found the raw-URL log privacy issue and missing probe tests; both are fixed in `2ce2a3f3` and `492a09be`. No further reviewer pass claimed after those last two commits; their tests and full verify pass.
 
-## In flight
+## Gates (final code head 492a09be)
 
-- Commit review fixes, delta review, final `bun run verify` + `bun run build`, rebase onto current origin/main, merge.
+| Gate | Command | Exit | Counts / evidence |
+|---|---|---|---|
+| typecheck | `bun run typecheck` | 0 | `.dsh/scratch/typecheck-9.log` |
+| lint | `bun run lint` | 0 | one pre-existing `DocumentHistoryPanel` warning |
+| contracts | `bun run check:contracts` | 0 | 461 routes / 439 responders |
+| format | `bun run format:check` | 0 | 3241 files formatted |
+| full verify | `bun run verify` | 0 | 9573 pass / 163 skip / 0 fail; 9736 tests across 1295 files; `.dsh/scratch/verify-final-4.log` |
+| build | `bun run build` | 0 | client + server + browser-sdk; `.dsh/scratch/build-final.log` |
+| surface | `bun run check:surface` | 1 | pre-existing budgets (`transactions-in-adapters` 11/12, `ports-over-120-lines` 19/21), reproduced on primary main |
 
-## Next
-
-1. Commit the review fixes.
-2. Delta review of the fix commit; exact `bun run test`/`bun run verify` and build.
-3. Rebase onto current origin/main, merge and push; release worktree reservation and write the user test checklist.
+A prior full verify (`verify-final-3.log`) exceeded the 30s/60s guard timeouts while three lanes were active; the two guards passed in isolation in 7s (`guards-isolated.log`), and the rerun above is green.
 
 ## Decisions
 
-| Date | Decision | Options considered (incl. OSS precedent) | Chosen | Why | Rollback |
-|---|---|---|---|---|---|
-| 2026-12-30 | Admin information architecture | (A) patch current cards, (B) work-first with admin setup secondary, (C) agent-fleet operations console | B | The admin's job is to build/import and review; agent registration is rare setup. Comparable platforms keep work, evaluation, approvals and administration distinct. | Revert the UI/seed commits |
-| 2026-12-30 | Draft review destination | (A) keep Agents landing links/counts, (B) promote queue to its own AI nav item and keep one global top-bar actionable count | B | Removes `Needs review 0` from Agents and the duplicated Agents badge; top-bar count keeps the existing global affordance. | Revert nav/route seed and shell count wiring |
-| 2026-12-30 | Action approvals | (A) full org-wide approval inbox now, (B) read-only run finder now plus decisions in the run | B | Approvals are grouped per run and require exact action/arguments; no org-wide approval-request list exists. Owner explicitly deferred the inbox. | Remove query filter/link; run detail unchanged |
-| 2026-12-30 | Agents tabs | (A) one panel with all tabs, (B) URL-backed panels sharing an Agents wrapper | B | URL-backed tabs match Access; per-tab route permissions avoid widening Run limits. | Revert routes/panels |
-| 2026-12-30 | Agent type in Add agent | (A) keep optional untyped default, (B) require a real catalogue type | B | Owner explicitly rejected legacy UI; server POST /registry now requires a type. | Restore optional field/label |
-| 2026-12-30 | Tab permission honesty | (A) share agents rule for all tabs, (B) match each backing read | B | Access lists folders (scope/auth) and reads agents (content draft); Run history reads tasks (content draft); viewer only sees tabs they can use. | Revert permission rules |
-| 2026-12-30 | URL filter writes | (A) push history, (B) replace | B | Admin URL-state decision: filters use replace, selection uses push. | Revert two setter options |
+| Date | Decision | Choice / why |
+|---|---|---|
+| 2026-12-30 | Admin IA | Work-first, admin secondary; agents are workers, runs are jobs, review is a human draft queue; no agent-fleet dashboard |
+| 2026-12-30 | Review destination | Own Draft reviews menu; one top-bar count remains; Agents landing/badge link removed |
+| 2026-12-30 | Action approvals | No org-wide inbox (owner-deferred); decisions stay in the run; run-history waiting filter is a read-only finder |
+| 2026-12-30 | Agents tabs | URL-backed tabs matching Access; each tab has its own route permission matching its reads |
+| 2026-12-30 | Agent type in Add agent | Required catalogue type; no Untyped (legacy) option in UI or new registrations |
+| 2026-12-30 | Tab permission honesty | Access = content draft + scope/auth management; Run history = content draft; Agents = content draft |
+| 2026-12-30 | URL filter writes | `replace` (admin URL-state decision), not push |
+| 2026-12-30 | Grant authority | Selected agent owner or organization-admin auth, matching server `requireOwnedAgent`; hint hidden while session unknown |
+| 2026-12-30 | Stop controls | Tenant stop in Agents header; per-agent controls on rows; state from server-derived `paused`, unknown never shown as Running; registry reloads after switch |
 
-## Gates
+## Evidence / handoff
 
-| Gate | Command | Exit | Counts |
-|---|---|---|---|
-| dependencies | `bun install --frozen-lockfile` | 0 | 769 packages |
-| typecheck | `bun run typecheck` | 0 | all packages |
-| lint | `bun run lint` | 0 | 3170 files; 1 pre-existing warning |
-| contracts | `bun run check:contracts` | 0 | 461 routes / 439 responders |
-| surface | `bun run check:surface` | 1 | pre-existing baseline budgets, reproduced on main |
-| full tests at 8b26ffee | `bun run test` | 1 | 9514 pass / 163 skip / 1 fail; allowlist fix now uncommitted |
-| affected tests after fixes | client + seeding + registry batch | 0 | `.dsh/scratch/client-tests-7.log` |
-
-## Evidence
-
-- Test logs: `.dsh/scratch/client-tests-7.log`, `.dsh/scratch/full-test-exact-1.log`, `.dsh/scratch/lint-3.log`, `.dsh/scratch/typecheck-5.log`, `.dsh/scratch/contracts-3.log`.
-- No live walk in this lane or after merge, per owner instruction.
-- Structural seed change means the owner must run `bun run env reset --yes` (or a fresh migrate/re-seed) after merge before testing; non-destructive re-seed alone will not rewrite the existing panels.
-
-## Blockers
-
-- none (live walk explicitly waived by owner; reset/seed required for the owner's test).
+- Full verified code head: `492a09be`. This progress update is the final docs-only handoff commit.
+- **Live walk was explicitly waived by the owner; no live walk was run.** The owner will test after merge.
+- **Structural seed change:** after merge the owner must run `bun run env reset --yes --owner lead --run 2026-12-26-admin-ux-rollout` from the primary checkout (or an equivalent fresh migrate/reset + seed). A non-destructive re-seed alone will not rewrite existing `admin_agents` / `admin_agents_policy` specs or inject the new tab/route pieces.
+- Merge target: rebase/merge onto current `origin/main`; no post-merge live walk. Release `L70-admin-work-first` worktree reservation after merge.
+- Owner test checklist is delivered in the final response.
 
 ## Resume here
 
-> Branch `lane/L70-admin-work-first`. Current HEAD `8b26ffee`; uncommitted fixes cover both review reports. Commit, run delta review, `bun run verify`, `bun run build`, rebase onto current `origin/main`, merge to main, then give the owner reset/seed + test checklist. Do not run the live walk.
+> Code verified at `492a09be`; ledger docs commit follows. Fetch origin; if origin/main still equals `70d7e9fa` merge the branch (otherwise rebase and rerun gates). Push main, release the L70 worktree reservation, and give the owner the reset/seed + test checklist. Do not run the live walk.
