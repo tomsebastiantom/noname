@@ -133,13 +133,14 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
   });
 
   it("[change] carries every new label in the schema, seed and component source", () => {
-    const replaySource = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
-      ),
-      "utf8",
-    );
+    // The privacy copy lives in its own component so the page file stays free of page-level width selectors
+    // (page-chrome-ownership). Scan both files: the page renders the trigger, the dialog renders the policy.
+    const replaySource = [
+      "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
+      "packages/client/src/admin/components/replay/ReplayPrivacy.tsx",
+    ]
+      .map((file) => fs.readFileSync(path.join(process.cwd(), file), "utf8"))
+      .join("\n");
     const commsSource = fs.readFileSync(
       path.join(
         process.cwd(),
