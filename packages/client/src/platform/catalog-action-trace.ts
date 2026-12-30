@@ -1,4 +1,4 @@
-import { runBrowserAction } from "./browser-observability";
+import { isBrowserBackgroundInvocation, runBrowserAction } from "./browser-observability";
 
 /**
  * One trace per explicit user action: the handler invocation is the action root, and the SDK's
@@ -8,11 +8,18 @@ import { runBrowserAction } from "./browser-observability";
 export function wrapCatalogActionHandlers<T extends Record<string, unknown>>(handlers: T): T {
   const wrapped: Record<string, unknown> = {};
   for (const [name, handler] of Object.entries(handlers)) {
-    wrapped[name] =
-      typeof handler === "function"
-        ? (...args: unknown[]) =>
-            runBrowserAction(name, () => (handler as (...params: unknown[]) => unknown)(...args))
-        : handler;
+    if (typeof handler !== "function") {
+      wrapped[name] = handler;
+      continue;
+    }
+    const invoke = handler as (...params: unknown[]) => unknown;
+    wrapped[name] = (...args: unknown[]) =>
+      // A handler invoked synchronously inside runBrowserBackground (mount/polling load) is
+      // background work, not a user action; a real click outside that synchronous wrapper opens
+      // its own action root even if a background fetch is still in flight.
+      isBrowserBackgroundInvocation()
+        ? invoke(...args)
+        : runBrowserAction(name, () => invoke(...args));
   }
   return wrapped as T;
 }

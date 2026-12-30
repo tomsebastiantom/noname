@@ -1,4 +1,4 @@
-import { type Context, SpanKind, SpanStatusCode } from "@opentelemetry/api";
+import { type Context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { serverEnvironment, serverRelease } from "../deployment";
 
@@ -31,6 +31,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_STORED_DURATION_MS = 24 * 60 * 60 * 1000;
 const MAX_STORED_ATTRIBUTE_ENTRIES = 32;
 const MAX_STORED_ATTRIBUTE_VALUE_LENGTH = 256;
+const MAX_STORED_NAME_LENGTH = 128;
+const DEFAULT_STORE_BATCH_SIZE = 50;
+const MAX_STORE_BATCH_SIZE = 500;
+const DEFAULT_MAX_BUFFERED_SPANS = 1000;
+const MAX_TRACE_IDENTITIES = 5000;
 
 /**
  * The closed attribute vocabulary stored for the admin read model. Raw URLs/paths, SQL bind text,
@@ -156,6 +161,61 @@ export function spanOutcome(
   return "ok";
 }
 
+/** Trace-level identity captured from a root span and applied to every descendant stored for it. */
+export interface TraceIdentity {
+  orgId: string;
+  userId: string | null;
+  sessionId: string | null;
+  requestId: string | null;
+}
+
+function identityField(raw: Record<string, unknown>, key: string): string | null {
+  const value = scalarAttributeToString(raw[key]);
+  return value !== null && value.length > 0 ? value : null;
+}
+
+/** Merge a span's identity attributes over an existing trace identity; an org is required. */
+function mergeTraceIdentity(
+  prior: TraceIdentity | undefined,
+  raw: Record<string, unknown>,
+): TraceIdentity | null {
+  const orgId = identityField(raw, "org.id") ?? prior?.orgId ?? null;
+  if (!orgId) return null;
+  return {
+    orgId,
+    userId: identityField(raw, "user.id") ?? prior?.userId ?? null,
+    sessionId: identityField(raw, "session.id") ?? prior?.sessionId ?? null,
+    requestId: identityField(raw, "request.id") ?? prior?.requestId ?? null,
+  };
+}
+
+/** Identity attributes a span carried, if it is a root/owner span; children may carry none. */
+function spanAttributes(span: { attributes?: unknown }): Record<string, unknown> {
+  return span.attributes && typeof span.attributes === "object"
+    ? (span.attributes as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Stored span names are bounded and cannot be raw URLs/tokens: query/fragment tails are cut and a
+ * URL-looking name falls back to the closed kind. HTTP server names are already `METHOD route
+ * template`; this is a guard for future/manual spans, not the primary redaction path.
+ */
+export function storedSpanName(name: string, fallback: ObservabilitySpanKind): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return fallback;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(trimmed)) return fallback;
+  const withoutQuery = trimmed.split(/[?#]/)[0] ?? "";
+  const cleaned = [...withoutQuery]
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join("")
+    .trim();
+  return cleaned.length > 0 ? cleaned.slice(0, MAX_STORED_NAME_LENGTH) : fallback;
+}
+
 function otelKindToStored(kind: SpanKind): ObservabilitySpanKind {
   switch (kind) {
     case SpanKind.SERVER:
@@ -183,6 +243,8 @@ export interface ReadableSpanConvertOptions {
   nowMs: number;
   release: string;
   environment: string;
+  /** Trace-level identity propagated from the root; fills org/user/session/request on children. */
+  identity?: TraceIdentity | null;
 }
 
 /**
@@ -197,8 +259,25 @@ export function readableSpanToObservabilitySpan(
   if (!isValidSpanTraceId(context.traceId) || !isValidSpanId(context.spanId)) return null;
 
   const parentSpanId = span.parentSpanContext?.spanId;
-  const rawAttributes = span.attributes as Record<string, unknown>;
+  const rawAttributes: Record<string, unknown> = {
+    ...(span.attributes as Record<string, unknown>),
+  };
+  const identity = options.identity;
+  if (identity) {
+    const fill = (key: string, value: string | null): void => {
+      if (!value) return;
+      const existing = scalarAttributeToString(rawAttributes[key]);
+      if (existing === null || existing.length === 0) rawAttributes[key] = value;
+    };
+    fill("org.id", identity.orgId);
+    fill("user.id", identity.userId);
+    fill("session.id", identity.sessionId);
+    fill("request.id", identity.requestId);
+  }
   const attributes = storedSpanAttributes(rawAttributes);
+  const orgId = attributes["org.id"] ?? "";
+  // Probe/pre-auth spans still have no trusted tenant: they are deliberately not stored.
+  if (!orgId) return null;
   const status: ObservabilitySpanStatus =
     span.status.code === SpanStatusCode.ERROR ? "error" : "ok";
   const kind = otelKindToStored(span.kind);
@@ -211,10 +290,10 @@ export function readableSpanToObservabilitySpan(
     MAX_STORED_DURATION_MS,
     Math.max(0, Math.round(hrTimeToMs(span.duration))),
   );
-  const name = span.name.trim().slice(0, 128) || kind;
+  const name = storedSpanName(span.name, kind);
 
   return {
-    orgId: attributes["org.id"] ?? "",
+    orgId,
     traceId: context.traceId,
     spanId: context.spanId,
     parentSpanId: parentSpanId !== undefined && isValidSpanId(parentSpanId) ? parentSpanId : null,
@@ -273,6 +352,8 @@ export interface SpanStoreProcessorOptions {
   now?: () => number;
   batchSize?: number;
   flushIntervalMs?: number;
+  /** Hard ceiling on buffered spans; the oldest are dropped (and counted) when exceeded. */
+  maxBufferSize?: number;
   onError?: (cause: unknown) => void;
 }
 
@@ -288,31 +369,90 @@ export class SpanStoreProcessor implements SpanProcessor {
   private readonly now: () => number;
   private readonly batchSize: number;
   private readonly flushIntervalMs: number;
+  private readonly maxBufferSize: number;
   private readonly onError: (cause: unknown) => void;
+  private readonly identities = new Map<string, TraceIdentity>();
+  private readonly activeByTrace = new Map<string, number>();
   private buffer: ObservabilitySpan[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private draining: Promise<void> | null = null;
+  private dropped = 0;
 
   constructor(options: SpanStoreProcessorOptions) {
     this.writer = options.writer;
     this.release = options.release ?? serverRelease();
     this.environment = options.environment ?? serverEnvironment();
     this.now = options.now ?? (() => Date.now());
-    this.batchSize = options.batchSize ?? 50;
+    const requestedBatch = Math.trunc(options.batchSize ?? DEFAULT_STORE_BATCH_SIZE);
+    this.batchSize = Math.min(
+      MAX_STORE_BATCH_SIZE,
+      Math.max(1, Number.isFinite(requestedBatch) ? requestedBatch : DEFAULT_STORE_BATCH_SIZE),
+    );
     this.flushIntervalMs = options.flushIntervalMs ?? 1000;
+    const requestedMax = Math.trunc(options.maxBufferSize ?? DEFAULT_MAX_BUFFERED_SPANS);
+    this.maxBufferSize = Math.min(
+      DEFAULT_MAX_BUFFERED_SPANS,
+      Math.max(1, Number.isFinite(requestedMax) ? requestedMax : DEFAULT_MAX_BUFFERED_SPANS),
+    );
     this.onError = options.onError ?? defaultStoreError;
   }
 
-  onStart(_span: Span, _parentContext: Context): void {}
+  /** Spans dropped by the buffer cap or a failed write (best-effort store accounting). */
+  get droppedCount(): number {
+    return this.dropped;
+  }
+
+  onStart(span: Span, parentContext: Context): void {
+    try {
+      const traceId = span.spanContext().traceId;
+      if (!isValidSpanTraceId(traceId)) return;
+      this.activeByTrace.set(traceId, (this.activeByTrace.get(traceId) ?? 0) + 1);
+
+      // Root spans carry org/user/session/request at creation (HTTP middleware sets identity at
+      // span start, workers build attributes before start). Capture it once for the whole trace so
+      // SQL/ClickHouse/queue children, which have none of these attributes, keep the same identity.
+      let identity = this.identities.get(traceId);
+      identity =
+        mergeTraceIdentity(identity, spanAttributes(span as { attributes?: unknown })) ?? identity;
+      const parent = trace.getSpan(parentContext);
+      if (parent) {
+        identity =
+          mergeTraceIdentity(identity, spanAttributes(parent as { attributes?: unknown })) ??
+          identity;
+      }
+      if (identity) {
+        if (!this.identities.has(traceId) && this.identities.size >= MAX_TRACE_IDENTITIES) {
+          const oldest = this.identities.keys().next().value;
+          if (oldest !== undefined) this.identities.delete(oldest);
+        }
+        this.identities.set(traceId, identity);
+      }
+    } catch (cause) {
+      this.onError(cause);
+    }
+  }
 
   onEnd(span: ReadableSpan): void {
+    let traceId = "";
     try {
+      traceId = span.spanContext().traceId;
+      const identity = mergeTraceIdentity(
+        isValidSpanTraceId(traceId) ? this.identities.get(traceId) : undefined,
+        spanAttributes(span as { attributes?: unknown }),
+      );
+      if (identity && isValidSpanTraceId(traceId)) this.identities.set(traceId, identity);
+
       const record = readableSpanToObservabilitySpan(span, {
         nowMs: this.now(),
         release: this.release,
         environment: this.environment,
+        identity,
       });
       if (!record) return;
+      if (this.buffer.length >= this.maxBufferSize) {
+        this.buffer.shift();
+        this.dropped += 1;
+      }
       this.buffer.push(record);
       if (this.buffer.length >= this.batchSize) {
         void this.drain();
@@ -325,7 +465,20 @@ export class SpanStoreProcessor implements SpanProcessor {
       }
     } catch (cause) {
       this.onError(cause);
+    } finally {
+      this.finishTrace(traceId);
     }
+  }
+
+  private finishTrace(traceId: string): void {
+    if (!isValidSpanTraceId(traceId)) return;
+    const active = this.activeByTrace.get(traceId);
+    if (active === undefined || active <= 1) {
+      this.activeByTrace.delete(traceId);
+      this.identities.delete(traceId);
+      return;
+    }
+    this.activeByTrace.set(traceId, active - 1);
   }
 
   private drain(): Promise<void> {
@@ -333,12 +486,14 @@ export class SpanStoreProcessor implements SpanProcessor {
     this.draining = (async () => {
       try {
         while (this.buffer.length > 0) {
-          const batch = this.buffer;
-          this.buffer = [];
+          // Slice to the configured batch size so one large burst cannot produce an unbounded
+          // ClickHouse insert or exceed the server's own request limits.
+          const batch = this.buffer.splice(0, this.batchSize);
           try {
             await this.writer.write(batch);
           } catch (cause) {
             // Drop this batch rather than growing the buffer forever; every failure is recorded.
+            this.dropped += batch.length;
             this.onError(cause);
           }
         }
@@ -357,8 +512,9 @@ export class SpanStoreProcessor implements SpanProcessor {
     return this.drain();
   }
 
-  shutdown(): Promise<void> {
-    return this.forceFlush();
+  async shutdown(): Promise<void> {
+    await this.forceFlush();
+    await this.writer.close?.();
   }
 }
 

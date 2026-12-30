@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-const runBrowserAction = vi.hoisted(() =>
-  vi.fn(async (name: string, work: () => unknown) => {
+const hoisted = vi.hoisted(() => ({
+  background: false,
+  runBrowserAction: vi.fn(async (name: string, work: () => unknown) => {
     void name;
     return await work();
   }),
-);
+}));
 
-vi.mock("./browser-observability", () => ({ runBrowserAction }));
+vi.mock("./browser-observability", () => ({
+  runBrowserAction: hoisted.runBrowserAction,
+  isBrowserBackgroundInvocation: () => hoisted.background,
+}));
+
+const runBrowserAction = hoisted.runBrowserAction;
 
 import { wrapCatalogActionHandlers } from "./catalog-action-trace";
 
@@ -42,5 +48,20 @@ describe("catalog action trace wrapper", () => {
       }),
     });
     await expect((wrapped.failing as () => Promise<unknown>)()).rejects.toThrow("nope");
+  });
+
+  it("does not open a user action for a handler invoked inside a background invocation", async () => {
+    runBrowserAction.mockClear();
+    hoisted.background = true;
+    try {
+      const handler = vi.fn((params: unknown) => ({ params }));
+      const wrapped = wrapCatalogActionHandlers({ loadDashboard: handler });
+      const result = (wrapped.loadDashboard as (params: unknown) => unknown)({ page: 1 });
+      expect(result).toEqual({ params: { page: 1 } });
+      expect(handler).toHaveBeenCalledWith({ page: 1 });
+      expect(runBrowserAction).not.toHaveBeenCalled();
+    } finally {
+      hoisted.background = false;
+    }
   });
 });

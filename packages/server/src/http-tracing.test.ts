@@ -63,7 +63,6 @@ describe("HTTP server spans", () => {
       import("./platform/tracing/sql"),
     ]);
     const app = new Hono();
-    app.use("*", httpTracingMiddleware);
     app.use("*", requestIdMiddleware);
     app.use("*", async (c, next) => {
       const org = c.req.header("x-test-org");
@@ -72,6 +71,7 @@ describe("HTTP server spans", () => {
       if (user) c.set(USER_ID_KEY, user);
       await next();
     });
+    app.use("*", httpTracingMiddleware);
     app.get("/hello/:id", (c) => {
       const active = trace.getActiveSpan()?.spanContext();
       lastActive = active && { traceId: active.traceId, spanId: active.spanId };

@@ -1,4 +1,4 @@
-import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
+import { context, propagation, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
@@ -55,6 +55,11 @@ describe("HTTP server spans with a preloaded node:http", () => {
   afterAll(async () => {
     server?.close();
     await sdk?.shutdown();
+    // Release the global provider/propagator/context manager like http-tracing.test so another test
+    // file in the same worker never inherits this SDK's globals.
+    trace.disable();
+    propagation.disable();
+    context.disable();
   });
 
   beforeEach(() => {

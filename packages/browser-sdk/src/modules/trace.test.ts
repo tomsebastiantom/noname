@@ -428,6 +428,43 @@ describe("background polling", () => {
     }
     expect(trace.getContext()).toEqual({ traceId: "", spanId: "" });
   });
+
+  it("opens an explicit action root inside an open background scope and restores background after", async () => {
+    const browser = stubBrowser();
+    const sends = stubTransport();
+    const trace = createTraceModule(traceOptions());
+    disposers.push(trace);
+
+    let actionTraceId = "";
+    const result = await trace.runBackground(async () => {
+      const beforeAction = trace.getContext();
+      const actionResult = await trace.runAction("click_during_polling", async () => {
+        actionTraceId = trace.getContext().traceId;
+        await browser.win.fetch("/api/click");
+        return "clicked";
+      });
+      const afterAction = trace.getContext();
+      await browser.win.fetch("/api/poll-after");
+      return { beforeAction, afterAction, actionResult };
+    });
+    await trace.flush();
+
+    expect(result.actionResult).toBe("clicked");
+    expect(actionTraceId).not.toBe("");
+    expect(result.beforeAction).toEqual({ traceId: "", spanId: "" });
+    expect(result.afterAction).toEqual({ traceId: "", spanId: "" });
+    const exported = spans(sends);
+    const action = exported.find((span) => span.kind === "action");
+    expect(action).toBeDefined();
+    expect(action?.traceId).toBe(actionTraceId);
+    const fetches = exported.filter((span) => span.kind === "fetch");
+    const clickChild = fetches.find((span) => span.parentSpanId === action?.spanId);
+    const backgroundFetch = fetches.find((span) => span.parentSpanId === undefined);
+    expect(clickChild).toBeDefined();
+    expect(clickChild?.traceId).toBe(actionTraceId);
+    expect(backgroundFetch).toBeDefined();
+    expect(backgroundFetch?.traceId).not.toBe(actionTraceId);
+  });
 });
 
 describe("strict safe data", () => {
@@ -442,7 +479,7 @@ describe("strict safe data", () => {
     disposers.push(trace);
 
     await trace.runAction("checkout open?token=action-secret", async () => {
-      await browser.win.fetch("https://store.test/api/order?token=fetch-secret#fragment");
+      await browser.win.fetch("http://store.test/api/order?token=fetch-secret#fragment");
     });
     await trace.flush();
 
@@ -491,6 +528,86 @@ describe("strict safe data", () => {
     expect(browser.originalFetch).toHaveBeenCalledTimes(2);
     expect(browser.headersOf(0).get("traceparent")).toBeNull();
     expect(browser.headersOf(1).get("traceparent")).toBeNull();
+  });
+});
+
+describe("same-origin propagation", () => {
+  it("only same-origin requests receive trace headers and fetch spans", async () => {
+    const browser = stubBrowser();
+    const sends = stubTransport();
+    const trace = createTraceModule(traceOptions());
+    disposers.push(trace);
+
+    await trace.runAction("mixed_origins", async () => {
+      await browser.win.fetch("/api/same");
+      await browser.win.fetch("http://store.test/api/absolute-same");
+      await browser.win.fetch("https://r2.example/upload?X-Amz-Signature=upload-secret");
+      await browser.win.fetch("http://assets.other.test/avatar.png");
+      await browser.win.fetch("//cdn.example/script.js");
+    });
+    await trace.flush();
+
+    const calls = browser.originalFetch.mock.calls as Array<[unknown, RequestInit | undefined]>;
+    expect(calls).toHaveLength(5);
+    const headerOf = (index: number, name: string): string | null => {
+      const init = calls[index]?.[1] as RequestInit | undefined;
+      return new Headers(init?.headers).get(name);
+    };
+    for (const sameOrigin of [0, 1]) {
+      expect(headerOf(sameOrigin, "traceparent")).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+      expect(headerOf(sameOrigin, "x-session-id")).toBe(SESSION_ID);
+    }
+    for (const crossOrigin of [2, 3, 4]) {
+      expect(headerOf(crossOrigin, "traceparent")).toBeNull();
+      expect(headerOf(crossOrigin, "x-session-id")).toBeNull();
+    }
+
+    const exported = spans(sends);
+    expect(exported.filter((span) => span.kind === "action")).toHaveLength(1);
+    expect(exported.filter((span) => span.kind === "fetch")).toHaveLength(2);
+    const serialized = JSON.stringify(sends);
+    expect(serialized).not.toContain("r2.example");
+    expect(serialized).not.toContain("assets.other.test");
+    expect(serialized).not.toContain("cdn.example");
+    expect(serialized).not.toContain("upload-secret");
+  });
+});
+
+describe("beacon batching", () => {
+  it("clamps batchSize to 100 and chunks an unload beacon into at most 100 spans", async () => {
+    const browser = stubBrowser();
+    const pending = new Promise<Response>(() => undefined);
+    const sentBodies: Array<{ spans: unknown[] }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        sentBodies.push(JSON.parse(String(init.body)) as { spans: unknown[] });
+        return pending;
+      }),
+    );
+    const beacons: Array<{ spans: unknown[] }> = [];
+    vi.stubGlobal("navigator", {
+      sendBeacon: vi.fn((_url: string, body: string) => {
+        beacons.push(JSON.parse(body) as { spans: unknown[] });
+        return true;
+      }),
+    });
+    const trace = createTraceModule(traceOptions({ batchSize: 500, flushIntervalMs: 60_000 }));
+    disposers.push(trace);
+
+    await trace.runAction("bulk", async () => {
+      for (let index = 0; index < 250; index += 1) {
+        await browser.win.fetch(`/api/bulk/${index}`);
+      }
+    });
+
+    // The first (clamped to 100) batch is in flight and never resolves; 150 fetch spans plus the
+    // action root are buffered for the unload beacon.
+    expect(sentBodies).toHaveLength(1);
+    expect(sentBodies[0]?.spans).toHaveLength(100);
+    browser.fire("beforeunload");
+    expect(beacons.map((beacon) => beacon.spans.length)).toEqual([100, 51]);
+    for (const beacon of beacons) expect(beacon.spans.length).toBeLessThanOrEqual(100);
   });
 });
 

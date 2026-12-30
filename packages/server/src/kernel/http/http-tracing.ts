@@ -66,21 +66,27 @@ export function recordHttpError(error: unknown, target?: Span): void {
   span.recordException(normaliseError(error));
 }
 
-function setIdentityAttributes(c: Context, span: Span): void {
+function identityAttributes(c: Context): Record<string, string> {
+  const attributes: Record<string, string> = {};
   const orgId = c.get(ORG_ID_KEY);
-  if (typeof orgId === "string" && orgId.length > 0) span.setAttribute("org.id", orgId);
+  if (typeof orgId === "string" && orgId.length > 0) attributes["org.id"] = orgId;
   const userId = c.get(USER_ID_KEY);
-  if (typeof userId === "string" && userId.length > 0) span.setAttribute("user.id", userId);
+  if (typeof userId === "string" && userId.length > 0) attributes["user.id"] = userId;
   const requestId = c.get("requestId");
   if (typeof requestId === "string" && requestId.length > 0) {
-    span.setAttribute("request.id", requestId);
+    attributes["request.id"] = requestId;
   }
   // Opaque correlation only, never authorization. Validated so arbitrary header text is not stored;
   // the same UUID form the error boundary (L163) accepts on x-session-id.
   const sessionId = c.req.header("x-session-id");
   if (typeof sessionId === "string" && SESSION_ID_RE.test(sessionId)) {
-    span.setAttribute("session.id", sessionId);
+    attributes["session.id"] = sessionId;
   }
+  return attributes;
+}
+
+function setIdentityAttributes(c: Context, span: Span): void {
+  for (const [key, value] of Object.entries(identityAttributes(c))) span.setAttribute(key, value);
 }
 
 function finishHttpSpan(c: Context, span: Span, failure: { error: unknown } | null): void {
@@ -107,7 +113,9 @@ function finishHttpSpan(c: Context, span: Span, failure: { error: unknown } | nu
 }
 
 /**
- * Must wrap requestIdMiddleware and orgMiddleware so their headers/identity are available here.
+ * Installed after requestIdMiddleware and orgMiddleware so the request/tenant/user/session identity
+ * already exists when the span starts. The span store's trace-level propagation reads root
+ * identity at `onStart`; children (SQL/ClickHouse/queue) inherit it without their own attributes.
  *
  * The span starts before `next()` and ends after it settles. Ending at the middleware boundary is
  * deterministic: the status/error classification is final by then, and the exporter is notified
@@ -127,6 +135,7 @@ export const httpTracingMiddleware: MiddlewareHandler = async (c, next) => {
       kind: SpanKind.SERVER,
       attributes: {
         "http.request.method": c.req.method,
+        ...identityAttributes(c),
       },
     },
     parent,
@@ -148,7 +157,7 @@ export const httpTracingMiddleware: MiddlewareHandler = async (c, next) => {
 
 /** One install point for the middleware stack the HTTP trace span depends on. */
 export function installHttpTracing(app: Hono): void {
-  app.use("*", httpTracingMiddleware);
   app.use("*", requestIdMiddleware);
   app.use("*", orgMiddleware);
+  app.use("*", httpTracingMiddleware);
 }

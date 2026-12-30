@@ -13,6 +13,8 @@ import type { ErrorObservationSink } from "../errors/error-observation";
 import { ERROR_SERVICE_WORKER } from "../errors/error-identity";
 import { logRaw } from "../../platform/logger";
 import { extractTraceCarrier } from "./bullmq-trace";
+
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Registry of the in-process BullMQ workers, so shutdown can drain them.
  *
@@ -101,11 +103,7 @@ function workerFailureInput<T>(queueName: string, job: DeferrableJob<T>, error: 
     job.data && typeof job.data === "object" ? (job.data as Record<string, unknown>) : {};
   const userId = typeof record.userId === "string" ? record.userId : "";
   const rawSessionId = typeof record.sessionId === "string" ? record.sessionId : "";
-  const sessionId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    rawSessionId,
-  )
-    ? rawSessionId
-    : "";
+  const sessionId = SESSION_ID_RE.test(rawSessionId) ? rawSessionId : "";
   const spanContext = trace.getActiveSpan()?.spanContext();
   const code =
     error && typeof error === "object" && "code" in error
@@ -190,6 +188,13 @@ export async function runTracedJob<T>(
   };
   const orgId = jobOrgId(job.data);
   if (orgId) attributes["org.id"] = orgId;
+  const jobRecord =
+    job.data && typeof job.data === "object" ? (job.data as Record<string, unknown>) : {};
+  if (typeof jobRecord.userId === "string" && jobRecord.userId.length > 0) {
+    attributes["user.id"] = jobRecord.userId;
+  }
+  const jobSessionId = typeof jobRecord.sessionId === "string" ? jobRecord.sessionId : "";
+  if (SESSION_ID_RE.test(jobSessionId)) attributes["session.id"] = jobSessionId;
 
   const producerContext = extractTraceCarrier(job.data);
   const deferred = isDeferredJob(job);

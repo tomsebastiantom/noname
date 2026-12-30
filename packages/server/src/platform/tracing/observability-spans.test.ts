@@ -1,5 +1,6 @@
 import { context, propagation, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerSensitiveValues } from "./span-attributes";
 import {
@@ -12,6 +13,11 @@ import {
   type SpanStore,
 } from "./observability-spans";
 import { buildTracingSdk } from "../../tracing";
+import { runTracedJob } from "../../kernel/runtime/bullmq-workers";
+import { httpTracingMiddleware } from "../../kernel/http/http-tracing";
+import { requestIdMiddleware } from "../../kernel/http/request-id";
+import { orgMiddleware } from "../org";
+import { tracePostgresClient } from "./sql";
 
 function memoryWriter(): SpanStore & { batches: ObservabilitySpan[][] } {
   const batches: ObservabilitySpan[][] = [];
@@ -120,9 +126,50 @@ describe("readable server span conversion", () => {
     );
     expect(record).toBeNull();
   });
+
+  it("skips a span still without an org (health/ready probe or pre-auth request)", () => {
+    const record = readableSpanToObservabilitySpan(
+      fakeReadableSpan({
+        name: "GET /health",
+        attributes: { "http.route": "/health", "http.response.status_code": 200 },
+      }),
+      { nowMs: 1, release: "dev", environment: "development" },
+    );
+    expect(record).toBeNull();
+  });
+
+  it("bounds stored names and strips query/fragment and URL-looking names", () => {
+    const withQuery = readableSpanToObservabilitySpan(
+      fakeReadableSpan({ name: "GET /secret?token=top-secret#fragment" }),
+      { nowMs: 1, release: "dev", environment: "development" },
+    );
+    expect(withQuery?.name).toBe("GET /secret");
+    expect(JSON.stringify(withQuery)).not.toContain("top-secret");
+    const urlNamed = readableSpanToObservabilitySpan(
+      fakeReadableSpan({ name: "https://store.test/path?token=top-secret" }),
+      { nowMs: 1, release: "dev", environment: "development" },
+    );
+    expect(urlNamed?.name).toBe("server");
+    const long = readableSpanToObservabilitySpan(fakeReadableSpan({ name: "x".repeat(400) }), {
+      nowMs: 1,
+      release: "dev",
+      environment: "development",
+    });
+    expect(long?.name.length).toBeLessThanOrEqual(128);
+  });
 });
 
 describe("SpanStoreProcessor", () => {
+  function spanWithId(index: number) {
+    return fakeReadableSpan({
+      spanContext: () => ({
+        traceId: "a".repeat(32),
+        spanId: index.toString(16).padStart(16, "0"),
+        traceFlags: 1,
+      }),
+    });
+  }
+
   it("batches finished spans and flushes them to the injected writer", async () => {
     const writer = memoryWriter();
     const processor = new SpanStoreProcessor({
@@ -140,6 +187,42 @@ describe("SpanStoreProcessor", () => {
     await processor.forceFlush();
     expect(writer.batches).toHaveLength(1);
     expect(writer.batches[0]).toHaveLength(2);
+  });
+
+  it("drains the buffer in batchSize slices instead of one unbounded insert", async () => {
+    const writer = memoryWriter();
+    const processor = new SpanStoreProcessor({ writer, batchSize: 2, maxBufferSize: 10 });
+    for (let index = 1; index <= 5; index += 1) processor.onEnd(spanWithId(index));
+    await processor.forceFlush();
+    expect(writer.batches.map((batch) => batch.length)).toEqual([2, 2, 1]);
+    expect(writer.batches.flat()).toHaveLength(5);
+  });
+
+  it("caps the buffer, drops the oldest spans and records the loss", async () => {
+    const writer = memoryWriter();
+    const processor = new SpanStoreProcessor({ writer, batchSize: 100, maxBufferSize: 3 });
+    for (let index = 1; index <= 5; index += 1) processor.onEnd(spanWithId(index));
+    await processor.forceFlush();
+    expect(processor.droppedCount).toBe(2);
+    expect(writer.batches.flat()).toHaveLength(3);
+  });
+
+  it("flushes and closes the writer on shutdown", async () => {
+    let closes = 0;
+    const batches: ObservabilitySpan[][] = [];
+    const writer: SpanStore = {
+      async write(spans) {
+        batches.push(spans);
+      },
+      async close() {
+        closes += 1;
+      },
+    };
+    const processor = new SpanStoreProcessor({ writer, now: () => 1_700_000_000_000 });
+    processor.onEnd(fakeReadableSpan());
+    await processor.shutdown();
+    expect(batches.flat()).toHaveLength(1);
+    expect(closes).toBe(1);
   });
 
   it("records a writer failure instead of throwing out of onEnd", async () => {
@@ -221,5 +304,110 @@ describe("server OTel finish path stores redacted spans", () => {
     expect(stored[0]?.attributes["url.full"]).toBeUndefined();
     expect(stored[0]?.release).toBe("dev");
     expect(stored[0]?.environment).toBe("test"); // bun test sets NODE_ENV=test
+  });
+});
+
+describe("trace-level identity propagation", () => {
+  const SESSION_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  function httpApp(): Hono {
+    const app = new Hono();
+    app.use("*", requestIdMiddleware);
+    app.use("*", orgMiddleware);
+    app.use("*", httpTracingMiddleware);
+    return app;
+  }
+
+  it("stores the HTTP root and its SQL child with the same trusted org/user/session/request", async () => {
+    const exportProcessor = new SimpleSpanProcessor(new InMemorySpanExporter());
+    const writer = memoryWriter();
+    const sdk = buildTracingSdk({ spanProcessor: exportProcessor, spanWriter: writer });
+    sdk.start();
+    const app = httpApp();
+    app.get("/api/sql", async (c) => {
+      const db = { unsafe: async () => [{ id: 1 }] };
+      // Pass the tracer explicitly: this test module loads sql.ts before the SDK starts, whereas
+      // production preloads tracing first. The child span shape is identical.
+      const traced = tracePostgresClient(db, trace.getTracer("test-sql"));
+      await traced.unsafe("select 1");
+      return c.text("ok");
+    });
+
+    const response = await app.request("http://localhost/api/sql", {
+      headers: {
+        "x-org-id": "org-1",
+        "x-user-id": "user-7",
+        "x-request-id": "req-12345678",
+        "x-session-id": SESSION_ID,
+      },
+    });
+    expect(response.status).toBe(200);
+    await exportProcessor.forceFlush();
+    await sdk.shutdown();
+
+    const stored = writer.batches.flat();
+    const root = stored.find((span) => span.kind === "server");
+    const sql = stored.find((span) => span.name.startsWith("SQL"));
+    expect(root).toBeDefined();
+    expect(sql).toBeDefined();
+    for (const span of [root, sql]) {
+      expect(span?.orgId).toBe("org-1");
+      expect(span?.userId).toBe("user-7");
+      expect(span?.sessionId).toBe(SESSION_ID);
+      expect(span?.requestId).toBe("req-12345678");
+      expect(span?.attributes["org.id"]).toBe("org-1");
+      expect(span?.attributes["session.id"]).toBe(SESSION_ID);
+    }
+  });
+
+  it("stores a worker root and its child step with the same org/user/session", async () => {
+    const exportProcessor = new SimpleSpanProcessor(new InMemorySpanExporter());
+    const writer = memoryWriter();
+    const sdk = buildTracingSdk({ spanProcessor: exportProcessor, spanWriter: writer });
+    sdk.start();
+    const job = {
+      id: "job-1",
+      name: "test-job",
+      attemptsMade: 0,
+      data: { orgId: "org-w", userId: "user-9", sessionId: SESSION_ID },
+      opts: { attempts: 1 },
+    };
+    await runTracedJob(
+      "test-queue",
+      job as never,
+      async () => {
+        trace.getTracer("worker-test").startSpan("worker.step").end();
+        return "done";
+      },
+      undefined,
+      null,
+    );
+    await exportProcessor.forceFlush();
+    await sdk.shutdown();
+
+    const stored = writer.batches.flat();
+    const root = stored.find((span) => span.name === "bullmq.process test-queue");
+    const child = stored.find((span) => span.name === "worker.step");
+    expect(root).toBeDefined();
+    expect(child).toBeDefined();
+    for (const span of [root, child]) {
+      expect(span?.orgId).toBe("org-w");
+      expect(span?.userId).toBe("user-9");
+      expect(span?.sessionId).toBe(SESSION_ID);
+    }
+  });
+
+  it("stores no row for a probe/pre-auth span that still has no trusted org", async () => {
+    const exportProcessor = new SimpleSpanProcessor(new InMemorySpanExporter());
+    const writer = memoryWriter();
+    const sdk = buildTracingSdk({ spanProcessor: exportProcessor, spanWriter: writer });
+    sdk.start();
+    const app = httpApp();
+    app.get("/health", (c) => c.text("ok"));
+    await app.request("http://localhost/health");
+    trace.getTracer("probe").startSpan("probe").end();
+    await exportProcessor.forceFlush();
+    await sdk.shutdown();
+    expect(writer.batches.flat()).toHaveLength(0);
   });
 });

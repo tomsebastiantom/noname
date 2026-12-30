@@ -34,6 +34,7 @@ vi.mock("../lib/api", () => ({
 
 import {
   initBrowserObservability,
+  isBrowserBackgroundInvocation,
   runBrowserAction,
   runBrowserBackground,
 } from "./browser-observability";
@@ -108,5 +109,21 @@ describe("browser observability trace wiring", () => {
       }),
     ).resolves.toBe(42);
     expect(hoisted.runBackground).toHaveBeenCalledTimes(1);
+  });
+
+  it("scopes the background flag to the synchronous invocation so a later click still traces", async () => {
+    const seen: boolean[] = [];
+    await runBrowserBackground(async () => {
+      seen.push(isBrowserBackgroundInvocation());
+      await Promise.resolve();
+      seen.push(isBrowserBackgroundInvocation());
+    });
+    expect(seen).toEqual([true, false]);
+    expect(isBrowserBackgroundInvocation()).toBe(false);
+
+    // A click arriving after the background invocation yielded is outside that sync wrapper and
+    // therefore opens its own action root (the SDK runAction itself handles an open background).
+    await runBrowserAction("click_after_yield", async () => undefined);
+    expect(hoisted.runAction).toHaveBeenCalledWith("click_after_yield", expect.any(Function));
   });
 });

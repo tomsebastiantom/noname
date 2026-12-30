@@ -260,6 +260,19 @@ export function getBrowserSdk(): BrowserSDK | null {
 }
 
 /**
+ * Counts only the synchronous invocation of background work. Mount/polling handlers are invoked
+ * synchronously inside `runBrowserBackground`, so the catalog wrapper can skip opening an action
+ * for them; once a background continuation awaits, the count is back to zero and a real user click
+ * in that window still opens its own action root (the SDK background scope remains, but an
+ * explicit `runAction` always wins — P1-2 fix round).
+ */
+let backgroundInvocationDepth = 0;
+
+export function isBrowserBackgroundInvocation(): boolean {
+  return backgroundInvocationDepth > 0;
+}
+
+/**
  * Run an explicit user action under one browser trace root. The SDK is started lazily, so an action
  * before telemetry init simply runs untraced rather than waiting for the recorder.
  */
@@ -281,11 +294,19 @@ export function runBrowserAction<T>(name: string, work: () => T | Promise<T>): P
  * user action or the page-load root (the SDK's fetch patch gives them their own fetch-root trace).
  */
 export function runBrowserBackground<T>(work: () => T | Promise<T>): Promise<T> {
+  const run = (): T | Promise<T> => {
+    backgroundInvocationDepth += 1;
+    try {
+      return work();
+    } finally {
+      backgroundInvocationDepth -= 1;
+    }
+  };
   if (sdk && typeof sdk.trace.runBackground === "function") {
-    return sdk.trace.runBackground(work);
+    return sdk.trace.runBackground(run);
   }
   try {
-    return Promise.resolve(work());
+    return Promise.resolve(run());
   } catch (error) {
     return Promise.reject(error);
   }

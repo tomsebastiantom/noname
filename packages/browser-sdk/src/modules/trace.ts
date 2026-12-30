@@ -36,6 +36,8 @@ import type {
  * are never read or sent. Server ingest sanitizes again; the server is the untrusted-input boundary.
  */
 const MAX_SPAN_DURATION_MS = 10 * 60 * 1000;
+/** The wire contract accepts at most 100 spans per ingest request/beacon. */
+const MAX_SPANS_PER_BATCH = 100;
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 /** The server side (`x-session-id` / error boundary) accepts UUID session correlation only. */
 const SESSION_HEADER_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -137,6 +139,33 @@ function urlPath(url: string): string {
   }
 }
 
+function pageOrigin(): string {
+  if (typeof window === "undefined") return "http://localhost";
+  const origin = window.location?.origin;
+  if (typeof origin === "string" && origin.length > 0 && origin !== "null") return origin;
+  const href = window.location?.href;
+  if (typeof href === "string") {
+    try {
+      return new URL(href).origin;
+    } catch {
+      // fall through to the relative base
+    }
+  }
+  return "http://localhost";
+}
+
+/**
+ * Trace headers and fetch spans are only for our own origin. R2 presigned uploads, avatar/CDN
+ * origins and third-party APIs must never receive `traceparent`/`x-session-id` nor a browser span.
+ */
+function isSameOrigin(url: string): boolean {
+  try {
+    return new URL(url, pageOrigin()).origin === pageOrigin();
+  } catch {
+    return false;
+  }
+}
+
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
   if (typeof URL !== "undefined" && input instanceof URL) return input.href;
@@ -184,6 +213,11 @@ export function createTraceModule(
   const propagateFetch = options.propagateFetch ?? true;
   const exportSpans = options.exportSpans ?? true;
   const sampleRate = Math.min(1, Math.max(0, options.sampleRate ?? 1));
+  const requestedBatchSize = Math.trunc(options.batchSize ?? 20);
+  const batchSize = Math.min(
+    MAX_SPANS_PER_BATCH,
+    Math.max(1, Number.isFinite(requestedBatchSize) ? requestedBatchSize : 20),
+  );
   const endpoint = options.endpoint ?? "/api/analytics/spans";
   const getHeaders = options.getHeaders ?? (() => ({}));
   const getSessionId = options.getSessionId ?? (() => "");
@@ -285,7 +319,14 @@ export function createTraceModule(
       // tests that never export never touch the global lifecycle registry).
       disposeUnloadRef = onUnload(() => {
         const batch = batcher?.drainForBeacon() ?? [];
-        if (batch.length > 0) sendBeacon(endpoint, JSON.stringify({ spans: batch }));
+        // navigator.sendBeacon has tight payload limits and the ingest contract caps one request
+        // at 100 spans: send bounded chunks instead of one oversized beacon.
+        for (let start = 0; start < batch.length; start += MAX_SPANS_PER_BATCH) {
+          sendBeacon(
+            endpoint,
+            JSON.stringify({ spans: batch.slice(start, start + MAX_SPANS_PER_BATCH) }),
+          );
+        }
       });
     }
     batcher.push({
@@ -300,9 +341,16 @@ export function createTraceModule(
   if (enabled && exportSpans) {
     batcher = new Batcher<BrowserSpanExport>(
       async (batch) => {
-        await sendWithRetry(endpoint, JSON.stringify({ spans: batch }), 1, getHeaders());
+        for (let start = 0; start < batch.length; start += MAX_SPANS_PER_BATCH) {
+          await sendWithRetry(
+            endpoint,
+            JSON.stringify({ spans: batch.slice(start, start + MAX_SPANS_PER_BATCH) }),
+            1,
+            getHeaders(),
+          );
+        }
       },
-      { batchSize: options.batchSize ?? 20, flushIntervalMs: options.flushIntervalMs ?? 5000 },
+      { batchSize, flushIntervalMs: options.flushIntervalMs ?? 5000 },
     );
   }
 
@@ -360,6 +408,11 @@ export function createTraceModule(
     const patchedFetch: typeof fetch = (input, init) => {
       const url = requestUrl(input);
       if (ignoredPaths.has(urlPath(url)) || typeof window === "undefined") {
+        return originalFetch(input, init);
+      }
+      // Cross-origin calls (R2 presigned upload, avatar origin, third party) are passed through
+      // untouched: no trace headers, no session header and no browser span.
+      if (!isSameOrigin(url)) {
         return originalFetch(input, init);
       }
       const headers = requestHeaders(input, init);
@@ -446,8 +499,9 @@ export function createTraceModule(
 
   async function runAction<T>(name: string, work: () => T | Promise<T>): Promise<T> {
     if (!enabled) return await work();
-    // Background is an explicit boundary: mount/polling work never becomes a user action.
-    if (scopes[scopes.length - 1]?.kind === "background") return await work();
+    // An explicit action always opens its own root, even when a mount/polling background scope is
+    // open (a click during background work must still be traced). Pushing/popping restores the
+    // background scope afterwards.
 
     const traceId = generateTraceId();
     const spanId = generateSpanId();
