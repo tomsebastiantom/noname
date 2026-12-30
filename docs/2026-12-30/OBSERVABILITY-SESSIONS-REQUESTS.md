@@ -2,7 +2,8 @@
 
 Status: implemented on `lane/L165-observability-sessions` (base `8da6056f`, local main with merged
 L163 + L164), then amended in the lead dual-review fix round
-([`docs/progress/L165.md`](../progress/L165.md)). This is the dated record for the public read
+and rebased cleanly onto `origin/main` `d7e62f7a`; the final lane SHAs and gate evidence live in
+[`docs/progress/L165.md`](../progress/L165.md). This is the dated record for the public read
 shapes, permission boundaries and stored-query choices introduced by L165.
 
 ## Read model
