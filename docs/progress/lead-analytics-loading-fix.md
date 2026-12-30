@@ -3,7 +3,8 @@
 **State:** IMPLEMENTED on `main`; round 2 (skeleton loading, stale-scope guard, tab spacing) built and scoped
 gates green. Full verify/build and live walk skipped on owner instruction.
 **Owner:** lead (root agent, holds both leases for run `2026-12-26-admin-ux-rollout`).
-**Base:** `main @ 71ff738e` (stack generation 46). Round 1 commit `43e999d5`; round 2 commit follows this ledger.
+**Base:** `main @ 71ff738e` (stack generation 46). Round 1 commit `43e999d5`; round 2 commit `506d95fd`
+(this ledger update follows it).
 **Request (owner, 2026-12-29):** On `http://yogastore.localhost:5173/admin/settings/analytics` two visible
 `Loading analytics…` notices appeared under the Overview & Events tab; fix in `main`. Follow-up: one loading is
 enough, improve the loading UX, and fix the missing space between the tab strip and the cards (compare other
@@ -124,4 +125,4 @@ computed `margin-bottom: 16px` and the tabpanel started 16px below it (previousl
 
 **Next action:** owner runs their own verification; no further code work is pending for this request.
 **Command:** `bun --no-env-file test packages/client/src/admin/components/analytics/AnalyticsEventsAdmin.test.tsx packages/client/src/core/actions/analytics.test.ts`
-**SHA:** `main` at the round-2 commit (base `43e999d5`; original base `71ff738e`).
+**SHA:** `main` at `506d95fd` (round 2; includes `43e999d5`; original base `71ff738e`).
