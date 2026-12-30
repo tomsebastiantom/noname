@@ -35,9 +35,11 @@ export async function isRegisteredAgentOwner(
 }
 
 /**
- * The one review-gate predicate for callers that already have the agent's owner id (the queue's
- * lightweight candidate read does): `agent:manage`, or the registered agent's owner. The async
- * registry-backed helpers below resolve the owner and then call this same predicate.
+ * The one review-gate predicate for callers that already have the agent's owner id:
+ * `agent:manage`, or the registered agent's owner. The async registry-backed helpers below
+ * resolve the owner and then call this same predicate; the review-queue SQL projection mirrors
+ * this visibility rule and is pinned by the real-DB parity assertions in the agent integration
+ * tests.
  */
 export function canReviewAgentWork(input: {
   permissions: Iterable<PermissionKey>;

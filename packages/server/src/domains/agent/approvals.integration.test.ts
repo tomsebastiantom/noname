@@ -21,6 +21,7 @@ import {
   agentTasks,
   registeredAgents,
 } from "./schema";
+import { canReviewAgentDraft } from "./task-review-guard";
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-approvals-${randomUUID()}`;
@@ -601,6 +602,8 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       readyToApply: 0,
       actionable: 0,
     });
+    expect(ownerAll.every((entry) => entry.canReview)).toBe(true);
+    expect(starter.every((entry) => !entry.canReview)).toBe(true);
     const admin = await storage.countReviewQueueSections({
       orgId: QUEUE_ORG,
       viewerUserId: "user-admin",
@@ -608,6 +611,17 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       allowedDraftKinds: ["layout", "content"],
     });
     expect(admin.actionable).toBe(2);
+    const registry = {
+      findById: async () => ({ ownerUserId: "user-owner" }),
+    } as never;
+    expect(await canReviewAgentDraft(registry, QUEUE_ORG, agentId, "user-owner", [])).toBe(true);
+    expect(await canReviewAgentDraft(registry, QUEUE_ORG, agentId, "user-other", [])).toBe(false);
+    expect(
+      await canReviewAgentDraft(registry, QUEUE_ORG, agentId, "user-admin", [
+        PERMISSIONS.AGENT_MANAGE,
+      ]),
+    ).toBe(true);
+    expect(await canReviewAgentDraft(registry, QUEUE_ORG, agentId, "user-starter", [])).toBe(false);
   });
 
   it("pages equal requested_at review requests by id through the SQL keyset", async () => {
