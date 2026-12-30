@@ -1,6 +1,7 @@
 # Lead — coordination design: stack keeper + integration coordinator (2026-12-30)
 
-**Status:** proposal documented; no code changed. Owner will discuss the review policy next.
+**Status:** proposal and review policy documented; no code changed. Next discussion: platform-wide residual and
+duplication tracking.
 
 **Base:** `7aa9a0fe` (HEAD when this ledger was written; the repo is also being modified by other active lanes).
 
@@ -17,6 +18,14 @@
   control/notification surface; push right / stack write are enforced by credential scoping or a remote hook.
 - Deliberately closed: review policy and count (per-lane vs per-merge reviews) — deferred to the next discussion.
 
+## Addendum (2026-12-30, review policy)
+
+- Added [REVIEW-POLICY-AND-TEMPLATE](../2026-12-30/REVIEW-POLICY-AND-TEMPLATE.md) — the owner-decided review policy
+  and the single shared review template: lane commit gets Standards/Architecture + Spec (docs-only: 1 reviewer);
+  fixes get delta re-checks; merged tree gets no repeat dual review (combined gates + live walk; integration-delta
+  reviewer only when the merge changed code); accepted P2/P3 residuals must land in `discoveries.md`.
+- Open next: the organized shared register for platform-wide duplication / accepted residual work.
+
 ## Decisions
 
 | # | Decision | Alternatives considered | Why |
@@ -27,6 +36,7 @@
 | C4 | Sessions and subagents work only in their reserved lane worktree; MERGE/STACK requests go through the services; DSH plugin is a thin request/status/notify surface | Lead in main spawning lane subagents; model tool switching cwd | DSH subagents inherit parent cwd and the repo's manual worktrees are outside DSH's worktree pool |
 | C5 | Push right and DB/stack write are enforced by credential scoping / remote hook / keeper-only writer, not by convention | Protocol-only integration lease | A fence inside one session/plugin cannot stop a session with git or DB access |
 | C6 | Walk is a temporary window/lock granted by the keeper while it retains ownership; hash/generation/evidence recorded at the merged SHA | Sessions re-acquire the environment lease to walk | Keeps one stack owner while serializing browser use |
+| C7 | Review policy: dual review on the lane commit only (Standards incl. DDD checklist + Spec); docs-only 1 reviewer; delta re-check for fixes; no repeat dual review on the merged tree (combined gates + live walk; integration-delta only when the merge changed code); one shared template with mandatory contract checklist | Full dual review per lane + full re-review on merge + full re-review after every fix round | Duplicated work; no comparable format; recurring shortcut/legacy/back-compat findings were caught only ad hoc |
 
 ## Not changed
 
@@ -35,10 +45,10 @@ stack or DB operation was run. Only read-only inspection was used for the eviden
 
 ## Resume
 
-Next action: discuss and decide the review policy (how many reviews, at which stage — per lane vs on the merged
-tree — and who performs them), then turn the proposal into an implementation plan for the two services, the
-plugin tools and the push-enforcement mechanism. No code should start before that policy is recorded here and in
-the dated doc.
+Next action: decide the shared ledger for accepted review residuals and platform-wide duplication (one mandatory
+register, owner+target, wave review), then turn the proposal into an implementation plan for the two services, the
+plugin tools and the push-enforcement mechanism. No code should start before that is recorded here and in the
+dated doc.
 
 Start from the commit that adds this ledger and the proposal (`git log -1 -- docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`);
 parent base `7aa9a0fe`.

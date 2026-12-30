@@ -147,15 +147,19 @@ supervisors (detached stack service).
 
 - One stack, one database, one browser per host; the environment lease still fences the stack from the CLI until
   the keeper replaces that ownership.
-- Worktree cap and reservation rules; disjoint lane ownership; reviews are mandatory per the contract until the
-  review policy in §7 is decided.
+- Worktree cap and reservation rules; disjoint lane ownership; reviews remain mandatory and follow
+  [REVIEW-POLICY-AND-TEMPLATE](REVIEW-POLICY-AND-TEMPLATE.md).
 - The progress/coordinator ledgers and live-walk evidence stay the record of truth.
 
 ## 7. Open items (not decided by this document)
 
-- **Review policy and count** — per-lane reviews today (Standards + Spec, plus DDD where relevant) followed by
-  per-merge regression and live verification; the owner wants to unify how many reviews happen and when. To be
-  discussed next; the coordinator service must implement whatever policy is chosen.
+- **Review policy and count** — decided 2026-12-30: see [REVIEW-POLICY-AND-TEMPLATE](REVIEW-POLICY-AND-TEMPLATE.md).
+  Lane commit: Standards/Architecture (includes the DDD checklist) + Spec; docs-only one reviewer; fixes get a delta
+  re-check; the merged tree does not repeat the dual review (combined gates + live walk, plus one integration-delta
+  reviewer only when the merge changed code after review). The coordinator service must run this policy.
+- **Accepted-residual and duplication tracking** — every accepted P2/P3 review finding must land in a shared
+  register (`docs/progress/discoveries.md` today); the organized platform-wide view for duplication/debt is still
+  to be decided.
 - Implementation mechanism for the two services (Windows service vs supervised Bun process, naming, state layout,
   request protocol) and the migration/adoption path from the current leases/CLI.
 - Which push-enforcement mechanism (credential scoping, remote hook, branch protection) and how it is verified.
@@ -165,6 +169,6 @@ supervisors (detached stack service).
 
 ## 8. Status of this round
 
-- Written: this proposal and a lead progress ledger. No code, config, script, contract or lease was modified; no
-  stack/DB operation was run. Evidence above comes from read-only inspection (`git status`, `git rev-parse`,
-  `bun run env status --json`) and source reading on 2026-12-30.
+- Written: this proposal, [REVIEW-POLICY-AND-TEMPLATE](REVIEW-POLICY-AND-TEMPLATE.md) and a lead progress ledger. No
+  code, config, script, contract, lease, stack or DB was modified. Evidence above comes from read-only inspection
+  (`git status`, `git rev-parse`, `bun run env status --json`) and source reading on 2026-12-30.
