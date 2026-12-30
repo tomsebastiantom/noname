@@ -1,4 +1,11 @@
-import { context, propagation, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  context,
+  propagation,
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from "@opentelemetry/api";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
@@ -409,5 +416,90 @@ describe("trace-level identity propagation", () => {
     await exportProcessor.forceFlush();
     await sdk.shutdown();
     expect(writer.batches.flat()).toHaveLength(0);
+  });
+
+  it("drops later spans when a different org claims the same client-supplied trace id", async () => {
+    const exportProcessor = new SimpleSpanProcessor(new InMemorySpanExporter());
+    const writer = memoryWriter();
+    const sdk = buildTracingSdk({ spanProcessor: exportProcessor, spanWriter: writer });
+    sdk.start();
+    const traceId = "a".repeat(32);
+    const parent = trace.setSpanContext(ROOT_CONTEXT, {
+      traceId,
+      spanId: "1".repeat(16),
+      traceFlags: 1,
+      isRemote: true,
+    });
+    const tracer = trace.getTracer("conflict-test");
+    const rootA = tracer.startSpan(
+      "rootA",
+      {
+        kind: SpanKind.SERVER,
+        attributes: { "org.id": "org-A", "user.id": "user-A", "session.id": SESSION_ID },
+      },
+      parent,
+    );
+    const childA = tracer.startSpan("childA", {}, trace.setSpan(parent, rootA));
+    childA.end();
+
+    // A second tenant reuses the same trace id (e.g. a forged traceparent). Its root and child, and
+    // every later span of this trace, are dropped; the first identity is never overwritten.
+    const rootB = tracer.startSpan(
+      "rootB",
+      {
+        kind: SpanKind.SERVER,
+        attributes: { "org.id": "org-B", "user.id": "user-B", "session.id": SESSION_ID },
+      },
+      parent,
+    );
+    const childB = tracer.startSpan("childB", {}, trace.setSpan(parent, rootB));
+    childB.end();
+    rootB.end();
+    rootA.end();
+    await exportProcessor.forceFlush();
+    await sdk.shutdown();
+
+    const stored = writer.batches.flat();
+    expect(stored.map((span) => span.name)).toEqual(["childA"]);
+    expect(stored.every((span) => span.orgId === "org-A")).toBe(true);
+    expect(stored.some((span) => span.orgId === "org-B")).toBe(false);
+    expect(stored.some((span) => span.name === "rootB" || span.name === "childB")).toBe(false);
+  });
+
+  it("drops later spans when the same org's trace is claimed with a different user", async () => {
+    const exportProcessor = new SimpleSpanProcessor(new InMemorySpanExporter());
+    const writer = memoryWriter();
+    const sdk = buildTracingSdk({ spanProcessor: exportProcessor, spanWriter: writer });
+    sdk.start();
+    const parent = trace.setSpanContext(ROOT_CONTEXT, {
+      traceId: "b".repeat(32),
+      spanId: "2".repeat(16),
+      traceFlags: 1,
+      isRemote: true,
+    });
+    const tracer = trace.getTracer("conflict-test");
+    const rootA = tracer.startSpan(
+      "userRootA",
+      { kind: SpanKind.SERVER, attributes: { "org.id": "org-A", "user.id": "user-A" } },
+      parent,
+    );
+    const childA = tracer.startSpan("userChildA", {}, trace.setSpan(parent, rootA));
+    childA.end();
+    const rootB = tracer.startSpan(
+      "userRootB",
+      { kind: SpanKind.SERVER, attributes: { "org.id": "org-A", "user.id": "user-B" } },
+      parent,
+    );
+    const childB = tracer.startSpan("userChildB", {}, trace.setSpan(parent, rootB));
+    childB.end();
+    rootB.end();
+    rootA.end();
+    await exportProcessor.forceFlush();
+    await sdk.shutdown();
+
+    const stored = writer.batches.flat();
+    expect(stored.map((span) => span.name)).toEqual(["userChildA"]);
+    expect(stored.every((span) => span.userId === "user-A")).toBe(true);
+    expect(stored.some((span) => span.userId === "user-B")).toBe(false);
   });
 });

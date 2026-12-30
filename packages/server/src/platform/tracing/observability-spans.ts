@@ -174,19 +174,59 @@ function identityField(raw: Record<string, unknown>, key: string): string | null
   return value !== null && value.length > 0 ? value : null;
 }
 
-/** Merge a span's identity attributes over an existing trace identity; an org is required. */
-function mergeTraceIdentity(
-  prior: TraceIdentity | undefined,
-  raw: Record<string, unknown>,
-): TraceIdentity | null {
-  const orgId = identityField(raw, "org.id") ?? prior?.orgId ?? null;
+/** Identity attributes a root/owner span carried; an org is required. */
+function rawTraceIdentity(raw: Record<string, unknown>): TraceIdentity | null {
+  const orgId = identityField(raw, "org.id");
   if (!orgId) return null;
   return {
     orgId,
-    userId: identityField(raw, "user.id") ?? prior?.userId ?? null,
-    sessionId: identityField(raw, "session.id") ?? prior?.sessionId ?? null,
-    requestId: identityField(raw, "request.id") ?? prior?.requestId ?? null,
+    userId: identityField(raw, "user.id"),
+    sessionId: identityField(raw, "session.id"),
+    requestId: identityField(raw, "request.id"),
   };
+}
+
+/**
+ * A span may only ever add missing fields to an existing trace identity. A different org or a
+ * different known user for the same trace id is a conflict: a second tenant must never take over
+ * (or inherit) in-flight spans of another tenant that happened to reuse the client-supplied trace
+ * id. Session/request differences are not treated as tenant conflicts; the first identity wins.
+ */
+function identityConflicts(existing: TraceIdentity, raw: Record<string, unknown>): boolean {
+  const orgId = identityField(raw, "org.id");
+  if (orgId && orgId !== existing.orgId) return true;
+  const userId = identityField(raw, "user.id");
+  return userId !== null && existing.userId !== null && userId !== existing.userId;
+}
+
+function fillMissingIdentity(existing: TraceIdentity, raw: Record<string, unknown>): TraceIdentity {
+  return {
+    orgId: existing.orgId,
+    userId: existing.userId ?? identityField(raw, "user.id"),
+    sessionId: existing.sessionId ?? identityField(raw, "session.id"),
+    requestId: existing.requestId ?? identityField(raw, "request.id"),
+  };
+}
+
+/** One trace's identity state, keyed by the W3C trace id (never by client org/user claims). */
+interface TraceState {
+  identity: TraceIdentity | null;
+  active: number;
+  conflicted: boolean;
+}
+
+/** Merge a span's identity attributes into the trace state without ever replacing an existing org. */
+function applyIdentitySource(state: TraceState, raw: Record<string, unknown>): void {
+  if (state.conflicted) return;
+  if (state.identity) {
+    if (identityConflicts(state.identity, raw)) {
+      state.conflicted = true;
+      return;
+    }
+    state.identity = fillMissingIdentity(state.identity, raw);
+    return;
+  }
+  state.identity = rawTraceIdentity(raw);
 }
 
 /** Identity attributes a span carried, if it is a root/owner span; children may carry none. */
@@ -371,8 +411,7 @@ export class SpanStoreProcessor implements SpanProcessor {
   private readonly flushIntervalMs: number;
   private readonly maxBufferSize: number;
   private readonly onError: (cause: unknown) => void;
-  private readonly identities = new Map<string, TraceIdentity>();
-  private readonly activeByTrace = new Map<string, number>();
+  private readonly traces = new Map<string, TraceState>();
   private buffer: ObservabilitySpan[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private draining: Promise<void> | null = null;
@@ -406,26 +445,27 @@ export class SpanStoreProcessor implements SpanProcessor {
     try {
       const traceId = span.spanContext().traceId;
       if (!isValidSpanTraceId(traceId)) return;
-      this.activeByTrace.set(traceId, (this.activeByTrace.get(traceId) ?? 0) + 1);
+      let state = this.traces.get(traceId);
+      if (!state) {
+        // Bounded map (eviction is documented as acceptable): an evicted still-active trace loses
+        // its propagated identity and its later spans are safely skipped rather than misattributed.
+        if (this.traces.size >= MAX_TRACE_IDENTITIES) {
+          const oldest = this.traces.keys().next().value;
+          if (oldest !== undefined) this.traces.delete(oldest);
+        }
+        state = { identity: null, active: 0, conflicted: false };
+        this.traces.set(traceId, state);
+      }
+      state.active += 1;
 
       // Root spans carry org/user/session/request at creation (HTTP middleware sets identity at
       // span start, workers build attributes before start). Capture it once for the whole trace so
       // SQL/ClickHouse/queue children, which have none of these attributes, keep the same identity.
-      let identity = this.identities.get(traceId);
-      identity =
-        mergeTraceIdentity(identity, spanAttributes(span as { attributes?: unknown })) ?? identity;
+      // A conflicting root org/user marks the trace conflicted instead of replacing the identity.
+      applyIdentitySource(state, spanAttributes(span as { attributes?: unknown }));
       const parent = trace.getSpan(parentContext);
       if (parent) {
-        identity =
-          mergeTraceIdentity(identity, spanAttributes(parent as { attributes?: unknown })) ??
-          identity;
-      }
-      if (identity) {
-        if (!this.identities.has(traceId) && this.identities.size >= MAX_TRACE_IDENTITIES) {
-          const oldest = this.identities.keys().next().value;
-          if (oldest !== undefined) this.identities.delete(oldest);
-        }
-        this.identities.set(traceId, identity);
+        applyIdentitySource(state, spanAttributes(parent as { attributes?: unknown }));
       }
     } catch (cause) {
       this.onError(cause);
@@ -436,11 +476,22 @@ export class SpanStoreProcessor implements SpanProcessor {
     let traceId = "";
     try {
       traceId = span.spanContext().traceId;
-      const identity = mergeTraceIdentity(
-        isValidSpanTraceId(traceId) ? this.identities.get(traceId) : undefined,
-        spanAttributes(span as { attributes?: unknown }),
-      );
-      if (identity && isValidSpanTraceId(traceId)) this.identities.set(traceId, identity);
+      const state = isValidSpanTraceId(traceId) ? this.traces.get(traceId) : undefined;
+      let identity: TraceIdentity | null;
+      if (state) {
+        applyIdentitySource(state, spanAttributes(span as { attributes?: unknown }));
+        if (state.conflicted) {
+          // The trace was already claimed by another org/user (or this span conflicts): do not
+          // store any later span under either identity. Already-buffered spans from before the
+          // conflict belong to the first identity and are not rewritten.
+          this.dropped += 1;
+          return;
+        }
+        identity = state.identity;
+      } else {
+        // Direct onEnd (tests) or an evicted state: only this span's own identity is available.
+        identity = rawTraceIdentity(spanAttributes(span as { attributes?: unknown }));
+      }
 
       const record = readableSpanToObservabilitySpan(span, {
         nowMs: this.now(),
@@ -472,13 +523,10 @@ export class SpanStoreProcessor implements SpanProcessor {
 
   private finishTrace(traceId: string): void {
     if (!isValidSpanTraceId(traceId)) return;
-    const active = this.activeByTrace.get(traceId);
-    if (active === undefined || active <= 1) {
-      this.activeByTrace.delete(traceId);
-      this.identities.delete(traceId);
-      return;
-    }
-    this.activeByTrace.set(traceId, active - 1);
+    const state = this.traces.get(traceId);
+    if (!state) return;
+    if (state.active <= 1) this.traces.delete(traceId);
+    else state.active -= 1;
   }
 
   private drain(): Promise<void> {
