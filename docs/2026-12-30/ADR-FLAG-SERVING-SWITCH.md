@@ -12,7 +12,7 @@ The owner asked for the LaunchDarkly-style model: one serving switch on every fl
 
 ## Decision
 
-1. **Status is the serving switch.** Keep the existing three-state `flag_status` enum and reinterpret it as the complete UI state:
+1. **Status is the serving switch.** Keep the existing three-state `flag_status` enum and reinterpret it as the complete UI state. The predicate mapping lives in `domains/flags/shared/flag-status.ts` (isOn/isArchived/isServing + lifecycle guards):
    - `active` = **On**: evaluate scope → targeting rules → default value.
    - `inactive` = **Off**: serve `offValue` immediately for everyone, before scope and targeting. Rules, default, and scope stay stored and come back unchanged when the flag is turned On again.
    - `archived` = **retired**: excluded from evaluation and from the public flag list; callers get their own fallback. Archiving requires the flag to be Off first; unarchiving returns it Off.
@@ -39,17 +39,19 @@ The owner asked for the LaunchDarkly-style model: one serving switch on every fl
 
 ## Consequences
 
-- One evaluation semantics change: previously `inactive` flags were omitted from evaluation; now they are evaluated and return `offValue`. Dev data is disposable: ship migration `0038`, reset/recreate the dev database and re-seed.
+- One evaluation semantics change: previously `inactive` flags were omitted from evaluation; now they are evaluated and return `offValue`. Dev data is disposable: ship migration `0038_short_molly_hayes.sql` (add column nullable, populate boolean/percentage as false and multivariate as defaultValue, then NOT NULL — no DB default), reset/recreate the dev database and re-seed.
 - Wire change: `flagDtoSchema` gains `offValue`; evaluation reason `flag_inactive` becomes `flag_off`. No compatibility layer.
 - UI: the list row has a switch on every non-archived flag; boolean/percentage Off is always false; multivariate admins must choose an off value (defaults to defaultValue).
 
 ## Evidence
 
-- Server: `packages/server/src/domains/flags/serving-switch.test.ts` (6 cases) covers Off returning
+- Server: `packages/server/src/domains/flags/serving-switch.test.ts` (8 cases) covers Off returning
   `offValue` for audience members and scope-mismatched layouts while preserving targeting/default,
   Off→On restoring targeting, archived exclusion from the serving roster and preview `wouldServe:false`,
   boolean/percentage off fixed false with `offValue:true` rejected, multivariate off default/update,
-  and create with empty targeting. Updated suites: `archive-lifecycle.test.ts`,
+  and create with empty targeting, plus aggregate-owned offValue derivation and lifecycle guards.
+  `crud-pagination.test.ts` walks the public serving list past page 1 with its own cursor binding.
+  Updated suites: `archive-lifecycle.test.ts`,
   `history-integrity.test.ts`, `evaluation-query.test.ts`, `cache-invalidation*.test.ts`,
   `evaluation-cap/publish.test.ts`, `adapters/bounded-reads.test.ts`, HTTP route tests.
 - Client: `FeatureFlagsAdmin.test.tsx` covers one switch on targeted/multivariate rows, status-only

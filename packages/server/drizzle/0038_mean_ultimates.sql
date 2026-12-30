@@ -1,1 +1,0 @@
-ALTER TABLE "flags" ADD COLUMN "off_value" jsonb DEFAULT 'false'::jsonb NOT NULL;

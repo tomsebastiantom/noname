@@ -2091,7 +2091,8 @@ export const featureFlagsAdminLabels = {
   defaultValueLabel: "Default value",
   defaultValueHint: "Used when the flag is on and no targeting rule matches.",
   offValueLabel: "Off value",
-  offValueHint: "Served to everyone while the flag is off. Targeting rules apply again when it is on.",
+  offValueHint:
+    "Served to everyone while the flag is off. Targeting rules apply again when it is on.",
   valueJsonLabel: "Enter a JSON value.",
   currentValueLabel: "Current value",
   currentValueTargetedLabel: "Depends on targeting",

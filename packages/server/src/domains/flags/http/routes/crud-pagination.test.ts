@@ -85,6 +85,38 @@ describe("flags cursor pagination", () => {
     expect((await payload(wrongQuery)).code).toBe("INVALID_CURSOR");
   });
 
+  it("walks the public serving list with its own cursor binding", async () => {
+    const { routes } = app();
+    for (const key of ["a", "b"]) {
+      const created = await routes.request("/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key, type: "boolean", defaultValue: true }),
+      });
+      expect(created.status).toBe(201);
+    }
+
+    const first = await routes.request("/public?limit=1");
+    expect(first.status).toBe(200);
+    const firstData = (await payload(first)).data as {
+      items: { key: string }[];
+      nextCursor: string | null;
+    };
+    expect(firstData.items.map((row) => row.key)).toEqual(["a"]);
+    expect(firstData.nextCursor).not.toBeNull();
+
+    const second = await routes.request(
+      `/public?limit=1&cursor=${encodeURIComponent(firstData.nextCursor ?? "")}`,
+    );
+    expect(second.status).toBe(200);
+    const secondData = (await payload(second)).data as {
+      items: { key: string }[];
+      nextCursor: string | null;
+    };
+    expect(secondData.items.map((row) => row.key)).toEqual(["b"]);
+    expect(secondData.nextCursor).toBeNull();
+  });
+
   it("paginates evaluation history newest first with a composite position", async () => {
     const { routes, storage } = app();
     const base = {

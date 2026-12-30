@@ -17,14 +17,14 @@ Repo-wide policy: [Package boundaries — current rules](../../docs/2026-12-30/P
 
 ## Never add
 
-| Do not put here                           | Use instead                                      |
-| ----------------------------------------- | ------------------------------------------------ |
-| Login UI, session storage, `clearSession` | `@noname/client` `auth/`                         |
-| ZITADEL management API, route handlers    | `@noname/server` `domains/auth/`                 |
-| CMS types, ref/label helpers              | `@noname/documents`                              |
-| Generic slug/string helpers               | `@noname/shared`                                 |
-| HTTP / `fetch` wrappers and timeout budgets | `@noname/http`                                  |
-| DB, Redis, env-specific config            | Server domain or `packages/server/src/platform/` |
+| Do not put here                             | Use instead                                      |
+| ------------------------------------------- | ------------------------------------------------ |
+| Login UI, session storage, `clearSession`   | `@noname/client` `auth/`                         |
+| ZITADEL management API, route handlers      | `@noname/server` `domains/auth/`                 |
+| CMS types, ref/label helpers                | `@noname/documents`                              |
+| Generic slug/string helpers                 | `@noname/shared`                                 |
+| HTTP / `fetch` wrappers and timeout budgets | `@noname/http`                                   |
+| DB, Redis, env-specific config              | Server domain or `packages/server/src/platform/` |
 
 ---
 
@@ -70,10 +70,10 @@ Colocated `*.test.ts` (`permissions.test.ts`, `jwt/decode.test.ts`, …). Run vi
 
 ## Related packages
 
-| Package             | Role                                |
-| ------------------- | ----------------------------------- |
-| `@noname/auth`      | Permissions + JWT/OIDC pure helpers |
+| Package             | Role                                 |
+| ------------------- | ------------------------------------ |
+| `@noname/auth`      | Permissions + JWT/OIDC pure helpers  |
 | `@noname/http`      | Outbound fetch deadlines and budgets |
-| `@noname/signing`   | Runtime-neutral signing primitives  |
-| `@noname/documents` | CMS wire types + ref/label helpers  |
-| `@noname/shared`    | Domain-agnostic pure helpers        |
+| `@noname/signing`   | Runtime-neutral signing primitives   |
+| `@noname/documents` | CMS wire types + ref/label helpers   |
+| `@noname/shared`    | Domain-agnostic pure helpers         |

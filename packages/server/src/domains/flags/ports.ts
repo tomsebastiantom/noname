@@ -119,6 +119,11 @@ export interface CreateFlagInput {
   variantId?: string | null;
 }
 
+/** Storage create input: the aggregate has already resolved the off value, so it is always present. */
+export interface ResolvedCreateFlagInput extends Omit<CreateFlagInput, "offValue"> {
+  offValue: unknown;
+}
+
 export interface UpdateFlagInput {
   description?: string;
   defaultValue?: unknown;
@@ -130,7 +135,7 @@ export interface UpdateFlagInput {
 }
 
 export interface FlagStorage {
-  create(orgId: string, input: CreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
+  create(orgId: string, input: ResolvedCreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
   findById(orgId: string, id: string): Promise<FlagDTO | null>;
   findByKey(orgId: string, key: string): Promise<FlagDTO | null>;
   /** Keyset page over flags ordered by `key ASC, id ASC`; returns at most `limit + 1` rows. */
@@ -179,10 +184,11 @@ export interface FlagStorage {
   deleteEvaluationsOlderThan(cutoff: Date): Promise<number>;
 }
 
+/** `serving` is the internal read filter for every non-archived flag; wire status filters stay FlagStatus. */
+export type FlagFilterStatus = FlagStatus | "serving";
+
 export interface FlagFilters {
-  status?: FlagStatus;
-  /** true = every non-archived flag; false = archived flags only. Internal read filter, not a wire query. */
-  serving?: boolean;
+  status?: FlagFilterStatus;
   schemaId?: string | null;
   type?: FlagType;
   /** Trimmed, non-empty case-insensitive search over key and description. */
@@ -231,7 +237,12 @@ export type FlagPreviewResult = {
 
 export interface FlagService {
   create(orgId: string, input: CreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
-  listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<CursorPage<FlagDTO>>;
+  listPage(
+    orgId: string,
+    filters: FlagFilters,
+    page: FlagListPage,
+    cursor?: { kind: string; fingerprint: string },
+  ): Promise<CursorPage<FlagDTO>>;
   count(orgId: string, filters: FlagFilters): Promise<number>;
   get(orgId: string, id: string): Promise<FlagDTO | null>;
   update(orgId: string, id: string, input: UpdateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;

@@ -13,12 +13,12 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
+import { StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
 import { containsLikePattern } from "../../../kernel/sql/like";
 import { normalizeFlagFilters } from "../filtering";
 import { valuesEqual } from "../canonical-value";
-import { createFlagOffValue, validateTargeting } from "../flag-validation";
+import { validateTargeting } from "../flag-validation";
 import type {
   EvaluationRecord,
   FlagDTO,
@@ -31,6 +31,11 @@ import type {
   ResourceOwner,
 } from "../ports";
 import { flagEvaluations, flagRevisions, flags } from "../schema";
+import {
+  assertFlagArchivable,
+  assertFlagUnarchivable,
+  SERVING_STATUSES,
+} from "../shared/flag-status";
 
 type FlagTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type FlagSnapshot = {
@@ -53,11 +58,10 @@ const EVALUATION_LIST_LIMIT = 500;
 function flagFilterConditions(orgId: string, filters: FlagFilters) {
   const normalized = normalizeFlagFilters(filters);
   const conditions = [eq(flags.orgId, orgId)];
-  if (normalized.status) conditions.push(eq(flags.status, normalized.status));
-  if (normalized.serving === true) {
-    conditions.push(inArray(flags.status, ["active", "inactive"]));
-  } else if (normalized.serving === false) {
-    conditions.push(eq(flags.status, "archived"));
+  if (normalized.status === "serving") {
+    conditions.push(inArray(flags.status, [...SERVING_STATUSES]));
+  } else if (normalized.status) {
+    conditions.push(eq(flags.status, normalized.status));
   }
   if (normalized.type) conditions.push(eq(flags.type, normalized.type));
   if (normalized.schemaId !== undefined) {
@@ -79,7 +83,7 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
 }
 
 function servingFlagConditions(orgId: string) {
-  return [eq(flags.orgId, orgId), inArray(flags.status, ["active", "inactive"])];
+  return [eq(flags.orgId, orgId), inArray(flags.status, [...SERVING_STATUSES])];
 }
 
 function snapshotFromRow(row: typeof flags.$inferSelect): FlagSnapshot {
@@ -164,7 +168,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
             type: input.type,
             description: input.description || "",
             defaultValue: input.defaultValue as Record<string, unknown>,
-            offValue: createFlagOffValue(input.type, input.defaultValue, input.offValue),
+            offValue: input.offValue,
             targeting: input.targeting as unknown as Record<string, unknown>[],
             schemaId: input.schemaId,
             variantId: input.variantId,
@@ -308,12 +312,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           .for("update");
         if (!existing) throw new StorageError("Failed to update flag");
         if (existing.status === "archived") return mapFlag(existing);
-        if (existing.status === "active") {
-          throw new ConflictError("Turn the flag off before archiving it", {
-            flagId: id,
-            status: existing.status,
-          });
-        }
+        assertFlagArchivable(existing.status, id);
         const [row] = await tx
           .update(flags)
           .set({ status: "archived", revision: existing.revision + 1, updated_at: new Date() })
@@ -341,12 +340,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           .where(and(eq(flags.orgId, orgId), eq(flags.id, id)))
           .for("update");
         if (!existing) throw new StorageError("Failed to update flag");
-        if (existing.status !== "archived") {
-          throw new ConflictError("Only an archived flag can be unarchived", {
-            flagId: id,
-            status: existing.status,
-          });
-        }
+        assertFlagUnarchivable(existing.status, id);
         const [row] = await tx
           .update(flags)
           .set({ status: "inactive", revision: existing.revision + 1, updated_at: new Date() })

@@ -21,7 +21,7 @@ function flag(index: number): FlagDTO {
 }
 
 describe("flag evaluation beyond the adapter page cap", () => {
-  it("targets the requested key with one active-flag lookup instead of walking pages", async () => {
+  it("targets the requested key with one serving-flag lookup instead of walking pages", async () => {
     const rows = Array.from({ length: 205 }, (_, index) => flag(index));
     const listPage = vi.fn(async () => rows);
     const listServing = vi.fn(async () => rows);

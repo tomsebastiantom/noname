@@ -1,4 +1,4 @@
-import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
+import { ConflictError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { OrgTtlCache } from "../../kernel/runtime/org-ttl-cache";
 import { flushEvents } from "../../platform/aggregate-root";
@@ -6,13 +6,7 @@ import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
 import { normalizeFlagFilters } from "./filtering";
 import { requireFlag } from "./flag-guards";
-import {
-  createFlagOffValue,
-  normalizeTargeting,
-  validateFlagDefaultValue,
-  validateFlagKey,
-  validateFlagOffValue,
-} from "./flag-validation";
+import { normalizeTargeting, validateFlagDefaultValue, validateFlagKey } from "./flag-validation";
 import {
   FLAG_EVALUATIONS_CURSOR_KIND,
   FLAG_LIST_CURSOR_KIND,
@@ -23,17 +17,18 @@ import {
   flagRevisionFingerprint,
 } from "./pagination";
 import type { FlagDTO, FlagService, FlagStorage, HistoryActor, ResourceOwner } from "./ports";
+import { isServingStatus } from "./shared/flag-status";
 
 /**
- * Safety TTL for the per-org active-flag cache. Cross-replica invalidation uses the at-most-once
+ * Safety TTL for the per-org serving-flag cache. Cross-replica invalidation uses the at-most-once
  * Redis event-bus fanout (no outbox/replay). A lost flag-change message can leave another replica
- * serving the prior active-flag roster until the cached entry expires. The TTL is anchored when
+ * serving the prior serving-flag roster until the cached entry expires. The TTL is anchored when
  * the roster is stored, so a lost message plus an in-flight load that began before the remote
  * write can extend observed staleness by that load's duration.
  */
-const DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS = 30_000;
-/** Cap retained active-flag rosters per API process; hot orgs stay through LRU refresh. */
-const DEFAULT_ACTIVE_FLAG_CACHE_MAX_ENTRIES = 256;
+const DEFAULT_SERVING_FLAG_CACHE_TTL_MS = 30_000;
+/** Cap retained serving-flag rosters per API process; hot orgs stay through LRU refresh. */
+const DEFAULT_SERVING_FLAG_CACHE_MAX_ENTRIES = 256;
 const SYSTEM_ACTOR: HistoryActor = { type: "service", id: "system" };
 
 function historyActor(actor: HistoryActor | undefined): HistoryActor {
@@ -42,15 +37,15 @@ function historyActor(actor: HistoryActor | undefined): HistoryActor {
 
 export interface FlagServiceOptions {
   cursorCodec?: CursorCodec;
-  /** Test seam for the active-flag cache safety TTL; production uses the 30s default. */
-  activeFlagCacheTtlMs?: number;
-  /** Test seam for the active-flag cache org bound; production uses the 256 default. */
-  activeFlagCacheMaxEntries?: number;
+  /** Test seam for the serving-flag cache safety TTL; production uses the 30s default. */
+  servingFlagCacheTtlMs?: number;
+  /** Test seam for the serving-flag cache org bound; production uses the 256 default. */
+  servingFlagCacheMaxEntries?: number;
   now?: () => number;
 }
 
 export type FlagServiceWithCache = FlagService & {
-  invalidateActiveFlags(orgId: string): void;
+  invalidateServingFlags(orgId: string): void;
 };
 
 export function createFlagService(
@@ -60,8 +55,8 @@ export function createFlagService(
   const codec = () => options.cursorCodec ?? flagCursorCodec();
   const servingFlags = new OrgTtlCache<FlagDTO[]>({
     load: (orgId) => storage.listServing(orgId),
-    ttlMs: options.activeFlagCacheTtlMs ?? DEFAULT_ACTIVE_FLAG_CACHE_TTL_MS,
-    maxEntries: options.activeFlagCacheMaxEntries ?? DEFAULT_ACTIVE_FLAG_CACHE_MAX_ENTRIES,
+    ttlMs: options.servingFlagCacheTtlMs ?? DEFAULT_SERVING_FLAG_CACHE_TTL_MS,
+    maxEntries: options.servingFlagCacheMaxEntries ?? DEFAULT_SERVING_FLAG_CACHE_MAX_ENTRIES,
     ...(options.now ? { now: options.now } : {}),
   });
   async function flagsForEvaluation(
@@ -78,9 +73,7 @@ export function createFlagService(
     async create(orgId, input, actor) {
       validateFlagKey(input.key);
       validateFlagDefaultValue(input.type, input.defaultValue);
-      if (input.offValue !== undefined) validateFlagOffValue(input.type, input.offValue);
       normalizeTargeting(input.targeting);
-      const offValue = createFlagOffValue(input.type, input.defaultValue, input.offValue);
 
       const existing = await storage.findByKey(orgId, input.key);
       if (existing) {
@@ -93,7 +86,7 @@ export function createFlagService(
         input.type,
         input.description || "",
         input.defaultValue,
-        offValue,
+        input.offValue,
         input.targeting || [],
         input.schemaId ?? null,
         input.variantId ?? null,
@@ -118,13 +111,13 @@ export function createFlagService(
       return saved;
     },
 
-    async listPage(orgId, filters, page) {
+    async listPage(orgId, filters, page, cursor) {
       const normalized = normalizeFlagFilters(filters);
       const rows = await storage.listPage(orgId, normalized, page);
       return pageFromRows(rows, page.limit, (row) => [row.key, row.id] as const, {
         codec: codec(),
-        kind: FLAG_LIST_CURSOR_KIND,
-        fingerprint: flagListFingerprint(normalized),
+        kind: cursor?.kind ?? FLAG_LIST_CURSOR_KIND,
+        fingerprint: cursor?.fingerprint ?? flagListFingerprint(normalized),
       });
     },
 
@@ -136,17 +129,8 @@ export function createFlagService(
 
     async update(orgId, id, input, actor) {
       const existing = await requireFlag(storage, orgId, id);
-      if ((input as { status?: unknown }).status === "archived") {
-        throw new ValidationError(
-          "status",
-          "Archiving is a separate action; turn the flag off and then archive it",
-        );
-      }
       if (input.defaultValue !== undefined) {
         validateFlagDefaultValue(existing.type, input.defaultValue);
-      }
-      if (input.offValue !== undefined) {
-        validateFlagOffValue(existing.type, input.offValue);
       }
       if (input.targeting) normalizeTargeting(input.targeting);
 
@@ -169,12 +153,6 @@ export function createFlagService(
 
     async archive(orgId, id, actor) {
       const existing = await requireFlag(storage, orgId, id);
-      if (existing.status === "active") {
-        throw new ConflictError("Turn the flag off before archiving it", {
-          flagId: id,
-          status: existing.status,
-        });
-      }
       if (existing.status === "archived") return existing;
       const entity = FeatureFlag.fromDTO(existing);
       entity.archive();
@@ -186,12 +164,6 @@ export function createFlagService(
 
     async unarchive(orgId, id, actor) {
       const existing = await requireFlag(storage, orgId, id);
-      if (existing.status !== "archived") {
-        throw new ConflictError("Only an archived flag can be unarchived", {
-          flagId: id,
-          status: existing.status,
-        });
-      }
       const entity = FeatureFlag.fromDTO(existing);
       entity.unarchive();
       const unarchived = await storage.unarchive(orgId, id, historyActor(actor));
@@ -236,7 +208,7 @@ export function createFlagService(
     },
 
     /** Called by the flag-change event listener for cross-replica cache invalidation. */
-    invalidateActiveFlags: (orgId: string) => servingFlags.invalidate(orgId),
+    invalidateServingFlags: (orgId: string) => servingFlags.invalidate(orgId),
 
     listEvaluations: async (orgId, flagId, filters) => {
       await requireFlag(storage, orgId, flagId);
@@ -287,7 +259,7 @@ export function createFlagService(
         result,
         evaluatedRevision: flag.revision,
         status: flag.status,
-        wouldServe: flag.status !== "archived" && result.reason !== "scope_mismatch",
+        wouldServe: isServingStatus(flag.status) && result.reason !== "scope_mismatch",
       };
     },
   };

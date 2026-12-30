@@ -1,12 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ValidationError } from "../../kernel/errors/domain-error";
+import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { createInMemoryFlagStorage } from "./adapters/mock";
-import {
-  evaluateFlag,
-  normalizeEvaluationContext,
-  resetEvaluationThrottle,
-} from "./evaluation";
+import { FeatureFlag } from "./entity";
+import { evaluateFlag, normalizeEvaluationContext, resetEvaluationThrottle } from "./evaluation";
 import type { FlagDTO } from "./ports";
 import { createFlagService } from "./service";
 
@@ -21,7 +18,10 @@ function ctx(overrides: Partial<Parameters<typeof normalizeEvaluationContext>[1]
   });
 }
 
-function evaluate(flag: FlagDTO, overrides: Partial<Parameters<typeof normalizeEvaluationContext>[1]> = {}) {
+function evaluate(
+  flag: FlagDTO,
+  overrides: Partial<Parameters<typeof normalizeEvaluationContext>[1]> = {},
+) {
   return evaluateFlag(flag, ctx(overrides));
 }
 
@@ -124,8 +124,16 @@ describe("serving switch: Off serves the off value to everyone", () => {
     const publish = vi.spyOn(eventBus, "publish").mockResolvedValue(undefined);
 
     await service.create("org-1", { key: "on_flag", type: "boolean", defaultValue: true }, ALICE);
-    const off = await service.create("org-1", { key: "off_flag", type: "boolean", defaultValue: true }, ALICE);
-    const retired = await service.create("org-1", { key: "retired_flag", type: "boolean", defaultValue: true }, ALICE);
+    const off = await service.create(
+      "org-1",
+      { key: "off_flag", type: "boolean", defaultValue: true },
+      ALICE,
+    );
+    const retired = await service.create(
+      "org-1",
+      { key: "retired_flag", type: "boolean", defaultValue: true },
+      ALICE,
+    );
     await service.update("org-1", off.id, { status: "inactive" }, ALICE);
     await service.update("org-1", retired.id, { status: "inactive" }, ALICE);
     await service.archive("org-1", retired.id, ALICE);
@@ -218,5 +226,62 @@ describe("off values by flag type", () => {
       ALICE,
     );
     expect(created.targeting).toEqual([]);
+  });
+});
+
+describe("the aggregate owns the lifecycle and off-value invariants", () => {
+  it("derives and validates offValue in FeatureFlag.create", () => {
+    const booleanFlag = FeatureFlag.create(
+      "org-1",
+      "entity_boolean",
+      "boolean",
+      "",
+      true,
+      undefined,
+      [],
+      null,
+      null,
+    );
+    expect(booleanFlag.offValue).toBe(false);
+    expect(() =>
+      FeatureFlag.create("org-1", "entity_bad", "boolean", "", true, true, [], null, null),
+    ).toThrow(ValidationError);
+    const multivariate = FeatureFlag.create(
+      "org-1",
+      "entity_multi",
+      "multivariate",
+      "",
+      "pro",
+      undefined,
+      [],
+      null,
+      null,
+    );
+    expect(multivariate.offValue).toBe("pro");
+  });
+
+  it("refuses to archive an On flag or to set archived through update inside the aggregate", async () => {
+    const storage = createInMemoryFlagStorage();
+    const service = createFlagService(storage);
+    const created = await service.create(
+      "org-1",
+      { key: "entity_lifecycle", type: "boolean", defaultValue: true },
+      ALICE,
+    );
+
+    const onEntity = FeatureFlag.fromDTO(created);
+    expect(() => onEntity.archive()).toThrow(ConflictError);
+    expect(() =>
+      onEntity.update(undefined, undefined, undefined, undefined, "archived" as never),
+    ).toThrow(ValidationError);
+
+    const off = await service.update("org-1", created.id, { status: "inactive" }, ALICE);
+    const offEntity = FeatureFlag.fromDTO(off);
+    expect(() =>
+      offEntity.update(undefined, undefined, undefined, undefined, "archived" as never),
+    ).toThrow(ValidationError);
+    offEntity.archive();
+    expect(offEntity.status).toBe("archived");
+    expect(() => FeatureFlag.fromDTO(created).unarchive()).toThrow(ConflictError);
   });
 });

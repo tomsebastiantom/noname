@@ -86,11 +86,10 @@ describe("flags CRUD routes satisfy their descriptors", () => {
     const payload = await body(response);
 
     expect(response.status).toBe(200);
-    expect(listPage).toHaveBeenCalledWith(
-      "org-1",
-      { serving: true },
-      expect.objectContaining({ limit: 50, position: null }),
-    );
+    expect(listPage).toHaveBeenCalledTimes(1);
+    expect(listPage.mock.calls[0]?.[0]).toBe("org-1");
+    expect(listPage.mock.calls[0]?.[1]).toEqual({ status: "serving" });
+    expect(listPage.mock.calls[0]?.[2]).toMatchObject({ limit: 50, position: null });
     expect(
       flagsRouteTable.publicList.response.safeParse((payload as { data: unknown }).data).success,
     ).toBe(true);

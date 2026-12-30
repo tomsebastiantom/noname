@@ -14,6 +14,7 @@ async function seedFlag(
     type: "boolean",
     description: "",
     defaultValue,
+    offValue: false,
     targeting: [],
   });
 }
@@ -23,14 +24,14 @@ beforeEach(() => {
 });
 
 describe("flag evaluation reads and writes", () => {
-  it("caches the active flag set per tenant and refreshes after the TTL", async () => {
+  it("caches the serving flag set per tenant and refreshes after the TTL", async () => {
     const storage = createInMemoryFlagStorage();
     await seedFlag(storage, "alpha");
     const listServing = vi.spyOn(storage, "listServing");
     const listServingByKeys = vi.spyOn(storage, "listServingByKeys");
     let now = 1_000;
     const service = createFlagService(storage, {
-      activeFlagCacheTtlMs: 100,
+      servingFlagCacheTtlMs: 100,
       now: () => now,
     });
 
@@ -45,14 +46,14 @@ describe("flag evaluation reads and writes", () => {
     expect(listServing).toHaveBeenCalledTimes(2);
   });
 
-  it("bounds the active flag cache by org and reloads an evicted org", async () => {
+  it("bounds the serving flag cache by org and reloads an evicted org", async () => {
     const storage = createInMemoryFlagStorage();
     await seedFlag(storage, "alpha", false, "org-1");
     await seedFlag(storage, "beta", false, "org-2");
     const listServing = vi.spyOn(storage, "listServing");
     const service = createFlagService(storage, {
-      activeFlagCacheTtlMs: 1_000,
-      activeFlagCacheMaxEntries: 1,
+      servingFlagCacheTtlMs: 1_000,
+      servingFlagCacheMaxEntries: 1,
     });
 
     const first = await service.evaluate("org-1", {});

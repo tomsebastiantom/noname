@@ -100,10 +100,14 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     });
     const page = await service.listPage(
       orgId,
-      { serving: true },
+      { status: "serving" },
       {
         limit: request.limit,
         position: request.position === null ? null : assertFlagCursorPosition(request.position),
+      },
+      {
+        kind: PUBLIC_FLAG_LIST_CURSOR_KIND,
+        fingerprint: publicFlagListFingerprint(),
       },
     );
     return ok(

@@ -17,9 +17,10 @@ import { FeatureFlagsAdmin } from "./FeatureFlagsAdmin";
  * the edge had already projected in. The page must render (the server is the authority); only the write control is
  * gated, and an unverifiable session gets a retry, never a role message.
  *
- * UX-FLAG-01/03 are pinned here too: the quick toggle is only a default change for a simple boolean flag,
- * every other flag is edited explicitly with its complete targeting, and the detail editor renders the real
- * definition, evaluation result and history. The evaluation display is 1-based while the raw reason code stays
+ * The serving switch is pinned here too: every non-archived row has one switch that writes status only
+ * (On = active, Off = inactive), archived flags have no switch, targeting/default/scope stay in the
+ * explicit editor with the multivariate off value, and the detail editor renders the real definition,
+ * evaluation result and history. The evaluation display is 1-based while the raw reason code stays
  * visible for audit fidelity.
  */
 
@@ -400,7 +401,10 @@ describe("serving switch model", () => {
       const control = servingSwitch(row);
       expect(control).not.toBeNull();
       expect(control?.checked).toBe(true);
-      expect(control?.getAttribute("aria-label")).toBe(label("servingSwitchLabel"));
+      expect(control?.getAttribute("aria-label")).toContain(label("servingSwitchLabel"));
+      expect(control?.getAttribute("aria-label")).toContain(
+        row === targetedRow ? "targeted_checkout" : "pricing_plan",
+      );
       expect(buttonByText(row, label("editLabel"))).not.toBeNull();
     }
   });

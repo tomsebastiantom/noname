@@ -1,4 +1,5 @@
 import type { FlagDTO, FlagFilters } from "./ports";
+import { isArchivedStatus } from "./shared/flag-status";
 
 /**
  * Normalize the one filter vocabulary shared by wire mapping, list, count, cursor fingerprints,
@@ -8,7 +9,6 @@ export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
   const q = filters.q?.trim();
   return {
     ...(filters.status !== undefined ? { status: filters.status } : {}),
-    ...(filters.serving !== undefined ? { serving: filters.serving } : {}),
     ...(filters.type !== undefined ? { type: filters.type } : {}),
     ...(filters.schemaId !== undefined
       ? { schemaId: filters.schemaId === "" ? null : filters.schemaId }
@@ -20,11 +20,9 @@ export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
 /** In-memory equivalent of the Postgres predicates, used by the mock adapter and tests. */
 export function flagMatchesFilters(flag: FlagDTO, filters: FlagFilters): boolean {
   const normalized = normalizeFlagFilters(filters);
-  if (normalized.status && flag.status !== normalized.status) return false;
-  if (normalized.serving !== undefined) {
-    const archived = flag.status === "archived";
-    if (normalized.serving !== !archived) return false;
-  }
+  if (normalized.status === "serving") {
+    if (isArchivedStatus(flag.status)) return false;
+  } else if (normalized.status && flag.status !== normalized.status) return false;
   if (normalized.type && flag.type !== normalized.type) return false;
   if (normalized.schemaId !== undefined && flag.schemaId !== normalized.schemaId) return false;
   if (normalized.q) {

@@ -21,7 +21,7 @@ import { AdminListState } from "../shared/AdminListState";
 import { AdminPageToolbar } from "../shared/AdminPageSlots";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { FlagDetail } from "./FlagDetail";
-import { flagStatusText, flagTypeText } from "./flag-display";
+import { flagStatusText, flagTypeText, flagValueText } from "./flag-display";
 import type { FeatureFlagsAdminLabels } from "./flags-labels";
 import {
   clearFlagListFilters,
@@ -271,7 +271,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                         ? labels.targetedLabel
                         : summary.kind === "archived"
                           ? labels.notServingLabel
-                          : null;
+                          : flagValueText(summary.value, labels);
                     return (
                       <li
                         key={flag.id}
@@ -284,16 +284,14 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                           ) : null}
                           <div className="mt-1 flex flex-wrap gap-2">
                             <Badge variant="outline">{flagTypeText(flag.type, labels)}</Badge>
-                            <Badge variant={flag.status === "active" ? "default" : "secondary"}>
-                              {flagStatusText(flag.status, labels)}
-                            </Badge>
-                            {summaryLabel ? (
-                              <Badge
-                                variant={summary.kind === "targeted" ? "outline" : "secondary"}
-                              >
-                                {summaryLabel}
+                            {archived ? (
+                              <Badge variant="secondary">
+                                {flagStatusText(flag.status, labels)}
                               </Badge>
                             ) : null}
+                            <Badge variant={summary.kind === "targeted" ? "outline" : "secondary"}>
+                              {summaryLabel}
+                            </Badge>
                           </div>
                         </div>
                         <div className="flex max-w-md flex-wrap items-center justify-end gap-3">
@@ -301,7 +299,7 @@ export function FeatureFlagsAdmin({ props }: ComponentCtx<FeatureFlagsAdminLabel
                             <Switch
                               checked={flag.status === "active"}
                               disabled={toggling === flag.id}
-                              aria-label={labels.servingSwitchLabel}
+                              aria-label={`${labels.servingSwitchLabel}: ${flag.key}`}
                               onCheckedChange={(nextOn) => void toggleServing(flag, nextOn)}
                             />
                           )}

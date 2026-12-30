@@ -1,5 +1,5 @@
 {
-  "id": "5411ad82-ba38-475e-8c1d-6f10786e84cc",
+  "id": "a68b2e3b-690d-4c20-9197-2b4357ed5b9d",
   "prevId": "95f9f3b7-b78c-4f2e-a6f8-6225578de43f",
   "version": "7",
   "dialect": "postgresql",
@@ -6808,8 +6808,7 @@
           "name": "off_value",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'false'::jsonb"
+          "notNull": true
         },
         "targeting": {
           "name": "targeting",

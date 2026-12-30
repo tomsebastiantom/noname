@@ -39,11 +39,12 @@ async function seededService() {
     type: "boolean",
     description: "",
     defaultValue: false,
+    offValue: false,
     targeting: [],
   });
   const listServing = vi.spyOn(storage, "listServing");
   const service = createFlagService(storage);
-  invalidators.add(service.invalidateActiveFlags);
+  invalidators.add(service.invalidateServingFlags);
   return { storage, flag, listServing, service };
 }
 
@@ -55,7 +56,7 @@ beforeEach(() => {
 });
 
 describe("flag cache invalidation over the Redis fan-out", () => {
-  it("refreshes the cached active flags when another replica's flag.updated arrives", async () => {
+  it("refreshes the cached serving flags when another replica's flag.updated arrives", async () => {
     const { storage, flag, listServing, service } = await seededService();
 
     const first = await service.evaluate("org-1", {});

@@ -900,7 +900,8 @@ export const adminActionSchemas = {
       variantId: z.string().nullable().optional(),
       status: flagMutableStatusSchema.optional(),
     }),
-    description: "Update a feature flag's description, default/off value, targeting, scope, or status",
+    description:
+      "Update a feature flag's description, default/off value, targeting, scope, or status",
   },
   archiveFlag: {
     params: z.object({
