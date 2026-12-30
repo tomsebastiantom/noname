@@ -1903,3 +1903,28 @@ L63, then final full gates/build and live walks. **Command:** `pnpm verify`, `pn
 
 **Next action:** commit plan + L103–L111 briefs, retarget L62/L63/L64, dispatch L104/L105/L106; collect reviews and
 merge sequentially. **SHA:** `main` at this commit.
+
+---
+
+## 2026-12-30 09:45 — observability phase 2 (L163/L164 -> L165)
+
+- **Owner request:** implement the three deferred observability slices: unified server/worker
+  error occurrences + shared occurrence store/issue lifecycle/release; full Sessions workbench +
+  Requests technical view; browser span export/re-export with a separate sanitizer.
+- **Plan:** `docs/2026-12-30/OBSERVABILITY-PHASE-2-PLAN.md`. Base is local `main` `3d17d2a3`
+  (L70 admin work-first is merged locally and not yet pushed; owner live walk on it was not run
+  by the coordinator).
+- **Baseline measurement:** `bun run verify` on `3d17d2a3` exit 1: 9,611 pass / 163 skip /
+  7 fail; all seven are L162 `http-tracing.test.ts` missing server spans under parallel load.
+  The file is nondeterministic alone too (6 fail then 8 pass); L164 owns the root-cause fix.
+- **Wave 1 lanes:** L163 errors at `C:\Workspace\noname-lane-L67`, L164 spans at
+  `C:\Workspace\noname-lane-L69`, both based on `3d17d2a3`. L165 Sessions/Requests starts after
+  the foundation merge.
+- **Stack:** currently running local `main` `3d17d2a3`; coordinator leaves it untouched while
+  lanes write. Coordinator leases renewed at gen 3 for lead/2026-12-26-admin-ux-rollout.
+
+### Resume
+
+> L163/L164 are the active lanes; collect scoped gates, dual reviews, fix findings, merge
+> sequentially, then dispatch L165 Sessions/Requests on the merged foundations. Live browser
+> walk remains owner-owned; do not claim it.
