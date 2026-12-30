@@ -229,4 +229,29 @@ describe("ErrorsAdmin", () => {
       vi.useRealTimers();
     }
   });
+
+  it("clears search and type filters through the URL and reloads the list", async () => {
+    window.history.replaceState(null, "", "/admin/settings/errors?q=pay&type=console");
+    await render();
+    expect(
+      hoisted.execute.mock.calls.some(
+        (call) =>
+          call[0].action === "loadErrorsAdmin" &&
+          call[0].params?.q === "pay" &&
+          call[0].params?.type === "console",
+      ),
+    ).toBe(true);
+
+    const clear = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Clear filters",
+    );
+    await act(async () => clear?.click());
+
+    expect(window.location.search).toBe("");
+    const lastLoad = hoisted.execute.mock.calls
+      .filter((call) => call[0].action === "loadErrorsAdmin")
+      .at(-1);
+    expect(lastLoad?.[0].params).not.toHaveProperty("q");
+    expect(lastLoad?.[0].params).not.toHaveProperty("type");
+  });
 });

@@ -11,8 +11,10 @@ const RELATIVE_QUERY = /(\/[^\s"'`<>?#]*)\?[^\s"'`<>]*/g;
 const RELATIVE_HASH = /(\/[^\s"'`<>?#]*)#[^\s"'`<>]*/g;
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const SENSITIVE_KEY =
+  /^(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|password|passwd|secret|authorization|cookie|set[_-]?cookie)$/i;
 const SENSITIVE_ASSIGNMENT =
-  /\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|password|passwd|secret|authorization|cookie|session[_-]?id)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)/gi;
+  /["']?\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|password|passwd|secret|authorization|cookie|set[_-]?cookie)\b["']?(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)/gi;
 const FRAMEWORK_FRAME =
   /node_modules|\/vendor(?:[.-]|\.js)|vendor-|polyfills?|react-dom|scheduler|webpack|browser-sdk|noname\.js|chrome-extension:|moz-extension:|safari-extension:|^\s*at\s+(?:Array\.|Object\.|Promise\.)/i;
 
@@ -27,9 +29,11 @@ function metaRecord(meta: Record<string, unknown> | undefined): Record<string, u
 function dynamicRouteSegment(segment: string): boolean {
   if (/^\d+$/.test(segment)) return true;
   if (UUID_SEGMENT.test(segment) || /^[0-9a-f]{8,}$/i.test(segment)) return true;
-  // Opaque slugs and ULID-like identifiers normally contain both letters and digits. Semantic
-  // words such as "checkout" or "add-to-cart" stay literal so the route remains readable.
-  return /^(?=.*[a-z])(?=.*\d)[a-z0-9_-]{8,}$/i.test(segment);
+  if (/^[0-9A-HJKMNP-TV-Z]{26}$/i.test(segment)) return true;
+  // Opaque tokens normally mix letter case, digits and have no separators; versioned static routes
+  // such as "checkout-v2" or "onboarding-step-3" must stay distinct.
+  if (/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z0-9_-]{12,}$/.test(segment)) return true;
+  return /^(?=.*[a-z])(?=.*\d)[a-z0-9]{12,}$/.test(segment);
 }
 
 /**
@@ -91,7 +95,7 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value).slice(0, 100)) {
-    out[key] = sanitizeValue(item, depth + 1);
+    out[key] = SENSITIVE_KEY.test(key) ? "<redacted>" : sanitizeValue(item, depth + 1);
   }
   return out;
 }
@@ -99,7 +103,7 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
 function sanitizeRecord(record: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(record)) {
-    out[key] = sanitizeValue(value);
+    out[key] = SENSITIVE_KEY.test(key) ? "<redacted>" : sanitizeValue(value);
   }
   return out;
 }

@@ -524,6 +524,13 @@ describe("ClickHouse analytics dimensions", () => {
     expect(call.query).toContain("GROUP BY issueId");
     expect(call.query).toContain("uniqExactIf(toString(session_id)");
     expect(call.query).toContain("HAVING");
+    expect(call.query).toContain(
+      "OR positionCaseInsensitive(argMax(JSONExtractString(meta, 'type'), timestamp), {q:String}) > 0",
+    );
+    expect(call.query).toContain("max(timestamp) < toDateTime64({cursorAt:String}, 3)");
+    expect(call.query).toContain(
+      "JSONExtractString(meta, 'issueFingerprint') > {cursorIssueId:String}",
+    );
     expect(call.query).toContain("ORDER BY lastSeen DESC, issueId ASC");
     expect(call.query).not.toContain("OFFSET");
     expect(call.query_params).toMatchObject({

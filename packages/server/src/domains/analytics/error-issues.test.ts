@@ -88,7 +88,10 @@ describe("frontend error issue identity", () => {
     expect(errorRouteFromUrl("/admin/orders/550e8400-e29b-41d4-a716-446655440000")).toBe(
       "/admin/orders/:id",
     );
-    expect(errorRouteFromUrl("/products/yoga-mat-123")).toBe("/products/:id");
+    expect(errorRouteFromUrl("/products/yoga-mat-123")).toBe("/products/yoga-mat-123");
+    expect(errorRouteFromUrl("/checkout-v2")).toBe("/checkout-v2");
+    expect(errorRouteFromUrl("/onboarding-step-3")).toBe("/onboarding-step-3");
+    expect(errorRouteFromUrl("/orders/9f3A2b7C8d1E4f6G")).toBe("/orders/:id");
     expect(errorRouteFromUrl("/checkout")).toBe("/checkout");
   });
 
@@ -118,6 +121,9 @@ describe("frontend error issue identity", () => {
     ]) {
       expect(text).not.toContain(secret);
     }
+    const jsonText = sanitizeErrorText('{"token":"json-secret","email":"json@example.com"}');
+    expect(jsonText).not.toContain("json-secret");
+    expect(jsonText).not.toContain("json@example.com");
   });
 
   it("sanitizes stored message, stack, tags and breadcrumbs", () => {
@@ -126,11 +132,17 @@ describe("frontend error issue identity", () => {
       message: "Failed with token=abc123 for jane@example.com",
       stack: "Error: failed\n at submit (https://shop.example/main.js?token=stack-secret:12:3)",
       url: "/checkout?token=url-secret",
-      tags: { auth: "Bearer tag-secret", email: "jane@example.com" },
+      tags: {
+        auth: "Bearer tag-secret",
+        email: "jane@example.com",
+        token: "tag-token",
+        password: "tag-password",
+        apiKey: "tag-api-key",
+      },
       breadcrumbs: [
         {
           message: "Clicked with token=crumb-secret",
-          data: { email: "jane@example.com" },
+          data: { email: "jane@example.com", token: "crumb-token", cookie: "sid=crumb" },
           timestamp: 1,
         },
       ],
@@ -143,9 +155,16 @@ describe("frontend error issue identity", () => {
       "url-secret",
       "tag-secret",
       "crumb-secret",
+      "tag-token",
+      "tag-password",
+      "tag-api-key",
+      "crumb-token",
     ]) {
       expect(serialized).not.toContain(secret);
     }
+    expect(serialized).toContain('"token":"<redacted>"');
+    expect(serialized).toContain('"password":"<redacted>"');
+    expect(serialized).toContain('"cookie":"<redacted>"');
     expect(meta.message).toBe("Failed with token=<redacted> for <email>");
     expect(errorIssueTitle(meta)).toBe("Failed with token=<redacted> for <email>");
   });
