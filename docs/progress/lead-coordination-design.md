@@ -3,7 +3,7 @@
 **Status:** docs complete; lead service protocol v1, walk window, self-healing phases/maintenance/heartbeat/requester
 status implemented and tested; generic plugin built by the other session; plugin Host supervision (auto-start /
 restart / reattach via `ensure`) specified in RFC §3.1 for that session; live adoption/stack verification still
-pending (main is not equal to origin/main and other sessions are active).
+pending (service not started; other sessions active). All commits are pushed to `origin/main`.
 
 **Base:** `7aa9a0fe` (HEAD when this ledger was written; the repo is also being modified by other active lanes).
 
@@ -159,4 +159,8 @@ generated view, exercise one fresh session with the plugin (`lead_status` / `lea
 Service implementation commits: `312e0b48`, `55f7dcd4`, `d6516462` (docs base `7aa9a0fe`; earlier docs commits
 `37b9dbe9`, `683020f7`, `f45f4984`, `29a45b68`).
 
-Start from `d6516462`.
+Final docs/contract/AGENTS commits: `ac5a2174`, `d10e1ce2`, `4b36710d`. Pushed to `origin/main`; `HEAD ==
+origin/main == 4b36710d`. Remaining uncommitted files in the working tree belong to other active sessions
+(`docs/progress/LIVE-WALKS.md`, `coordinator.md`, remote-infra docs/research) and were not part of these commits.
+
+Start from `4b36710d`.
