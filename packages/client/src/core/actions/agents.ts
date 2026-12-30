@@ -74,6 +74,7 @@ async function refreshOwnedAgentsProbe(setState: CatalogSetState): Promise<void>
   try {
     const minePage = await fetchRegisteredAgents(1, null, { mine: true });
     setState(AGENTS.hasOwnedAgents, minePage.items.length > 0);
+    setState(AGENTS.error, null);
   } catch (error) {
     setState(AGENTS.error, messageOf(error));
   }

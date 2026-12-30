@@ -42,9 +42,8 @@ function AgentAccessFormBody({
 
   const registryValue = useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined;
   const registry = useMemo(() => registryValue ?? [], [registryValue]);
-  const loading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
   const registryLoading =
-    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? false;
+    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? true;
   const registryNextCursor = useStateValue(ADMIN_STATE.agents.registryNextCursor) as
     string | null | undefined;
   const registryCursors = (useStateValue(ADMIN_STATE.agents.registryCursors) as
@@ -70,7 +69,7 @@ function AgentAccessFormBody({
   const folderOptions = useMemo(() => flattenFoldersForSelect(folderCatalog), [folderCatalog]);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [folderSlug, setFolderSlug] = useState("");
-  const agentsBusy = loading || registryLoading;
+  const agentsBusy = registryLoading;
   const selectedAgent = registry.find((agent) => agent.id === selectedAgentId) ?? null;
   const canGrantSelectedAgent =
     canManageAnyAgent ||
@@ -216,7 +215,7 @@ function AgentAccessFormBody({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {selectedAgent && !canGrantSelectedAgent ? (
+            {selectedAgent && currentUserId !== null && !canGrantSelectedAgent ? (
               <p className="text-xs text-muted-foreground">{labels.grantOwnerOnlyLabel}</p>
             ) : null}
             <Button

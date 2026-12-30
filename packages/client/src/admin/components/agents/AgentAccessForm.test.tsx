@@ -128,6 +128,7 @@ describe("AgentAccessForm", () => {
     });
 
     expect(container.textContent).toContain("We couldn't check your access.");
+    expect(container.textContent).not.toContain(LABELS.grantOwnerOnlyLabel);
   });
 
   it("surfaces a registry read failure instead of claiming there are no agents", () => {
@@ -177,7 +178,7 @@ describe("AgentAccessForm", () => {
     expect(hoisted.execute).toHaveBeenCalledWith({ action: "nextAgentRegistryPage" });
   });
 
-  it("keeps grants disabled for a scope manager who does not own the selected agent", () => {
+  it("keeps grants disabled for a scope manager who does not own the selected agent", async () => {
     hoisted.state[ADMIN_STATE.agents.registry] = [
       {
         id: "agent-1",
@@ -196,9 +197,18 @@ describe("AgentAccessForm", () => {
     });
 
     expect(container.textContent).toContain(LABELS.grantOwnerOnlyLabel);
+    const folder = container.querySelector("#agent-access-folder") as HTMLSelectElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(folder, "marketing");
+      folder.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     const grant = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === LABELS.grantFolderLabel,
     ) as HTMLButtonElement;
     expect(grant.disabled).toBe(true);
+    expect(hoisted.execute).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "grantAgentCollectionEditor" }),
+    );
   });
 });

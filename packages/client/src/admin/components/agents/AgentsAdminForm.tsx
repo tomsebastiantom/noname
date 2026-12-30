@@ -33,12 +33,10 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     string | null | undefined;
   const registryCursors = (useStateValue(ADMIN_STATE.agents.registryCursors) as
     Array<string | null> | undefined) ?? [null];
-  const loading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
   const registryLoading =
-    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? false;
+    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? true;
   const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
     string | null | undefined;
-  const loadError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
   const mintedToken = useStateValue(ADMIN_STATE.agents.mintedToken) as string | null | undefined;
   const mintedExpires = useStateValue(ADMIN_STATE.agents.mintedTokenExpiresAt) as
     string | null | undefined;
@@ -54,7 +52,7 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     void execute({ action: "previousAgentRegistryPage" });
   }
 
-  if (loading) {
+  if (registryLoading) {
     return (
       <AdminListState
         loading
@@ -69,21 +67,6 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
 
   return (
     <div className="space-y-6">
-      {loadError ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>{loadError}</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void execute({ action: "loadAgentsAdmin" })}
-            >
-              {labels.retryLabel}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
