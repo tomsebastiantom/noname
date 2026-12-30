@@ -173,6 +173,58 @@ describe("analytics overview loading through one filtered scope", () => {
     expect(writes.get(ADMIN_STATE.analytics.error)).toBe("refresh down");
   });
 
+  it("keeps the summary and top events visible while a same-scope refresh loads and after it fails", async () => {
+    const REFRESHED_SUMMARY = { ...SUMMARY, totalEvents: 5 };
+    let settleSummary!: (value: typeof SUMMARY) => void;
+    const pendingSummary = new Promise<typeof SUMMARY>((resolve) => {
+      settleSummary = resolve;
+    });
+    mocks.fetchAnalyticsEvents.mockResolvedValue({ items: [event("e1")], nextCursor: null });
+    mocks.fetchAnalyticsSummary.mockResolvedValueOnce(SUMMARY).mockReturnValueOnce(pendingSummary);
+    mocks.fetchAnalyticsAggregations
+      .mockResolvedValueOnce([{ key: "page_view", count: 2 }])
+      .mockRejectedValueOnce(new Error("aggregation down"));
+    const { writes, setState } = collector();
+
+    await analyticsActions.loadAnalyticsAdmin({ tab: "events" }, setState);
+    expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(SUMMARY);
+
+    const refreshing = analyticsActions.loadAnalyticsAdmin({ tab: "events" }, setState);
+    await Promise.resolve();
+    expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(SUMMARY);
+    expect(writes.get(ADMIN_STATE.analytics.aggregations)).toEqual([
+      { key: "page_view", count: 2 },
+    ]);
+    expect(writes.get(ADMIN_STATE.analytics.loading)).toBe(true);
+
+    settleSummary(REFRESHED_SUMMARY);
+    await refreshing;
+    expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(REFRESHED_SUMMARY);
+    expect(writes.get(ADMIN_STATE.analytics.aggregations)).toEqual([
+      { key: "page_view", count: 2 },
+    ]);
+    expect(writes.get(ADMIN_STATE.analytics.error)).toBe("aggregation down");
+  });
+
+  it("clears the summary and top events when the Events scope changes", async () => {
+    mocks.fetchAnalyticsEvents.mockResolvedValue({ items: [event("e1")], nextCursor: null });
+    mocks.fetchAnalyticsSummary
+      .mockResolvedValueOnce(SUMMARY)
+      .mockReturnValueOnce(new Promise<typeof SUMMARY>(() => undefined));
+    const { writes, setState } = collector();
+
+    await analyticsActions.loadAnalyticsAdmin({ tab: "events", eventType: "page_view" }, setState);
+    expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(SUMMARY);
+
+    void analyticsActions.loadAnalyticsAdmin(
+      { tab: "events", eventType: "form_submitted" },
+      setState,
+    );
+    await Promise.resolve();
+    expect(writes.get(ADMIN_STATE.analytics.summary)).toBeNull();
+    expect(writes.get(ADMIN_STATE.analytics.aggregations)).toEqual([]);
+  });
+
   it("shows the fallback code when the summary fails without hiding the event stream", async () => {
     mocks.fetchAnalyticsSummary.mockRejectedValueOnce(new Error(""));
     mocks.fetchAnalyticsEvents.mockResolvedValueOnce({ items: [event("e1")], nextCursor: null });

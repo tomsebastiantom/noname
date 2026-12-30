@@ -615,9 +615,6 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   ];
 
   function renderSummary() {
-    if (!summary && loading) {
-      return <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>;
-    }
     if (!summary) return null;
     const cards = [
       {
@@ -691,6 +688,13 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   }
 
   function renderEvents() {
+    if (loading && !summary && aggregations.length === 0) {
+      return (
+        <p role="status" className="text-sm text-muted-foreground">
+          {labels.loadingLabel}
+        </p>
+      );
+    }
     return (
       <div className="space-y-6">
         {renderSummary()}
@@ -708,8 +712,6 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
                 rows={aggregations}
                 rowKey={(row) => row.key}
               />
-            ) : loading ? (
-              <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
             ) : (
               <p className="text-sm text-muted-foreground">{labels.emptyAggregations}</p>
             )}

@@ -127,6 +127,21 @@ describe("AnalyticsEventsAdmin workspace", () => {
     expect(hoisted.bindings.at(-1)?.params).toMatchObject({ tab: "events", pageSize: 50 });
   });
 
+  it("renders one loading status for the Events tab instead of one notice per section", () => {
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.analytics.loading]: true,
+      [ADMIN_STATE.analytics.summary]: null,
+      [ADMIN_STATE.analytics.aggregations]: [],
+      [ADMIN_STATE.analytics.events]: [],
+    };
+    renderPanel();
+    const notices = (container.textContent ?? "").match(/Loading analytics…/g) ?? [];
+    expect(notices).toHaveLength(1);
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(container.textContent).not.toContain("Top events");
+  });
+
   it("switches to People & Journeys through the URL and loads the people view", () => {
     renderPanel();
     clickByText("People & Journeys");

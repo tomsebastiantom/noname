@@ -12,7 +12,7 @@ import { type AnalyticsLoadParams } from "../../lib/analytics-view";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
-import { applyPagerQuery, pageCursors } from "./action-pager";
+import { applyPagerQuery, pageCursors, samePagerQuery } from "./action-pager";
 import type { CatalogActionHandler } from "./types";
 
 /** Stable codes for failures without a server message; the Analytics component maps them to label props. */
@@ -235,12 +235,16 @@ async function loadEvents(
     ...(params.eventSource ? { eventSource: params.eventSource } : {}),
     includeInternal: params.includeInternal === true,
   };
+  // A refresh of the same scope keeps the overview on screen; a new scope starts empty.
+  const sameScope = samePagerQuery(pager.getState().query, filters);
 
   summaryLoading = true;
   aggregationsLoading = true;
   eventsExtraError = null;
-  setState(ADMIN_STATE.analytics.summary, null);
-  setState(ADMIN_STATE.analytics.aggregations, []);
+  if (!sameScope) {
+    setState(ADMIN_STATE.analytics.summary, null);
+    setState(ADMIN_STATE.analytics.aggregations, []);
+  }
   mirrorEventsState();
 
   const [summaryResult, aggregationResult] = await Promise.allSettled([
@@ -255,13 +259,11 @@ async function loadEvents(
   if (summaryResult.status === "fulfilled") {
     setState(ADMIN_STATE.analytics.summary, summaryResult.value);
   } else {
-    setState(ADMIN_STATE.analytics.summary, null);
     eventsExtraError ??= actionError(summaryResult.reason, ANALYTICS_ERROR_CODES.load);
   }
   if (aggregationResult.status === "fulfilled") {
     setState(ADMIN_STATE.analytics.aggregations, aggregationResult.value);
   } else {
-    setState(ADMIN_STATE.analytics.aggregations, []);
     eventsExtraError ??= actionError(aggregationResult.reason, ANALYTICS_ERROR_CODES.load);
   }
   mirrorEventsState();
