@@ -1,14 +1,23 @@
 import type { Queue } from "bullmq";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
+import { enrichFrontendErrorMeta } from "./error-issues";
 import {
+  ANALYTICS_ERROR_ISSUES_CURSOR_KIND,
   ANALYTICS_SESSIONS_CURSOR_KIND,
   ANALYTICS_EVENTS_CURSOR_KIND,
   analyticsEventsFingerprint,
   analyticsSessionsFingerprint,
+  errorIssuesFingerprint,
   lazyAnalyticsCursorCodec,
 } from "./pagination";
-import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
+import type {
+  AnalyticsEventDTO,
+  AnalyticsService,
+  AnalyticsStorage,
+  ErrorIssueCursor,
+  ErrorIssueFilters,
+} from "./ports";
 import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents } from "./queue";
 
 /**
@@ -62,6 +71,7 @@ export function createAnalyticsService(
   const cursorCodec = options.cursorCodec ?? lazyAnalyticsCursorCodec();
 
   function buildFrontendEvent(orgId: string, input: TrackInput): AnalyticsEventDTO {
+    const meta = input.meta ?? {};
     return {
       eventId: crypto.randomUUID(),
       orgId,
@@ -78,7 +88,9 @@ export function createAnalyticsService(
       decisionId: null,
       pageKey: null,
       locale: null,
-      meta: input.meta ?? {},
+      // Error issue identity is server-owned and derived from normalized fields, so a client cannot
+      // split or merge its own issues by sending a fingerprint. No other event type is rewritten.
+      meta: input.eventType === "frontend.error" ? enrichFrontendErrorMeta(meta) : meta,
     };
   }
 
@@ -170,6 +182,21 @@ export function createAnalyticsService(
 
     async listAnalyticsPeople(filters) {
       return storage.listAnalyticsPeople(filters);
+    },
+
+    async listErrorIssues(
+      filters: ErrorIssueFilters,
+      page: { limit: number; position: ErrorIssueCursor | null },
+    ) {
+      const rows = await storage.listErrorIssues(filters, {
+        limit: page.limit + 1,
+        position: page.position,
+      });
+      return pageFromRows(rows, page.limit, (row) => [row.lastSeen, row.issueId] as const, {
+        codec: cursorCodec,
+        kind: ANALYTICS_ERROR_ISSUES_CURSOR_KIND,
+        fingerprint: errorIssuesFingerprint(filters),
+      });
     },
 
     async conversionRates(filters) {

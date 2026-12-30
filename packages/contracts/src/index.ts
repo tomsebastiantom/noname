@@ -111,6 +111,22 @@ export {
   segmentEventsResultSchema,
 } from "./analytics-query";
 export {
+  ERROR_ISSUE_FINGERPRINT_RE,
+  analyticsErrorsRoutes,
+  analyticsErrorsRouteTable,
+  type ErrorIssue,
+  type ErrorIssueDetail,
+  type ErrorIssueDetailQuery,
+  type ErrorIssuesQuery,
+  type ErrorOccurrence,
+  errorIssueDetailQuerySchema,
+  errorIssueDetailSchema,
+  errorIssueSchema,
+  errorIssuesQuerySchema,
+  errorIssuesSchema,
+  errorOccurrenceSchema,
+} from "./analytics-errors";
+export {
   analyticsReplayRouteTable,
   type ReplaySessionSummary,
   type ReplaySessionsQuery,

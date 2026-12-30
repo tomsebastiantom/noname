@@ -122,4 +122,29 @@ describe("analytics server event dimensions", () => {
     });
     expect(firstEvent(queue as never)).toBeTruthy();
   });
+
+  it("stamps one server-owned issue identity on frontend errors and leaves other events alone", async () => {
+    const { service, queue } = createTestService();
+    await service.track("org-1", {
+      eventType: "frontend.error",
+      sessionId: UUID,
+      meta: {
+        type: "unhandled",
+        message: "Payment failed 123",
+        stack: "Error: failed\n    at submit (/main.js:10:2)",
+        url: "https://shop.example/checkout?token=secret",
+        issueFingerprint: "client-claim",
+      },
+    });
+
+    const errorEvent = firstEvent(queue as never) as AnalyticsEventDTO;
+    expect(errorEvent.meta.issueFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(errorEvent.meta.issueFingerprint).not.toBe("client-claim");
+    expect(errorEvent.meta.url).toBe("https://shop.example/checkout");
+    expect(errorEvent.meta.errorRoute).toBe("/checkout");
+
+    await service.track("org-1", { eventType: "page_view", sessionId: UUID, meta: { path: "/" } });
+    const pageView = firstEvent(queue as never) as AnalyticsEventDTO;
+    expect(pageView.meta).toEqual({ path: "/" });
+  });
 });

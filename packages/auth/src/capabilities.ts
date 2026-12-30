@@ -156,6 +156,7 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
 
   // observability
   AnalyticsEventsAdmin: { all: [PERMISSIONS.ANALYTICS_VIEW] },
+  ErrorsAdmin: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   FeatureFlagsAdmin: { all: [PERMISSIONS.FLAGS_WRITE] },
   SessionReplayAdmin: { all: [PERMISSIONS.SESSION_REPLAY] },
   TracesAdmin: { all: [PERMISSIONS.TRACES_VIEW] },
@@ -212,6 +213,7 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   // (and `workflows:draft`); a `runtime:define`-only session is not admitted by this rule.
   workflows: { any: [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_READ] },
   analytics: { all: [PERMISSIONS.ANALYTICS_VIEW] },
+  errors: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   flags: { all: [PERMISSIONS.FLAGS_WRITE] },
   replay: { all: [PERMISSIONS.SESSION_REPLAY] },
   traces: { all: [PERMISSIONS.TRACES_VIEW] },

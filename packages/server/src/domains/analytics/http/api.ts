@@ -8,6 +8,7 @@ import { createReplayRetentionStore, type ReplayRetentionStore } from "../replay
 import type { ReplayBlobStorage } from "../replay-storage";
 import { describeReplayStorage, replayStorageUnavailableMessage } from "../replay-storage";
 import type { AnalyticsRouteDeps } from "./routes/deps";
+import { registerAnalyticsErrorRoutes } from "./routes/errors";
 import { registerAnalyticsIngestRoutes } from "./routes/ingest";
 import { registerAnalyticsPeopleRoutes } from "./routes/people";
 import { registerAnalyticsQueryRoutes } from "./routes/query";
@@ -72,6 +73,7 @@ export function createAnalyticsRoutes(
   }
 
   registerAnalyticsIngestRoutes(routes, deps);
+  registerAnalyticsErrorRoutes(routes, deps);
   registerAnalyticsQueryRoutes(routes, deps);
   registerAnalyticsPeopleRoutes(routes, deps);
   registerAnalyticsReplayRoutes(routes, deps);

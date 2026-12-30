@@ -24,6 +24,7 @@ export type AdminRouteId =
   | "scope"
   | "account"
   | "analytics"
+  | "errors"
   | "flags"
   | "audiences"
   | "replay"

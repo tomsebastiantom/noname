@@ -60,6 +60,7 @@
     "access": "Accès",
     "audiences": "Audiences",
     "analytics": "Analytique",
+    "errors": "Erreurs",
     "flags": "Indicateurs de fonctionnalité",
     "replay": "Relecture de session",
     "traces": "Traces",
@@ -155,6 +156,9 @@
     "admin_route.analytics": {
       "title": "Analytique"
     },
+    "admin_route.errors": {
+      "title": "Erreurs"
+    },
     "admin_route.flags": {
       "title": "Indicateurs de fonctionnalité"
     },
@@ -246,6 +250,59 @@
         "lastVerifiedTemplate": "Dernière vérification : {when} · {result}",
         "lastVerifiedResultSentLabel": "Envoyé",
         "lastVerifiedResultQueuedLabel": "En file"
+      }
+    },
+    "admin_panel.admin_errors": {
+      "errorsAdmin": {
+        "loadingLabel": "Chargement des erreurs…",
+        "retryLabel": "Réessayer",
+        "empty": "Aucune erreur signalée dans cette période.",
+        "noMatchMessage": "Aucune erreur ne correspond à ces filtres.",
+        "clearFiltersLabel": "Effacer les filtres",
+        "refreshLabel": "Actualiser",
+        "refreshingLabel": "Actualisation…",
+        "loadFailedMessage": "Échec du chargement des erreurs",
+        "rangeLabel": "Période",
+        "range24hLabel": "Dernières 24 heures",
+        "range7dLabel": "7 derniers jours",
+        "range30dLabel": "30 derniers jours",
+        "searchLabel": "Rechercher des erreurs",
+        "searchPlaceholder": "Message ou route",
+        "searchActionLabel": "Appliquer les filtres",
+        "typeFilterLabel": "Type d'erreur",
+        "allTypesLabel": "Tous les types",
+        "typeUnhandledLabel": "Non gérée",
+        "typeUnhandledRejectionLabel": "Rejet non géré",
+        "typeConsoleLabel": "Console",
+        "typeManualLabel": "Manuelle",
+        "issueColumnHeader": "Erreur",
+        "reportsColumnHeader": "Signalements",
+        "sessionsColumnHeader": "Sessions",
+        "firstSeenColumnHeader": "Première apparition",
+        "lastSeenColumnHeader": "Dernière apparition",
+        "routeColumnHeader": "Route",
+        "previousPageLabel": "Précédent",
+        "nextPageLabel": "Suivant",
+        "detailTitle": "Problème d'erreur",
+        "detailHint": "Signalements regroupés par type, route, message et première trame.",
+        "detailLoadingLabel": "Chargement du problème d'erreur…",
+        "detailLoadFailedMessage": "Échec du chargement de ce problème d'erreur",
+        "issueNotFoundMessage": "Problème d'erreur introuvable",
+        "backToIssuesLabel": "Retour aux erreurs",
+        "latestReportsLabel": "Derniers signalements",
+        "latestReportsHintTemplate": "Affichage de {shown} signalement(s) sur {total} au maximum.",
+        "reportTimeColumnHeader": "Heure",
+        "reportMessageColumnHeader": "Message",
+        "reportSessionColumnHeader": "Session",
+        "reportTraceColumnHeader": "Trace",
+        "reportStackLabel": "Pile d'appels",
+        "reportUserAgentLabel": "Navigateur",
+        "openReplayLabel": "Ouvrir la relecture",
+        "openTraceLabel": "Ouvrir la trace",
+        "noSessionLabel": "Aucune session",
+        "noTraceLabel": "Aucune trace",
+        "routeUnavailableLabel": "Aucune route",
+        "stackUnavailableLabel": "Aucune pile d'appels enregistrée."
       }
     },
     "admin_panel.admin_replay": {

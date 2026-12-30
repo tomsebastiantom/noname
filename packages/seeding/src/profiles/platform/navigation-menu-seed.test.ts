@@ -600,7 +600,7 @@ describe("platform navigation_menu seed", () => {
     };
     expect(childIds("ai")).toEqual(["ai-llm", "agents"]);
     expect(childIds("targeting")).toEqual(["audiences", "flags"]);
-    expect(childIds("observability")).toEqual(["analytics", "replay", "traces"]);
+    expect(childIds("observability")).toEqual(["errors", "analytics", "replay", "traces"]);
     expect(childIds("settings")).toEqual(["auth", "languages", "domain", "integrations", "access"]);
     // The platform group is surface-filtered for a tenant caller.
     expect(sidebar.nodes.map((node) => node.id)).not.toContain("platform");
@@ -989,7 +989,7 @@ describe("platform navigation_menu seed", () => {
     ).toThrow(/unknown group 'missing'/);
   });
 
-  it("maps every canonical sidebar/profile link to a seeded route exactly once (23 sidebar + 2 profile = 25)", () => {
+  it("maps every canonical sidebar/profile link to a seeded route exactly once (24 sidebar + 2 profile = 26)", () => {
     const materialized = materializeAdminNavigationMenus(ORG);
     const seedKeyByRouteId = new Map(
       ADMIN_ROUTE_SEEDS.map((route) => [adminSeedUuid(ORG, route.seedKey), route.seedKey]),
@@ -1021,6 +1021,7 @@ describe("platform navigation_menu seed", () => {
       "admin_route.auth",
       "admin_route.content",
       "admin_route.domain",
+      "admin_route.errors",
       "admin_route.flags",
       "admin_route.forms",
       "admin_route.home",
@@ -1056,8 +1057,8 @@ describe("platform navigation_menu seed", () => {
     }
     expect(new Set(sidebarLinks).size).toBe(sidebarLinks.length);
     expect(new Set(profileLinks).size).toBe(profileLinks.length);
-    expect(sidebarLinks).toHaveLength(23);
+    expect(sidebarLinks).toHaveLength(24);
     expect(profileLinks).toHaveLength(2);
-    expect(sidebarLinks.length + profileLinks.length).toBe(25);
+    expect(sidebarLinks.length + profileLinks.length).toBe(26);
   });
 });

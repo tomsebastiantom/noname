@@ -467,4 +467,93 @@ describe("ClickHouse analytics dimensions", () => {
     expect(call.query).toContain("uniqExact(session_id) AS sessionCount");
     expect(call.query_params).toMatchObject({ orgId: "org-1", userId: "maria", limit: 1 });
   });
+
+  it("groups frontend errors by their server-stamped issue identity with a stable keyset", async () => {
+    clickhouseClient.query.mockResolvedValue({
+      json: vi.fn(async () => [
+        {
+          issueId: "a".repeat(64),
+          issueType: "unhandled",
+          message: "Payment failed 42",
+          route: "/checkout",
+          firstSeen: "2026-12-01 10:00:00.000",
+          lastSeen: "2026-12-01 11:00:00.000",
+          reportCount: "3",
+          sessionCount: "2",
+        },
+      ]),
+    });
+    const storage = createClickHouseAnalyticsStorage();
+
+    await expect(
+      storage.listErrorIssues(
+        {
+          orgId: "org-1",
+          from: new Date("2026-12-01T00:00:00.000Z"),
+          to: new Date("2026-12-02T00:00:00.000Z"),
+          q: "pay",
+          type: "unhandled",
+          route: "/checkout",
+        },
+        {
+          limit: 26,
+          position: {
+            lastSeen: "2026-12-01T11:00:00.000Z",
+            issueId: "b".repeat(64),
+          },
+        },
+      ),
+    ).resolves.toEqual([
+      {
+        issueId: "a".repeat(64),
+        type: "unhandled",
+        title: "Payment failed 42",
+        route: "/checkout",
+        firstSeen: "2026-12-01T10:00:00.000Z",
+        lastSeen: "2026-12-01T11:00:00.000Z",
+        reportCount: 3,
+        sessionCount: 2,
+      },
+    ]);
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain("event_type = 'frontend.error'");
+    expect(call.query).toContain("JSONExtractString(meta, 'issueFingerprint') AS issueId");
+    expect(call.query).toContain("GROUP BY issueId");
+    expect(call.query).toContain("uniqExactIf(toString(session_id)");
+    expect(call.query).toContain("HAVING");
+    expect(call.query).toContain("ORDER BY lastSeen DESC, issueId ASC");
+    expect(call.query).not.toContain("OFFSET");
+    expect(call.query_params).toMatchObject({
+      orgId: "org-1",
+      q: "pay",
+      errorType: "unhandled",
+      route: "/checkout",
+      limit: 26,
+      cursorAt: "2026-12-01 11:00:00.000",
+      cursorIssueId: "b".repeat(64),
+    });
+  });
+
+  it("adds exact trace and issue-fingerprint filters to event reads", async () => {
+    clickhouseClient.query.mockResolvedValue({ json: vi.fn(async () => []) });
+    const storage = createClickHouseAnalyticsStorage();
+
+    await storage.query({ orgId: "org-1", traceId: "trace-1", issueFingerprint: "a".repeat(64) });
+
+    const call = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: Record<string, unknown>;
+    };
+    expect(call.query).toContain("JSONExtractString(meta, 'traceId') = {traceId:String}");
+    expect(call.query).toContain(
+      "JSONExtractString(meta, 'issueFingerprint') = {issueFingerprint:String}",
+    );
+    expect(call.query_params).toMatchObject({
+      traceId: "trace-1",
+      issueFingerprint: "a".repeat(64),
+    });
+  });
 });

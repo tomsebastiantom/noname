@@ -20,6 +20,7 @@ import {
   authSettingsLabels,
   contentAdminLabels,
   displayLanguageLabels,
+  errorsAdminLabels,
   featureFlagsAdminLabels,
   formPageLabels,
   formsAdminLabels,
@@ -421,6 +422,18 @@ export const adminTracesSpec = adminPanelSpec(["loadTraces", "tracesAdmin"], {
       "Traces",
       "Distributed traces captured from instrumented server requests.",
       tracesAdminLabels,
+    ),
+  },
+});
+
+export const adminErrorsSpec = adminPanelSpec(["errorsAdmin"], {
+  errorsAdmin: {
+    type: "ErrorsAdmin",
+    props: panelProps(
+      { replayPath: "/admin/settings/replay", tracePath: "/admin/settings/traces" },
+      "Errors",
+      "Grouped frontend errors, affected sessions and the requests behind them.",
+      errorsAdminLabels,
     ),
   },
 });

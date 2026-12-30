@@ -732,6 +732,31 @@ export const adminActionSchemas = {
   loadTracesAdmin: {
     description: "Load recent distributed traces for this org",
   },
+  loadErrorsAdmin: {
+    params: z
+      .object({
+        from: z.string().optional(),
+        to: z.string().optional(),
+        q: z.string().optional(),
+        type: z.string().optional(),
+      })
+      .optional(),
+    description: "Load grouped frontend error issues for this org",
+  },
+  nextErrorsPage: {
+    description: "Load the next page of grouped error issues",
+  },
+  previousErrorsPage: {
+    description: "Return to the previous page of grouped error issues",
+  },
+  loadErrorDetail: {
+    params: z.object({
+      issueId: z.string().regex(/^[a-f0-9]{64}$/, "issueId must be a fingerprint"),
+      from: z.string().optional(),
+      to: z.string().optional(),
+    }),
+    description: "Load one error issue and its latest reports",
+  },
   loadTraceDetail: {
     params: z.object({
       traceId: z.string().min(1),
