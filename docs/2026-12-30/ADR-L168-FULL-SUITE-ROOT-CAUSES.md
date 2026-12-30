@@ -181,6 +181,30 @@ parallel load and was reproduced as a performance defect in the guard itself.
 - **Precedent:** the same read-once/precompiled approach as the vocabulary-homes guard (#7);
   repository guards avoid spawning per-rule full-tree subprocesses where one pass suffices.
 
+### 10. Merge gate ran affected tests without worker isolation (revealed when the lead service ran the merge profile)
+
+- **Mechanism:** `scripts/gate-affected-tests.mjs` added `--parallel` only for the broad-fallback
+  selection, not for an affected-scope selection. Without `--parallel`, Bun reuses one process and
+  module graph across test files, so process env and module mocks written by one file leak into the
+  next. Running the exact gate-affected command on the lane reproduced **38 failures** in analytics
+  browser-ingest/read-auth and release-record tests in ~1ms each; the same targets with `--parallel`
+  passed (only one environment-dependent dev-CLI test remained, see below). The full suite
+  (`bun run test`) always uses `--parallel`, which is why lane verification was green while the
+  service merge gate failed.
+- **Fix:** `gate-affected-tests.mjs` now always passes `--parallel`, matching `bun run test`.
+  No coverage is removed and no timeout is raised.
+- **Related location-dependent test:** `scripts/dev-cli.test.mjs` assumed its `ROOT` was the primary
+  checkout when asserting that the primary checkout cannot be reserved as a lane. In a linked
+  lane/gate worktree `ROOT` is a linked worktree on a non-main branch, so the CLI returned the
+  branch-mismatch error instead. The test now resolves the primary checkout from the first entry of
+  `git worktree list --porcelain` and passes that path to `worktree acquire`; it passes whether the
+  test runs from the primary checkout or a linked worktree.
+- **Alternatives:** drop `scripts` from the affected targets (rejected: loses coverage of changed
+  scripts), keep shared-process runs and make dozens of tests order-independent (large, unnecessary
+  when the suite's own runner already uses worker isolation), always `--parallel` (chosen).
+- **Precedent:** the repository's own `bun run test` command uses `--parallel`; tests asserting
+  host layout resolve the layout from git rather than assuming the checkout they run in.
+
 ## Parent-failing evidence (conducted on `d7e62f7a`)
 
 - **13 AR-AA1 review-route tests** returned 500 (named in `review-routes.test.ts`: resolves the

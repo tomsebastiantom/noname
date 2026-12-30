@@ -75,12 +75,22 @@ test(
       assert.equal(badOption.status, 1);
       assert.match(badOption.stderr, /unknown option/);
 
+      // Tests may run from the primary checkout OR a linked lane/gate worktree. Resolve the
+      // primary checkout from git's worktree list instead of assuming this test's root is it.
+      const list = spawnSync("git", ["-C", ROOT, "worktree", "list", "--porcelain"], {
+        encoding: "utf8",
+      });
+      assert.equal(list.status, 0, list.stderr);
+      const primaryLine = list.stdout.split(/\r?\n/).find((line) => line.startsWith("worktree "));
+      assert.ok(primaryLine, "git worktree list must name the primary checkout");
+      const primaryPath = primaryLine.slice("worktree ".length);
+
       const primary = run([
         "worktree",
         "acquire",
         "L1",
         "--path",
-        ROOT,
+        primaryPath,
         "--branch",
         "main",
         "--owner",
