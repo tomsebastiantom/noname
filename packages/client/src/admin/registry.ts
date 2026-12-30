@@ -16,6 +16,7 @@ import { FormsAdmin } from "./components/forms/FormsAdmin";
 import { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin";
 import { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 import { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
+import { ErrorsAdmin } from "./components/errors/ErrorsAdmin";
 import { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
 import { IntegrationsOAuthForm } from "./components/integrations/IntegrationsOAuthForm";
 import { LlmSettingsAdmin } from "./components/integrations/LlmSettingsAdmin";
@@ -62,6 +63,7 @@ export { FormsAdmin } from "./components/forms/FormsAdmin";
 export { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin";
 export { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 export { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
+export { ErrorsAdmin } from "./components/errors/ErrorsAdmin";
 export { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
 export { IntegrationsOAuthForm } from "./components/integrations/IntegrationsOAuthForm";
 export { LlmSettingsAdmin } from "./components/integrations/LlmSettingsAdmin";
@@ -126,6 +128,7 @@ export const adminComponents = {
   AdminHome,
   SessionReplayAdmin,
   AnalyticsEventsAdmin,
+  ErrorsAdmin,
   TracesAdmin,
   PlatformTenantsAdmin,
   PlatformTenantOnboarding,

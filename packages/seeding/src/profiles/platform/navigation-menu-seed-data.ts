@@ -97,6 +97,7 @@ function coreSidebarNodes(): NavigationMenuSeedNode[] {
       link("flags", "admin_route.flags", 210, "flag"),
     ]),
     group("observability", "Observability", 40, [
+      link("errors", "admin_route.errors", 190, "error"),
       link("analytics", "admin_route.analytics", 200, "analytics"),
       link("replay", "admin_route.replay", 220, "replay"),
       link("traces", "admin_route.traces", 230, "trace"),

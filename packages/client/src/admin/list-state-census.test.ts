@@ -18,6 +18,7 @@ const MIGRATED_LISTS = [
   ["Agents tasks", "packages/client/src/admin/components/agents/AgentsAdminForm.tsx"],
   ["Agents registry", "packages/client/src/admin/components/agents/registry-card.tsx"],
   ["Analytics lists", "packages/client/src/admin/components/analytics/AnalyticsEventsAdmin.tsx"],
+  ["Errors list", "packages/client/src/admin/components/errors/ErrorsAdmin.tsx"],
   ["Traces list", "packages/client/src/admin/components/traces/TracesAdmin.tsx"],
   ["Forms list", "packages/client/src/admin/components/forms/FormsAdmin.tsx"],
   ["Team roster", "packages/client/src/admin/components/team/UsersAdminForm.tsx"],

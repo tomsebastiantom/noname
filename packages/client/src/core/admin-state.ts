@@ -311,6 +311,17 @@ export const ADMIN_STATE = {
     detailLoading: "/admin/traces/detailLoading",
     detailError: "/admin/traces/detailError",
   },
+  errors: {
+    issues: "/admin/errors/issues",
+    nextCursor: "/admin/errors/nextCursor",
+    pageCursors: "/admin/errors/pageCursors",
+    loading: "/admin/errors/loading",
+    error: "/admin/errors/error",
+    selectedIssueId: "/admin/errors/selectedIssueId",
+    detail: "/admin/errors/detail",
+    detailLoading: "/admin/errors/detailLoading",
+    detailError: "/admin/errors/detailError",
+  },
   authSettings: {
     loaded: "/admin/auth/settings/loaded",
     loading: "/admin/auth/settings/loading",

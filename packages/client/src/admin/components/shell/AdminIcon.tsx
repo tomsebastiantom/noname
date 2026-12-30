@@ -106,6 +106,12 @@ const ICON_GLYPHS: Readonly<Record<string, ReactNode>> = {
       <path d="M8 16v-4M12 16V8M16 16v-7" />
     </>
   ),
+  error: (
+    <>
+      <path d="M12 3 2.5 20h19z" />
+      <path d="M12 9v5M12 17h.01" />
+    </>
+  ),
   flag: (
     <>
       <path d="M5 21V4M5 4h12l-2 4 2 4H5" />

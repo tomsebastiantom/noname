@@ -18,15 +18,18 @@ import type { EventQueryFilters, ReplayUserFilter } from "./ports";
 export type AnalyticsEventCursorPosition = readonly [lastTimestamp: string, eventId: string];
 export type ReplaySessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
 export type AnalyticsSessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
+export type ErrorIssueCursorPosition = readonly [lastSeen: string, issueId: string];
 
 export const ANALYTICS_EVENTS_CURSOR_KIND = "analytics.events";
 export const ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND = "analytics.replay.sessions";
 export const ANALYTICS_SESSIONS_CURSOR_KIND = "analytics.people.sessions";
+export const ANALYTICS_ERROR_ISSUES_CURSOR_KIND = "analytics.errorIssues";
 
 const EVENTS_SORT_DESC = "timestamp:desc,eventId:desc";
 const EVENTS_SORT_ASC = "timestamp:asc,eventId:asc";
 const REPLAY_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
 const ANALYTICS_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
+const ERROR_ISSUES_SORT = "lastSeen:desc,issueId:asc";
 
 function isoOrNull(value: Date | undefined): string | null {
   return value ? value.toISOString() : null;
@@ -46,6 +49,8 @@ export function analyticsEventsFingerprint(
       to: isoOrNull(filters.to),
       sessionId: filters.sessionId ?? null,
       sessionIds: filters.sessionIds ?? null,
+      traceId: filters.traceId ?? null,
+      issueFingerprint: filters.issueFingerprint ?? null,
       schemaId: filters.schemaId ?? null,
       variantId: filters.variantId ?? null,
       audienceKey: filters.audienceKey ?? null,
@@ -99,6 +104,30 @@ export function analyticsSessionsFingerprint(filters: {
   });
 }
 
+/** Fingerprint of the grouped-error filters; cursor position is lastSeen/issueId, not limit. */
+export function errorIssuesFingerprint(filters: {
+  orgId?: string | null;
+  from?: Date | null;
+  to?: Date | null;
+  q?: string | null;
+  type?: string | null;
+  route?: string | null;
+  issueFingerprint?: string | null;
+}): string {
+  return pageCursorFingerprint({
+    filters: {
+      orgId: filters.orgId ?? null,
+      from: isoOrNull(filters.from ?? undefined),
+      to: isoOrNull(filters.to ?? undefined),
+      q: filters.q ?? null,
+      type: filters.type ?? null,
+      route: filters.route ?? null,
+      issueFingerprint: filters.issueFingerprint ?? null,
+    },
+    sort: ERROR_ISSUES_SORT,
+  });
+}
+
 const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 
 function isCursorTimestamp(value: unknown): value is string {
@@ -140,6 +169,19 @@ export function assertReplaySessionCursorPosition(
 export function assertAnalyticsSessionCursorPosition(
   raw: readonly unknown[],
 ): AnalyticsSessionCursorPosition {
+  if (
+    raw.length !== 2 ||
+    !isCursorTimestamp(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    raw[1].length === 0 ||
+    raw[1].length > 128
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
+
+export function assertErrorIssueCursorPosition(raw: readonly unknown[]): ErrorIssueCursorPosition {
   if (
     raw.length !== 2 ||
     !isCursorTimestamp(raw[0]) ||
