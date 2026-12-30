@@ -6,19 +6,17 @@ import { describe, expect, it, vi } from "vitest";
  */
 const registerBullmqWorker = vi.fn();
 const created: Array<{ name: string; handler: unknown }> = [];
+const createTracedWorker = vi.fn((name: string, handler: unknown) => {
+  const worker = { name, handler, close: vi.fn(async () => undefined) };
+  created.push({ name, handler });
+  registerBullmqWorker(worker);
+  return worker;
+});
 
-vi.mock("bullmq", () => ({
-  Worker: class {
-    name: string;
-    handler: unknown;
-    constructor(name: string, handler: unknown) {
-      this.name = name;
-      this.handler = handler;
-      created.push({ name, handler });
-    }
-  },
+vi.mock("../../kernel/runtime/bullmq-workers", () => ({
+  createTracedWorker,
+  registerBullmqWorker,
 }));
-vi.mock("../../kernel/runtime/bullmq-workers", () => ({ registerBullmqWorker }));
 vi.mock("../../kernel/runtime/redis", () => ({ getRedisConnection: () => ({}) }));
 vi.mock("../../platform/worker-runtime", () => ({
   workersEnabled: vi.fn(() => gate),

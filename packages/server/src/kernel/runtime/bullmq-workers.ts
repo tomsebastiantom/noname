@@ -1,4 +1,15 @@
+import {
+  context,
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type Attributes,
+  type Tracer,
+} from "@opentelemetry/api";
+import { Job, Worker, type WorkerOptions } from "bullmq";
 import { logRaw } from "../../platform/logger";
+import { extractTraceCarrier } from "./bullmq-trace";
 /**
  * Registry of the in-process BullMQ workers, so shutdown can drain them.
  *
@@ -30,6 +41,92 @@ const workers = new Set<ClosableWorker>();
 
 export function registerBullmqWorker(worker: ClosableWorker): void {
   workers.add(worker);
+}
+
+function errorType(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && code.length > 0) return code;
+  }
+  return error instanceof Error ? error.name : "Error";
+}
+
+/**
+ * Tenant is safe to attach because producers pass orgId in the job payload; nested analytics events
+ * carry it on the first event. Nothing else from `job.data` is recorded.
+ */
+export function jobOrgId(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const record = data as Record<string, unknown>;
+  if (typeof record.orgId === "string" && record.orgId.length > 0) return record.orgId;
+  if (Array.isArray(record.events)) {
+    const first = record.events[0];
+    if (first && typeof first === "object") {
+      const orgId = (first as Record<string, unknown>).orgId;
+      if (typeof orgId === "string" && orgId.length > 0) return orgId;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * One traced job execution: extract the producer's W3C carrier, start an active CONSUMER span, and
+ * run the processor inside it so every domain span below is a child instead of a detached root.
+ */
+export async function runTracedJob<T>(
+  queueName: string,
+  job: Pick<Job<T>, "id" | "name" | "attemptsMade" | "data">,
+  processor: () => unknown | Promise<unknown>,
+  tracer: Tracer = trace.getTracer("noname-server.bullmq-worker"),
+): Promise<unknown> {
+  const attributes: Attributes = {
+    "messaging.system": "bullmq",
+    "messaging.destination.name": queueName,
+    "bullmq.queue": queueName,
+    "bullmq.job.name": job.name,
+    "bullmq.job.id": String(job.id ?? ""),
+    "bullmq.attempt": job.attemptsMade + 1,
+  };
+  const orgId = jobOrgId(job.data);
+  if (orgId) attributes["org.id"] = orgId;
+
+  const parentContext = extractTraceCarrier(job.data) ?? ROOT_CONTEXT;
+  return context.with(parentContext, () =>
+    tracer.startActiveSpan(
+      `bullmq.process ${queueName}`,
+      { kind: SpanKind.CONSUMER, attributes },
+      async (span) => {
+        try {
+          return await processor();
+        } catch (error) {
+          span.setAttribute("error.type", errorType(error));
+          span.recordException(error instanceof Error ? error : new Error(String(error)));
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          throw error;
+        } finally {
+          span.end();
+        }
+      },
+    ),
+  );
+}
+
+/**
+ * Every BullMQ worker is created here: registering for shutdown and applying the carrier/span wrapper
+ * cannot be forgotten at one of the domain call sites. Delayed/cron jobs without a carrier stay roots.
+ */
+export function createTracedWorker<T>(
+  queueName: string,
+  processor: (job: Job<T>, token?: string) => unknown | Promise<unknown>,
+  options: WorkerOptions,
+): Worker<T> {
+  const worker = new Worker<T>(
+    queueName,
+    (job, token) => runTracedJob(queueName, job, () => processor(job, token)),
+    options,
+  );
+  registerBullmqWorker(worker);
+  return worker;
 }
 
 /** Number of registered workers. Test-only introspection. */

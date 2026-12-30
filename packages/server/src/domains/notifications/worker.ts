@@ -3,7 +3,7 @@ import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import { NotFoundError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -46,7 +46,7 @@ export function startCommsWorker(
 ): Worker<CommsJobData> | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<CommsJobData>(
+  const worker = createTracedWorker<CommsJobData>(
     queueNameFor(lane),
     async (job) => {
       // The job carries an id, not a body (§5.3): everything we send is read from the delivery row.
@@ -150,7 +150,6 @@ export function startCommsWorker(
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }
 

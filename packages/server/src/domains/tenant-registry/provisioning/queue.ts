@@ -3,7 +3,7 @@ import { type Queue, Worker } from "bullmq";
 import { closeBullmqQueue, getBullmqQueue } from "../../../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
-import { registerBullmqWorker } from "../../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../../kernel/runtime/redis";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../../platform/worker-runtime";
@@ -96,7 +96,7 @@ export async function enqueueProvisioning(orgId: string): Promise<void> {
 export function startProvisioningWorker(service: ProvisioningService): Worker | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<ProvisioningJobData>(
+  const worker = createTracedWorker<ProvisioningJobData>(
     BULLMQ_QUEUES.PROVISIONING,
     async (job) => {
       await service.run(job.data.orgId);
@@ -107,7 +107,6 @@ export function startProvisioningWorker(service: ProvisioningService): Worker | 
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }
 

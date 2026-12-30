@@ -1,6 +1,6 @@
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { evalJobFailures } from "../../kernel/runtime/metrics";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -25,7 +25,7 @@ export type EvalWorkerDeps = {
 export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<EvalJobData>(
+  const worker = createTracedWorker<EvalJobData>(
     BULLMQ_QUEUES.EVAL,
     async (job) =>
       executeEvalJob(job.data, {
@@ -46,6 +46,5 @@ export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | nul
     evalJobFailures.inc({ queue: BULLMQ_QUEUES.EVAL });
   });
 
-  registerBullmqWorker(worker);
   return worker;
 }

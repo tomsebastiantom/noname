@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import type { DomainEventName } from "../../domain-events";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { logInfo } from "../../platform/logger";
@@ -34,7 +34,7 @@ export function startProviderEventWorker(
     createStateMachineEventMapping(),
     ...(deps.mappings ?? []),
   ]);
-  const worker = new Worker<ProviderEventJob>(
+  const worker = createTracedWorker<ProviderEventJob>(
     BULLMQ_QUEUES.PROVIDER_EVENTS,
     async (job) => processProviderEventJob(job.data.event, deps, registry),
     {
@@ -45,7 +45,6 @@ export function startProviderEventWorker(
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }
 
