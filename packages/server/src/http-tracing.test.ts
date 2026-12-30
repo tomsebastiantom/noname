@@ -46,6 +46,7 @@ describe("HTTP server spans", () => {
       { httpTracingMiddleware, recordHttpError },
       { requestIdMiddleware },
       { ORG_ID_KEY, USER_ID_KEY },
+      { tracePostgresClient },
     ] = await Promise.all([
       import("hono"),
       import("@hono/node-server"),
@@ -54,6 +55,7 @@ describe("HTTP server spans", () => {
       import("./kernel/http/http-tracing"),
       import("./kernel/http/request-id"),
       import("./platform/org"),
+      import("./platform/tracing/sql"),
     ]);
     const app = new Hono();
     app.use("*", httpTracingMiddleware);
@@ -80,6 +82,14 @@ describe("HTTP server spans", () => {
     });
     app.get("/boom", () => {
       throw new Error("kaboom");
+    });
+    app.get("/db-fail", async () => {
+      const db = {
+        unsafe: (_query: string, _params?: unknown[]): unknown =>
+          Promise.reject(new Error('invalid input syntax for type integer: "998877"')),
+      };
+      const traced = tracePostgresClient(db);
+      await traced.unsafe("select $1::int", ["998877"]);
     });
     app.onError((error, c) => {
       recordHttpError(error);
@@ -196,5 +206,21 @@ describe("HTTP server spans", () => {
     expect(span?.status.code).toBe(SpanStatusCode.ERROR);
     expect(span?.attributes["error.type"]).toBe("Error");
     expect(span?.events.some((event) => event.name === "exception")).toBe(true);
+  });
+
+  it("redacts a failing DB child's bind value from the HTTP parent span", async () => {
+    await request("/db-fail");
+    const spans = exporter.getFinishedSpans();
+    expect(spans.some((span) => span.kind === SpanKind.SERVER)).toBe(true);
+    expect(spans.some((span) => span.name === "SQL SELECT")).toBe(true);
+    const exported = JSON.stringify(
+      spans.map((span) => ({
+        name: span.name,
+        attributes: span.attributes,
+        events: span.events,
+        status: span.status,
+      })),
+    );
+    expect(exported).not.toContain("998877");
   });
 });

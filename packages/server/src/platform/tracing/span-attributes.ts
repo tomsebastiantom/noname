@@ -6,8 +6,11 @@ import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace
  * tokens in path segments as well as query strings, so server spans keep only the matched
  * `http.route` template (set by kernel/http/http-tracing) and drop every raw URL/path attribute.
  * Query strings are stripped on non-server spans too. SQL/ClickHouse callers register the exact
- * sensitive values from their bind/query inputs, and the processor scrubs them from attributes,
- * exception events and status messages before the exporter sees the span.
+ * sensitive values from their bind/query inputs, both on the leaf span and keyed by traceId; the
+ * processor scrubs them from attributes, exception events and status messages on every span of
+ * that trace (child ends before BEGIN/worker/HTTP parents, so the parent sees the set at end).
+ * Database spans additionally never export raw exception/status messages as a fallback when no
+ * propagation is available.
  */
 const RAW_SERVER_PATH_ATTRIBUTES = [
   "url.full",
@@ -19,6 +22,26 @@ const RAW_SERVER_PATH_ATTRIBUTES = [
 const URL_ATTRIBUTES = ["url.full", "http.url"] as const;
 const PATH_ATTRIBUTES = ["http.target"] as const;
 const sensitiveValues = new WeakMap<object, readonly string[]>();
+const sensitiveValuesByTrace = new Map<string, Set<string>>();
+const activeSpansByTrace = new Map<string, number>();
+
+function validTraceId(traceId: string): boolean {
+  return /^[0-9a-f]{32}$/.test(traceId) && !/^0+$/.test(traceId);
+}
+
+function traceIdOf(span: object): string | undefined {
+  return (span as { spanContext?: () => { traceId?: string } }).spanContext?.().traceId;
+}
+
+function mergedSecrets(span: ReadableSpan): readonly string[] {
+  const local = sensitiveValues.get(span) ?? [];
+  const traceId = span.spanContext().traceId;
+  const trace = validTraceId(traceId) ? sensitiveValuesByTrace.get(traceId) : undefined;
+  if (!trace || trace.size === 0) return local;
+  const merged = new Set<string>(local);
+  for (const value of trace) merged.add(value);
+  return [...merged].sort((left, right) => right.length - left.length);
+}
 
 /** Keep scheme/host/path, never the query or fragment. Relative targets keep only their path. */
 export function stripQueryFromUrl(value: string): string {
@@ -107,38 +130,66 @@ export function redactSensitiveText(text: string, secrets: readonly string[]): s
   return result;
 }
 
-/** Register the bind/query values that must never leave this span. Ordered longest-first. */
+/** Register bind/query values that must never leave this span or any other span in its trace. */
 export function registerSensitiveValues(span: object, values: Iterable<unknown>): void {
   const collected = new Set<string>();
   for (const value of values) collectSensitiveValues(value, collected);
   if (collected.size === 0) return;
+  const merged = new Set<string>(sensitiveValues.get(span) ?? []);
+  for (const value of collected) merged.add(value);
   sensitiveValues.set(
     span,
-    [...collected].sort((left, right) => right.length - left.length),
+    [...merged].sort((left, right) => right.length - left.length),
   );
+  const traceId = traceIdOf(span);
+  if (traceId && validTraceId(traceId)) {
+    let trace = sensitiveValuesByTrace.get(traceId);
+    if (!trace) {
+      trace = new Set<string>();
+      sensitiveValuesByTrace.set(traceId, trace);
+    }
+    for (const value of collected) trace.add(value);
+  }
 }
 
 function redactFinishedSpan(span: ReadableSpan): void {
   const attributes = span.attributes as Record<string, unknown>;
   redactHttpSpanAttributes(attributes, span.kind);
 
-  const secrets = sensitiveValues.get(span);
-  if (!secrets || secrets.length === 0) return;
-  for (const [key, value] of Object.entries(attributes)) {
-    if (typeof value === "string") attributes[key] = redactSensitiveText(value, secrets);
-  }
-  for (const event of span.events) {
-    const eventAttributes = event.attributes as Record<string, unknown> | undefined;
-    if (!eventAttributes) continue;
-    for (const [key, value] of Object.entries(eventAttributes)) {
-      if (typeof value === "string") {
-        eventAttributes[key] = redactSensitiveText(value, secrets);
+  const secrets = mergedSecrets(span);
+  if (secrets.length > 0) {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (typeof value === "string") attributes[key] = redactSensitiveText(value, secrets);
+    }
+    for (const event of span.events) {
+      const eventAttributes = event.attributes as Record<string, unknown> | undefined;
+      if (!eventAttributes) continue;
+      for (const [key, value] of Object.entries(eventAttributes)) {
+        if (typeof value === "string") {
+          eventAttributes[key] = redactSensitiveText(value, secrets);
+        }
       }
     }
   }
   const status = span.status as { code: number; message?: string };
-  if (typeof status.message === "string") {
+  if (secrets.length > 0 && typeof status.message === "string") {
     status.message = redactSensitiveText(status.message, secrets);
+  }
+
+  const isDatabase =
+    attributes["db.system"] !== undefined || attributes["db.system.name"] !== undefined;
+  if (isDatabase) {
+    for (const event of span.events) {
+      const eventAttributes = event.attributes as Record<string, unknown> | undefined;
+      if (!eventAttributes) continue;
+      if (typeof eventAttributes["exception.message"] === "string") {
+        eventAttributes["exception.message"] = "[REDACTED]";
+      }
+      if (typeof eventAttributes["exception.stacktrace"] === "string") {
+        eventAttributes["exception.stacktrace"] = "[REDACTED]";
+      }
+    }
+    if (typeof status.message === "string") status.message = "[REDACTED]";
   }
 }
 
@@ -151,11 +202,25 @@ export class SpanRedactionProcessor implements SpanProcessor {
   constructor(private readonly inner: SpanProcessor) {}
 
   onStart(span: Span, parentContext: Context): void {
+    const traceId = span.spanContext().traceId;
+    if (validTraceId(traceId)) {
+      activeSpansByTrace.set(traceId, (activeSpansByTrace.get(traceId) ?? 0) + 1);
+    }
     this.inner.onStart(span, parentContext);
   }
 
   onEnd(span: ReadableSpan): void {
     redactFinishedSpan(span);
+    const traceId = span.spanContext().traceId;
+    if (validTraceId(traceId)) {
+      const active = activeSpansByTrace.get(traceId);
+      if (active === undefined || active <= 1) {
+        activeSpansByTrace.delete(traceId);
+        sensitiveValuesByTrace.delete(traceId);
+      } else {
+        activeSpansByTrace.set(traceId, active - 1);
+      }
+    }
     this.inner.onEnd(span);
   }
 

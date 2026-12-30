@@ -205,6 +205,44 @@ describe("postgres.js spans", () => {
       (update as unknown as { parentSpanContext?: { spanId?: string } }).parentSpanContext?.spanId,
     ).toBe(begin?.spanContext().spanId);
   });
+
+  it("redacts bind values from BEGIN and SAVEPOINT spans when the child query fails", async () => {
+    const failingClient = (): StubClient => {
+      const client: StubClient = {
+        unsafe: vi.fn(() =>
+          Promise.reject(new Error('invalid input syntax for type integer: "998877"')),
+        ),
+        begin: vi.fn(async (callback) => callback(client)),
+        savepoint: vi.fn(async (callback) => callback(client)),
+      };
+      return client;
+    };
+
+    for (const operation of ["begin", "savepoint"] as const) {
+      exporter.reset();
+      const traced = tracePostgresClient(failingClient(), tracer);
+      await expect(
+        traced[operation](async (transaction) => {
+          await transaction.unsafe("select $1::int", ["998877"]);
+        }),
+      ).rejects.toThrow("998877");
+
+      const spans = exporter.getFinishedSpans();
+      expect(spans.some((span) => span.name === "SQL SELECT")).toBe(true);
+      expect(
+        spans.some((span) => span.name === (operation === "begin" ? "SQL BEGIN" : "SQL SAVEPOINT")),
+      ).toBe(true);
+      const exported = JSON.stringify(
+        spans.map((span) => ({
+          name: span.name,
+          attributes: span.attributes,
+          events: span.events,
+          status: span.status,
+        })),
+      );
+      expect(exported).not.toContain("998877");
+    }
+  });
 });
 
 describe("SQL attribute derivation", () => {

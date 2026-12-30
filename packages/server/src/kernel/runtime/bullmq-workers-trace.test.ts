@@ -8,6 +8,8 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { DelayedError } from "bullmq";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SpanRedactionProcessor } from "../../platform/tracing/span-attributes";
+import { tracePostgresClient } from "../../platform/tracing/sql";
 import { injectTraceCarrier } from "./bullmq-trace";
 import { jobOrgId, runTracedJob } from "./bullmq-workers";
 
@@ -33,7 +35,7 @@ describe("traced BullMQ jobs", () => {
     propagation.setGlobalPropagator(new W3CTraceContextPropagator());
     exporter = new InMemorySpanExporter();
     tracer = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+      spanProcessors: [new SpanRedactionProcessor(new SimpleSpanProcessor(exporter))],
     }).getTracer("queue-test");
   });
 
@@ -296,5 +298,35 @@ describe("traced BullMQ jobs", () => {
     expect(worker?.events).toHaveLength(0);
     expect(worker?.attributes["error.type"]).toBeUndefined();
     expect(worker?.attributes["org.id"]).toBe("org-delay");
+  });
+
+  it("redacts a failing DB child's bind value from the worker parent span", async () => {
+    const dbError = new Error('invalid input syntax for type integer: "998877"');
+    const db = {
+      unsafe: (_query: string, _params?: unknown[]): unknown => Promise.reject(dbError),
+    };
+    const traced = tracePostgresClient(db, tracer);
+
+    await expect(
+      runTracedJob(
+        "analytics-ingest",
+        job({ data: { orgId: "org-db" } }) as never,
+        () => traced.unsafe("select $1::int", ["998877"]),
+        tracer,
+      ),
+    ).rejects.toThrow("998877");
+
+    const spans = exporter.getFinishedSpans();
+    expect(spans.some((span) => span.name === "bullmq.process analytics-ingest")).toBe(true);
+    expect(spans.some((span) => span.name === "SQL SELECT")).toBe(true);
+    const exported = JSON.stringify(
+      spans.map((span) => ({
+        name: span.name,
+        attributes: span.attributes,
+        events: span.events,
+        status: span.status,
+      })),
+    );
+    expect(exported).not.toContain("998877");
   });
 });

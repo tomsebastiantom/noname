@@ -1,4 +1,4 @@
-import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
+import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace as otelTrace } from "@opentelemetry/api";
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
@@ -86,5 +86,35 @@ describe("HTTP span URL redaction", () => {
     expect(serialized).not.toContain("998877");
     expect(serialized).not.toContain("secret@example.com");
     expect(finished?.status.message).not.toContain("998877");
+  });
+
+  it("redacts a bind value from a parent span after the child that registered it has ended", () => {
+    const exporter = new InMemorySpanExporter();
+    const provider = new BasicTracerProvider({
+      spanProcessors: [new SpanRedactionProcessor(new SimpleSpanProcessor(exporter))],
+    });
+    const tracer = provider.getTracer("trace-redaction-test");
+    const parent = tracer.startSpan("worker.parent");
+    const child = tracer.startSpan("sql.child", {}, otelTrace.setSpan(ROOT_CONTEXT, parent));
+    registerSensitiveValues(child, ["998877"]);
+    child.recordException(new Error('invalid input syntax for type integer: "998877"'));
+    child.end();
+    parent.recordException(new Error('child failed: invalid input syntax "998877"'));
+    parent.setStatus({ code: SpanStatusCode.ERROR, message: 'failed with "998877"' });
+    parent.end();
+
+    const spans = exporter.getFinishedSpans();
+    expect(spans).toHaveLength(2);
+    const exported = JSON.stringify(
+      spans.map((span) => ({
+        attributes: span.attributes,
+        events: span.events,
+        status: span.status,
+      })),
+    );
+    expect(exported).not.toContain("998877");
+    expect(spans.find((span) => span.name === "worker.parent")?.status.message).not.toContain(
+      "998877",
+    );
   });
 });
