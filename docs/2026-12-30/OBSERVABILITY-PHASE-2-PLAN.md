@@ -3,6 +3,30 @@
 Status: active owner request (2026-12-30). Extends the merged L161/L162 wave described in
 `docs/2026-12-29/OBSERVABILITY-WORKBENCH.md`.
 
+## Final status (2026-12-30)
+
+**Merged and pushed; wave gate green.** The three requested slices are in `origin/main`:
+
+- **L163 unified error occurrences/issue lifecycle/release:** implementation `a05a673f`, review fixes
+  `30badab0` + `0fd74423`; merged at `4c3c9d86`.
+- **L164 sanitized browser spans + observable span store + HTTP tracing flake fix:** implementation
+  `9f5eca08`, review fixes `50dc37f0` + `903c0777`; merged at `8da6056f`.
+- **L165 Sessions workbench + Requests technical view:** rebased final branch HEAD `e5be5466`; merged
+  by the lead service at `17df3c5f` (merge-train request `myapno5q-bd7acdeb`, affected gates exit 0,
+  pushed). Current observed `origin/main`: `74b1cf8e` (includes the L168 docs merge on top).
+- **Wave gate:** lead-service request `myaqs3ch-de70474b` passed `bun run verify` (exit 0) and
+  `bun run build` (exit 0) on `74b1cf8e` (tree `b7149f4574fc6163f6d780691abf849f360f359e`).
+- **Migrations:** ClickHouse `0005_error_occurrences` and `0006_observability_spans` applied to the
+  dev ClickHouse; Postgres `0037_freezing_vermin` applied to the dev app DB. The real
+  `postgres-issues.integration.test.ts` passed 3/3 after the raw-Date/timestamptz fix.
+- **Reviews:** L163/L164/L165 each passed Standards + Spec/DDD dual review; delta reviews passed on
+  every fix; final L165 rebase integration delta passed. Accepted residuals are recorded as D-rows
+  (`D-049`–`D-057`, `D-059`; `D-048`/`D-058` were fixed instead).
+- **AI explainer:** owner paused/rescinded it; no AI code or lane ran.
+- **Live walk:** not run by the coordinator; owner checklist is
+  `docs/2026-12-30/OBSERVABILITY-PHASE-2-WALK-LIST.md`. The service owns the stack; the fresh
+  reset+seed request is recorded in the handoff.
+
 ## Inputs
 
 - Contract: `docs/AGENT-OPERATING-CONTRACT.md`
