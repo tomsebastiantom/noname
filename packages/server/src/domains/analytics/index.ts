@@ -1,4 +1,5 @@
 import { registerReadinessProbe } from "../../platform/readiness";
+import type { SpanStore } from "../../platform/tracing/observability-spans";
 import { getClickHouseReadiness } from "./adapters/clickhouse";
 import { createAnalyticsRoutes } from "./http/api";
 import { registerAnalyticsListeners } from "./listeners";
@@ -17,10 +18,19 @@ export async function createAnalyticsDomain(deps: {
   replayStorage: ReplayBlobStorage | null;
   queue: ReturnType<typeof getAnalyticsQueue>;
   getAudiencePerformance: AudiencePerformanceLookup;
+  spanStore: SpanStore;
 }) {
   const { storage, replayStorage, queue } = deps;
   const service = createAnalyticsService(storage, queue);
-  const routes = createAnalyticsRoutes(service, replayStorage, deps.getAudiencePerformance);
+  const routes = createAnalyticsRoutes(
+    service,
+    replayStorage,
+    deps.getAudiencePerformance,
+    {},
+    {
+      spanStore: deps.spanStore,
+    },
+  );
   const worker = startAnalyticsWorker(storage);
 
   registerAnalyticsListeners(service);

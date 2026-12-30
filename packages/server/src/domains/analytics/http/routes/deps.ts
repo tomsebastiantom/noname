@@ -11,8 +11,8 @@ export interface AnalyticsRouteDeps {
   getAudiencePerformance: AudiencePerformanceLookup;
   /** Test/deployment injection; production resolves the shared env codec lazily. */
   cursorCodec?: CursorCodec;
-  /** Span read-model writer; tests inject a fake and production resolves the lazy ClickHouse store. */
-  spanStore?: SpanStore;
+  /** Span read-model writer, injected by the composition root; tests inject a fake. */
+  spanStore: SpanStore;
   /**
    * Replay's identity + retention collaborators.
    *

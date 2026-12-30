@@ -34,8 +34,10 @@ console.log(
 );
 if (selection.targets.length === 0) process.exit(0);
 const BUN = process.versions.bun ? process.execPath : "bun";
-const args = ["--no-env-file", "test", "--timeout=30000"];
-if (selection.broad) args.push("--parallel");
+// Match `bun run test` (full suite): every test file must run in its own isolated worker.
+// Without `--parallel`, Bun reuses one process/module graph across files; mocks and process env
+// written by one file then leak into the next, producing false failures in the merge gate.
+const args = ["--no-env-file", "test", "--timeout=30000", "--parallel"];
 args.push(...selection.targets);
 const result = spawnSync(BUN, args, { stdio: "inherit" });
 process.exit(result.status ?? 1);

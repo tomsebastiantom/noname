@@ -47,40 +47,57 @@ function withoutImports(source: string): string {
     .replace(/^\s*import\s+"[^"]+";/gm, "");
 }
 
-function declaresName(source: string, name: string): boolean {
-  const declaration = new RegExp(
-    `^\\s*(?:export\\s+)?(?:const|let|var|type|interface|enum)\\s+${name}\\b`,
-    "m",
-  );
+function declarationFor(name: string): RegExp {
+  return new RegExp(`^\\s*(?:export\\s+)?(?:const|let|var|type|interface|enum)\\s+${name}\\b`);
+}
+
+function reexportPatternFor(name: string): RegExp {
+  // Anchored: a real forwarding export is a top-level statement, not text inside a test string.
+  return new RegExp(`^\\s*export\\s*(?:type\\s+)?\\{[^}]*\\b${name}\\b`, "m");
+}
+
+function normalizedLines(source: string): string[] {
   return withoutImports(source)
     .split("\n")
-    .filter((line) => !/^\s*(?:\*|\/\/)/.test(line))
-    .some((line) => declaration.test(line));
+    .filter((line) => !/^\s*(?:\*|\/\/)/.test(line));
+}
+
+function declaresNameInNormalized(lines: readonly string[], declaration: RegExp): boolean {
+  return lines.some((line) => declaration.test(line));
+}
+
+function declaresName(source: string, name: string): boolean {
+  return declaresNameInNormalized(normalizedLines(source), declarationFor(name));
 }
 
 export function vocabularyHomeViolations(): string[] {
   const names = exportedNames();
   const ownerAbs = path.join(ROOT, OWNER);
   const violations: string[] = [];
+  const declarations = names.map((name) => [name, declarationFor(name)] as const);
+  const reexports = names.map((name) => [name, reexportPatternFor(name)] as const);
 
   for (const file of walk(path.join(ROOT, "packages"))) {
     if (file === ownerAbs) continue;
-    const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(ROOT, file).replaceAll("\\", "/");
 
     // The owner package legitimately re-exports its own vocabulary through its barrel.
     if (relative.startsWith("packages/contracts/")) continue;
+    const source = fs.readFileSync(file, "utf8");
 
-    const declared = names.filter((name) => declaresName(source, name));
+    const lines = normalizedLines(source);
+    const declared = declarations
+      .filter(([, declaration]) => declaresNameInNormalized(lines, declaration))
+      .map(([name]) => name);
     if (declared.length > 0) {
       violations.push(`${relative}: re-declares ${declared.join(", ")}`);
       continue;
     }
 
     // A forwarding export recreates the second path the move removed, by name or by star.
-    const reExported = names.filter((name) =>
-      new RegExp(`export\\s*(?:type\\s*)?\\{[^}]*\\b${name}\\b`).test(source),
-    );
+    const reExported = reexports
+      .filter(([, pattern]) => pattern.test(source))
+      .map(([name]) => name);
     if (reExported.length > 0) {
       violations.push(`${relative}: re-exports ${reExported.join(", ")}`);
       continue;
@@ -105,4 +122,9 @@ export function kernelStillCarriesVocabulary(): boolean {
 /** Exposed for the guard's own test: does this source declare the name (imports excluded)? */
 export function declaresNameForTest(source: string, name: string): boolean {
   return declaresName(source, name);
+}
+
+/** Exposed for the guard's own test: catches forwarding re-exports without scanning the tree. */
+export function reExportsVocabularyForTest(source: string): string[] {
+  return exportedNames().filter((name) => reexportPatternFor(name).test(source));
 }

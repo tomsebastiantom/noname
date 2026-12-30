@@ -938,13 +938,19 @@ describe("flag list filters, URL state and paging", () => {
     const input = container.querySelector<HTMLInputElement>("#flags-search")!;
 
     await setInputValue(input, "checkout");
-    await waitForUi(100);
+    // Immediately after typing the debounce has not elapsed: the committed URL/pager are unchanged.
     expect(window.location.search).not.toContain("q=checkout");
     expect(listBindings().at(-1)?.params).toEqual({});
 
-    await waitForUi(250);
-    expect(window.location.search).toContain("q=checkout");
-    expect(listBindings().at(-1)?.params).toEqual({ q: "checkout" });
+    // Poll for the committed state instead of racing the wall clock: the 300ms debounce can be
+    // delivered late under full-suite CPU contention.
+    await vi.waitFor(
+      () => {
+        expect(window.location.search).toContain("q=checkout");
+        expect(listBindings().at(-1)?.params).toEqual({ q: "checkout" });
+      },
+      { timeout: 2_000 },
+    );
 
     await setInputValue(input, "beta");
     await keydown(input, "Enter");

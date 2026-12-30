@@ -26,7 +26,7 @@ export function createAnalyticsRoutes(
   replayStorage: ReplayBlobStorage | null,
   getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"],
   replay: AnalyticsReplayCollaborators = {},
-  options: { cursorCodec?: CursorCodec; spanStore?: SpanStore } = {},
+  options: { cursorCodec?: CursorCodec; spanStore: SpanStore },
 ) {
   const routes = new Hono();
   const deps: AnalyticsRouteDeps = {
@@ -34,7 +34,7 @@ export function createAnalyticsRoutes(
     replayStorage,
     getAudiencePerformance,
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
-    ...(options.spanStore ? { spanStore: options.spanStore } : {}),
+    spanStore: options.spanStore,
     replay: {
       retention: replay.retention ?? createReplayRetentionStore(replayStorage),
       identity: replay.identity ?? createZitadelIdentityResolver(),

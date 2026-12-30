@@ -3,6 +3,7 @@ import {
   declaresNameForTest,
   exportedNames,
   kernelStillCarriesVocabulary,
+  reExportsVocabularyForTest,
   vocabularyHomeViolations,
 } from "./vocabulary-homes.test-helper";
 
@@ -47,6 +48,16 @@ describe("vocabulary homes", () => {
     expect(
       declaresNameForTest("export type CommsProviderName = string;", "CommsProviderName"),
     ).toBe(true);
+  });
+
+  it("still catches a real forwarding re-export", () => {
+    expect(
+      reExportsVocabularyForTest('export { commsProviderSchema } from "@noname/contracts";'),
+    ).toContain("commsProviderSchema");
+    expect(
+      reExportsVocabularyForTest('export type { CommsProviderName } from "@noname/contracts";'),
+    ).toContain("CommsProviderName");
+    expect(reExportsVocabularyForTest("export type CommsProviderName = string;")).toEqual([]);
   });
 
   it("leaves the kernel package free of the vocabulary", () => {

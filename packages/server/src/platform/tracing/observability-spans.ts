@@ -356,32 +356,13 @@ export function readableSpanToObservabilitySpan(
   };
 }
 
-/** Shared default store: lazily loads the ClickHouse adapter, so importing this module never loads it. */
-let defaultSpanStore: SpanStore | null = null;
-
-export function getDefaultSpanStore(): SpanStore {
-  if (defaultSpanStore) return defaultSpanStore;
-  let adapter: Promise<SpanStore> | null = null;
-  defaultSpanStore = {
-    async write(spans) {
-      if (spans.length === 0) return;
-      adapter ??= import("./clickhouse-spans").then((module) => module.createClickHouseSpanStore());
-      await (await adapter).write(spans);
-    },
-    async close() {
-      if (!adapter) return;
-      const resolved = await adapter;
-      await resolved.close?.();
-    },
-  };
-  return defaultSpanStore;
-}
-
 function defaultStoreError(cause: unknown): void {
   // Lazy so the error hook's own modules never load during tracing preload.
   void import("../swallowed")
     .then((module) => module.noteSwallowed("tracing.span-store", cause))
-    .catch(() => undefined);
+    .catch((importCause) => {
+      console.error("[tracing] failed to record span-store error", importCause);
+    });
 }
 
 export interface SpanStoreProcessorOptions {

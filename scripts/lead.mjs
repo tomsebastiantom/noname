@@ -56,6 +56,32 @@ const BUN = process.versions.bun ? process.execPath : "bun";
 const HOST_ROOT = resolveHostRoot(process.cwd()) ?? resolveHostRoot(SCRIPT_ROOT) ?? SCRIPT_ROOT;
 const CONFIG_FILE = join(HOST_ROOT, ".lead", "service.json");
 
+/**
+ * Child processes of the service must not inherit the developer `.env` that may have been loaded
+ * into the service process when it was launched through `bun run lead`. Gate tests run with
+ * `--no-env-file` and assume a clean environment (as in CI); leaking local DB/Redis/auth settings
+ * turns them into false failures. Stack commands load `.env` themselves through dev.mjs.
+ */
+function localEnvKeys() {
+  try {
+    return new Set(
+      readFileSync(join(HOST_ROOT, ".env"), "utf8")
+        .split(/\r?\n/)
+        .map((line) => /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line)?.[1])
+        .filter(Boolean),
+    );
+  } catch {
+    return new Set();
+  }
+}
+const LOCAL_ENV_KEYS = localEnvKeys();
+
+function serviceChildEnv(extraEnv = {}) {
+  const env = { ...process.env };
+  for (const key of LOCAL_ENV_KEYS) delete env[key];
+  return { ...env, ...extraEnv };
+}
+
 const rawArgs = process.argv.slice(2);
 const jsonOutput = rawArgs.includes("--json");
 const log = (...parts) => console.error(...parts);
@@ -467,7 +493,7 @@ function runCommand(
   const result = spawnSync(executable, [...command.slice(1), ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...extraEnv },
+    env: serviceChildEnv(extraEnv),
     maxBuffer: 20 * 1024 * 1024,
     timeout: timeoutMs > 0 ? timeoutMs : undefined,
   });
@@ -1394,7 +1420,7 @@ function cmdStart() {
     cwd: HOST_ROOT,
     detached: true,
     stdio: ["ignore", fd, fd],
-    env: process.env,
+    env: serviceChildEnv(),
   });
   child.unref();
   if (typeof fd === "number") closeSync(fd);

@@ -6,6 +6,7 @@ import { createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createAgentHooks } from "./composition/agent-hooks";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createBootAuthMail } from "./composition/auth-mail";
+import { createAnalyticsSpanStore } from "./composition/clickhouse-span-store";
 import { warmBootCaches } from "./composition/boot-warm";
 import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
@@ -124,6 +125,7 @@ import { noteSwallowed } from "./platform/swallowed";
 import { mountAdminOverviewRoute } from "./routes/admin-overview";
 import { mountAttestationRoutes } from "./routes/attestation";
 import { mountAudienceRoutes } from "./routes/audiences";
+import { mountAnalyticsRoutes } from "./routes/analytics";
 import { startBackgroundWork } from "./routes/background";
 import { mountDocumentRoutes } from "./routes/documents";
 import { mountEdgeRoutes } from "./routes/edge";
@@ -350,14 +352,15 @@ export async function createApp(): Promise<Hono> {
   // ClickHouse is a sink: boot must succeed without it, and the schema ensure retries in the background.
   void startClickHouseEnsure();
   const replayStorage = createReplayBlobStorage(r2);
+  const spanStore = createAnalyticsSpanStore(registerShutdownTask);
   const analytics = await createAnalyticsDomain({
     storage: createClickHouseAnalyticsStorage(),
     replayStorage,
     queue: getAnalyticsQueue(),
     getAudiencePerformance: (filters) => audiences.service.getExperiencePerformance(filters),
+    spanStore,
   });
-  app.route("/api/analytics", analytics.routes);
-  app.route("/api/analytics", observabilityErrors.ingestRoutes);
+  mountAnalyticsRoutes(app, { analytics, observabilityErrors });
   app.route("/api/observability", observabilityErrors.routes);
 
   const commerceStatic = createCommerceStaticManifest();

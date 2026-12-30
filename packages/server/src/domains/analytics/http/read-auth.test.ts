@@ -40,35 +40,43 @@ function testApp(
   app.use("*", orgMiddleware);
   app.route(
     "/api/analytics",
-    createAnalyticsRoutes(service, replayStorage, getAudiencePerformance, {
-      // These tests are about authorization, so identity and retention are constants: a directory lookup here would reach
-      // ZITADEL for no reason and make the test depend on the IdP being down quickly.
-      identity,
-      retention: {
-        get: async () => ({
-          retentionDays: 30,
-          maxBytes: 5 * 1024 ** 3,
-          source: "default",
-          state: "ok",
-          updatedAt: null,
-        }),
-        resolveForPurge: async () => ({
-          retentionDays: 30,
-          maxBytes: 5 * 1024 ** 3,
-          source: "default",
-          state: "ok",
-          updatedAt: null,
-        }),
-        put: async (_orgId, update) => ({
-          retentionDays: (update as { retentionDays?: number }).retentionDays ?? 30,
-          maxBytes: 5 * 1024 ** 3,
-          source: "tenant",
-          state: "ok",
-          updatedAt: new Date().toISOString(),
-        }),
+    createAnalyticsRoutes(
+      service,
+      replayStorage,
+      getAudiencePerformance,
+      {
+        // These tests are about authorization, so identity and retention are constants: a directory lookup here would reach
+        // ZITADEL for no reason and make the test depend on the IdP being down quickly.
+        identity,
+        retention: {
+          get: async () => ({
+            retentionDays: 30,
+            maxBytes: 5 * 1024 ** 3,
+            source: "default",
+            state: "ok",
+            updatedAt: null,
+          }),
+          resolveForPurge: async () => ({
+            retentionDays: 30,
+            maxBytes: 5 * 1024 ** 3,
+            source: "default",
+            state: "ok",
+            updatedAt: null,
+          }),
+          put: async (_orgId, update) => ({
+            retentionDays: (update as { retentionDays?: number }).retentionDays ?? 30,
+            maxBytes: 5 * 1024 ** 3,
+            source: "tenant",
+            state: "ok",
+            updatedAt: new Date().toISOString(),
+          }),
+        },
+        now: () => new Date("2026-12-05T12:00:00.000Z"),
       },
-      now: () => new Date("2026-12-05T12:00:00.000Z"),
-    }),
+      {
+        spanStore: { async write() {}, async close() {} },
+      },
+    ),
   );
   return app;
 }
