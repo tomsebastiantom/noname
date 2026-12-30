@@ -8,7 +8,6 @@ import type {
   AudiencePerformanceSummary,
   ConversionResult,
   CursorPage,
-  ErrorIssue,
   ExperienceAttributionDimensions,
   SegmentCluster,
   SegmentEventsResult,
@@ -22,7 +21,6 @@ export type {
   AudiencePerformanceSampleStatus,
   AudiencePerformanceSummary,
   ConversionResult,
-  ErrorIssue,
   ExperienceAttributionDimensions,
   SegmentCluster,
   SegmentEventsResult,
@@ -59,8 +57,6 @@ export interface EventQueryFilters extends Partial<ExperienceAttributionDimensio
   sessionIds?: string[];
   /** Match a browser error or request event by its trace id (stored in meta by the SDK). */
   traceId?: string;
-  /** Match a frontend error occurrence by its server-owned issue fingerprint. */
-  issueFingerprint?: string;
   schemaId?: string;
   variantId?: string;
   limit?: number;
@@ -103,29 +99,6 @@ export interface ListReplaySessionRefsOptions {
   to?: Date;
   cursor?: ReplaySessionCursor;
   userFilter?: ReplayUserFilter;
-}
-
-/** Filters shared by grouped frontend-error issues in one tenant time window. */
-export interface ErrorIssueFilters {
-  orgId: string;
-  from?: Date;
-  to?: Date;
-  /** Case-insensitive match on the representative message or route. */
-  q?: string;
-  type?: string;
-  route?: string;
-  /** Exact issue lookup for the detail route. */
-  issueFingerprint?: string;
-}
-
-export interface ErrorIssueCursor {
-  lastSeen: string;
-  issueId: string;
-}
-
-export interface ErrorIssuePageQuery {
-  limit: number;
-  position: ErrorIssueCursor | null;
 }
 
 /**
@@ -204,7 +177,6 @@ export interface AnalyticsStorage {
   summarize(filters: AggregationFilters): Promise<AnalyticsStorageSummary>;
   listAnalyticsSessions(options: ListAnalyticsSessionsOptions): Promise<AnalyticsSessionSummary[]>;
   listAnalyticsPeople(filters: AnalyticsPeopleFilters): Promise<AnalyticsPersonSummary[]>;
-  listErrorIssues(filters: ErrorIssueFilters, page: ErrorIssuePageQuery): Promise<ErrorIssue[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   /**
@@ -300,10 +272,6 @@ export interface AnalyticsService {
     page: { limit: number; position: AnalyticsSessionCursor | null },
   ): Promise<CursorPage<AnalyticsSessionSummary>>;
   listAnalyticsPeople(filters: AnalyticsPeopleFilters): Promise<AnalyticsPersonSummary[]>;
-  listErrorIssues(
-    filters: ErrorIssueFilters,
-    page: { limit: number; position: ErrorIssueCursor | null },
-  ): Promise<CursorPage<ErrorIssue>>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   listReplaySessionRefs(

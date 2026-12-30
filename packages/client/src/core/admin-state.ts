@@ -321,6 +321,8 @@ export const ADMIN_STATE = {
     detail: "/admin/errors/detail",
     detailLoading: "/admin/errors/detailLoading",
     detailError: "/admin/errors/detailError",
+    statusLoading: "/admin/errors/statusLoading",
+    statusError: "/admin/errors/statusError",
   },
   authSettings: {
     loaded: "/admin/auth/settings/loaded",

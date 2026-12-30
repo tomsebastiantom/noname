@@ -260,6 +260,13 @@
       "when": 1798556983410,
       "tag": "0036_motionless_william_stryker",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798643832709,
+      "tag": "0037_freezing_vermin",
+      "breakpoints": true
     }
   ]
 }

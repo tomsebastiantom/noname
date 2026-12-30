@@ -46,4 +46,10 @@ describe("tenant purge wiring", () => {
     expect(directorySource.replace(/\s+/g, " ")).toContain("purgeStatus: async ({ orgId }) =>");
     expect(wiring).toContain('tenant: "purged" as const');
   });
+
+  it("removes the tenant's error issue catalog with the directory control step", () => {
+    expect(body).toContain("errorIssuesTable");
+    expect(body).toContain("delete(errorIssuesTable)");
+    expect(body).toContain("eq(errorIssuesTable.orgId, tenantOrgId)");
+  });
 });

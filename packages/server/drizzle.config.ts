@@ -30,6 +30,7 @@ export default defineConfig({
     "./src/domains/reports/schema.ts",
     "./src/domains/run-tree/schema.ts",
     "./src/domains/workflows/schema.ts",
+    "./src/domains/observability/schema.ts",
     "./src/domains/tenant/schema.ts",
     "./src/domains/seed/schema.ts",
   ],

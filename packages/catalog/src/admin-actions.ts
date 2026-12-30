@@ -740,9 +740,12 @@ export const adminActionSchemas = {
         to: z.string().optional(),
         q: z.string().optional(),
         type: z.string().optional(),
+        status: z.enum(["open", "resolved", "snoozed"]).optional(),
+        release: z.string().optional(),
+        service: z.string().optional(),
       })
       .optional(),
-    description: "Load grouped frontend error issues for this org",
+    description: "Load unified error issues for this org with status/release/service filters",
   },
   nextErrorsPage: {
     description: "Load the next page of grouped error issues",
@@ -757,6 +760,20 @@ export const adminActionSchemas = {
       to: z.string().optional(),
     }),
     description: "Load one error issue and its latest reports",
+  },
+  setErrorIssueStatus: {
+    params: z
+      .object({
+        issueId: z.string().regex(/^[a-f0-9]{64}$/, "issueId must be a fingerprint"),
+        status: z.enum(["open", "resolved", "snoozed"]),
+        snoozedUntil: z.string().optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
+      })
+      .refine((value) => value.status !== "snoozed" || !!value.snoozedUntil, {
+        message: "snoozedUntil is required when snoozing an issue",
+      }),
+    description: "Resolve, reopen or snooze an error issue",
   },
   loadTraceDetail: {
     params: z.object({

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchErrorIssue, fetchErrorIssues } from "./errors";
+import { fetchErrorIssue, fetchErrorIssues, updateErrorIssueStatus } from "./errors";
 
 const ISSUE_ID = "a".repeat(64);
 const ISSUE = {
@@ -7,9 +7,14 @@ const ISSUE = {
   type: "unhandled",
   title: "Payment failed",
   route: "/checkout",
+  status: "open",
+  snoozedUntil: null,
+  service: "web",
   firstSeen: "2026-12-01T10:00:00.000Z",
   lastSeen: "2026-12-01T11:00:00.000Z",
-  reportCount: 3,
+  firstRelease: "r1",
+  lastRelease: "r2",
+  occurrenceCount: 3,
   sessionCount: 2,
 };
 
@@ -44,16 +49,19 @@ describe("error issue queries", () => {
         { cursor: "cursor-1", limit: 25 },
       ),
     ).resolves.toEqual({ items: [ISSUE], nextCursor: "next-page" });
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/analytics/errors?");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/observability/errors?");
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("limit=25");
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("cursor=cursor-1");
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("q=pay");
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain("/api/analytics/errors");
   });
 
   it("fails with the field path when an issue drifts", async () => {
-    respondWith({ data: { items: [{ ...ISSUE, reportCount: "three" }], nextCursor: null } });
+    respondWith({
+      data: { items: [{ ...ISSUE, occurrenceCount: "three" }], nextCursor: null },
+    });
 
-    await expect(fetchErrorIssues({})).rejects.toThrow(/reportCount/);
+    await expect(fetchErrorIssues({})).rejects.toThrow(/occurrenceCount/);
   });
 
   it("parses an issue detail with its occurrences", async () => {
@@ -61,17 +69,27 @@ describe("error issue queries", () => {
       issue: ISSUE,
       occurrences: [
         {
-          eventId: "evt-1",
+          occurrenceId: "evt-1",
+          issueId: ISSUE_ID,
           timestamp: "2026-12-01T11:00:00.000Z",
           sessionId: "sess-1",
+          userId: "",
           traceId: "trace-1",
           spanId: "span-1",
+          requestId: null,
+          service: "web",
+          source: "browser",
           type: "unhandled",
+          httpStatus: null,
           message: "Payment failed",
           stack: "Error: failed",
           url: "https://shop.example/checkout",
           userAgent: "Chrome",
+          breadcrumbs: [],
+          tags: {},
           route: "/checkout",
+          release: "r2",
+          environment: "test",
           count: 2,
         },
       ],
@@ -79,5 +97,25 @@ describe("error issue queries", () => {
     respondWith({ data: detail });
 
     await expect(fetchErrorIssue(ISSUE_ID, {})).resolves.toEqual(detail);
+    expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain(
+      `/api/observability/errors/${ISSUE_ID}`,
+    );
+  });
+
+  it("PATCHes a status transition and parses the updated issue", async () => {
+    const updated = { ...ISSUE, status: "resolved", snoozedUntil: null };
+    const fetchMock = respondWith({ data: updated });
+    await expect(
+      updateErrorIssueStatus(
+        ISSUE_ID,
+        { status: "resolved" },
+        { from: "2026-12-01T00:00:00.000Z", to: "2026-12-02T00:00:00.000Z" },
+      ),
+    ).resolves.toEqual(updated);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(String(url)).toContain(`/api/observability/errors/${ISSUE_ID}?from=`);
+    expect(String(url)).toContain("to=2026-12-02T00");
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ status: "resolved" });
   });
 });

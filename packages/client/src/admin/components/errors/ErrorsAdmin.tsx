@@ -24,7 +24,9 @@ import { DataTable } from "../shared/DataTable";
 import { AdminListState } from "../shared/AdminListState";
 import {
   ERROR_TYPE_FILTERS,
+  ERROR_STATUS_FILTERS,
   type ErrorRange,
+  type ErrorStatusFilter,
   type ErrorTypeFilter,
   type ErrorsView,
   errorsPagerQuery,
@@ -41,6 +43,8 @@ type ErrorTypeLabelKey =
   | "typeUnhandledRejectionLabel"
   | "typeConsoleLabel"
   | "typeManualLabel";
+type ErrorStatusLabelKey =
+  "allStatusesLabel" | "statusOpenLabel" | "statusResolvedLabel" | "statusSnoozedLabel";
 
 const RANGE_OPTIONS: readonly { value: ErrorRange; key: ErrorRangeLabelKey }[] = [
   { value: "24h", key: "range24hLabel" },
@@ -56,6 +60,30 @@ const TYPE_OPTION_KEYS: Record<ErrorTypeFilter, ErrorTypeLabelKey> = {
   manual: "typeManualLabel",
 };
 
+const STATUS_OPTION_KEYS: Record<ErrorStatusFilter, ErrorStatusLabelKey> = {
+  "": "allStatusesLabel",
+  open: "statusOpenLabel",
+  resolved: "statusResolvedLabel",
+  snoozed: "statusSnoozedLabel",
+};
+
+type SnoozeDuration = "1h" | "24h" | "7d";
+
+const SNOOZE_OPTIONS: readonly {
+  value: SnoozeDuration;
+  key: "snooze1hLabel" | "snooze24hLabel" | "snooze7dLabel";
+}[] = [
+  { value: "1h", key: "snooze1hLabel" },
+  { value: "24h", key: "snooze24hLabel" },
+  { value: "7d", key: "snooze7dLabel" },
+];
+
+const SNOOZE_MS: Record<SnoozeDuration, number> = {
+  "1h": 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+};
+
 function errorText(labels: ErrorsAdminLabels, error: string | null | undefined): string | null {
   switch (error) {
     case ERROR_ERROR_CODES.load:
@@ -64,6 +92,8 @@ function errorText(labels: ErrorsAdminLabels, error: string | null | undefined):
       return labels.issueNotFoundMessage;
     case ERROR_ERROR_CODES.detail:
       return labels.detailLoadFailedMessage;
+    case ERROR_ERROR_CODES.status:
+      return labels.statusFailedMessage;
     case null:
     case undefined:
     case "":
@@ -83,6 +113,10 @@ function typeLabel(labels: ErrorsAdminLabels, type: string): string {
     return labels[TYPE_OPTION_KEYS[type]];
   }
   return type;
+}
+
+function statusLabel(labels: ErrorsAdminLabels, status: "open" | "resolved" | "snoozed"): string {
+  return labels[STATUS_OPTION_KEYS[status]];
 }
 
 function shortId(value: string): string {
@@ -108,9 +142,21 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
   });
 
   const [windowAnchor, setWindowAnchor] = useState(() => new Date());
+  const [snoozeDuration, setSnoozeDuration] = useState<SnoozeDuration>("24h");
   const pagerQuery = useMemo(
-    () => errorsPagerQuery({ range: view.range, q: view.q, type: view.type }, windowAnchor),
-    [windowAnchor, view.range, view.q, view.type],
+    () =>
+      errorsPagerQuery(
+        {
+          range: view.range,
+          q: view.q,
+          type: view.type,
+          status: view.status,
+          release: view.release,
+          service: view.service,
+        },
+        windowAnchor,
+      ),
+    [windowAnchor, view.range, view.q, view.type, view.status, view.release, view.service],
   );
   const listParams = useMemo(() => ({ ...pagerQuery }), [pagerQuery]);
   useMountAction("loadErrorsAdmin", listParams);
@@ -139,9 +185,20 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
     labels,
     useStateValue(ADMIN_STATE.errors.detailError) as string | null | undefined,
   );
+  const statusError = errorText(
+    labels,
+    useStateValue(ADMIN_STATE.errors.statusError) as string | null | undefined,
+  );
+  const statusLoading =
+    (useStateValue(ADMIN_STATE.errors.statusLoading) as boolean | undefined) ?? false;
 
   const hasPreviousPage = (pageCursors?.length ?? 1) > 1;
-  const hasFilters = view.q.length > 0 || view.type !== "";
+  const hasFilters =
+    view.q.length > 0 ||
+    view.type !== "" ||
+    view.status !== "" ||
+    view.release.trim().length > 0 ||
+    view.service.trim().length > 0;
   const refreshing = view.issue ? detailLoading : loading;
 
   function handleRefresh() {
@@ -150,14 +207,19 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
     setWindowAnchor(new Date());
   }
 
-  function updateFilters(next: Partial<Pick<ErrorsView, "range" | "q" | "type">>) {
+  function updateFilters(
+    next: Partial<Pick<ErrorsView, "range" | "q" | "type" | "status" | "release" | "service">>,
+  ) {
     setWindowAnchor(new Date());
     setView({ ...view, ...next, issue: null }, { replace: true });
   }
 
   function clearFilters() {
     setWindowAnchor(new Date());
-    setView({ ...view, q: "", type: "", issue: null }, { replace: true });
+    setView(
+      { ...view, q: "", type: "", status: "", release: "", service: "", issue: null },
+      { replace: true },
+    );
   }
 
   function reviewFilters(event: FormEvent<HTMLFormElement>) {
@@ -167,6 +229,27 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
       q: String(data.get("q") ?? "")
         .trim()
         .slice(0, 160),
+      release: String(data.get("release") ?? "")
+        .trim()
+        .slice(0, 160),
+      service: String(data.get("service") ?? "")
+        .trim()
+        .slice(0, 160),
+    });
+  }
+
+  function changeStatus(status: "open" | "resolved" | "snoozed", snoozedUntil?: string) {
+    const issueId = view.issue;
+    if (!issueId) return;
+    void execute({
+      action: "setErrorIssueStatus",
+      params: {
+        issueId,
+        status,
+        ...(snoozedUntil ? { snoozedUntil } : {}),
+        ...(pagerQuery.from ? { from: pagerQuery.from } : {}),
+        ...(pagerQuery.to ? { to: pagerQuery.to } : {}),
+      },
     });
   }
 
@@ -201,15 +284,21 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
         <span className="flex flex-col gap-0.5">
           <span className="font-medium">{row.title}</span>
           <span className="text-xs text-muted-foreground">
-            {typeLabel(labels, row.type)} · {row.route ?? labels.routeUnavailableLabel}
+            {typeLabel(labels, row.type)} · {row.service} ·{" "}
+            {row.route ?? labels.routeUnavailableLabel}
           </span>
         </span>
       ),
     },
     {
-      key: "reports",
-      header: labels.reportsColumnHeader,
-      cell: (row: ErrorIssue) => row.reportCount.toLocaleString(),
+      key: "status",
+      header: labels.statusColumnHeader,
+      cell: (row: ErrorIssue) => statusLabel(labels, row.status),
+    },
+    {
+      key: "occurrences",
+      header: labels.occurrencesColumnHeader,
+      cell: (row: ErrorIssue) => row.occurrenceCount.toLocaleString(),
     },
     {
       key: "sessions",
@@ -225,6 +314,11 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
       key: "lastSeen",
       header: labels.lastSeenColumnHeader,
       cell: (row: ErrorIssue) => formatTime(row.lastSeen),
+    },
+    {
+      key: "release",
+      header: labels.releaseColumnHeader,
+      cell: (row: ErrorIssue) => row.lastRelease,
     },
   ];
 
@@ -325,7 +419,7 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
                 <CardTitle>{detail?.issue.title ?? labels.detailTitle}</CardTitle>
                 {detail ? (
                   <CardDescription>
-                    {typeLabel(labels, detail.issue.type)} ·{" "}
+                    {typeLabel(labels, detail.issue.type)} · {detail.issue.service} ·{" "}
                     {detail.issue.route ?? labels.routeUnavailableLabel}
                   </CardDescription>
                 ) : (
@@ -351,13 +445,84 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
               <p className="text-sm text-muted-foreground">{labels.detailLoadingLabel}</p>
             ) : (
               <>
+                {statusError ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>{statusError}</AlertDescription>
+                  </Alert>
+                ) : null}
                 <p className="text-sm text-muted-foreground">
-                  {fillLabelTemplate(labels.latestReportsHintTemplate, {
-                    shown: detail.occurrences.length,
-                    total: detail.issue.reportCount,
+                  {fillLabelTemplate(labels.detailSummaryTemplate, {
+                    status: statusLabel(labels, detail.issue.status),
+                    occurrences: detail.issue.occurrenceCount.toLocaleString(),
+                    sessions: detail.issue.sessionCount.toLocaleString(),
+                    firstSeen: formatTime(detail.issue.firstSeen),
+                    lastSeen: formatTime(detail.issue.lastSeen),
+                    firstRelease: detail.issue.firstRelease,
+                    release: detail.issue.lastRelease,
                   })}
                 </p>
-                <h2 className="text-sm font-medium">{labels.latestReportsLabel}</h2>
+                {detail.issue.status === "snoozed" && detail.issue.snoozedUntil ? (
+                  <p className="text-sm text-muted-foreground">
+                    {fillLabelTemplate(labels.snoozeUntilTemplate, {
+                      when: formatTime(detail.issue.snoozedUntil),
+                    })}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap items-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={statusLoading || detail.issue.status === "resolved"}
+                    onClick={() => changeStatus("resolved")}
+                  >
+                    {labels.resolveLabel}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={statusLoading || detail.issue.status === "open"}
+                    onClick={() => changeStatus("open")}
+                  >
+                    {labels.reopenLabel}
+                  </Button>
+                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <span>{labels.snoozeLabel}</span>
+                    <select
+                      className="rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground"
+                      value={snoozeDuration}
+                      onChange={(event) => setSnoozeDuration(event.target.value as SnoozeDuration)}
+                    >
+                      {SNOOZE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {labels[option.key]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={statusLoading || detail.issue.status === "resolved"}
+                    onClick={() =>
+                      changeStatus(
+                        "snoozed",
+                        new Date(Date.now() + SNOOZE_MS[snoozeDuration]).toISOString(),
+                      )
+                    }
+                  >
+                    {statusLoading ? labels.statusSavingLabel : labels.snoozeActionLabel}
+                  </Button>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {fillLabelTemplate(labels.latestOccurrencesHintTemplate, {
+                    shown: detail.occurrences.length,
+                    total: detail.issue.occurrenceCount,
+                  })}
+                </p>
+                <h2 className="text-sm font-medium">{labels.latestOccurrencesLabel}</h2>
                 <AdminListState
                   loading={false}
                   itemCount={detail.occurrences.length}
@@ -367,7 +532,7 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
                   <DataTable
                     columns={reportColumns}
                     rows={detail.occurrences}
-                    rowKey={(row) => row.eventId}
+                    rowKey={(row) => row.occurrenceId}
                   />
                 </AdminListState>
               </>
@@ -414,6 +579,42 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <span>{labels.statusFilterLabel}</span>
+              <select
+                className="rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground"
+                value={view.status}
+                onChange={(event) =>
+                  updateFilters({ status: event.target.value as ErrorStatusFilter })
+                }
+              >
+                {ERROR_STATUS_FILTERS.map((value) => (
+                  <option key={value} value={value}>
+                    {labels[STATUS_OPTION_KEYS[value]]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <span>{labels.releaseFilterLabel}</span>
+              <Input
+                key={`release-${view.release}`}
+                name="release"
+                defaultValue={view.release}
+                maxLength={160}
+                placeholder={labels.releaseFilterPlaceholder}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <span>{labels.serviceFilterLabel}</span>
+              <Input
+                key={`service-${view.service}`}
+                name="service"
+                defaultValue={view.service}
+                maxLength={160}
+                placeholder={labels.serviceFilterPlaceholder}
+              />
             </label>
             <Button type="submit">{labels.searchActionLabel}</Button>
             {hasFilters ? (

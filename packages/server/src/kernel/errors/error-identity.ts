@@ -23,10 +23,6 @@ function textField(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function metaRecord(meta: Record<string, unknown> | undefined): Record<string, unknown> {
-  return meta ?? {};
-}
-
 function dynamicRouteSegment(segment: string): boolean {
   if (/^\d+$/.test(segment)) return true;
   if (UUID_SEGMENT.test(segment) || /^[0-9a-f]{8,}$/i.test(segment)) return true;
@@ -103,9 +99,11 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   return out;
 }
 
-function sanitizeRecord(record: Record<string, unknown>): Record<string, unknown> {
+export function sanitizeErrorRecord(
+  record: Record<string, unknown> | undefined,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(record)) {
+  for (const [key, value] of Object.entries(record ?? {})) {
     out[key] = SENSITIVE_KEY.test(key) ? "<redacted>" : sanitizeValue(value);
   }
   return out;
@@ -134,7 +132,28 @@ export function topErrorFrame(stack: unknown): string {
   return frame.trim().replace(STACK_LOCATION, "$1").replace(NUMBER, "<n>").slice(0, 240);
 }
 
-export type FrontendErrorIdentity = {
+/**
+ * Normalize a route that is already a route (not a URL). HTTP boundaries keep the method prefix,
+ * workers keep their stable `job:<queue>/<jobName>` route, and browser routes come from the URL.
+ */
+export function normalizeErrorRoute(route: unknown): string | null {
+  const value = textField(route);
+  if (!value) return null;
+  if (value.startsWith("job:")) return sanitizeErrorText(value, 200);
+  const methodPrefixed = /^([A-Z]+)\s+(\S.*)$/.exec(value);
+  if (methodPrefixed) {
+    const path = errorRouteFromUrl(methodPrefixed[2]) ?? methodPrefixed[2];
+    return `${methodPrefixed[1]} ${path}`.slice(0, 200);
+  }
+  return errorRouteFromUrl(value) ?? sanitizeErrorText(value, 200);
+}
+
+export const ERROR_SERVICE_WEB = "web";
+export const ERROR_SERVICE_API = "api";
+export const ERROR_SERVICE_WORKER = "worker";
+
+export type ErrorIssueIdentity = {
+  service: string;
   type: string;
   route: string | null;
   normalizedMessage: string;
@@ -142,53 +161,97 @@ export type FrontendErrorIdentity = {
   issueFingerprint: string;
 };
 
-export function frontendErrorIdentity(
-  meta: Record<string, unknown> | undefined,
-): FrontendErrorIdentity {
-  const record = metaRecord(meta);
-  const type = sanitizeErrorText(record.type, 64) || "error";
-  const route = errorRouteFromUrl(record.url);
-  const normalizedMessage = normalizeErrorMessage(record.message) || "(no message)";
-  const topFrame = topErrorFrame(record.stack);
+/**
+ * The one server-owned issue fingerprint. Service is part of identity so the same error type in a
+ * browser, the API and a worker is not silently merged into one issue.
+ */
+export function errorIdentity(
+  input: {
+    service?: unknown;
+    type?: unknown;
+    route?: unknown;
+    url?: unknown;
+    message?: unknown;
+    stack?: unknown;
+  } = {},
+): ErrorIssueIdentity {
+  const service = sanitizeErrorText(input.service, 128) || "unknown";
+  const type = sanitizeErrorText(input.type, 64) || "error";
+  const route = normalizeErrorRoute(input.route) ?? errorRouteFromUrl(input.url);
+  const normalizedMessage = normalizeErrorMessage(input.message) || "(no message)";
+  const topFrame = topErrorFrame(input.stack);
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify([type, route, normalizedMessage, topFrame]))
+    .update(JSON.stringify([service, type, route, normalizedMessage, topFrame]))
     .digest("hex");
-  return {
-    type,
-    route,
-    normalizedMessage,
-    topFrame,
-    issueFingerprint: fingerprint,
-  };
+  return { service, type, route, normalizedMessage, topFrame, issueFingerprint: fingerprint };
 }
 
-/** Server-owned issue identity stamped on a frontend error report before storage. */
-export function enrichFrontendErrorMeta(
-  meta: Record<string, unknown> | undefined,
-): Record<string, unknown> {
-  const record = metaRecord(meta);
-  // Sanitize the whole report (message, stack, breadcrumbs, tags and any nested data) first, then
-  // recompute identity from the sanitized values. This always overwrites client-supplied identity
-  // fields, including when the display fields are empty.
-  const sanitized = sanitizeRecord(record);
-  sanitized.message = sanitizeErrorText(record.message, 1000);
-  sanitized.stack = sanitizeErrorText(record.stack, 8000);
-  const url = sanitizeErrorUrl(record.url);
-  sanitized.url = url;
-  const identity = frontendErrorIdentity({ ...sanitized, url });
+export type SanitizedErrorOccurrence = {
+  service: string;
+  route: string | null;
+  type: string;
+  message: string;
+  stack: string;
+  url: string | null;
+  userAgent: string | null;
+  tags: Record<string, unknown>;
+  breadcrumbs: unknown[];
+  issueFingerprint: string;
+  normalizedMessage: string;
+  topFrame: string;
+};
+
+/**
+ * Sanitize every browser/server/worker occurrence through one shape and derive the server-owned
+ * identity from the sanitized values. Client-supplied identity fields never survive this function.
+ */
+export function sanitizeErrorOccurrence(input: {
+  service?: unknown;
+  route?: unknown;
+  url?: unknown;
+  type?: unknown;
+  message?: unknown;
+  stack?: unknown;
+  tags?: unknown;
+  breadcrumbs?: unknown;
+  userAgent?: unknown;
+}): SanitizedErrorOccurrence {
+  const service = sanitizeErrorText(input.service, 128) || "unknown";
+  const url = sanitizeErrorUrl(input.url);
+  const route = normalizeErrorRoute(input.route) ?? errorRouteFromUrl(url);
+  const type = sanitizeErrorText(input.type, 64) || "error";
+  const message = sanitizeErrorText(input.message, 1000);
+  const stack = sanitizeErrorText(input.stack, 8000);
+  const identity = errorIdentity({ service, type, route, message, stack });
+  const tags = sanitizeErrorRecord(
+    input.tags && typeof input.tags === "object" && !Array.isArray(input.tags)
+      ? (input.tags as Record<string, unknown>)
+      : undefined,
+  );
+  const sanitizedBreadcrumbs = sanitizeValue(input.breadcrumbs);
+  const breadcrumbs = Array.isArray(sanitizedBreadcrumbs) ? sanitizedBreadcrumbs : [];
+  const userAgent = sanitizeErrorText(input.userAgent, 500) || null;
   return {
-    ...sanitized,
-    type: identity.type,
+    service,
+    route,
+    type,
+    message,
+    stack,
+    url,
+    userAgent,
+    tags,
+    breadcrumbs: breadcrumbs.slice(0, 100),
     issueFingerprint: identity.issueFingerprint,
-    errorRoute: identity.route,
+    normalizedMessage: identity.normalizedMessage,
+    topFrame: identity.topFrame,
   };
 }
 
 /** Display title: sanitized message, or a route-aware fallback. Never includes a URL query string. */
 export function errorIssueTitle(meta: Record<string, unknown> | undefined): string {
-  const record = metaRecord(meta);
+  const record = meta ?? {};
   const message = sanitizeErrorText(record.message, 500).split(/\r?\n/)[0]?.trim() ?? "";
   if (message) return message.slice(0, 160);
-  const route = sanitizeErrorText(record.errorRoute, 200);
+  const route = sanitizeErrorText(record.errorRoute ?? record.route, 200);
   return route ? `Error on ${route}` : "Unknown error";
 }
