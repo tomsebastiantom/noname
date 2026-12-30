@@ -173,6 +173,26 @@ function canApplyDraftKind(
   return permission !== null && hasPermission(permissions, permission);
 }
 
+/** Bounded parallelism for the page's projection reads; preserves input order. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      results[index] = await run(items[index]!, index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDeps): void {
   const { service, registryStorage, taskStorage, draftService } = deps;
   const now = deps.now ?? (() => new Date());
@@ -212,22 +232,21 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     actors?: ReadonlyMap<string, AgentActorDto>,
   ) {
     const permission = draftService.permissionFor(draft.kind);
-    let diff = null;
-    try {
-      const reviewed = await draftService.review(orgId, draft.id);
-      diff = reviewed.diff ?? null;
-    } catch (cause) {
-      noteSwallowed("agent.review.diff", cause);
-    }
-    let validated = false;
-    if (permission !== null) {
-      try {
-        validated = await draftService.validate(orgId, draft.id);
-      } catch (cause) {
-        noteSwallowed("agent.review.validate", cause);
-        validated = false;
-      }
-    }
+    const reviewedPromise = draftService
+      .review(orgId, draft.id)
+      .then((reviewed) => reviewed.diff ?? null)
+      .catch((cause) => {
+        noteSwallowed("agent.review.diff", cause);
+        return null;
+      });
+    const validatedPromise =
+      permission === null
+        ? Promise.resolve(false)
+        : draftService.validate(orgId, draft.id).catch((cause) => {
+            noteSwallowed("agent.review.validate", cause);
+            return false;
+          });
+    const [diff, validated] = await Promise.all([reviewedPromise, validatedPromise]);
     const applyableStatus = isOpenDraftStatus(draft.status);
     let appliedBy = null;
     if (draft.appliedBy) {
@@ -747,35 +766,39 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       ...pageEntries.flatMap((item) => appliedByActorIds(item.selected)),
     ];
     const actors = await resolveAgentActors(deps.identity, orgId, actorIds, auth);
+    // Resolve the agent each row actually presents before projecting its drafts. A run may predate
+    // the task-level link while its drafts still carry the registered agent.
+    const effectiveAgentById = new Map(
+      pageEntries.map(({ entry, task, selected }) => {
+        const firstDraft = selected[0];
+        return [
+          entry.request.id,
+          task.registeredAgentId ?? firstDraft?.registeredAgentId ?? null,
+        ] as const;
+      }),
+    );
+    const uniqueAgentIds = [
+      ...new Set([...effectiveAgentById.values()].filter((id): id is string => id !== null)),
+    ];
     const agentRows = new Map<string, Awaited<ReturnType<typeof registryStorage.findById>>>();
-    const reviews = [];
-    for (const { entry, task, selected } of pageEntries) {
+    await mapWithConcurrency(uniqueAgentIds, 8, async (agentId) => {
+      const row = await registryStorage.findById(orgId, agentId).catch((cause) => {
+        noteSwallowed("agent.review.provenance", cause);
+        return null;
+      });
+      agentRows.set(agentId, row);
+    });
+    const reviews = await mapWithConcurrency(pageEntries, 8, async ({ entry, task, selected }) => {
       const { request, canReview, section } = entry;
-      const drafts = [];
-      for (const draft of selected) {
-        drafts.push(await reviewDraftFor(orgId, draft, auth, canReview, actors));
-      }
+      const drafts = await Promise.all(
+        selected.map((draft) => reviewDraftFor(orgId, draft, auth, canReview, actors)),
+      );
       const openDrafts = drafts.filter((draft) => isOpenDraftStatus(draft.status));
       const applyable = openDrafts;
       const firstDraft = selected[0];
-      // Resolve the id the row actually presents: a run may predate the task-level link while its
-      // drafts still carry the registered agent. The name must resolve from that same id.
-      const effectiveAgentId = task.registeredAgentId ?? firstDraft?.registeredAgentId ?? null;
-      let agentRow: Awaited<ReturnType<typeof registryStorage.findById>> = null;
-      if (effectiveAgentId) {
-        if (agentRows.has(effectiveAgentId)) {
-          agentRow = agentRows.get(effectiveAgentId) ?? null;
-        } else {
-          try {
-            agentRow = await registryStorage.findById(orgId, effectiveAgentId);
-          } catch (cause) {
-            noteSwallowed("agent.review.provenance", cause);
-            agentRow = null;
-          }
-          agentRows.set(effectiveAgentId, agentRow);
-        }
-      }
-      reviews.push({
+      const effectiveAgentId = effectiveAgentById.get(request.id) ?? null;
+      const agentRow = effectiveAgentId ? (agentRows.get(effectiveAgentId) ?? null) : null;
+      return {
         id: request.id,
         runId: request.runId,
         runStatus: task.status,
@@ -793,8 +816,8 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
           model: task.model,
           sources: reviewSources(task),
         },
-      });
-    }
+      };
+    });
     return ok(
       c,
       parseWire(
