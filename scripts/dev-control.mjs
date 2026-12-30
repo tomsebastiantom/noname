@@ -26,6 +26,23 @@ import { dirname, join } from "node:path";
 export const WORKTREE_CAP = 3;
 export const DEFAULT_LEASE_TTL_MS = 30 * 60 * 1000;
 export const LEASE_RESOURCES = ["environment", "integration"];
+
+/**
+ * Wrangler defaults its dev registry and log file to the user profile
+ * (`%APPDATA%\xdg.config\.wrangler` on Windows), where this host intermittently returns EPERM when
+ * the supervised dev stack launches it. Keep both paths under the repo run directory; an explicit
+ * shell/env override still wins.
+ */
+export function wranglerConfigEnv(runDir, env = {}) {
+  const pick = (value, fallback) => {
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    return trimmed || fallback;
+  };
+  return {
+    WRANGLER_REGISTRY_PATH: pick(env.WRANGLER_REGISTRY_PATH, join(runDir, "wrangler", "registry")),
+    WRANGLER_LOG_PATH: pick(env.WRANGLER_LOG_PATH, join(runDir, "wrangler", "logs")),
+  };
+}
 const RESOURCE_SET = new Set(LEASE_RESOURCES);
 const LOCK_STALE_MS = 15_000;
 const LOCK_TIMEOUT_MS = 20_000;

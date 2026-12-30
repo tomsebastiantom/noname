@@ -62,6 +62,7 @@ import {
   renewLease,
   resetDatabaseSchemas,
   worktreeStatus,
+  wranglerConfigEnv,
   writeWalks,
   writeRegistry,
   withRegistryLock,
@@ -93,6 +94,9 @@ const READY = {
   api: `http://127.0.0.1:${API_PORT}/ready`,
   edge: "http://127.0.0.1:8787/ready",
 };
+const RUN_DIR = process.env.NONAME_RUN_DIR
+  ? resolve(ROOT, process.env.NONAME_RUN_DIR)
+  : join(ROOT, ".dsh", "run");
 const SERVICES = {
   // One process runs API + workers + scheduler locally; the gate defaults off, so the stack opts in here.
   api: {
@@ -107,7 +111,7 @@ const SERVICES = {
       "--var",
       `API_ORIGIN:http://127.0.0.1:${API_PORT}`,
     ],
-    env: {},
+    env: wranglerConfigEnv(RUN_DIR, process.env),
   },
   client: {
     args: ["--filter", "@noname/client", "dev"],
@@ -120,9 +124,6 @@ const SERVICES = {
   },
 };
 
-const RUN_DIR = process.env.NONAME_RUN_DIR
-  ? resolve(ROOT, process.env.NONAME_RUN_DIR)
-  : join(ROOT, ".dsh", "run");
 const CONTROL_DIR = process.env.NONAME_CONTROL_DIR
   ? resolve(ROOT, process.env.NONAME_CONTROL_DIR)
   : join(ROOT, ".dsh", "control");

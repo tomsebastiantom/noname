@@ -27,6 +27,7 @@ import {
   resetDatabaseSchemas,
   walkDate,
   worktreeStatus,
+  wranglerConfigEnv,
   writeRegistry,
   writeWalks,
   withRegistryLock,
@@ -44,6 +45,28 @@ function withTempRegistry(fn) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("wrangler dev registry and logs default under the run dir", () => {
+  const runDir = join("C:", "repo", ".dsh", "run");
+  assert.deepEqual(wranglerConfigEnv(runDir, {}), {
+    WRANGLER_REGISTRY_PATH: join(runDir, "wrangler", "registry"),
+    WRANGLER_LOG_PATH: join(runDir, "wrangler", "logs"),
+  });
+  assert.deepEqual(
+    wranglerConfigEnv(runDir, {
+      WRANGLER_REGISTRY_PATH: "/custom/registry",
+      WRANGLER_LOG_PATH: "/custom/logs",
+    }),
+    {
+      WRANGLER_REGISTRY_PATH: "/custom/registry",
+      WRANGLER_LOG_PATH: "/custom/logs",
+    },
+  );
+  assert.deepEqual(wranglerConfigEnv(runDir, { WRANGLER_REGISTRY_PATH: "  " }), {
+    WRANGLER_REGISTRY_PATH: join(runDir, "wrangler", "registry"),
+    WRANGLER_LOG_PATH: join(runDir, "wrangler", "logs"),
+  });
+});
 
 test("one active lease holder; a second owner is refused until an explicit handoff", () => {
   const registry = emptyRegistry();

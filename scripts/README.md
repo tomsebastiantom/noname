@@ -18,6 +18,11 @@ deploy manifest, or in a current doc is a one-off and belongs in git history, no
 `NONAME_OWNER`/`NONAME_RUN_ID`); the host lease registry and stack state always live under the primary checkout, so
 a lane worktree sees the same host fences. `status` is read-only and safe from any checkout.
 
+Wrangler's dev registry and log file are kept under `.dsh/run/wrangler/{registry,logs}` rather than its default
+user-profile config directory (`%APPDATA%\xdg.config\.wrangler` on Windows), where this host intermittently returned
+`EPERM` on stack start/restart. Set `WRANGLER_REGISTRY_PATH` / `WRANGLER_LOG_PATH` only when deliberately overriding
+those paths.
+
 The local overlay deletes all NetworkPolicies: Rancher Desktop's k3s v1.37.2 enforces them, and its rules have no
 peer for the Windows host, so host→NodePort traffic is reset while they exist. Staging/prod keep the base policies.
 
