@@ -12,7 +12,7 @@ import type {
   FlagEvaluationContext,
   FlagStorage,
 } from "./ports";
-import { isActive } from "./shared/flag-status";
+import { isOnStatus } from "./shared/flag-status";
 
 const DEFAULT_GLOBAL_SUBJECT = { kind: "global", key: "global" } as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,13 +53,16 @@ export function normalizeEvaluationContext(
 }
 
 export function evaluateFlag(flag: FlagDTO, ctx: FlagEvaluationContext): EvaluationResult {
-  if (!isActive(flag)) {
+  // Off short-circuits before scope and targeting: while off it serves the same off value to
+  // everyone. Archived flags are excluded from the evaluation roster; previews still evaluate
+  // them here and report wouldServe=false.
+  if (!isOnStatus(flag.status)) {
     return {
       flagKey: flag.key,
       flagId: flag.id,
-      value: flag.defaultValue,
+      value: flag.offValue,
       matchedRule: null,
-      reason: "flag_inactive",
+      reason: "flag_off",
     };
   }
 

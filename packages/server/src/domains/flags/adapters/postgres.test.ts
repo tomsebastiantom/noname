@@ -21,6 +21,7 @@ describe("createPostgresFlagStorage.create", () => {
         key: "new_checkout",
         type: "boolean",
         defaultValue: false,
+        offValue: false,
         targeting: [],
       } as never),
     ).rejects.toBeInstanceOf(ConflictError);
@@ -35,6 +36,7 @@ describe("createPostgresFlagStorage.create", () => {
         key: "new_checkout",
         type: "boolean",
         defaultValue: false,
+        offValue: false,
         targeting: [],
       } as never),
     ).rejects.toBe(driverError);

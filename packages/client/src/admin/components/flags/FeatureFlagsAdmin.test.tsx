@@ -17,9 +17,10 @@ import { FeatureFlagsAdmin } from "./FeatureFlagsAdmin";
  * the edge had already projected in. The page must render (the server is the authority); only the write control is
  * gated, and an unverifiable session gets a retry, never a role message.
  *
- * UX-FLAG-01/03 are pinned here too: the quick toggle is only a default change for a simple boolean flag,
- * every other flag is edited explicitly with its complete targeting, and the detail editor renders the real
- * definition, evaluation result and history. The evaluation display is 1-based while the raw reason code stays
+ * The serving switch is pinned here too: every non-archived row has one switch that writes status only
+ * (On = active, Off = inactive), archived flags have no switch, targeting/default/scope stay in the
+ * explicit editor with the multivariate off value, and the detail editor renders the real definition,
+ * evaluation result and history. The evaluation display is 1-based while the raw reason code stays
  * visible for audit fidelity.
  */
 
@@ -99,6 +100,7 @@ function flag(overrides: Record<string, unknown> = {}) {
     type: "boolean",
     description: "New checkout",
     defaultValue: false,
+    offValue: false,
     targeting: [{ priority: 0, condition: { type: "always" }, value: false }],
     status: "active",
     schemaId: null,
@@ -124,6 +126,7 @@ const MULTIVARIATE_FLAG = flag({
   type: "multivariate",
   description: "Pricing plan value",
   defaultValue: { plan: "pro" },
+  offValue: { plan: "none" },
   targeting: [],
   variantId: VARIANT_SCOPE,
 });
@@ -277,12 +280,8 @@ function historyRowByReason(reason: string): HTMLLIElement | null {
   );
 }
 
-function quickToggles(row: Element): HTMLButtonElement[] {
-  const labels = new Set([label("setDefaultOnLabel"), label("setDefaultOffLabel")]);
-  return [...row.querySelectorAll("button")].filter((button) => {
-    const text = (button.textContent ?? "").trim();
-    return labels.has(text) || /^Turn (on|off)$/i.test(text);
-  });
+function servingSwitch(row: Element): HTMLInputElement | null {
+  return row.querySelector<HTMLInputElement>('input[role="switch"]');
 }
 
 async function setInputValue(input: HTMLInputElement | HTMLSelectElement, value: string) {
@@ -314,6 +313,7 @@ function fields() {
   return {
     description: query<HTMLInputElement>("#flag-description"),
     defaultValue: query<HTMLSelectElement>("#flag-default-value"),
+    offValue: query<HTMLInputElement | HTMLSelectElement>("#flag-off-value"),
     variantScope: query<HTMLInputElement>("#flag-variant-scope"),
     schemaScope: query<HTMLInputElement>("#flag-schema-scope"),
   };
@@ -367,14 +367,10 @@ describe("FeatureFlagsAdmin read/write split", () => {
     expect(writeScopeFieldset()?.disabled).toBe(false);
     expect(container.textContent).not.toContain("We couldn't check your access.");
 
-    await click(buttonByText(container, label("setDefaultOnLabel")));
+    await click(servingSwitch(rowByKey(SIMPLE_FLAG.key)!));
     expect(hoisted.bindings).toContainEqual({
       action: "updateFlag",
-      params: {
-        flagId: "flag-1",
-        defaultValue: true,
-        targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
-      },
+      params: { flagId: "flag-1", status: "inactive" },
     });
   });
 
@@ -388,8 +384,8 @@ describe("FeatureFlagsAdmin read/write split", () => {
   });
 });
 
-describe("UX-FLAG-01 quick-toggle scope", () => {
-  it("shows no quick toggle for targeted or non-boolean flags and explains why", async () => {
+describe("serving switch model", () => {
+  it("shows one serving switch on every non-archived flag, including targeted and non-boolean flags", async () => {
     hoisted.state = baseState({
       [ADMIN_STATE.flags.flags]: [TARGETED_FLAG, MULTIVARIATE_FLAG],
     });
@@ -402,13 +398,18 @@ describe("UX-FLAG-01 quick-toggle scope", () => {
     expect(multivariateRow).not.toBeNull();
 
     for (const row of [targetedRow!, multivariateRow!]) {
-      expect(quickToggles(row)).toEqual([]);
-      expect(row.textContent).toContain(label("noQuickToggleHint"));
+      const control = servingSwitch(row);
+      expect(control).not.toBeNull();
+      expect(control?.checked).toBe(true);
+      expect(control?.getAttribute("aria-label")).toContain(label("servingSwitchLabel"));
+      expect(control?.getAttribute("aria-label")).toContain(
+        row === targetedRow ? "targeted_checkout" : "pricing_plan",
+      );
       expect(buttonByText(row, label("editLabel"))).not.toBeNull();
     }
   });
 
-  it("labels the simple always-boolean quick toggle as a default change and keeps its targeting", async () => {
+  it("turns a flag off by changing status only and leaves its default and targeting untouched", async () => {
     const simpleOn = flag({
       defaultValue: true,
       targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
@@ -419,73 +420,63 @@ describe("UX-FLAG-01 quick-toggle scope", () => {
 
     const row = rowByKey("checkout_v2");
     expect(row).not.toBeNull();
-    expect(quickToggles(row!).map((button) => (button.textContent ?? "").trim())).toEqual([
-      label("setDefaultOffLabel"),
-    ]);
-    expect(buttonByText(row!, label("setDefaultOnLabel"))).toBeNull();
+    expect(servingSwitch(row!)?.checked).toBe(true);
 
-    await click(buttonByText(row!, label("setDefaultOffLabel")));
+    await click(servingSwitch(row!));
     expect(hoisted.bindings).toContainEqual({
       action: "updateFlag",
-      params: {
-        flagId: "flag-1",
-        defaultValue: false,
-        targeting: [{ priority: 0, condition: { type: "always" }, value: false }],
-      },
+      params: { flagId: "flag-1", status: "inactive" },
     });
+    const binding = hoisted.bindings.find((entry) => entry.action === "updateFlag");
+    expect(binding?.params).not.toHaveProperty("defaultValue");
+    expect(binding?.params).not.toHaveProperty("targeting");
     expect(hoisted.bindings.some((binding) => binding.action === "toggleBooleanFlag")).toBe(false);
   });
 
-  it("supports the default-only boolean quick toggle without synthesizing targeting", async () => {
+  it("turns an off flag on by changing status only", async () => {
+    hoisted.state = baseState({ [ADMIN_STATE.flags.flags]: [INACTIVE_FLAG] });
+    await renderPanel();
+    await settle(GRANTED);
+
+    const row = rowByKey("inactive_flag");
+    expect(row).not.toBeNull();
+    expect(servingSwitch(row!)?.checked).toBe(false);
+    expect(row!.textContent).toContain(label("statusInactiveLabel"));
+    await click(servingSwitch(row!));
+
+    const binding = hoisted.bindings.find((entry) => entry.action === "updateFlag");
+    expect(binding?.params).toEqual({ flagId: INACTIVE_FLAG.id, status: "active" });
+  });
+
+  it("shows no switch for archived rows and marks them not serving", async () => {
+    hoisted.state = baseState({ [ADMIN_STATE.flags.flags]: [ARCHIVED_FLAG] });
+    await renderPanel();
+    await settle(GRANTED);
+
+    const row = rowByKey("archived_flag");
+    expect(row).not.toBeNull();
+    expect(servingSwitch(row!)).toBeNull();
+    expect(row!.textContent).toContain(label("statusArchivedLabel"));
+    expect(row!.textContent).toContain(label("notServingLabel"));
+    expect(buttonByText(row!, label("editLabel"))).not.toBeNull();
+  });
+
+  it("toggles a row with nothing selected without opening a detail", async () => {
     hoisted.state = baseState({ [ADMIN_STATE.flags.flags]: [DEFAULT_ONLY_FLAG] });
     await renderPanel();
     await settle(GRANTED);
 
     const row = rowByKey("default_only");
     expect(row).not.toBeNull();
-    await click(buttonByText(row!, label("setDefaultOnLabel")));
+    await click(servingSwitch(row!));
 
     const binding = hoisted.bindings.find((entry) => entry.action === "updateFlag");
     expect(binding?.params).toEqual({
       flagId: DEFAULT_ONLY_FLAG.id,
-      defaultValue: true,
+      status: "inactive",
     });
     expect(binding?.params).not.toHaveProperty("targeting");
-  });
-
-  it("uses the status hint instead of the targeting hint for inactive and archived rows", async () => {
-    hoisted.state = baseState({
-      [ADMIN_STATE.flags.flags]: [INACTIVE_FLAG, ARCHIVED_FLAG],
-    });
-    await renderPanel();
-    await settle(GRANTED);
-
-    for (const key of ["inactive_flag", "archived_flag"]) {
-      const row = rowByKey(key);
-      expect(row).not.toBeNull();
-      expect(quickToggles(row!)).toEqual([]);
-      expect(row!.textContent).toContain(label("statusNoQuickToggleHint"));
-      expect(row!.textContent).not.toContain(label("noQuickToggleHint"));
-    }
-  });
-
-  it("toggles a row with nothing selected without opening a detail", async () => {
-    hoisted.state = baseState({ [ADMIN_STATE.flags.flags]: [SIMPLE_FLAG] });
-    await renderPanel();
-    await settle(GRANTED);
-    const row = rowByKey(SIMPLE_FLAG.key);
-    expect(row).not.toBeNull();
-
-    await click(buttonByText(row!, label("setDefaultOnLabel")));
-
-    expect(hoisted.bindings).toContainEqual({
-      action: "updateFlag",
-      params: {
-        flagId: SIMPLE_FLAG.id,
-        defaultValue: true,
-        targeting: [{ priority: 0, condition: { type: "always" }, value: true }],
-      },
-    });
+    expect(binding?.params).not.toHaveProperty("defaultValue");
     expect(hoisted.bindings.some((entry) => entry.action === "loadFlagDetail")).toBe(false);
     expect(container.textContent).not.toContain(label("detailTitle"));
   });
@@ -506,11 +497,11 @@ describe("UX-FLAG-01 quick-toggle scope", () => {
     const otherRow = rowByKey(DEFAULT_ONLY_FLAG.key);
     expect(otherRow).not.toBeNull();
 
-    await click(buttonByText(otherRow!, label("setDefaultOnLabel")));
+    await click(servingSwitch(otherRow!));
 
     expect(hoisted.bindings).toContainEqual({
       action: "updateFlag",
-      params: { flagId: DEFAULT_ONLY_FLAG.id, defaultValue: true },
+      params: { flagId: DEFAULT_ONLY_FLAG.id, status: "inactive" },
     });
     expect(container.querySelector<HTMLInputElement>("#flag-description")?.value).toBe(
       "Unsaved A draft",
@@ -566,6 +557,9 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     const rendered = fields();
     expect(rendered.description?.value).toBe(DETAIL_FLAG.description);
     expect(rendered.defaultValue?.value).toBe("false");
+    expect(rendered.offValue?.value).toBe("false");
+    expect(rendered.offValue).toBeInstanceOf(HTMLSelectElement);
+    expect((rendered.offValue as HTMLSelectElement).disabled).toBe(true);
     expect(rendered.variantScope?.value).toBe(VARIANT_SCOPE);
     expect(rendered.schemaScope?.value).toBe(SCHEMA_SCOPE);
 
@@ -590,6 +584,7 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
       type: "multivariate",
       description: "Pricing plan value",
       defaultValue: "legacy",
+      offValue: "legacy",
       targeting: [
         { priority: 0, condition: { type: "audience", key: "staff" }, value: "beta" },
         { priority: 1, condition: { type: "always" }, value: "stable" },
@@ -619,10 +614,50 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
         flagId: "flag-multi",
         description: "Pricing plan value",
         defaultValue: "enterprise",
+        offValue: "legacy",
         targeting: [
           { priority: 0, condition: { type: "audience", key: "staff" }, value: "beta-v2" },
           { priority: 1, condition: { type: "always" }, value: "stable" },
         ],
+        schemaId: null,
+        variantId: null,
+      },
+    });
+  });
+
+  it("edits a multivariate off value while keeping boolean off values fixed to Off", async () => {
+    const multivalue = flag({
+      id: "flag-multi-off",
+      key: "pricing_plan_off",
+      type: "multivariate",
+      description: "Pricing plan off value",
+      defaultValue: "legacy",
+      offValue: "legacy",
+      targeting: [],
+    });
+    hoisted.state = baseState({
+      [ADMIN_STATE.flags.flags]: [multivalue],
+      [ADMIN_STATE.flags.selectedId]: multivalue.id,
+      [ADMIN_STATE.flags.selected]: multivalue,
+    });
+    await renderPanel();
+    await settle(GRANTED);
+
+    const offValueInput = container.querySelector<HTMLInputElement>("#flag-off-value");
+    expect(offValueInput).not.toBeNull();
+    expect(offValueInput?.disabled).toBe(false);
+    expect(offValueInput?.value).toBe('"legacy"');
+    await setInputValue(offValueInput!, '"retired"');
+    await submitFlagEditor();
+
+    expect(hoisted.bindings).toContainEqual({
+      action: "updateFlag",
+      params: {
+        flagId: "flag-multi-off",
+        description: "Pricing plan off value",
+        defaultValue: "legacy",
+        offValue: "retired",
+        targeting: [],
         schemaId: null,
         variantId: null,
       },
@@ -763,7 +798,7 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     expect(buttonByText(container, label("archiveLabel"))).toBeNull();
   });
 
-  it("offers deactivation instead of archive for an active flag", async () => {
+  it("offers turning off instead of archive for an on flag", async () => {
     hoisted.state = baseState({
       [ADMIN_STATE.flags.selectedId]: SIMPLE_FLAG.id,
       [ADMIN_STATE.flags.selected]: SIMPLE_FLAG,
@@ -772,7 +807,7 @@ describe("UX-FLAG-03 detail, explicit writes, evaluation and archive", () => {
     await settle(GRANTED);
 
     expect(buttonByText(container, label("archiveLabel"))).toBeNull();
-    await click(buttonByText(container, label("deactivateFlagLabel")));
+    await click(buttonByText(container, label("turnOffFlagLabel")));
     expect(hoisted.bindings).toContainEqual({
       action: "updateFlag",
       params: { flagId: SIMPLE_FLAG.id, status: "inactive" },
@@ -1020,7 +1055,7 @@ describe("flag list filters, URL state and paging", () => {
     expect(buttonByText(container, label("firstPageLabel"))).toBeNull();
   });
 
-  it("shows inactive and archived flags as not serving rather than on", async () => {
+  it("shows off flags as Off and archived flags as not serving", async () => {
     const inactiveOn = flag({
       id: "flag-inactive-on",
       key: "inactive_on",
@@ -1041,12 +1076,18 @@ describe("flag list filters, URL state and paging", () => {
     await renderPanel();
     await settle(GRANTED);
 
-    for (const key of ["inactive_on", "archived_on"]) {
-      const row = rowByKey(key);
-      expect(row).not.toBeNull();
-      expect(row!.textContent).toContain(label("notServingLabel"));
-      expect(row!.textContent).not.toContain(label("onLabel"));
-    }
+    const inactiveRow = rowByKey("inactive_on");
+    expect(inactiveRow).not.toBeNull();
+    expect(inactiveRow!.textContent).toContain(label("statusInactiveLabel"));
+    expect(inactiveRow!.textContent).not.toContain(label("notServingLabel"));
+    expect(inactiveRow!.textContent).not.toContain(label("onLabel"));
+    expect(servingSwitch(inactiveRow!)?.checked).toBe(false);
+
+    const archivedRow = rowByKey("archived_on");
+    expect(archivedRow).not.toBeNull();
+    expect(archivedRow!.textContent).toContain(label("notServingLabel"));
+    expect(archivedRow!.textContent).not.toContain(label("onLabel"));
+    expect(servingSwitch(archivedRow!)).toBeNull();
   });
 
   it("renders the no-feature-flags empty state without a Clear action", async () => {

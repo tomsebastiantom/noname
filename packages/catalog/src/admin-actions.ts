@@ -887,19 +887,21 @@ export const adminActionSchemas = {
   },
   unarchiveFlag: {
     params: z.object({ flagId: z.string().min(1) }),
-    description: "Unarchive the flag into inactive state; activation remains explicit",
+    description: "Unarchive the flag into the off state; turning it on remains explicit",
   },
   updateFlag: {
     params: z.object({
       flagId: z.string().min(1),
       description: z.string().optional(),
       defaultValue: z.unknown().optional(),
+      offValue: z.unknown().optional(),
       targeting: z.array(targetingRuleSchema).optional(),
       schemaId: z.string().nullable().optional(),
       variantId: z.string().nullable().optional(),
       status: flagMutableStatusSchema.optional(),
     }),
-    description: "Update a feature flag's description, default value, targeting, scope, or status",
+    description:
+      "Update a feature flag's description, default/off value, targeting, scope, or status",
   },
   archiveFlag: {
     params: z.object({

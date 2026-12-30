@@ -13,7 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
+import { StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
 import { containsLikePattern } from "../../../kernel/sql/like";
 import { normalizeFlagFilters } from "../filtering";
@@ -31,6 +31,11 @@ import type {
   ResourceOwner,
 } from "../ports";
 import { flagEvaluations, flagRevisions, flags } from "../schema";
+import {
+  assertFlagArchivable,
+  assertFlagUnarchivable,
+  SERVING_STATUSES,
+} from "../shared/flag-status";
 
 type FlagTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type FlagSnapshot = {
@@ -38,6 +43,7 @@ type FlagSnapshot = {
   type: FlagDTO["type"];
   description: string;
   defaultValue: unknown;
+  offValue: unknown;
   targeting: FlagDTO["targeting"];
   status: FlagDTO["status"];
   schemaId: string | null;
@@ -52,7 +58,11 @@ const EVALUATION_LIST_LIMIT = 500;
 function flagFilterConditions(orgId: string, filters: FlagFilters) {
   const normalized = normalizeFlagFilters(filters);
   const conditions = [eq(flags.orgId, orgId)];
-  if (normalized.status) conditions.push(eq(flags.status, normalized.status));
+  if (normalized.status === "serving") {
+    conditions.push(inArray(flags.status, [...SERVING_STATUSES]));
+  } else if (normalized.status) {
+    conditions.push(eq(flags.status, normalized.status));
+  }
   if (normalized.type) conditions.push(eq(flags.type, normalized.type));
   if (normalized.schemaId !== undefined) {
     conditions.push(
@@ -72,8 +82,8 @@ function flagFilterConditions(orgId: string, filters: FlagFilters) {
   return conditions;
 }
 
-function activeFlagConditions(orgId: string) {
-  return [eq(flags.orgId, orgId), eq(flags.status, "active")];
+function servingFlagConditions(orgId: string) {
+  return [eq(flags.orgId, orgId), inArray(flags.status, [...SERVING_STATUSES])];
 }
 
 function snapshotFromRow(row: typeof flags.$inferSelect): FlagSnapshot {
@@ -86,6 +96,7 @@ function snapshotFromRow(row: typeof flags.$inferSelect): FlagSnapshot {
     type: row.type,
     description: row.description,
     defaultValue: row.defaultValue,
+    offValue: row.offValue,
     targeting: row.targeting as unknown as FlagDTO["targeting"],
     status: row.status,
     schemaId: row.schemaId ?? null,
@@ -100,6 +111,7 @@ function changesBetween(before: FlagSnapshot | null, after: FlagSnapshot): Histo
     "type",
     "description",
     "defaultValue",
+    "offValue",
     "targeting",
     "status",
     "schemaId",
@@ -156,6 +168,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
             type: input.type,
             description: input.description || "",
             defaultValue: input.defaultValue as Record<string, unknown>,
+            offValue: input.offValue,
             targeting: input.targeting as unknown as Record<string, unknown>[],
             schemaId: input.schemaId,
             variantId: input.variantId,
@@ -221,21 +234,21 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
       return Number(row?.total ?? 0);
     },
 
-    async listActive(orgId) {
+    async listServing(orgId) {
       const rows = await db
         .select()
         .from(flags)
-        .where(and(...activeFlagConditions(orgId)))
+        .where(and(...servingFlagConditions(orgId)))
         .orderBy(flags.key, flags.id);
       return rows.map(mapFlag);
     },
 
-    async listActiveByKeys(orgId, keys) {
+    async listServingByKeys(orgId, keys) {
       if (keys.length === 0) return [];
       const rows = await db
         .select()
         .from(flags)
-        .where(and(...activeFlagConditions(orgId), inArray(flags.key, [...new Set(keys)])))
+        .where(and(...servingFlagConditions(orgId), inArray(flags.key, [...new Set(keys)])))
         .orderBy(flags.key, flags.id);
       return rows.map(mapFlag);
     },
@@ -253,6 +266,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           ...before,
           description: input.description ?? before.description,
           defaultValue: input.defaultValue === undefined ? before.defaultValue : input.defaultValue,
+          offValue: input.offValue === undefined ? before.offValue : input.offValue,
           targeting: input.targeting ?? before.targeting,
           status: input.status ?? before.status,
           schemaId: "schemaId" in input ? (input.schemaId ?? null) : before.schemaId,
@@ -265,6 +279,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           .set({
             description: after.description,
             defaultValue: after.defaultValue as Record<string, unknown>,
+            offValue: after.offValue,
             targeting: after.targeting as unknown as Record<string, unknown>[],
             status: after.status,
             schemaId: after.schemaId,
@@ -297,12 +312,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           .for("update");
         if (!existing) throw new StorageError("Failed to update flag");
         if (existing.status === "archived") return mapFlag(existing);
-        if (existing.status === "active") {
-          throw new ConflictError("Deactivate the flag before archiving it", {
-            flagId: id,
-            status: existing.status,
-          });
-        }
+        assertFlagArchivable(existing.status, id);
         const [row] = await tx
           .update(flags)
           .set({ status: "archived", revision: existing.revision + 1, updated_at: new Date() })
@@ -330,12 +340,7 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           .where(and(eq(flags.orgId, orgId), eq(flags.id, id)))
           .for("update");
         if (!existing) throw new StorageError("Failed to update flag");
-        if (existing.status !== "archived") {
-          throw new ConflictError("Only an archived flag can be unarchived", {
-            flagId: id,
-            status: existing.status,
-          });
-        }
+        assertFlagUnarchivable(existing.status, id);
         const [row] = await tx
           .update(flags)
           .set({ status: "inactive", revision: existing.revision + 1, updated_at: new Date() })
@@ -563,6 +568,7 @@ function mapFlag(row: typeof flags.$inferSelect): FlagDTO {
     type: row.type,
     description: row.description,
     defaultValue: row.defaultValue,
+    offValue: row.offValue,
     targeting: row.targeting as unknown as FlagDTO["targeting"],
     status: row.status,
     schemaId: row.schemaId ?? null,

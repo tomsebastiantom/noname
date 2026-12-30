@@ -18,18 +18,19 @@ describe("flag change events invalidate the evaluation cache", () => {
       type: "boolean",
       description: "",
       defaultValue: false,
+      offValue: false,
       targeting: [],
     });
-    const listActive = vi.spyOn(storage, "listActive");
+    const listServing = vi.spyOn(storage, "listServing");
     const service = createFlagService(storage);
-    registerFlagCacheInvalidation(service.invalidateActiveFlags);
+    registerFlagCacheInvalidation(service.invalidateServingFlags);
 
     await service.evaluate("org-1", {});
-    expect(listActive).toHaveBeenCalledTimes(1);
+    expect(listServing).toHaveBeenCalledTimes(1);
     for (const event of [FlagEvents.CREATED, FlagEvents.UPDATED, FlagEvents.DELETED]) {
       await eventBus.publish(event, { orgId: "org-1", key: "alpha" });
       await service.evaluate("org-1", {});
     }
-    expect(listActive).toHaveBeenCalledTimes(4);
+    expect(listServing).toHaveBeenCalledTimes(4);
   });
 });

@@ -16,6 +16,22 @@ export function validateFlagDefaultValue(type: string, value: unknown): void {
   }
 }
 
+export function validateFlagOffValue(type: string, value: unknown): void {
+  if ((type === "boolean" || type === "percentage") && value !== false) {
+    throw new ValidationError("offValue", "Boolean and percentage flags must serve false when off");
+  }
+}
+
+/** Boolean/percentage flags always serve false when Off; multivariate defaults to its default value. */
+export function createFlagOffValue(
+  type: string,
+  defaultValue: unknown,
+  offValue: unknown,
+): unknown {
+  if (type === "boolean" || type === "percentage") return false;
+  return offValue === undefined ? defaultValue : offValue;
+}
+
 export function normalizeTargeting(targeting?: TargetingRule[]): void {
   if (!targeting) return;
   validateTargeting(targeting);

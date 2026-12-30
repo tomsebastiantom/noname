@@ -21,17 +21,17 @@ function flag(index: number): FlagDTO {
 }
 
 describe("flag evaluation beyond the adapter page cap", () => {
-  it("targets the requested key with one active-flag lookup instead of walking pages", async () => {
+  it("targets the requested key with one serving-flag lookup instead of walking pages", async () => {
     const rows = Array.from({ length: 205 }, (_, index) => flag(index));
     const listPage = vi.fn(async () => rows);
-    const listActive = vi.fn(async () => rows);
-    const listActiveByKeys = vi.fn(async (_orgId: string, keys: readonly string[]) =>
+    const listServing = vi.fn(async () => rows);
+    const listServingByKeys = vi.fn(async (_orgId: string, keys: readonly string[]) =>
       rows.filter((row) => keys.includes(row.key)),
     );
     const storage = {
       listPage,
-      listActive,
-      listActiveByKeys,
+      listServing,
+      listServingByKeys,
       recordEvaluations: vi.fn(async () => undefined),
       recordEvaluation: vi.fn(async () => undefined),
       listEvaluations: vi.fn(async () => []),
@@ -44,9 +44,9 @@ describe("flag evaluation beyond the adapter page cap", () => {
     expect(evaluated).toHaveLength(1);
     expect(evaluated[0]?.value).toBe(true);
     expect(listPage).not.toHaveBeenCalled();
-    expect(listActive).not.toHaveBeenCalled();
-    expect(listActiveByKeys).toHaveBeenCalledTimes(1);
-    expect(listActiveByKeys).toHaveBeenCalledWith("org-1", ["eval-key-204"]);
+    expect(listServing).not.toHaveBeenCalled();
+    expect(listServingByKeys).toHaveBeenCalledTimes(1);
+    expect(listServingByKeys).toHaveBeenCalledWith("org-1", ["eval-key-204"]);
     const recorded = vi.mocked(storage.recordEvaluations).mock.calls[0]?.[0] as
       Array<{ flagId: string; value: unknown }> | undefined;
     expect(recorded).toHaveLength(1);

@@ -36,6 +36,7 @@ const row = {
   type: "boolean",
   description: "New checkout",
   defaultValue: true,
+  offValue: false,
   targeting: [],
   status: "active",
   schemaId: null,

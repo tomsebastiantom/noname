@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
+import { NotFoundError } from "../../../kernel/errors/domain-error";
 import { flagMatchesFilters } from "../filtering";
 import { valuesEqual } from "../canonical-value";
 import type {
@@ -10,6 +10,7 @@ import type {
   HistoryChange,
   ResourceOwner,
 } from "../ports";
+import { assertFlagArchivable, assertFlagUnarchivable } from "../shared/flag-status";
 
 export function createInMemoryFlagStorage(): FlagStorage {
   const flags = new Map<string, FlagDTO>();
@@ -23,6 +24,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
       type: flag.type,
       description: flag.description,
       defaultValue: flag.defaultValue,
+      offValue: flag.offValue,
       targeting: flag.targeting,
       status: flag.status,
       schemaId: flag.schemaId,
@@ -75,6 +77,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
         type: input.type,
         description: input.description || "",
         defaultValue: input.defaultValue,
+        offValue: input.offValue,
         targeting: input.targeting || [],
         status: "active",
         schemaId: input.schemaId ?? null,
@@ -119,13 +122,13 @@ export function createInMemoryFlagStorage(): FlagStorage {
       return matchingFlags(orgId, filters).length;
     },
 
-    async listActive(orgId) {
-      return matchingFlags(orgId, { status: "active" }).sort(orderByKeyAndId);
+    async listServing(orgId) {
+      return matchingFlags(orgId, { status: "serving" }).sort(orderByKeyAndId);
     },
 
-    async listActiveByKeys(orgId, keys) {
+    async listServingByKeys(orgId, keys) {
       const wanted = new Set(keys);
-      return matchingFlags(orgId, { status: "active" })
+      return matchingFlags(orgId, { status: "serving" })
         .filter((flag) => wanted.has(flag.key))
         .sort(orderByKeyAndId);
     },
@@ -138,6 +141,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
         ...existing,
         description: input.description ?? existing.description,
         defaultValue: input.defaultValue ?? existing.defaultValue,
+        offValue: input.offValue === undefined ? existing.offValue : input.offValue,
         targeting: input.targeting ?? existing.targeting,
         status: input.status ?? existing.status,
         schemaId: "schemaId" in input ? input.schemaId! : existing.schemaId,
@@ -157,12 +161,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
       const existing = await this.findById(orgId, id);
       if (!existing) throw new NotFoundError("Flag", id);
       if (existing.status === "archived") return existing;
-      if (existing.status === "active") {
-        throw new ConflictError("Deactivate the flag before archiving it", {
-          flagId: id,
-          status: existing.status,
-        });
-      }
+      assertFlagArchivable(existing.status, id);
       const before = snapshot(existing, owners.get(id) ?? null);
       const archived: FlagDTO = {
         ...existing,
@@ -178,8 +177,7 @@ export function createInMemoryFlagStorage(): FlagStorage {
     async unarchive(orgId, id, actor = { type: "service", id: "system" }) {
       const existing = await this.findById(orgId, id);
       if (!existing) throw new NotFoundError("Flag", id);
-      if (existing.status !== "archived")
-        throw new ConflictError("Only archived flags can be unarchived");
+      assertFlagUnarchivable(existing.status, id);
       const before = snapshot(existing, owners.get(id) ?? null);
       const unarchived: FlagDTO = {
         ...existing,

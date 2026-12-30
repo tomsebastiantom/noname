@@ -86,6 +86,8 @@ export interface FlagDTO {
   type: FlagType;
   description: string;
   defaultValue: unknown;
+  /** Served to everyone while the flag is Off; boolean/percentage flags always carry false. */
+  offValue: unknown;
   targeting: TargetingRule[];
   status: FlagStatus;
   schemaId: string | null;
@@ -111,14 +113,21 @@ export interface CreateFlagInput {
   type: FlagType;
   description?: string;
   defaultValue: unknown;
+  offValue?: unknown;
   targeting?: TargetingRule[];
   schemaId?: string | null;
   variantId?: string | null;
 }
 
+/** Storage create input: the aggregate has already resolved the off value, so it is always present. */
+export interface ResolvedCreateFlagInput extends Omit<CreateFlagInput, "offValue"> {
+  offValue: unknown;
+}
+
 export interface UpdateFlagInput {
   description?: string;
   defaultValue?: unknown;
+  offValue?: unknown;
   targeting?: TargetingRule[];
   status?: FlagMutableStatus;
   schemaId?: string | null;
@@ -126,17 +135,17 @@ export interface UpdateFlagInput {
 }
 
 export interface FlagStorage {
-  create(orgId: string, input: CreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
+  create(orgId: string, input: ResolvedCreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
   findById(orgId: string, id: string): Promise<FlagDTO | null>;
   findByKey(orgId: string, key: string): Promise<FlagDTO | null>;
   /** Keyset page over flags ordered by `key ASC, id ASC`; returns at most `limit + 1` rows. */
   listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<FlagDTO[]>;
   /** Exact count for the same tenant and filters as `listPage`. */
   count(orgId: string, filters: FlagFilters): Promise<number>;
-  /** Every active flag for one tenant, ordered by key/id: the evaluation-all cache source. */
-  listActive(orgId: string): Promise<FlagDTO[]>;
-  /** Active flags for exactly the requested keys, in one org-scoped query. */
-  listActiveByKeys(orgId: string, keys: readonly string[]): Promise<FlagDTO[]>;
+  /** Every serving (non-archived) flag for one tenant, ordered by key/id: the evaluation-all cache source. */
+  listServing(orgId: string): Promise<FlagDTO[]>;
+  /** Serving flags for exactly the requested keys, in one org-scoped query. */
+  listServingByKeys(orgId: string, keys: readonly string[]): Promise<FlagDTO[]>;
   update(orgId: string, id: string, input: UpdateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
   archive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
   unarchive(orgId: string, id: string, actor?: HistoryActor): Promise<FlagDTO>;
@@ -175,8 +184,11 @@ export interface FlagStorage {
   deleteEvaluationsOlderThan(cutoff: Date): Promise<number>;
 }
 
+/** `serving` is the internal read filter for every non-archived flag; wire status filters stay FlagStatus. */
+export type FlagFilterStatus = FlagStatus | "serving";
+
 export interface FlagFilters {
-  status?: FlagStatus;
+  status?: FlagFilterStatus;
   schemaId?: string | null;
   type?: FlagType;
   /** Trimmed, non-empty case-insensitive search over key and description. */
@@ -225,7 +237,12 @@ export type FlagPreviewResult = {
 
 export interface FlagService {
   create(orgId: string, input: CreateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;
-  listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<CursorPage<FlagDTO>>;
+  listPage(
+    orgId: string,
+    filters: FlagFilters,
+    page: FlagListPage,
+    cursor?: { kind: string; fingerprint: string },
+  ): Promise<CursorPage<FlagDTO>>;
   count(orgId: string, filters: FlagFilters): Promise<number>;
   get(orgId: string, id: string): Promise<FlagDTO | null>;
   update(orgId: string, id: string, input: UpdateFlagInput, actor?: HistoryActor): Promise<FlagDTO>;

@@ -18,7 +18,7 @@ export function createFlagDomain(deps: FlagDomainDeps) {
       : {}),
   });
 
-  registerFlagCacheInvalidation(service.invalidateActiveFlags);
+  registerFlagCacheInvalidation(service.invalidateServingFlags);
   registerFlagListeners();
 
   return { storage: deps.storage, service, routes };

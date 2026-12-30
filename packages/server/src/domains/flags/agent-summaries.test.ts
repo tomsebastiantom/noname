@@ -8,6 +8,7 @@ async function seed(storage: ReturnType<typeof createInMemoryFlagStorage>) {
     type: "boolean",
     description: "Summer alpha",
     defaultValue: true,
+    offValue: false,
     targeting: [],
   });
   await storage.create("org-1", {
@@ -15,6 +16,7 @@ async function seed(storage: ReturnType<typeof createInMemoryFlagStorage>) {
     type: "boolean",
     description: "Summer beta",
     defaultValue: false,
+    offValue: false,
     targeting: [],
   });
   await storage.create("org-1", {
@@ -22,6 +24,7 @@ async function seed(storage: ReturnType<typeof createInMemoryFlagStorage>) {
     type: "boolean",
     description: "Summer gamma",
     defaultValue: false,
+    offValue: false,
     targeting: [],
   });
   return alpha;

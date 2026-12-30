@@ -77,6 +77,7 @@ const JSON_HEADERS = { "Content-Type": "application/json" };
 export type FlagUpdateInput = {
   description?: string;
   defaultValue?: unknown;
+  offValue?: unknown;
   targeting?: FlagRow["targeting"];
   schemaId?: string | null;
   variantId?: string | null;
@@ -121,7 +122,7 @@ export async function previewFlag(
   });
 }
 
-/** Unarchive to inactive only; a separate explicit update is required to activate. */
+/** Unarchive into the off state; a separate explicit update is required to turn it on. */
 export async function unarchiveFlag(flagId: string): Promise<FlagRow> {
   return apiFetchDataParsed(flagsRoutes.unarchive(flagId), flagsRouteTable.unarchive.response, {
     method: "POST",

@@ -12,6 +12,7 @@ import { DomainError } from "../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../platform/org";
 import { registerFlagCrudRoutes } from "../http/routes/crud";
+import { createFlagOffValue } from "../flag-validation";
 import { flags } from "../schema";
 import { createFlagService } from "../service";
 import { createPostgresFlagStorage } from "./postgres";
@@ -51,6 +52,7 @@ describe.skipIf(!databaseUrl)("flags list/count against a real Postgres database
         type: row.type,
         description: row.description ?? "",
         defaultValue: row.defaultValue ?? false,
+        offValue: createFlagOffValue(row.type, row.defaultValue ?? false, undefined),
         targeting: [],
         status: row.status ?? "active",
         schemaId: row.schemaId ?? null,

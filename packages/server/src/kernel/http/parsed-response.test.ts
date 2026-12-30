@@ -19,6 +19,7 @@ function row(overrides: Record<string, unknown> = {}) {
     type: "boolean",
     description: "Seasonal banner",
     defaultValue: true,
+    offValue: false,
     targeting: [],
     status: "active",
     schemaId: null,

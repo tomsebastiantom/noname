@@ -2,7 +2,7 @@ import { eventBus } from "../../kernel/runtime/event-bus";
 import { FlagEvents } from "./events";
 
 /**
- * Invalidate a tenant's cached active-flag set when any replica publishes a flag change.
+ * Invalidate a tenant's cached serving-flag set when any replica publishes a flag change.
  *
  * This belongs to the flags domain, not to the SSE transport listener: SSE is a presentation
  * subscriber and may be removed or replaced without losing cache consistency.

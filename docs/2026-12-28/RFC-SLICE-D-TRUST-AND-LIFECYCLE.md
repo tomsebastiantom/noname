@@ -440,3 +440,14 @@ as review findings (D11 and D12).
   cache invalidates once and this process's own echoed message is ignored; `cache-invalidation.test.ts`
   covers the local created/updated/archived events.
 - Rollback: none required for runtime behaviour; revert the item-3 test/comment/docs commit.
+
+## 13. Addendum — 2026-12-30: serving switch supersedes D12
+
+The quick "Set default on/off" toggle for simple boolean flags and the D12 "Not serving" display for
+inactive flags are superseded by the serving-switch model in
+[ADR-FLAG-SERVING-SWITCH](../2026-12-30/ADR-FLAG-SERVING-SWITCH.md). Status `active` is On (evaluate
+normally), `inactive` is Off (serve the flag's `offValue` to everyone, ignoring targeting and scope),
+and `archived` is the only not-evaluated state. Every non-archived flag row has one serving switch;
+archive still requires the flag to be Off first. The served-off behavior of `inactive` replaces the
+D12 assumption that inactive flags are never evaluated; the archive safety rule (D11) is unchanged
+except for the wording ("turn the flag off" instead of "deactivate").

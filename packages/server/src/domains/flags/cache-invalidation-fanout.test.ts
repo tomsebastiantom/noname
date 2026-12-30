@@ -39,12 +39,13 @@ async function seededService() {
     type: "boolean",
     description: "",
     defaultValue: false,
+    offValue: false,
     targeting: [],
   });
-  const listActive = vi.spyOn(storage, "listActive");
+  const listServing = vi.spyOn(storage, "listServing");
   const service = createFlagService(storage);
-  invalidators.add(service.invalidateActiveFlags);
-  return { storage, flag, listActive, service };
+  invalidators.add(service.invalidateServingFlags);
+  return { storage, flag, listServing, service };
 }
 
 beforeEach(() => {
@@ -55,16 +56,16 @@ beforeEach(() => {
 });
 
 describe("flag cache invalidation over the Redis fan-out", () => {
-  it("refreshes the cached active flags when another replica's flag.updated arrives", async () => {
-    const { storage, flag, listActive, service } = await seededService();
+  it("refreshes the cached serving flags when another replica's flag.updated arrives", async () => {
+    const { storage, flag, listServing, service } = await seededService();
 
     const first = await service.evaluate("org-1", {});
     expect(first[0]?.value).toBe(false);
-    expect(listActive).toHaveBeenCalledTimes(1);
+    expect(listServing).toHaveBeenCalledTimes(1);
 
     // A write on another replica changed storage; this replica still has its cached roster.
     await storage.update("org-1", flag.id, { defaultValue: true });
-    expect(listActive).toHaveBeenCalledTimes(1);
+    expect(listServing).toHaveBeenCalledTimes(1);
 
     expect(fanoutState.onMessage).toBeTypeOf("function");
     fanoutState.onMessage?.(
@@ -78,14 +79,14 @@ describe("flag cache invalidation over the Redis fan-out", () => {
 
     const refreshed = await service.evaluate("org-1", {});
     expect(refreshed[0]?.value).toBe(true);
-    expect(listActive).toHaveBeenCalledTimes(2);
+    expect(listServing).toHaveBeenCalledTimes(2);
   });
 
   it("invalidates once on a local flag update and ignores its own echoed message", async () => {
-    const { flag, listActive, service } = await seededService();
+    const { flag, listServing, service } = await seededService();
 
     await service.evaluate("org-1", {});
-    expect(listActive).toHaveBeenCalledTimes(1);
+    expect(listServing).toHaveBeenCalledTimes(1);
     // Evaluation publishes its own (unrelated) `flag.evaluated` event; isolate the explicit publish.
     await settleFanout();
     fanoutState.publish.mockClear();
@@ -106,7 +107,7 @@ describe("flag cache invalidation over the Redis fan-out", () => {
 
     const updated = await service.evaluate("org-1", {});
     expect(updated[0]?.value).toBe(true);
-    expect(listActive).toHaveBeenCalledTimes(2);
+    expect(listServing).toHaveBeenCalledTimes(2);
 
     expect(fanoutState.onMessage).toBeTypeOf("function");
     fanoutState.onMessage?.(
@@ -120,6 +121,6 @@ describe("flag cache invalidation over the Redis fan-out", () => {
 
     const stillCached = await service.evaluate("org-1", {});
     expect(stillCached[0]?.value).toBe(true);
-    expect(listActive).toHaveBeenCalledTimes(2);
+    expect(listServing).toHaveBeenCalledTimes(2);
   });
 });

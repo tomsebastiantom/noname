@@ -1,4 +1,5 @@
 import type { FlagDTO, FlagFilters } from "./ports";
+import { SERVING_STATUSES } from "./shared/flag-status";
 
 /**
  * Normalize the one filter vocabulary shared by wire mapping, list, count, cursor fingerprints,
@@ -19,7 +20,9 @@ export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
 /** In-memory equivalent of the Postgres predicates, used by the mock adapter and tests. */
 export function flagMatchesFilters(flag: FlagDTO, filters: FlagFilters): boolean {
   const normalized = normalizeFlagFilters(filters);
-  if (normalized.status && flag.status !== normalized.status) return false;
+  if (normalized.status === "serving") {
+    if (!SERVING_STATUSES.includes(flag.status)) return false;
+  } else if (normalized.status && flag.status !== normalized.status) return false;
   if (normalized.type && flag.type !== normalized.type) return false;
   if (normalized.schemaId !== undefined && flag.schemaId !== normalized.schemaId) return false;
   if (normalized.q) {

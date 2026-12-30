@@ -22,7 +22,7 @@ describe("flag display localization", () => {
   it("localizes known reason codes and falls back to the raw code for unknown ones", () => {
     const labels = featureFlagsAdminLabels;
     expect(flagReasonText("default_value", labels)).toBe(labels.reasonDefaultValueLabel);
-    expect(flagReasonText("flag_inactive", labels)).toBe(labels.reasonFlagInactiveLabel);
+    expect(flagReasonText("flag_off", labels)).toBe(labels.reasonFlagOffLabel);
     expect(flagReasonText("scope_mismatch", labels)).toBe(labels.reasonScopeMismatchLabel);
     expect(flagReasonText("targeting_rule_1", labels)).toBe(
       labels.reasonTargetingRuleTemplate.replace("{index}", "2"),

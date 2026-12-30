@@ -47,6 +47,7 @@ async function createFlag(
     type: overrides.type ?? "boolean",
     description: overrides.description ?? `Flag ${key}`,
     defaultValue: false,
+    offValue: false,
     targeting: [],
     schemaId: overrides.schemaId ?? null,
   });

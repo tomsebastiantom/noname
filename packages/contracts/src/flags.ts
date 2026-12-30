@@ -16,6 +16,10 @@ import { cursorPageSchema, pageQueryFields } from "./pagination";
  * server asserts it in a test.
  */
 export const flagTypeSchema = z.enum(["boolean", "multivariate", "percentage"]);
+/**
+ * The flag lifecycle doubles as the serving switch: active = On (evaluate normally),
+ * inactive = Off (serve offValue and ignore targeting), archived = retired (not evaluated).
+ */
 export const flagStatusSchema = z.enum(["active", "inactive", "archived"]);
 /** Statuses an ordinary flag update may set; archiving is its own transition. */
 export const flagMutableStatusSchema = z.enum(["active", "inactive"]);
@@ -46,6 +50,8 @@ export const flagDtoSchema = z.object({
   type: flagTypeSchema,
   description: z.string(),
   defaultValue: z.unknown(),
+  /** Served to everyone while the flag is Off. Boolean and percentage flags always use false. */
+  offValue: z.unknown(),
   targeting: z.array(targetingRuleSchema),
   status: flagStatusSchema,
   schemaId: z.string().nullable(),

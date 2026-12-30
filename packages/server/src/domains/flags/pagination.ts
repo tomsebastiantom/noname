@@ -51,7 +51,7 @@ export function flagListFingerprint(filters: FlagFilters): string {
 }
 
 export function publicFlagListFingerprint(): string {
-  return pageCursorFingerprint({ filters: { status: "active" }, sort: FLAG_LIST_SORT });
+  return pageCursorFingerprint({ filters: { status: "serving" }, sort: FLAG_LIST_SORT });
 }
 
 export function flagEvaluationFingerprint(flagId: string, filters: EvaluationFilters): string {

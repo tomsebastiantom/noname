@@ -22,6 +22,8 @@ export const flags = pgTable(
     type: flagType("type").notNull(),
     description: text("description").notNull().default(""),
     defaultValue: jsonb("default_value").notNull(),
+    /** Served to everyone while the flag is Off; boolean/percentage flags always store false. */
+    offValue: jsonb("off_value").notNull(),
     targeting: jsonb("targeting").notNull().default([]),
     status: flagStatus("status").notNull().default("active"),
     schemaId: uuid("schema_id"),

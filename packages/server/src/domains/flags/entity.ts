@@ -1,6 +1,16 @@
 import { AggregateRoot } from "../../platform/aggregate-root";
 import { FlagEvents } from "./events";
-import type { FlagDTO, FlagStatus, FlagType, TargetingRule } from "./ports";
+import {
+  createFlagOffValue,
+  validateFlagDefaultValue,
+  validateFlagOffValue,
+} from "./flag-validation";
+import type { FlagDTO, FlagMutableStatus, FlagStatus, FlagType, TargetingRule } from "./ports";
+import {
+  assertFlagArchivable,
+  assertFlagStatusUpdate,
+  assertFlagUnarchivable,
+} from "./shared/flag-status";
 
 export class FeatureFlag extends AggregateRoot {
   constructor(
@@ -10,6 +20,7 @@ export class FeatureFlag extends AggregateRoot {
     public type: FlagType,
     public description: string,
     public defaultValue: unknown,
+    public offValue: unknown,
     public targeting: TargetingRule[],
     public status: FlagStatus,
     public schemaId: string | null,
@@ -26,10 +37,14 @@ export class FeatureFlag extends AggregateRoot {
     type: FlagType,
     description: string,
     defaultValue: unknown,
+    requestedOffValue: unknown,
     targeting: TargetingRule[],
     schemaId: string | null,
     variantId: string | null,
   ): FeatureFlag {
+    validateFlagDefaultValue(type, defaultValue);
+    if (requestedOffValue !== undefined) validateFlagOffValue(type, requestedOffValue);
+    const offValue = createFlagOffValue(type, defaultValue, requestedOffValue);
     const flag = new FeatureFlag(
       crypto.randomUUID(),
       orgId,
@@ -37,6 +52,7 @@ export class FeatureFlag extends AggregateRoot {
       type,
       description,
       defaultValue,
+      offValue,
       targeting,
       "active",
       schemaId,
@@ -61,6 +77,7 @@ export class FeatureFlag extends AggregateRoot {
       dto.type,
       dto.description,
       dto.defaultValue,
+      dto.offValue,
       dto.targeting,
       dto.status,
       dto.schemaId,
@@ -73,14 +90,23 @@ export class FeatureFlag extends AggregateRoot {
   update(
     description?: string,
     defaultValue?: unknown,
+    offValue?: unknown,
     targeting?: TargetingRule[],
-    status?: FlagStatus,
+    status?: FlagMutableStatus,
     schemaId?: string | null,
     variantId?: string | null,
   ): void {
     if (description !== undefined) this.description = description;
-    if (defaultValue !== undefined) this.defaultValue = defaultValue;
+    if (defaultValue !== undefined) {
+      validateFlagDefaultValue(this.type, defaultValue);
+      this.defaultValue = defaultValue;
+    }
+    if (offValue !== undefined) {
+      validateFlagOffValue(this.type, offValue);
+      this.offValue = offValue;
+    }
     if (targeting !== undefined) this.targeting = targeting;
+    assertFlagStatusUpdate(status);
     if (status !== undefined) this.status = status;
     if (schemaId !== undefined) this.schemaId = schemaId;
     if (variantId !== undefined) this.variantId = variantId;
@@ -93,6 +119,7 @@ export class FeatureFlag extends AggregateRoot {
   }
 
   archive(): void {
+    assertFlagArchivable(this.status, this.id);
     this.status = "archived";
     this.updatedAt = new Date();
     this.apply(FlagEvents.DELETED, {
@@ -103,6 +130,7 @@ export class FeatureFlag extends AggregateRoot {
   }
 
   unarchive(): void {
+    assertFlagUnarchivable(this.status, this.id);
     this.status = "inactive";
     this.updatedAt = new Date();
     this.apply(FlagEvents.UPDATED, {
