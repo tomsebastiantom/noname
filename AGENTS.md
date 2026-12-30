@@ -4,6 +4,21 @@ Read [docs/AGENT-OPERATING-CONTRACT.md](docs/AGENT-OPERATING-CONTRACT.md) before
 binding: full autonomy, root-cause fixes, no shortcuts or compatibility layers, decisions recorded, review and live
 verification never skipped.
 
+## Change policy
+
+- Change only what the task and the operating contract require. That includes gaps the contract puts in scope and
+  root-cause fixes that are larger than a cosmetic patch. Reuse existing helpers, components, platform features,
+  and installed dependencies before writing new code or adding a dependency.
+- Add no speculative feature, option, abstraction, wrapper, or "for later" path. Required architecture and seams
+  are not speculative. Delete each path the new shape replaces.
+- No backward compatibility or legacy path: no shim, alias, re-export, compatibility fallback branch, dual
+  read/write, deprecation window, or backfill. Replace the current shape in place and update every caller,
+  contract, seed, test, and doc in the same change.
+- The smallest complete change must still satisfy the operating contract's architecture, root-cause, review, test,
+  and gate requirements; diff size never wins over those.
+- Finish by stating what was deliberately left out, any residual risk, and any required check that could not run.
+  A skipped required check is not a pass and leaves the round unverified; required checks and gates are never skipped.
+
 ## Your state lives on disk
 
 - Your progress file is `docs/progress/<lane>.md` (copy `docs/progress/TEMPLATE.md`); if you are the
@@ -22,20 +37,10 @@ verification never skipped.
 - Fan-out: `subagent_fork` when the child needs this conversation's reasoning, `subagent` when it needs a task
   and files. A spawn pays a cold first prompt; a fork reuses this one.
 
-## Infrastructure — remote first (owner instruction, 2026-12-17)
+## Infrastructure — remote first
 
-- Dev infrastructure (Postgres, Redis, ClickHouse, Zitadel, Keto, Vault, S3, Nango, Jaeger) lives on the
-  Debian k3s host. The API, edge worker and client still run on this laptop. The checked-in scripts are
-  `bun run infra ...`.
-- **Do not start Rancher Desktop or run `bun run rancher up` by default.** Local Rancher is the fallback;
-  an agent may use it only when the owner explicitly chooses the fallback. If remote infra is
-  unreachable, wake the Debian host first.
-- Runbook, host layout, ports, re-bootstrap and fallback rules:
-  [docs/2026-12-17/REMOTE-K3S-INFRA.md](docs/2026-12-17/REMOTE-K3S-INFRA.md).
-- After a host reboot, `bun run infra wait` waits for the remote node/services/pods and starts the local stack
-  via `bun run env start` only if it is not already running.
-- On the Debian host never disable VMD (Windows stops booting) and never touch `nvme0n1` (Windows) or
-  `sda1` (owner's DATA volume).
+Dev infrastructure runs on the Debian k3s host; the API, edge worker, and client run locally.
+Use `bun run infra` and the [runbook](docs/2026-12-17/REMOTE-K3S-INFRA.md).
 
 ## Worktrees — reuse before creating (owner instruction, 2026-12-08)
 
