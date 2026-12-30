@@ -2461,7 +2461,13 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
 }
 
 export function LlmSettingsAdmin(props: ComponentCtx<LlmSettingsAdminLabels>) {
-  const write = useAdminRouteState("ai");
+  const routeId =
+    props.props.surface === "tokens"
+      ? "ai.limits"
+      : props.props.surface === "usage"
+        ? "ai.usage"
+        : "ai";
+  const write = useAdminRouteState(routeId);
   return (
     <AdminWriteScope state={write.state} onRetry={write.retry}>
       <LlmSettingsAdminBody {...props} />

@@ -2782,8 +2782,8 @@ const agentRunStatusLabels = {
 };
 
 const agentStopStateLabels = {
-  stoppedLabel: "Runs paused",
-  runningLabel: "Runs allowed",
+  stoppedLabel: "Stopped",
+  runningLabel: "Running",
   stopEnabledMessage:
     "Runs are paused. New runs are refused and running runs stop at their next step.",
   stopClearedMessage: "Runs are allowed again.",
@@ -2803,6 +2803,8 @@ export const agentStopControlLabels = {
     "New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
   stopRunsOpenHint:
     "Agents can start runs. Stop all runs to refuse new runs and stop active ones at their next step.",
+  runsAllowedLabel: "Runs allowed",
+  runsPausedLabel: "Runs paused",
   stopReasonLabel: "Reason",
   ...agentStopStateLabels,
 };

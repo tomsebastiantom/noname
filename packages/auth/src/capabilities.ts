@@ -211,14 +211,10 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   /** Tenant Models surface (`/admin/settings/ai`); the AI console payload needs `integrations:manage`. */
   ai: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
-  /** Nav node id for Models (the route id is `ai`); same capability as the route. */
-  models: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   /** AI → Limits (`/admin/settings/ai/limits`); edits stay gated on the narrower permissions in-page. */
   "ai.limits": { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
-  limits: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   /** Observability → AI usage (`/admin/settings/ai-usage`); reads the org usage management payload. */
   "ai.usage": { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
-  "ai-usage": { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   access: MANAGE_SCOPE_OR_AUTH,
   users: MANAGE_SCOPE_OR_AUTH,
   scope: MANAGE_SCOPE_OR_AUTH,

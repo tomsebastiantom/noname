@@ -17,6 +17,7 @@ const LimitTabContext = createContext<{ active: string; prefix: string } | null>
 export function LlmLimitsTabs({ props, children }: ComponentCtx<LlmLimitsTabsProps>) {
   const [active, setActive] = useState("actions");
   const prefix = useId();
+  const idPrefix = `${prefix}-limits`;
   const tabs = [
     {
       id: "actions",
@@ -33,7 +34,7 @@ export function LlmLimitsTabs({ props, children }: ComponentCtx<LlmLimitsTabsPro
   return (
     <div className="space-y-3">
       <TabList
-        idPrefix={`${prefix}-limits`}
+        idPrefix={idPrefix}
         ariaLabel={props.tabsAriaLabel}
         tabs={tabs.map(({ id, label }) => ({ id, label }))}
         active={active}
@@ -42,7 +43,9 @@ export function LlmLimitsTabs({ props, children }: ComponentCtx<LlmLimitsTabsPro
       {activeTab?.description ? (
         <p className="text-xs text-muted-foreground">{activeTab.description}</p>
       ) : null}
-      <LimitTabContext.Provider value={{ active, prefix }}>{children}</LimitTabContext.Provider>
+      <LimitTabContext.Provider value={{ active, prefix: idPrefix }}>
+        {children}
+      </LimitTabContext.Provider>
     </div>
   );
 }

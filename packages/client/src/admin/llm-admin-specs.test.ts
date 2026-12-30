@@ -407,6 +407,8 @@ describe("LLM admin specs", () => {
       (element) => element.type === "LlmSettingsAdmin" && element.props?.surface === "tokens",
     );
     expect(tokens?.props?.surface).toBe("tokens");
+    expect(tokens?.props?.title).toBe("Limits");
+    expect(tokens?.props?.description).toBe(limitsTabs?.props?.tokensTabDescription);
     expect(limits.map((element) => element.id)).toContain("loadAgentPolicy");
 
     const usage = specElements(adminAiUsageSpec);
@@ -556,7 +558,7 @@ describe("LLM admin specs", () => {
       all: [PERMISSIONS.INTEGRATIONS_MANAGE],
     });
     expect(ADMIN_ROUTE_PERMISSIONS.ai).toEqual(COMPONENT_PERMISSIONS.LlmSettingsAdmin);
-    for (const id of ["ai.limits", "ai.usage", "models", "limits", "ai-usage"] as const) {
+    for (const id of ["ai.limits", "ai.usage"] as const) {
       expect(ADMIN_ROUTE_PERMISSIONS[id], id).toEqual({
         all: [PERMISSIONS.INTEGRATIONS_MANAGE],
       });

@@ -425,9 +425,13 @@ export const adminAiLimitsSpec = adminPanelSpec(
       type: "LlmSettingsAdmin",
       props: panelProps(
         { surface: "tokens" },
-        llmSettingsLabels.title,
-        llmSettingsLabels.description,
-        llmSettingsLabels,
+        llmLimitsAdminLabels.title,
+        llmLimitsAdminLabels.tokensTabDescription,
+        {
+          ...llmSettingsLabels,
+          title: llmLimitsAdminLabels.title,
+          description: llmLimitsAdminLabels.tokensTabDescription,
+        },
       ),
     },
   },

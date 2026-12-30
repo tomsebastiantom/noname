@@ -70,7 +70,7 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
             {known ? (
               <Badge variant={stopped ? "muted" : "outline"}>
-                {stopped ? labels.stoppedLabel : labels.runningLabel}
+                {stopped ? labels.runsPausedLabel : labels.runsAllowedLabel}
               </Badge>
             ) : null}
             <span>{stopped ? labels.stopRunsImpactHint : labels.stopRunsOpenHint}</span>

@@ -48,8 +48,8 @@ const STOP_LABELS = (() => {
     stopEnabledMessage: string;
     stopRunsImpactHint: string;
     stopRunsOpenHint: string;
-    stoppedLabel: string;
-    runningLabel: string;
+    runsAllowedLabel: string;
+    runsPausedLabel: string;
   };
 })();
 
@@ -99,7 +99,7 @@ describe("AgentStopGate", () => {
     });
 
     expect(hoisted.mounted).toContainEqual(["loadAgentRunControls"]);
-    expect(container.textContent).toContain(STOP_LABELS.runningLabel);
+    expect(container.textContent).toContain(STOP_LABELS.runsAllowedLabel);
     expect(container.textContent).toContain(STOP_LABELS.stopRunsOpenHint);
     expect(container.textContent).not.toContain(STOP_LABELS.stopRunsImpactHint);
     const stop = Array.from(container.querySelectorAll("button")).find(
@@ -130,11 +130,19 @@ describe("AgentStopGate", () => {
       ),
     ).toBeUndefined();
 
+    // A non-empty registry whose load is still unresolved must also keep the control hidden.
+    hoisted.state[ADMIN_STATE.agents.registry] = [{ id: "agent-1" }];
     hoisted.state[ADMIN_STATE.agents.registryLoading] = true;
     act(() => {
       root.render(<AgentStopGate labels={STOP_LABELS as never} />);
     });
     expect(container.textContent).toBe("");
+
+    hoisted.state[ADMIN_STATE.agents.registryLoading] = false;
+    act(() => {
+      root.render(<AgentStopGate labels={STOP_LABELS as never} />);
+    });
+    expect(container.textContent).toContain(STOP_LABELS.runsAllowedLabel);
   });
 
   it("does not claim a runs-allowed state while the switch read is still loading", () => {
@@ -143,7 +151,7 @@ describe("AgentStopGate", () => {
       root.render(<AgentStopGate labels={STOP_LABELS as never} />);
     });
 
-    expect(container.textContent).not.toContain(STOP_LABELS.runningLabel);
+    expect(container.textContent).not.toContain(STOP_LABELS.runsAllowedLabel);
     const stop = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === STOP_LABELS.stopAllRunsLabel,
     ) as HTMLButtonElement;

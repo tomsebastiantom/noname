@@ -207,6 +207,8 @@ const agentStopControlLabelProps = {
   stopAllRunsConfirmMessage: z.string(),
   stopRunsImpactHint: z.string(),
   stopRunsOpenHint: z.string(),
+  runsAllowedLabel: z.string(),
+  runsPausedLabel: z.string(),
   stopReasonLabel: z.string(),
   ...agentStopStateLabelProps,
 };

@@ -74,6 +74,12 @@ describe("LlmLimitsTabs", () => {
     expect(container.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe(
       TABS_PROPS.tabsAriaLabel,
     );
+    // WAI-ARIA: each tab's aria-controls resolves to its panel and each panel points back to its tab.
+    tabs().forEach((tab, index) => {
+      const panel = panels()[index] as HTMLElement;
+      expect(tab.getAttribute("aria-controls")).toBe(panel.id);
+      expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
+    });
   });
 
   it("switches to Tokens & spend and swaps the description", () => {
