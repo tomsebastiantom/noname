@@ -1,7 +1,7 @@
 # Lead — coordination design: stack keeper + integration coordinator (2026-12-30)
 
-**Status:** proposal, review policy and residual/duplication register documented; no code changed. Next discussion:
-status-document and communication ownership across sessions.
+**Status:** proposal, review policy, residual/duplication register and status-document ownership documented; the
+generic plugin implementation is delegated via RFC. Implementation of the lead service starts next.
 
 **Base:** `7aa9a0fe` (HEAD when this ledger was written; the repo is also being modified by other active lanes).
 
@@ -27,8 +27,11 @@ status-document and communication ownership across sessions.
 - Added [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](../2026-12-30/REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md) —
   single register (`discoveries.md`), mandatory `D-nnn` row before review close, new duplication fixed by the lane,
   pre-existing platform-wide duplication promoted at wave boundaries, theme view, ratchet after unification.
-- Open next: status-document write ownership and session-to-session communication (who may write `coordinator.md`,
-  `LIVE-WALKS.md`, dated docs and the shared main; generated vs hand-edited).
+- Added [STATUS-DOC-OWNERSHIP](../2026-12-30/STATUS-DOC-OWNERSHIP.md) — ownership table: machine state is
+  authoritative, generated shared views are never hand-edited, lane progress travels with the lane branch, only the
+  coordinator writes `main`, sessions request/wait through the plugin; per-session status commits end.
+- Added [RFC-GENERIC-DSH-LEAD-PLUGIN](../2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md) — protocol v1 + plugin contract
+  for a creator-permission agent (repo-agnostic plugin, thin surface over `.lead/service.json` command).
 
 ## Decisions
 
@@ -42,6 +45,8 @@ status-document and communication ownership across sessions.
 | C6 | Walk is a temporary window/lock granted by the keeper while it retains ownership; hash/generation/evidence recorded at the merged SHA | Sessions re-acquire the environment lease to walk | Keeps one stack owner while serializing browser use |
 | C7 | Review policy: dual review on the lane commit only (Standards incl. DDD checklist + Spec); docs-only 1 reviewer; delta re-check for fixes; no repeat dual review on the merged tree (combined gates + live walk; integration-delta only when the merge changed code); one shared template with mandatory contract checklist | Full dual review per lane + full re-review on merge + full re-review after every fix round | Duplicated work; no comparable format; recurring shortcut/legacy/back-compat findings were caught only ad hoc |
 | C8 | Residuals: `docs/progress/discoveries.md` is the only register; every accepted review P2/P3 gets a D-row before close (owner skip recorded); duplication introduced by a change is fixed in the lane, pre-existing platform-wide duplication is registered with owner/target and promoted at wave boundaries; grouped theme view derived from the same rows; ratchet after unification | Leave accepted P2/P3 in review/coordinator prose; force lanes to refactor platform-wide; second ledger | Residuals were being lost, date-ordered and unowned; duplication stays "away from original work" unless scheduled |
+| C9 | Status-doc ownership: machine state authoritative; generated shared views (`LIVE-WALKS.md`, coordination status) never hand-edited; one lane ledger on its branch; `coordinator.md`/`discoveries.md` coordinator-owned; only coordinator writes `main`; plugin requests/wait replace status commits | Hand-written status docs per session/lead; shared main editing | Sessions sharing main produce noisy commits/races/stale duplicates; status belongs to the service state |
+| C10 | Generic DSH plugin is a thin protocol-v1 client over a repo-local `.lead/service.json` command; authority stays in the service; implementation delegated via RFC to a creator-permission agent | Per-repo plugin, plugin-owned leases, hardcoded Noname paths | One plugin must work across repos; plugin memory is not durable authority |
 
 ## Not changed
 
@@ -50,9 +55,10 @@ stack or DB operation was run. Only read-only inspection was used for the eviden
 
 ## Resume
 
-Next action: decide status-document write ownership and communication (what sessions may write, what the services
-generate, what lands on main), then turn the proposal into an implementation plan for the two services, the plugin
-tools and the push-enforcement mechanism. No code should start before that is recorded here and in the dated doc.
+Next action: implement the lead service (`scripts/lead.mjs` + core/tests) serving protocol v1: queue, stack keeper
+(origin/main verification, reset/seed only through the service), integration coordinator (single `main` writer with
+gated merge/push), then wire Noname's config and docs. Plugin code stays with the creator-permission agent per the
+RFC.
 
 Start from the commit that adds this ledger and the proposal (`git log -1 -- docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`);
 parent base `7aa9a0fe`.

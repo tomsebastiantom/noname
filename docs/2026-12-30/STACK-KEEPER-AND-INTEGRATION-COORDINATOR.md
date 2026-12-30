@@ -162,6 +162,13 @@ supervisors (detached stack service).
   (`docs/progress/discoveries.md`), mandatory `D-nnn` row before review close, new duplication fixed by the lane,
   pre-existing duplication scheduled through a theme view and a wave-boundary platform-debt slice, ratchet after
   unification.
+- **Status-document and session communication ownership** — decided 2026-12-30: see
+  [STATUS-DOC-OWNERSHIP](STATUS-DOC-OWNERSHIP.md). Machine state is authoritative; generated shared views are never
+  hand-edited; lane progress travels with the lane branch; only the coordinator writes `main`; sessions request and
+  wait through the plugin instead of committing status.
+- **Generic DSH plugin** — specification handed to a plugin-creator agent in
+  [RFC-GENERIC-DSH-LEAD-PLUGIN](RFC-GENERIC-DSH-LEAD-PLUGIN.md); protocol v1 is the contract the lead service in
+  this repo implements.
 - Implementation mechanism for the two services (Windows service vs supervised Bun process, naming, state layout,
   request protocol) and the migration/adoption path from the current leases/CLI.
 - Which push-enforcement mechanism (credential scoping, remote hook, branch protection) and how it is verified.
@@ -171,6 +178,9 @@ supervisors (detached stack service).
 
 ## 8. Status of this round
 
-- Written: this proposal, [REVIEW-POLICY-AND-TEMPLATE](REVIEW-POLICY-AND-TEMPLATE.md) and a lead progress ledger. No
-  code, config, script, contract, lease, stack or DB was modified. Evidence above comes from read-only inspection
+- Written: this proposal, [REVIEW-POLICY-AND-TEMPLATE](REVIEW-POLICY-AND-TEMPLATE.md),
+  [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md),
+  [STATUS-DOC-OWNERSHIP](STATUS-DOC-OWNERSHIP.md), [RFC-GENERIC-DSH-LEAD-PLUGIN](RFC-GENERIC-DSH-LEAD-PLUGIN.md) and
+  a lead progress ledger. No code, config, script, contract, lease, stack or DB was modified by the documentation
+  rounds. Evidence above comes from read-only inspection
   (`git status`, `git rev-parse`, `bun run env status --json`) and source reading on 2026-12-30.
