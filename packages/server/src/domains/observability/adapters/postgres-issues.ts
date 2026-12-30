@@ -14,6 +14,14 @@ function escapeLike(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 }
 
+/**
+ * Raw Drizzle `sql` fragments do not run JS values through a column encoder, so postgres.js
+ * receives a Date object and fails. Bind timestamps as ISO text cast to timestamptz instead.
+ */
+function timestampText(date: Date): string {
+  return date.toISOString();
+}
+
 function effectiveRow(row: typeof errorIssues.$inferSelect, now: Date): ErrorIssueRow {
   const rawStatus = row.status as ErrorIssueStatus;
   const liveSnooze =
@@ -41,9 +49,9 @@ function effectiveRow(row: typeof errorIssues.$inferSelect, now: Date): ErrorIss
 function statusCondition(status: ErrorIssueStatus, now: Date): SQL {
   if (status === "resolved") return sql`${errorIssues.status} = 'resolved'`;
   if (status === "snoozed") {
-    return sql`(${errorIssues.status} = 'snoozed' AND ${errorIssues.snoozedUntil} > ${now})`;
+    return sql`(${errorIssues.status} = 'snoozed' AND ${errorIssues.snoozedUntil} > ${timestampText(now)}::timestamptz)`;
   }
-  return sql`(${errorIssues.status} = 'open' OR (${errorIssues.status} = 'snoozed' AND (${errorIssues.snoozedUntil} IS NULL OR ${errorIssues.snoozedUntil} <= ${now})))`;
+  return sql`(${errorIssues.status} = 'open' OR (${errorIssues.status} = 'snoozed' AND (${errorIssues.snoozedUntil} IS NULL OR ${errorIssues.snoozedUntil} <= ${timestampText(now)}::timestamptz)))`;
 }
 
 /**
@@ -80,8 +88,8 @@ export function createPostgresErrorIssueStore(db: Database): ErrorIssueStore {
           set: {
             // A new occurrence reopens resolved issues. A live snooze survives; an expired one
             // (or a malformed snoozed row without an end) becomes open.
-            status: sql`CASE WHEN ${errorIssues.status} = 'snoozed' AND ${errorIssues.snoozedUntil} > ${now} THEN 'snoozed' ELSE 'open' END`,
-            snoozedUntil: sql`CASE WHEN ${errorIssues.status} = 'snoozed' AND ${errorIssues.snoozedUntil} > ${now} THEN ${errorIssues.snoozedUntil} ELSE NULL END`,
+            status: sql`CASE WHEN ${errorIssues.status} = 'snoozed' AND ${errorIssues.snoozedUntil} > ${timestampText(now)}::timestamptz THEN 'snoozed' ELSE 'open' END`,
+            snoozedUntil: sql`CASE WHEN ${errorIssues.status} = 'snoozed' AND ${errorIssues.snoozedUntil} > ${timestampText(now)}::timestamptz THEN ${errorIssues.snoozedUntil} ELSE NULL END`,
             firstSeen: sql`LEAST(${errorIssues.firstSeen}, excluded.first_seen)`,
             lastSeen: sql`GREATEST(${errorIssues.lastSeen}, excluded.last_seen)`,
             firstRelease: sql`CASE WHEN excluded.first_seen < ${errorIssues.firstSeen} THEN excluded.first_release ELSE ${errorIssues.firstRelease} END`,
@@ -124,9 +132,9 @@ export function createPostgresErrorIssueStore(db: Database): ErrorIssueStore {
         );
       }
       if (page.position) {
-        const cursorAt = new Date(page.position.lastSeen);
+        const cursorAt = new Date(page.position.lastSeen).toISOString();
         conditions.push(
-          sql`(${errorIssues.lastSeen} < ${cursorAt} OR (${errorIssues.lastSeen} = ${cursorAt} AND ${errorIssues.issueId} > ${page.position.issueId}))`,
+          sql`(${errorIssues.lastSeen} < ${cursorAt}::timestamptz OR (${errorIssues.lastSeen} = ${cursorAt}::timestamptz AND ${errorIssues.issueId} > ${page.position.issueId}))`,
         );
       }
       const rows = await db
