@@ -157,9 +157,11 @@ supervisors (detached stack service).
   Lane commit: Standards/Architecture (includes the DDD checklist) + Spec; docs-only one reviewer; fixes get a delta
   re-check; the merged tree does not repeat the dual review (combined gates + live walk, plus one integration-delta
   reviewer only when the merge changed code after review). The coordinator service must run this policy.
-- **Accepted-residual and duplication tracking** — every accepted P2/P3 review finding must land in a shared
-  register (`docs/progress/discoveries.md` today); the organized platform-wide view for duplication/debt is still
-  to be decided.
+- **Accepted-residual and duplication tracking** — decided 2026-12-30: see
+  [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md). One register
+  (`docs/progress/discoveries.md`), mandatory `D-nnn` row before review close, new duplication fixed by the lane,
+  pre-existing duplication scheduled through a theme view and a wave-boundary platform-debt slice, ratchet after
+  unification.
 - Implementation mechanism for the two services (Windows service vs supervised Bun process, naming, state layout,
   request protocol) and the migration/adoption path from the current leases/CLI.
 - Which push-enforcement mechanism (credential scoping, remote hook, branch protection) and how it is verified.

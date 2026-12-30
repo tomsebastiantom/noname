@@ -37,7 +37,10 @@ Verdicts: any open P0/P1 = **FAIL**; any open P2 = **PASS WITH FIXES**; accepted
    live walks.
 5. **Every accepted P2/P3 residual gets a home** before the review is closed: a row in
    [`docs/progress/discoveries.md`](../progress/discoveries.md) with class, severity, owner and target (or an
-   explicit owner decision to skip). A residual that lives only in the review prose is not recorded.
+   explicit owner decision to skip), per
+   [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md). A residual that lives
+   only in the review prose is not recorded. Duplication/shortcut/legacy the change itself introduces is in-scope
+   and fixed by the lane, never accepted as a residual.
 6. **DDD is a checklist in Standards**, not a third reviewer, unless the coordinator makes it one for a
    domain-heavy change.
 
@@ -107,5 +110,6 @@ Any open P0/P1 → FAIL. Any open P2 → PASS WITH FIXES. P3-only → PASS WITH 
 - Repeats: fixed — no full dual review on the merged tree; fixes get delta re-checks.
 - Format drift: fixed — one template and mandatory checklist.
 - Recurring shortcut/legacy/back-compat findings: fixed — explicit mandatory items with required evidence.
-- Lost residuals: fixed in principle — §3.5 requires a `discoveries.md` row; the organized shared ledger for
-  platform-wide duplication/residual work is the next decision (to be documented separately).
+- Lost residuals: fixed — §3.5 plus
+  [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md): mandatory `D-nnn` row
+  before close, theme view, wave-boundary sweep into a platform-debt slice, and a ratchet after unification.

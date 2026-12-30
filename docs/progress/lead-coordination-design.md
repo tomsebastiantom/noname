@@ -1,7 +1,7 @@
 # Lead — coordination design: stack keeper + integration coordinator (2026-12-30)
 
-**Status:** proposal and review policy documented; no code changed. Next discussion: platform-wide residual and
-duplication tracking.
+**Status:** proposal, review policy and residual/duplication register documented; no code changed. Next discussion:
+status-document and communication ownership across sessions.
 
 **Base:** `7aa9a0fe` (HEAD when this ledger was written; the repo is also being modified by other active lanes).
 
@@ -24,7 +24,11 @@ duplication tracking.
   and the single shared review template: lane commit gets Standards/Architecture + Spec (docs-only: 1 reviewer);
   fixes get delta re-checks; merged tree gets no repeat dual review (combined gates + live walk; integration-delta
   reviewer only when the merge changed code); accepted P2/P3 residuals must land in `discoveries.md`.
-- Open next: the organized shared register for platform-wide duplication / accepted residual work.
+- Added [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](../2026-12-30/REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md) —
+  single register (`discoveries.md`), mandatory `D-nnn` row before review close, new duplication fixed by the lane,
+  pre-existing platform-wide duplication promoted at wave boundaries, theme view, ratchet after unification.
+- Open next: status-document write ownership and session-to-session communication (who may write `coordinator.md`,
+  `LIVE-WALKS.md`, dated docs and the shared main; generated vs hand-edited).
 
 ## Decisions
 
@@ -37,6 +41,7 @@ duplication tracking.
 | C5 | Push right and DB/stack write are enforced by credential scoping / remote hook / keeper-only writer, not by convention | Protocol-only integration lease | A fence inside one session/plugin cannot stop a session with git or DB access |
 | C6 | Walk is a temporary window/lock granted by the keeper while it retains ownership; hash/generation/evidence recorded at the merged SHA | Sessions re-acquire the environment lease to walk | Keeps one stack owner while serializing browser use |
 | C7 | Review policy: dual review on the lane commit only (Standards incl. DDD checklist + Spec); docs-only 1 reviewer; delta re-check for fixes; no repeat dual review on the merged tree (combined gates + live walk; integration-delta only when the merge changed code); one shared template with mandatory contract checklist | Full dual review per lane + full re-review on merge + full re-review after every fix round | Duplicated work; no comparable format; recurring shortcut/legacy/back-compat findings were caught only ad hoc |
+| C8 | Residuals: `docs/progress/discoveries.md` is the only register; every accepted review P2/P3 gets a D-row before close (owner skip recorded); duplication introduced by a change is fixed in the lane, pre-existing platform-wide duplication is registered with owner/target and promoted at wave boundaries; grouped theme view derived from the same rows; ratchet after unification | Leave accepted P2/P3 in review/coordinator prose; force lanes to refactor platform-wide; second ledger | Residuals were being lost, date-ordered and unowned; duplication stays "away from original work" unless scheduled |
 
 ## Not changed
 
@@ -45,10 +50,9 @@ stack or DB operation was run. Only read-only inspection was used for the eviden
 
 ## Resume
 
-Next action: decide the shared ledger for accepted review residuals and platform-wide duplication (one mandatory
-register, owner+target, wave review), then turn the proposal into an implementation plan for the two services, the
-plugin tools and the push-enforcement mechanism. No code should start before that is recorded here and in the
-dated doc.
+Next action: decide status-document write ownership and communication (what sessions may write, what the services
+generate, what lands on main), then turn the proposal into an implementation plan for the two services, the plugin
+tools and the push-enforcement mechanism. No code should start before that is recorded here and in the dated doc.
 
 Start from the commit that adds this ledger and the proposal (`git log -1 -- docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`);
 parent base `7aa9a0fe`.
