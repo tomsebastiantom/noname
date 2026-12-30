@@ -39,10 +39,12 @@ verification never skipped.
 
 ## Worktrees — reuse before creating (owner instruction, 2026-12-08)
 
-- **One host lease holder at a time (2026-12-28).** Run `bun run env status --json` before touching the stack,
-  database, browser or `main`. Acquire both leases with `bun run env lease acquire both --owner <agent> --run <run>`;
-  a second lead is a worker/requester/analysis-only until an explicit handoff. Worktree reservations are capped at
-  3 (`bun run env worktree ...`); one worktree = one active lane/branch.
+- **One lead service owns host state (2026-12-30).** Run `bun run lead status --json` before touching the stack,
+  database, browser or `main`. The lead service (supervised by the DSH Host plugin) owns stack, DB and `main`;
+  sessions request work with
+  `bun run lead request --kind merge|wave_gate|stack_ensure|stack_refresh|stack_reset|walk_request|walk_claim|walk_complete`
+  and `bun run lead wait <id>`. A second lead is a worker/requester/analysis-only; worktree reservations are capped
+  at 3 (`bun run env worktree ...`); one worktree = one active lane/branch.
 - **Reuse an existing merged-lane worktree instead of creating another folder.** A new worktree costs a full
   `node_modules` install, and each abandoned folder is slow and awkward to delete on Windows. Retarget a reused one:
   ```powershell
@@ -55,7 +57,7 @@ verification never skipped.
 - Create a worktree only when no reusable one is free (a lane must run concurrently with another).
 - Never reuse a worktree whose branch has unmerged work; the branch must already be merged (`lN-merged` tag).
 - Keep at most **3** lane directories; delete merged ones only when no lane is running, and never delete an active
-  worktree (L31/L32 at the time of writing).
+  worktree.
 
 ## Evidence
 
