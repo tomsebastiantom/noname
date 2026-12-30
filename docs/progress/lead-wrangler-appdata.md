@@ -1,7 +1,7 @@
 # lead-wrangler-appdata — Wrangler AppData EPERM
 
-**State:** fix committed; restart verification pending
-**Branch / SHA:** main (base 962cd625)
+**State:** fix merged to main and verified by two clean stack restarts; stack running
+**Branch / SHA:** main @ 3a375f28 (base 962cd625)
 **Wave:** owner-directed infra follow-up
 **Owns:** `scripts/dev.mjs`, `scripts/dev-control.mjs`, `scripts/dev-control.test.mjs`, `scripts/README.md`
 **Updated:** 2026-12-29T21:05-05:00
@@ -43,15 +43,21 @@
 | Focused tests | `bun --no-env-file test --timeout=30000 scripts/dev-control.test.mjs scripts/dev-cli.test.mjs` | 0 | 24 pass / 0 fail, 9.04s |
 | Lint | `bun run lint` | 0 | 3160 files, 1 pre-existing warning (DocumentHistoryPanel) |
 | Format | `bun run format:check` | 0 | all 3230 files formatted |
+| Stack restart #1 | `bun run env restart --json --owner lead --run 2026-12-26-admin-ux-rollout` (no Wrangler env vars in shell) | 0 | generation 44, sha 3a375f28, api/edge/client healthy; `EPERM_lines=0` in dev-stack.log; `WRANGLER_REGISTRY_PATH=[]`, `WRANGLER_LOG_PATH=[]` |
+| Stack restart #2 | same command immediately after | 0 | generation 45, sha 3a375f28, all healthy; `EPERM_lines=0` |
+
+## Evidence
+
+- `dev-stack.log` after both restarts: 0 `EPERM` matches (before the fix, the gen-43 start logged one on a fresh
+  timestamped log file and the failed restart failed writing `registry\noname-edge`).
+- `.dsh/run/wrangler/registry/noname-edge` (146 bytes) and `.dsh/run/wrangler/logs/wrangler-*.log` now receive the
+  Wrangler files; the AppData `registry` contains only the pre-existing `.bak-20261227` (untouched).
 
 ## Next
 
-1. Commit/push the fix.
-2. Run `bun run env restart --json` twice with **no** `WRANGLER_REGISTRY_PATH`/`WRANGLER_LOG_PATH` env set; confirm
-   both succeed, `dev-stack.log` has no new EPERM lines, and `.dsh/run/wrangler/{registry,logs}` receive the files.
-3. Record the stack generation/SHA and release nothing (leases remain with lead for the running stack).
+1. No code work remaining. Stack restarts verified twice; leases remain with lead for the running stack.
 
 ## Resume here
 
-> Start at `C:\Workspace\noname`. Run `bun run env restart --json --owner lead --run 2026-12-26-admin-ux-rollout`
-> and check `bun run env status --json`; then `Select-String .dsh\run\dev-stack.log -Pattern EPERM`.
+> Done at `3a375f28`. For future restarts use `bun run env restart --json --owner lead --run 2026-12-26-admin-ux-rollout`
+> with no manual Wrangler env; `scripts/dev.mjs` sets the repo-local paths.
