@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import {
   ConflictError,
@@ -12,7 +24,8 @@ import type {
   AgentApprovalItemDTO,
   AgentApprovalRequestDTO,
   AgentReviewRequestDTO,
-  AgentReviewQueueCandidate,
+  AgentReviewQueueClassifiedEntry,
+  AgentReviewQueueScope,
   AgentTaskDTO,
   AgentTaskOutcome,
   AgentTaskStorage,
@@ -34,6 +47,99 @@ import {
 
 type AgentTaskRow = typeof agentTasks.$inferSelect;
 type AgentDraftRow = typeof agentDrafts.$inferSelect;
+
+function rawRows<T>(result: unknown): T[] {
+  if (
+    result &&
+    typeof result === "object" &&
+    "rows" in result &&
+    Array.isArray((result as { rows?: unknown }).rows)
+  ) {
+    return (result as { rows: T[] }).rows;
+  }
+  return Array.isArray(result) ? (result as T[]) : [];
+}
+
+/**
+ * The one SQL classification projection for the reviewer queue. It decides viewer visibility,
+ * resolved-in-substance exclusion and the section from the same draft-service-derived allowed-kind
+ * set the page's per-draft projection uses. `position` is applied in the base request scan (raw
+ * timestamptz/id columns) so keyset pages seek the review-request index; counts omit it and
+ * aggregate the same CTE in SQL.
+ */
+function reviewQueueClassificationCte(
+  scope: AgentReviewQueueScope,
+  position: readonly [requestedAt: string, id: string] | null,
+): SQL {
+  const allowedKindsJson = JSON.stringify(scope.allowedDraftKinds);
+  const keyset = position
+    ? sql`AND (r.requested_at, r.id) < ((${position[0]}::timestamp AT TIME ZONE 'UTC'), ${position[1]}::uuid)`
+    : sql``;
+  return sql`
+    WITH base AS (
+      SELECT
+        r.id,
+        r.org_id,
+        r.run_id,
+        r.draft_ids,
+        r.requested_by,
+        r.requested_at,
+        r.status,
+        r.note,
+        COALESCE(
+          ${scope.canManage}::boolean OR (
+            t.registered_agent_id IS NOT NULL AND a.owner_user_id = ${scope.viewerUserId}
+          ),
+          false
+        ) AS can_review,
+        COALESCE(
+          t.created_actor_type = 'human' AND t.created_actor_id = ${scope.viewerUserId},
+          false
+        ) AS is_starter,
+        sd.open_count,
+        sd.draft_count,
+        sd.approved_count,
+        sd.disallowed_count
+      FROM agent_review_requests r
+      JOIN agent_tasks t ON t.id = r.run_id AND t.org_id = r.org_id
+      LEFT JOIN registered_agents a ON a.id = t.registered_agent_id AND a.org_id = t.org_id
+      CROSS JOIN LATERAL (
+        SELECT
+          count(*) FILTER (WHERE d.status IN ('draft', 'approved'))::int AS open_count,
+          count(*) FILTER (WHERE d.status = 'draft')::int AS draft_count,
+          count(*) FILTER (WHERE d.status = 'approved')::int AS approved_count,
+          count(*) FILTER (
+            WHERE d.status IN ('draft', 'approved')
+              AND d.kind::text NOT IN (
+                SELECT jsonb_array_elements_text(${allowedKindsJson}::jsonb)
+              )
+          )::int AS disallowed_count
+        FROM agent_drafts d
+        WHERE d.org_id = r.org_id
+          AND d.task_id = r.run_id
+          AND d.id::text IN (SELECT jsonb_array_elements_text(r.draft_ids))
+      ) sd
+      WHERE r.org_id = ${scope.orgId}
+        AND r.status = 'open'
+        ${keyset}
+    ),
+    classified AS (
+      SELECT
+        b.*,
+        CASE
+          WHEN b.can_review AND b.draft_count > 0 THEN 'needs_my_review'
+          WHEN b.can_review
+            AND b.open_count > 0
+            AND b.approved_count = b.open_count
+            AND b.disallowed_count = 0
+            THEN 'ready_to_apply'
+          ELSE 'waiting_on_someone_else'
+        END AS section
+      FROM base b
+      WHERE (b.can_review OR b.is_starter) AND b.open_count > 0
+    )
+  `;
+}
 
 function taskPatch(patch: Partial<AgentTaskDTO>): Partial<typeof agentTasks.$inferInsert> {
   const set: Partial<typeof agentTasks.$inferInsert> = {
@@ -877,96 +983,64 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapReviewRequest(row) : null;
     },
 
-    async listReviewQueueCandidates(orgId, page): Promise<AgentReviewQueueCandidate[]> {
-      const conditions = [
-        eq(agentReviewRequests.orgId, orgId),
-        eq(agentReviewRequests.status, "open"),
-      ];
-      if (page.position) {
-        conditions.push(
-          sql`(${agentReviewRequests.requestedAt}, ${agentReviewRequests.id}) < ((${page.position[0]}::timestamp AT TIME ZONE 'UTC'), ${page.position[1]}::uuid)`,
-        );
-      }
-      const rows = await db
-        .select({
-          request: getTableColumns(agentReviewRequests),
-          cursorRequestedAt: sql<string>`to_char(${agentReviewRequests.requestedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
-          runId: agentTasks.id,
-          runStatus: agentTasks.status,
-          runRegisteredAgentId: agentTasks.registeredAgentId,
-          runCreatedActorType: agentTasks.createdActorType,
-          runCreatedActorId: agentTasks.createdActorId,
-          runCreatedOnBehalfOf: agentTasks.createdOnBehalfOf,
-          runCreatedAt: agentTasks.created_at,
-          agentOwnerUserId: registeredAgents.ownerUserId,
-        })
-        .from(agentReviewRequests)
-        .leftJoin(
-          agentTasks,
-          and(
-            eq(agentTasks.id, agentReviewRequests.runId),
-            eq(agentTasks.orgId, agentReviewRequests.orgId),
-          ),
-        )
-        .leftJoin(
-          registeredAgents,
-          and(
-            eq(registeredAgents.id, agentTasks.registeredAgentId),
-            eq(registeredAgents.orgId, agentTasks.orgId),
-          ),
-        )
-        .where(and(...conditions))
-        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id))
-        .limit(page.limit + 1);
-      const runIds = [...new Set(rows.map((row) => row.request.runId))];
-      const draftRows =
-        runIds.length === 0
-          ? []
-          : await db
-              .select({
-                id: agentDrafts.id,
-                taskId: agentDrafts.taskId,
-                kind: agentDrafts.kind,
-                status: agentDrafts.status,
-              })
-              .from(agentDrafts)
-              .where(and(eq(agentDrafts.orgId, orgId), inArray(agentDrafts.taskId, runIds)));
-      const draftsByRun = new Map<string, typeof draftRows>();
-      for (const draftRow of draftRows) {
-        if (!draftRow.taskId) continue;
-        const list = draftsByRun.get(draftRow.taskId);
-        if (list) list.push(draftRow);
-        else draftsByRun.set(draftRow.taskId, [draftRow]);
-      }
-      return rows.map((row) => {
-        const request = mapReviewRequest(row.request);
-        const wanted = new Set(request.draftIds);
-        return {
-          request,
-          cursorRequestedAt: row.cursorRequestedAt,
-          run:
-            row.runId === null || row.runStatus === null
-              ? null
-              : {
-                  status: row.runStatus,
-                  registeredAgentId: row.runRegisteredAgentId,
-                  createdBy: mapAuditRecord(
-                    row.runCreatedActorType,
-                    row.runCreatedActorId,
-                    row.runCreatedOnBehalfOf,
-                    row.runCreatedAt,
-                  ),
-                },
-          agentOwnerUserId: row.runRegisteredAgentId ? row.agentOwnerUserId : null,
-          selectedDrafts: (draftsByRun.get(request.runId) ?? [])
-            .filter((draftRow) => wanted.has(draftRow.id))
-            .map((draftRow) => ({
-              id: draftRow.id,
-              kind: draftRow.kind,
-              status: draftRow.status,
-            })),
-        };
-      });
+    async listReviewQueuePage(scope, page): Promise<AgentReviewQueueClassifiedEntry[]> {
+      const result = await db.execute(sql`
+        ${reviewQueueClassificationCte(scope, page.position)}
+        SELECT
+          c.id,
+          c.org_id,
+          c.run_id,
+          c.draft_ids,
+          c.requested_by,
+          c.requested_at,
+          c.status,
+          c.note,
+          c.can_review,
+          c.section,
+          to_char(
+            c.requested_at AT TIME ZONE 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.US'
+          ) AS cursor_requested_at
+        FROM classified c
+        ORDER BY c.requested_at DESC, c.id DESC
+        LIMIT ${page.limit + 1}
+      `);
+      return rawRows<Record<string, unknown>>(result).map((row) => ({
+        request: {
+          id: String(row.id),
+          orgId: String(row.org_id),
+          runId: String(row.run_id),
+          draftIds: Array.isArray(row.draft_ids) ? (row.draft_ids as unknown[]).map(String) : [],
+          requestedBy: String(row.requested_by),
+          requestedAt: new Date(row.requested_at as string | Date),
+          status: row.status as AgentReviewRequestDTO["status"],
+          note: row.note === null || row.note === undefined ? null : String(row.note),
+        },
+        cursorRequestedAt: String(row.cursor_requested_at),
+        canReview: row.can_review === true,
+        section: row.section as AgentReviewQueueClassifiedEntry["section"],
+      }));
+    },
+
+    async countReviewQueueSections(scope) {
+      const result = await db.execute(sql`
+        ${reviewQueueClassificationCte(scope, null)}
+        SELECT
+          count(*) FILTER (WHERE c.section = 'needs_my_review')::int AS "needsMyReview",
+          count(*) FILTER (WHERE c.section = 'waiting_on_someone_else')::int AS "waitingOnSomeoneElse",
+          count(*) FILTER (WHERE c.section = 'ready_to_apply')::int AS "readyToApply"
+        FROM classified c
+      `);
+      const row = rawRows<Record<string, unknown>>(result)[0];
+      const needsMyReview = Number(row?.needsMyReview ?? 0);
+      const waitingOnSomeoneElse = Number(row?.waitingOnSomeoneElse ?? 0);
+      const readyToApply = Number(row?.readyToApply ?? 0);
+      return {
+        needsMyReview,
+        waitingOnSomeoneElse,
+        readyToApply,
+        actionable: needsMyReview + readyToApply,
+      };
     },
 
     async createReviewRequest(orgId, input) {

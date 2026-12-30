@@ -1,9 +1,8 @@
 import { hasPermission, type PermissionKey } from "@noname/auth";
 import {
+  AGENT_DRAFT_KINDS,
   type AgentActorDto,
   type AgentDraftKind,
-  type AgentReviewQueueCounts,
-  type AgentReviewQueueSection,
   agentAuthorityQuerySchema,
   agentAuthoritySummaryDtoSchema,
   agentCatalogueEntry,
@@ -41,14 +40,9 @@ import {
   agentReviewQueueFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
-import type {
-  AgentReviewQueueCandidate,
-  AgentReviewRequestDTO,
-  AgentService,
-  AgentTaskStorage,
-} from "../../ports";
+import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentReviewRequestedHook } from "../../review-notify";
-import { canReviewAgentTask, canReviewAgentWork } from "../../task-review-guard";
+import { canReviewAgentTask, isStoreAgentAdmin } from "../../task-review-guard";
 import { wireAudit } from "../../wire-actors";
 import { wireDraft } from "../../wire-drafts";
 import { auditFor, type DraftRouteAuth, requireDraftAccess } from "./drafts";
@@ -161,23 +155,14 @@ function reviewRequestDto(request: AgentReviewRequestDTO, requestedBy: AgentActo
   };
 }
 
-interface ClassifiedReviewQueueEntry {
-  candidate: AgentReviewQueueCandidate;
-  canReview: boolean;
-  section: AgentReviewQueueSection;
-}
-
-/** Internal keyset batch size for the scanner/counts read; wire pages still cap at 100. */
-const REVIEW_QUEUE_SCAN_BATCH = 100;
-
 function isOpenDraftStatus(status: AgentDraftDTO["status"]): boolean {
   return status === "draft" || status === "approved";
 }
 
 /**
  * The one draft-kind apply predicate: a reviewer may apply this kind when the deployment maps the
- * kind to a human permission and the viewer holds it. The section classifier and the per-draft
- * `canApply` projection both call this.
+ * kind to a human permission and the viewer holds it. SQL classification consumes the resulting
+ * allowed-kind set and the per-draft `canApply` projection calls this same helper.
  */
 function canApplyDraftKind(
   draftService: AgentDraftService,
@@ -188,128 +173,17 @@ function canApplyDraftKind(
   return permission !== null && hasPermission(permissions, permission);
 }
 
-/**
- * Classify one open request for this viewer. This is the one place that decides visibility,
- * resolved-in-substance exclusion and the queue section; the page scanner and the counts route
- * both use it. Full task/draft projections are loaded only for the page's confirmed rows.
- */
-function classifyReviewQueueCandidate(
-  candidate: AgentReviewQueueCandidate,
-  viewer: DraftRouteAuth,
-  draftService: AgentDraftService,
-): ClassifiedReviewQueueEntry | null {
-  const run = candidate.run;
-  if (!run) return null;
-  const canReview = canReviewAgentWork({
-    permissions: viewer.permissions,
-    registeredAgentId: run.registeredAgentId,
-    agentOwnerUserId: candidate.agentOwnerUserId,
-    userId: viewer.userId,
-  });
-  const starter = run.createdBy?.actorType === "human" && run.createdBy.actorId === viewer.userId;
-  // A viewer with no review gate sees only requests for runs they started.
-  if (!canReview && !starter) return null;
-  const openDrafts = candidate.selectedDrafts.filter((draft) => isOpenDraftStatus(draft.status));
-  // All-terminal drafts are resolved in substance even if the request row still reads open.
-  if (openDrafts.length === 0) return null;
-  const needsMyReview = canReview && openDrafts.some((draft) => draft.status === "draft");
-  const canApplyEveryOpenDraft = openDrafts.every((draft) =>
-    canApplyDraftKind(draftService, draft.kind, viewer.permissions),
-  );
-  const readyToApply =
-    !needsMyReview &&
-    canReview &&
-    openDrafts.every((draft) => draft.status === "approved") &&
-    canApplyEveryOpenDraft;
-  const section: AgentReviewQueueSection = needsMyReview
-    ? "needs_my_review"
-    : readyToApply
-      ? "ready_to_apply"
-      : "waiting_on_someone_else";
-  return { candidate, canReview, section };
-}
-
-interface ReviewQueueScanner {
-  next(): Promise<ClassifiedReviewQueueEntry | null>;
-}
-
-/**
- * Keyset scanner over the lightweight candidate port. One store read fetches at most
- * `REVIEW_QUEUE_SCAN_BATCH + 1` rows after the position; hidden/resolved rows are skipped while
- * advancing the scan position, so a page can be filled without ever loading the whole backlog in
- * one read. The position handed to the store is the exact cursor position of the last scanned row.
- */
-function createReviewQueueScanner(
-  taskStorage: AgentTaskStorage,
-  draftService: AgentDraftService,
-  orgId: string,
-  viewer: DraftRouteAuth,
-  initialPosition: AgentReviewQueueCursorPosition | null,
-): ReviewQueueScanner {
-  let position = initialPosition;
-  let exhausted = false;
-  const buffer: ClassifiedReviewQueueEntry[] = [];
-
-  async function fill(): Promise<void> {
-    if (exhausted) return;
-    const batch = await taskStorage.listReviewQueueCandidates(orgId, {
-      limit: REVIEW_QUEUE_SCAN_BATCH,
-      position,
-    });
-    if (batch.length === 0) {
-      exhausted = true;
-      return;
-    }
-    for (const candidate of batch) {
-      const entry = classifyReviewQueueCandidate(candidate, viewer, draftService);
-      if (entry) buffer.push(entry);
-    }
-    if (batch.length < REVIEW_QUEUE_SCAN_BATCH + 1) {
-      exhausted = true;
-    } else {
-      const last = batch[batch.length - 1]!;
-      position = [last.cursorRequestedAt, last.request.id];
-    }
-  }
-
-  return {
-    async next() {
-      while (buffer.length === 0 && !exhausted) await fill();
-      return buffer.shift() ?? null;
-    },
-  };
-}
-
-/**
- * Whole-queue counts for one viewer. This intentionally scans every visible open request through
- * the lightweight candidate port (no task/draft projection or diffs), the same exception recorded
- * in the pagination decision: exact counts cannot be a page-local value.
- */
-async function countReviewQueue(
-  taskStorage: AgentTaskStorage,
-  draftService: AgentDraftService,
-  orgId: string,
-  viewer: DraftRouteAuth,
-): Promise<AgentReviewQueueCounts> {
-  const scanner = createReviewQueueScanner(taskStorage, draftService, orgId, viewer, null);
-  const counts: AgentReviewQueueCounts = {
-    needsMyReview: 0,
-    waitingOnSomeoneElse: 0,
-    readyToApply: 0,
-    actionable: 0,
-  };
-  for (let entry = await scanner.next(); entry !== null; entry = await scanner.next()) {
-    if (entry.section === "needs_my_review") counts.needsMyReview += 1;
-    else if (entry.section === "ready_to_apply") counts.readyToApply += 1;
-    else counts.waitingOnSomeoneElse += 1;
-  }
-  counts.actionable = counts.needsMyReview + counts.readyToApply;
-  return counts;
-}
-
 export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDeps): void {
   const { service, registryStorage, taskStorage, draftService } = deps;
   const now = deps.now ?? (() => new Date());
+  const reviewQueueScopeFor = (orgId: string, auth: DraftRouteAuth) => ({
+    orgId,
+    viewerUserId: auth.userId,
+    canManage: isStoreAgentAdmin(auth.permissions),
+    allowedDraftKinds: AGENT_DRAFT_KINDS.filter((kind) =>
+      canApplyDraftKind(draftService, kind, auth.permissions),
+    ),
+  });
 
   const auditEvent = async (input: {
     orgId: string;
@@ -779,13 +653,14 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     );
   });
 
-  // Whole-queue counts for the viewer. Every open request they can see is classified from the
-  // lightweight candidate read; no full task/draft projection or diff is computed here.
+  // Whole-queue counts for the viewer: the same SQL classification projection, aggregated by
+  // section in SQL. No task/draft row is loaded into this process and no diff is computed.
   routes.get("/reviews/counts", async (c) => {
     const auth = await requireDraftAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
-    const counts = await countReviewQueue(taskStorage, draftService, orgId, auth);
+    const scope = reviewQueueScopeFor(orgId, auth);
+    const counts = await taskStorage.countReviewQueueSections(scope);
     return ok(c, parseWire(agentReviewQueueCountsSchema, counts, "review queue counts"));
   });
 
@@ -826,30 +701,39 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       limit = request.limit;
       position = request.position === null ? null : assertAgentListCursorPosition(request.position);
     }
-    const scanner = createReviewQueueScanner(taskStorage, draftService, orgId, auth, position);
+    const scope = reviewQueueScopeFor(orgId, auth);
     const confirmed: Array<{
-      entry: ClassifiedReviewQueueEntry;
+      entry: Awaited<ReturnType<AgentTaskStorage["listReviewQueuePage"]>>[number];
       task: NonNullable<Awaited<ReturnType<AgentTaskStorage["findById"]>>>;
       selected: AgentDraftDTO[];
     }> = [];
-    // Confirm full rows before choosing the page: a row that became terminal or lost its run
-    // between classification and projection is skipped here, and the scanner keeps filling so the
-    // returned page stays full and its cursor boundary is always the last returned row.
+    // SQL already classified and filtered the viewer's visible rows. Confirm the full task/draft
+    // row in order; a row that became terminal or lost its run before projection is skipped, and
+    // the next SQL keyset batch keeps filling so the page stays full and the cursor boundary is
+    // always the last returned row.
+    let scan = position;
     while (confirmed.length < limit + 1) {
-      const entry = await scanner.next();
-      if (entry === null) break;
-      const task = await taskStorage.findById(orgId, entry.candidate.request.runId);
-      if (!task) continue;
-      const items = await draftService.listAllForTask(orgId, task.id);
-      const wanted = new Set(entry.candidate.request.draftIds);
-      const selected = items.filter((draft) => wanted.has(draft.id));
-      if (!selected.some((draft) => isOpenDraftStatus(draft.status))) continue;
-      confirmed.push({ entry, task, selected });
+      const batch = await taskStorage.listReviewQueuePage(scope, { limit, position: scan });
+      if (batch.length === 0) break;
+      for (const entry of batch) {
+        if (confirmed.length >= limit + 1) break;
+        const task = await taskStorage.findById(orgId, entry.request.runId);
+        if (!task) continue;
+        const items = await draftService.listAllForTask(orgId, task.id);
+        const wanted = new Set(entry.request.draftIds);
+        const selected = items.filter((draft) => wanted.has(draft.id));
+        if (!selected.some((draft) => isOpenDraftStatus(draft.status))) continue;
+        confirmed.push({ entry, task, selected });
+      }
+      if (confirmed.length >= limit + 1) break;
+      if (batch.length < limit + 1) break;
+      const last = batch[batch.length - 1]!;
+      scan = [last.cursorRequestedAt, last.request.id];
     }
     const page = pageFromRows(
       confirmed,
       limit,
-      (item) => [item.entry.candidate.cursorRequestedAt, item.entry.candidate.request.id] as const,
+      (item) => [item.entry.cursorRequestedAt, item.entry.request.id] as const,
       {
         codec: deps.cursorCodec ?? agentCursorCodec(),
         kind: AGENT_REVIEW_QUEUE_CURSOR_KIND,
@@ -859,15 +743,14 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     const pageEntries = page.items;
     // One directory resolution covers the page's requesters and every human applier on its drafts.
     const actorIds = [
-      ...pageEntries.map((item) => item.entry.candidate.request.requestedBy),
+      ...pageEntries.map((item) => item.entry.request.requestedBy),
       ...pageEntries.flatMap((item) => appliedByActorIds(item.selected)),
     ];
     const actors = await resolveAgentActors(deps.identity, orgId, actorIds, auth);
     const agentRows = new Map<string, Awaited<ReturnType<typeof registryStorage.findById>>>();
     const reviews = [];
     for (const { entry, task, selected } of pageEntries) {
-      const { candidate, canReview, section } = entry;
-      const request = candidate.request;
+      const { request, canReview, section } = entry;
       const drafts = [];
       for (const draft of selected) {
         drafts.push(await reviewDraftFor(orgId, draft, auth, canReview, actors));

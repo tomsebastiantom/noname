@@ -24,6 +24,7 @@ import {
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-approvals-${randomUUID()}`;
+const QUEUE_ORG = `e2e-review-queue-${randomUUID()}`;
 
 function item(toolCallId: string, tool: string, argsHash: string) {
   return {
@@ -78,12 +79,14 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
   });
 
   afterAll(async () => {
-    await db.delete(agentApprovalItems).where(eq(agentApprovalItems.orgId, ORG));
-    await db.delete(agentApprovalRequests).where(eq(agentApprovalRequests.orgId, ORG));
-    await db.delete(agentDrafts).where(eq(agentDrafts.orgId, ORG));
-    await db.delete(agentReviewRequests).where(eq(agentReviewRequests.orgId, ORG));
-    await db.delete(registeredAgents).where(eq(registeredAgents.orgId, ORG));
-    await db.delete(agentTasks).where(eq(agentTasks.orgId, ORG));
+    for (const orgId of [ORG, QUEUE_ORG]) {
+      await db.delete(agentApprovalItems).where(eq(agentApprovalItems.orgId, orgId));
+      await db.delete(agentApprovalRequests).where(eq(agentApprovalRequests.orgId, orgId));
+      await db.delete(agentDrafts).where(eq(agentDrafts.orgId, orgId));
+      await db.delete(agentReviewRequests).where(eq(agentReviewRequests.orgId, orgId));
+      await db.delete(registeredAgents).where(eq(registeredAgents.orgId, orgId));
+      await db.delete(agentTasks).where(eq(agentTasks.orgId, orgId));
+    }
     await db.$client.end({ timeout: 5 });
   });
 
@@ -279,8 +282,6 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       id: created.id,
       draftIds: ["draft-1", "draft-2"],
     });
-    const open = await storage.listReviewQueueCandidates(ORG, { limit: 200, position: null });
-    expect(open.map((entry) => entry.request.id)).toContain(created.id);
     expect(await storage.resolveReviewRequestsForRun(ORG, taskId)).toBe(1);
     expect(await storage.findOpenReviewRequest(ORG, taskId)).toBeNull();
   });
@@ -397,43 +398,51 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     expect(second.id).toBe(first.id);
     expect(second.draftIds).toEqual(["draft-1", "draft-2"]);
     expect(second.note).toBe("second");
-    const open = (
-      await storage.listReviewQueueCandidates(ORG, { limit: 200, position: null })
-    ).filter((entry) => entry.request.runId === taskId);
-    expect(open).toHaveLength(1);
+    expect(await storage.findOpenReviewRequest(ORG, taskId)).toMatchObject({
+      id: first.id,
+      draftIds: ["draft-1", "draft-2"],
+      note: "second",
+    });
   });
 
-  it("projects review-queue candidates with run gate facts and only selected drafts", async () => {
-    const taskId = randomUUID();
+  it("classifies the review queue in SQL from run gates, selected drafts and allowed kinds", async () => {
+    const taskNeeds = randomUUID();
+    const taskReady = randomUUID();
+    const taskResolved = randomUUID();
     const agentId = randomUUID();
-    const draftA = randomUUID();
-    const draftB = randomUUID();
-    const draftOther = randomUUID();
+    const needsLayout = randomUUID();
+    const needsContent = randomUUID();
+    const needsUnselected = randomUUID();
+    const readyLayout = randomUUID();
+    const readyContent = randomUUID();
+    const resolvedLayout = randomUUID();
     await db.insert(registeredAgents).values({
       id: agentId,
-      orgId: ORG,
+      orgId: QUEUE_ORG,
       slug: `queue-${randomUUID()}`,
       label: "Queue agent",
       ownerUserId: "user-owner",
       agentType: "site_builder",
       allowedTools: [],
     });
-    await db.insert(agentTasks).values({
-      id: taskId,
-      orgId: ORG,
-      type: "orchestrate",
-      status: "completed",
-      prompt: "queue candidate",
-      input: {},
-      registeredAgentId: agentId,
-      createdActorType: "human",
-      createdActorId: "user-starter",
-    });
+    await db.insert(agentTasks).values(
+      [taskNeeds, taskReady, taskResolved].map((taskId) => ({
+        id: taskId,
+        orgId: QUEUE_ORG,
+        type: "orchestrate",
+        status: "completed",
+        prompt: "queue classification",
+        input: {},
+        registeredAgentId: agentId,
+        createdActorType: "human",
+        createdActorId: "user-starter",
+      })),
+    );
     await db.insert(agentDrafts).values([
       {
-        id: draftA,
-        orgId: ORG,
-        taskId,
+        id: needsLayout,
+        orgId: QUEUE_ORG,
+        taskId: taskNeeds,
         registeredAgentId: agentId,
         agentType: "site_builder",
         kind: "layout",
@@ -442,9 +451,9 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
         payload: {},
       },
       {
-        id: draftB,
-        orgId: ORG,
-        taskId,
+        id: needsContent,
+        orgId: QUEUE_ORG,
+        taskId: taskNeeds,
         registeredAgentId: agentId,
         agentType: "site_builder",
         kind: "content",
@@ -453,9 +462,9 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
         payload: {},
       },
       {
-        id: draftOther,
-        orgId: ORG,
-        taskId,
+        id: needsUnselected,
+        orgId: QUEUE_ORG,
+        taskId: taskNeeds,
         registeredAgentId: agentId,
         agentType: "site_builder",
         kind: "content",
@@ -463,63 +472,217 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
         summary: "not selected",
         payload: {},
       },
+      {
+        id: readyLayout,
+        orgId: QUEUE_ORG,
+        taskId: taskReady,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "layout",
+        status: "approved",
+        summary: "ready layout",
+        payload: {},
+      },
+      {
+        id: readyContent,
+        orgId: QUEUE_ORG,
+        taskId: taskReady,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "content",
+        status: "approved",
+        summary: "ready content",
+        payload: {},
+      },
+      {
+        id: resolvedLayout,
+        orgId: QUEUE_ORG,
+        taskId: taskResolved,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "layout",
+        status: "applied",
+        appliedRef: "layout-doc",
+        summary: "resolved",
+        payload: {},
+      },
     ]);
-    const created = await storage.createReviewRequest(ORG, {
-      runId: taskId,
-      draftIds: [draftA, draftB],
+    const needsRequest = await storage.createReviewRequest(QUEUE_ORG, {
+      runId: taskNeeds,
+      draftIds: [needsLayout, needsContent],
       requestedBy: "user-starter",
-      note: "queue",
+      note: "needs",
       requestedAt: new Date("2026-12-05T01:02:03.456Z"),
     });
-    const candidates = await storage.listReviewQueueCandidates(ORG, {
-      limit: 200,
-      position: null,
+    await storage.createReviewRequest(QUEUE_ORG, {
+      runId: taskReady,
+      draftIds: [readyLayout, readyContent],
+      requestedBy: "user-starter",
+      note: "ready",
+      requestedAt: new Date("2026-12-05T01:01:03.456Z"),
     });
-    const row = candidates.find((candidate) => candidate.request.id === created.id);
-    expect(row).toBeDefined();
-    expect(row?.request.draftIds).toEqual([draftA, draftB]);
-    expect(row?.cursorRequestedAt).toBe("2026-12-05T01:02:03.456000");
-    expect(row?.run).toMatchObject({
-      status: "completed",
-      registeredAgentId: agentId,
-      createdBy: { actorType: "human", actorId: "user-starter" },
+    await storage.createReviewRequest(QUEUE_ORG, {
+      runId: taskResolved,
+      draftIds: [resolvedLayout],
+      requestedBy: "user-starter",
+      note: "resolved",
+      requestedAt: new Date("2026-12-05T01:00:03.456Z"),
     });
-    expect(row?.agentOwnerUserId).toBe("user-owner");
-    expect(row?.selectedDrafts).toHaveLength(2);
-    expect(row?.selectedDrafts).toEqual(
-      expect.arrayContaining([
-        { id: draftA, kind: "layout", status: "approved" },
-        { id: draftB, kind: "content", status: "draft" },
-      ]),
+    const ownerAll = await storage.listReviewQueuePage(
+      {
+        orgId: QUEUE_ORG,
+        viewerUserId: "user-owner",
+        canManage: false,
+        allowedDraftKinds: ["layout", "content"],
+      },
+      { limit: 50, position: null },
     );
+    expect(ownerAll.map((entry) => entry.request.id)).toEqual([
+      needsRequest.id,
+      expect.any(String),
+    ]);
+    expect(ownerAll).toHaveLength(2);
+    expect(ownerAll[0]).toMatchObject({
+      canReview: true,
+      section: "needs_my_review",
+      cursorRequestedAt: "2026-12-05T01:02:03.456000",
+      request: { id: needsRequest.id, draftIds: [needsLayout, needsContent] },
+    });
+    expect(ownerAll[1]).toMatchObject({ canReview: true, section: "ready_to_apply" });
+    expect(
+      await storage.countReviewQueueSections({
+        orgId: QUEUE_ORG,
+        viewerUserId: "user-owner",
+        canManage: false,
+        allowedDraftKinds: ["layout", "content"],
+      }),
+    ).toEqual({
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 1,
+      actionable: 2,
+    });
+
+    const ownerLayoutOnly = await storage.countReviewQueueSections({
+      orgId: QUEUE_ORG,
+      viewerUserId: "user-owner",
+      canManage: false,
+      allowedDraftKinds: ["layout"],
+    });
+    expect(ownerLayoutOnly).toEqual({
+      needsMyReview: 1,
+      waitingOnSomeoneElse: 1,
+      readyToApply: 0,
+      actionable: 1,
+    });
+
+    const starter = await storage.listReviewQueuePage(
+      {
+        orgId: QUEUE_ORG,
+        viewerUserId: "user-starter",
+        canManage: false,
+        allowedDraftKinds: [],
+      },
+      { limit: 50, position: null },
+    );
+    expect(starter).toHaveLength(2);
+    expect(
+      starter.every((entry) => !entry.canReview && entry.section === "waiting_on_someone_else"),
+    ).toBe(true);
+    const stranger = await storage.countReviewQueueSections({
+      orgId: QUEUE_ORG,
+      viewerUserId: "user-other",
+      canManage: false,
+      allowedDraftKinds: ["layout", "content"],
+    });
+    expect(stranger).toEqual({
+      needsMyReview: 0,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 0,
+    });
+    const admin = await storage.countReviewQueueSections({
+      orgId: QUEUE_ORG,
+      viewerUserId: "user-admin",
+      canManage: true,
+      allowedDraftKinds: ["layout", "content"],
+    });
+    expect(admin.actionable).toBe(2);
   });
 
   it("pages equal requested_at review requests by id through the SQL keyset", async () => {
     const requestedAt = new Date("2099-01-01T00:00:00.500Z");
+    const agentId = randomUUID();
+    await db.insert(registeredAgents).values({
+      id: agentId,
+      orgId: QUEUE_ORG,
+      slug: `queue-tie-${randomUUID()}`,
+      label: "Tie agent",
+      ownerUserId: "user-owner",
+      agentType: "site_builder",
+      allowedTools: [],
+    });
     const created = [];
     for (let index = 0; index < 3; index += 1) {
+      const taskId = randomUUID();
+      const draftId = randomUUID();
+      await db.insert(agentTasks).values({
+        id: taskId,
+        orgId: QUEUE_ORG,
+        type: "orchestrate",
+        status: "completed",
+        prompt: "queue tie",
+        input: {},
+        registeredAgentId: agentId,
+      });
+      await db.insert(agentDrafts).values({
+        id: draftId,
+        orgId: QUEUE_ORG,
+        taskId,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "layout",
+        status: "draft",
+        summary: "tie",
+        payload: {},
+      });
       created.push(
-        await storage.createReviewRequest(ORG, {
-          runId: randomUUID(),
-          draftIds: [],
+        await storage.createReviewRequest(QUEUE_ORG, {
+          runId: taskId,
+          draftIds: [draftId],
           requestedBy: "user-starter",
           requestedAt,
         }),
       );
     }
     const sorted = [...created].sort((left, right) => (left.id < right.id ? 1 : -1));
-    const first = await storage.listReviewQueueCandidates(ORG, { limit: 1, position: null });
+    const scope = {
+      orgId: QUEUE_ORG,
+      viewerUserId: "user-owner",
+      canManage: false,
+      allowedDraftKinds: ["layout"] as const,
+    };
+    const first = await storage.listReviewQueuePage(
+      { ...scope, allowedDraftKinds: [...scope.allowedDraftKinds] },
+      { limit: 1, position: null },
+    );
     expect(first).toHaveLength(2);
     expect(first[0]?.request.id).toBe(sorted[0]!.id);
-    const second = await storage.listReviewQueueCandidates(ORG, {
-      limit: 1,
-      position: [first[0]!.cursorRequestedAt, first[0]!.request.id],
-    });
+    const second = await storage.listReviewQueuePage(
+      { ...scope, allowedDraftKinds: [...scope.allowedDraftKinds] },
+      {
+        limit: 1,
+        position: [first[0]!.cursorRequestedAt, first[0]!.request.id],
+      },
+    );
     expect(second[0]?.request.id).toBe(sorted[1]!.id);
-    const third = await storage.listReviewQueueCandidates(ORG, {
-      limit: 1,
-      position: [second[0]!.cursorRequestedAt, second[0]!.request.id],
-    });
+    const third = await storage.listReviewQueuePage(
+      { ...scope, allowedDraftKinds: [...scope.allowedDraftKinds] },
+      {
+        limit: 1,
+        position: [second[0]!.cursorRequestedAt, second[0]!.request.id],
+      },
+    );
     expect(third[0]?.request.id).toBe(sorted[2]!.id);
     expect(new Set([first[0]!.request.id, second[0]!.request.id, third[0]!.request.id]).size).toBe(
       3,

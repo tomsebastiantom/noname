@@ -1,7 +1,8 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
 import type {
+  AgentReviewQueueCounts,
+  AgentReviewQueueSection,
   AgentDraftKind,
-  AgentDraftStatus,
   CursorPage,
   LlmFunding,
   LlmModelRef,
@@ -271,31 +272,25 @@ export interface CreateAgentReviewRequestInput {
   requestedAt?: Date;
 }
 
-/** The minimal draft fact a queue classification needs; the page route loads the full draft later. */
-export interface AgentReviewQueueCandidateDraft {
-  id: string;
-  kind: AgentDraftKind;
-  status: AgentDraftStatus;
+/**
+ * Viewer scope for SQL-side review-queue classification. `allowedDraftKinds` is derived from the
+ * draft service's kind->permission mapping and the viewer's own grants; the SQL projection uses it
+ * for `ready_to_apply` exactly as the page's per-draft `canApply` projection does.
+ */
+export interface AgentReviewQueueScope {
+  orgId: string;
+  viewerUserId: string;
+  canManage: boolean;
+  allowedDraftKinds: readonly AgentDraftKind[];
 }
 
-/**
- * One open review request with just the facts needed to decide viewer visibility and section,
- * without loading full task/draft projections or computing diffs. `run` is null when the run row
- * is absent, which the queue omits just like a missing task.
- */
-export interface AgentReviewQueueCandidate {
+/** One viewer-visible, non-resolved open review request as classified by the queue projection. */
+export interface AgentReviewQueueClassifiedEntry {
   request: AgentReviewRequestDTO;
   /** Exact UTC microsecond `requested_at` literal; the keyset tie-in for `requestedAt DESC, id DESC`. */
   cursorRequestedAt: string;
-  run: {
-    status: AgentTaskStatus;
-    registeredAgentId: string | null;
-    createdBy: TaskAuditRecord | null;
-  } | null;
-  /** Owner of the run's registered agent, when that agent row exists in the org. */
-  agentOwnerUserId: string | null;
-  /** Drafts of the run selected by `request.draftIds`, with kind/status for classification. */
-  selectedDrafts: AgentReviewQueueCandidateDraft[];
+  canReview: boolean;
+  section: AgentReviewQueueSection;
 }
 
 export interface AgentTaskStorage {
@@ -387,14 +382,16 @@ export interface AgentTaskStorage {
   /** A run's open review request, if any. */
   findOpenReviewRequest(orgId: string, runId: string): Promise<AgentReviewRequestDTO | null>;
   /**
-   * At most `page.limit + 1` open review requests for the org in `requestedAt DESC, id DESC` order,
-   * keyset after `page.position`, with the lightweight run/draft facts the viewer-scoped queue
-   * classification needs. No full task/draft projections and no diffs.
+   * SQL-projected viewer queue: at most `page.limit + 1` visible, non-resolved open requests in
+   * `requestedAt DESC, id DESC` order, keyset after `page.position`. Visibility and section are
+   * classified in SQL from the same projection the counts aggregate uses.
    */
-  listReviewQueueCandidates(
-    orgId: string,
+  listReviewQueuePage(
+    scope: AgentReviewQueueScope,
     page: AgentReviewQueuePageQuery,
-  ): Promise<AgentReviewQueueCandidate[]>;
+  ): Promise<AgentReviewQueueClassifiedEntry[]>;
+  /** Exact whole-queue counts over the same SQL classification projection, aggregated in SQL. */
+  countReviewQueueSections(scope: AgentReviewQueueScope): Promise<AgentReviewQueueCounts>;
   /** Create an open review request for a run/draft set. */
   createReviewRequest(
     orgId: string,

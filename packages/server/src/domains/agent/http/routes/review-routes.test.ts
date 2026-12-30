@@ -6,7 +6,11 @@ import { DomainError } from "../../../../kernel/errors/domain-error";
 import { createCursorCodec, type CursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import type { AgentDraftDTO } from "../../draft/ports";
-import type { AgentReviewQueueCandidate, AgentReviewRequestDTO, AgentTaskDTO } from "../../ports";
+import type {
+  AgentReviewQueueClassifiedEntry,
+  AgentReviewRequestDTO,
+  AgentTaskDTO,
+} from "../../ports";
 import { registerAgentReviewRoutes } from "./review";
 import { testIdentityResolver } from "./test-helpers";
 
@@ -134,23 +138,6 @@ function app(
     draft({ id: CONTENT_DRAFT, kind: "content" }),
   ];
   const taskFor = (id: string) => options.tasks?.[id] ?? options.task ?? task();
-  const candidateFor = (request: AgentReviewRequestDTO): AgentReviewQueueCandidate => {
-    const runTask = taskFor(request.runId);
-    const wanted = new Set(request.draftIds);
-    return {
-      request,
-      cursorRequestedAt: `${request.requestedAt.toISOString().slice(0, -1)}000`,
-      run: {
-        status: runTask.status,
-        registeredAgentId: runTask.registeredAgentId,
-        createdBy: runTask.createdBy,
-      },
-      agentOwnerUserId: runTask.registeredAgentId ? (options.owner ?? "user-reviewer") : null,
-      selectedDrafts: (options.draftsByTask?.[request.runId] ?? drafts)
-        .filter((entry) => wanted.has(entry.id))
-        .map((entry) => ({ id: entry.id, kind: entry.kind, status: entry.status })),
-    };
-  };
   const listForTask = async (_org: string, taskId: string) =>
     options.draftsByTask?.[taskId] ?? drafts;
   const draftService = {
@@ -182,6 +169,55 @@ function app(
     })),
     ...options.draftService,
   };
+  const classifiedFor = (
+    request: AgentReviewRequestDTO,
+  ): AgentReviewQueueClassifiedEntry | null => {
+    const runTask = taskFor(request.runId);
+    const wanted = new Set(request.draftIds);
+    const selected = (options.draftsByTask?.[request.runId] ?? drafts).filter((entry) =>
+      wanted.has(entry.id),
+    );
+    const openDrafts = selected.filter(
+      (entry) => entry.status === "draft" || entry.status === "approved",
+    );
+    if (openDrafts.length === 0) return null;
+    const manage = authState.permissions.includes("agent:manage");
+    const owner = runTask.registeredAgentId ? (options.owner ?? "user-reviewer") : null;
+    const canReview = manage || (runTask.registeredAgentId !== null && owner === authState.userId);
+    const starter =
+      runTask.createdBy?.actorType === "human" && runTask.createdBy.actorId === authState.userId;
+    if (!canReview && !starter) return null;
+    const needsMyReview = canReview && openDrafts.some((entry) => entry.status === "draft");
+    const canApplyEvery = openDrafts.every((entry) => {
+      const permission = draftService.permissionFor(entry.kind);
+      return permission !== null && authState.permissions.includes(permission);
+    });
+    const readyToApply =
+      !needsMyReview &&
+      canReview &&
+      openDrafts.every((entry) => entry.status === "approved") &&
+      canApplyEvery;
+    return {
+      request,
+      cursorRequestedAt: `${request.requestedAt.toISOString().slice(0, -1)}000`,
+      canReview,
+      section: needsMyReview
+        ? "needs_my_review"
+        : readyToApply
+          ? "ready_to_apply"
+          : "waiting_on_someone_else",
+    };
+  };
+  const classifiedAll = () =>
+    (options.requests ?? [])
+      .map(classifiedFor)
+      .filter((entry): entry is AgentReviewQueueClassifiedEntry => entry !== null)
+      .sort((left, right) => {
+        if (left.cursorRequestedAt !== right.cursorRequestedAt) {
+          return left.cursorRequestedAt < right.cursorRequestedAt ? 1 : -1;
+        }
+        return left.request.id < right.request.id ? 1 : -1;
+      });
   const storage = {
     findOpenReviewRequest: vi.fn(async () => null),
     findById: vi.fn(async (_org: string, id: string) => taskFor(id)),
@@ -197,25 +233,38 @@ function app(
           note: input.note,
         }),
     ),
-    listReviewQueueCandidates: vi.fn(
-      async (_org: string, page: { limit: number; position: readonly [string, string] | null }) => {
-        const all = (options.requests ?? []).map(candidateFor).sort((left, right) => {
-          if (left.cursorRequestedAt !== right.cursorRequestedAt) {
-            return left.cursorRequestedAt < right.cursorRequestedAt ? 1 : -1;
-          }
-          return left.request.id < right.request.id ? 1 : -1;
-        });
+    listReviewQueuePage: vi.fn(
+      async (
+        _scope: unknown,
+        page: { limit: number; position: readonly [string, string] | null },
+      ) => {
+        const all = classifiedAll();
         const position = page.position;
         const after = position
           ? all.filter(
-              (candidate) =>
-                candidate.cursorRequestedAt < position[0] ||
-                (candidate.cursorRequestedAt === position[0] && candidate.request.id < position[1]),
+              (entry) =>
+                entry.cursorRequestedAt < position[0] ||
+                (entry.cursorRequestedAt === position[0] && entry.request.id < position[1]),
             )
           : all;
         return after.slice(0, page.limit + 1);
       },
     ),
+    countReviewQueueSections: vi.fn(async () => {
+      const counts = {
+        needsMyReview: 0,
+        waitingOnSomeoneElse: 0,
+        readyToApply: 0,
+        actionable: 0,
+      };
+      for (const entry of classifiedAll()) {
+        if (entry.section === "needs_my_review") counts.needsMyReview += 1;
+        else if (entry.section === "ready_to_apply") counts.readyToApply += 1;
+        else counts.waitingOnSomeoneElse += 1;
+      }
+      counts.actionable = counts.needsMyReview + counts.readyToApply;
+      return counts;
+    }),
     resolveReviewRequestsForRun: vi.fn(async () => 1),
     ...options.storage,
   };
@@ -1240,10 +1289,14 @@ describe("AR-AA1 review queue sections and provenance", () => {
     });
     expect(body.data.items[0]?.drafts[0]?.createdAt).toBe("2026-12-05T00:00:00.000Z");
     expect(body.data.items[0]?.drafts[0]?.appliedBy).toBeNull();
-    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-1", {
-      limit: 100,
-      position: null,
-    });
+    expect(storage.listReviewQueuePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        viewerUserId: "user-reviewer",
+        canManage: true,
+      }),
+      { limit: 50, position: null },
+    );
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-1", RUN_ID);
   });
 
@@ -1505,10 +1558,14 @@ describe("AR-AA1 review queue sections and provenance", () => {
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
-    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-2", {
-      limit: 100,
-      position: null,
-    });
+    expect(storage.listReviewQueuePage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-2",
+        viewerUserId: "user-reviewer",
+        canManage: true,
+      }),
+      { limit: 50, position: null },
+    );
     expect(storage.findById).toHaveBeenCalledWith("org-2", RUN_ID);
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-2", RUN_ID);
   });
