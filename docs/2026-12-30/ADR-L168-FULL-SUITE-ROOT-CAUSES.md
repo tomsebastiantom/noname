@@ -205,6 +205,30 @@ parallel load and was reproduced as a performance defect in the guard itself.
 - **Precedent:** the repository's own `bun run test` command uses `--parallel`; tests asserting
   host layout resolve the layout from git rather than assuming the checkout they run in.
 
+### 11. Lead-service gate inherited the developer `.env` (revealed after the isolation fix retry)
+
+- **Mechanism:** the lead service was started through `bun run lead start`, so the service process
+  inherited the repo's `.env` (`DATABASE_URL`, `REDIS_URL`, `WORKER_SERVER_SECRET`,
+  `PAGINATION_CURSOR_KEYS`, R2/OTEL settings, …). `runCommand` passed `{ ...process.env, ...extraEnv }`
+  to every gate child, and `cmdStart` passed `env: process.env` to the daemon. Tests run with
+  `--no-env-file`, which stops loading files in the test process but does not remove inherited
+  variables, so auth/Redis/analytics tests saw a configured environment and failed (84 failures;
+  reproduced on the lane by exporting only `.env` keys: 29/38 failures in two analytics files).
+  CI and a plain developer `bun run test` have no app `.env` exported, which is why lane and CI runs
+  passed.
+- **Fix:** `scripts/lead.mjs` now parses the repo `.env` key names once and constructs child
+  environments with those keys removed (`serviceChildEnv`), for both `runCommand` (gates, merge,
+  walk) and `cmdStart` (daemon spawn). Extra env passed explicitly by the service (e.g. stack
+  ownership) still wins. Stack commands continue to load `.env` themselves in `dev.mjs` via
+  `dotenv`, so stack lifecycle is unchanged.
+- **Alternatives:** keep service env and add `--no-env-file` to tests (already present; inherited
+  values remain), manually restart without `.env` (fixes one host only; future `bun run lead start`
+  re-leaks), add per-test env allowlists (large, brittle) — strip repo `.env` keys at the service
+  child boundary (chosen).
+- **Precedent:** CI runs tests without developer secrets; child-process boundaries sanitize their
+  environment (e.g. `npm` lifecycle scripts and CI runners pass a controlled env, not the
+  operator's `.env`). The service owns host infrastructure, not developer app credentials.
+
 ## Parent-failing evidence (conducted on `d7e62f7a`)
 
 - **13 AR-AA1 review-route tests** returned 500 (named in `review-routes.test.ts`: resolves the
