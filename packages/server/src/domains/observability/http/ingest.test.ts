@@ -19,6 +19,7 @@ const REPORT = {
   sessionId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
   traceId: "a".repeat(32),
   spanId: "b".repeat(16),
+  requestId: "req-browser-1",
   timestamp: Date.now(),
   type: "unhandled",
   message: "Failed token=abc123 for jane@example.com",
@@ -58,6 +59,9 @@ describe("browser error ingest -> occurrence store", () => {
       userId: "user-verified",
       sessionId: REPORT.sessionId,
       occurrenceId: REPORT.errorId,
+      traceId: REPORT.traceId,
+      spanId: REPORT.spanId,
+      requestId: REPORT.requestId,
       timestamp: expect.any(Date),
       service: "web",
       route: REPORT.url,
@@ -70,6 +74,26 @@ describe("browser error ingest -> occurrence store", () => {
       userAgent: "Chrome",
       count: 1,
     });
+  });
+
+  it("never trusts malformed correlation ids from the browser", async () => {
+    const { app, record } = testApp();
+    const res = await app.request("/api/analytics/error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
+      body: JSON.stringify({
+        report: {
+          ...REPORT,
+          traceId: "not-a-w3c-trace",
+          spanId: "c".repeat(15),
+          requestId: "bad id with spaces",
+        },
+      }),
+    });
+    expect(res.status).toBe(201);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ traceId: "", spanId: "", requestId: "" }),
+    );
   });
 
   it("accepts a batch and counts each report once", async () => {

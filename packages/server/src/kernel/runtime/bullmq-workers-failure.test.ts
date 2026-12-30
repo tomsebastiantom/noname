@@ -1,4 +1,4 @@
-import { DelayedError } from "bullmq";
+import { DelayedError, UnrecoverableError } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ErrorObservationSink } from "../errors/error-observation";
 import { registerWorkerErrorObservationSink, runTracedJob } from "./bullmq-workers";
@@ -115,6 +115,76 @@ describe("worker final-failure boundary", () => {
         requestId: "job-1",
       }),
     );
+  });
+
+  it("records UnrecoverableError and discarded jobs even when attempts remain", async () => {
+    const onFinalFailure = vi.fn();
+    const unrecoverable = new UnrecoverableError("invalid payload");
+    await expect(
+      runTracedJob(
+        "email",
+        job({ attemptsMade: 0, opts: { attempts: 3 } }),
+        async () => {
+          throw unrecoverable;
+        },
+        undefined,
+        onFinalFailure,
+      ),
+    ).rejects.toBe(unrecoverable);
+    expect(onFinalFailure).toHaveBeenCalledTimes(1);
+    expect(onFinalFailure.mock.calls[0]?.[2]).toBe(unrecoverable);
+
+    const discardedJob: {
+      id: string;
+      name: string;
+      attemptsMade: number;
+      data: Record<string, unknown>;
+      opts: { attempts: number };
+      discarded: boolean;
+      discard: () => void;
+    } = {
+      id: "job-1",
+      name: "send",
+      attemptsMade: 0,
+      data: { orgId: "org-1", userId: "user-1", sessionId: SESSION },
+      opts: { attempts: 3 },
+      discarded: false,
+      discard() {
+        this.discarded = true;
+      },
+    };
+    onFinalFailure.mockClear();
+    const discardedFailure = new Error("stop retrying");
+    await expect(
+      runTracedJob(
+        "email",
+        discardedJob,
+        async () => {
+          discardedJob.discard();
+          throw discardedFailure;
+        },
+        undefined,
+        onFinalFailure,
+      ),
+    ).rejects.toBe(discardedFailure);
+    expect(onFinalFailure).toHaveBeenCalledTimes(1);
+    expect(discardedJob.discarded).toBe(true);
+  });
+
+  it("does not create platform noise for worker failures without an org", async () => {
+    const sink: ErrorObservationSink = { recordInBackground: vi.fn() };
+    registerWorkerErrorObservationSink(sink);
+    const failure = new Error("platform job failed");
+    await expect(
+      runTracedJob(
+        "system",
+        job({ data: {}, attemptsMade: 0, opts: { attempts: 1 } }),
+        async () => {
+          throw failure;
+        },
+      ),
+    ).rejects.toBe(failure);
+    expect(sink.recordInBackground).not.toHaveBeenCalled();
   });
 
   it("never replaces the job failure with a sink failure", async () => {

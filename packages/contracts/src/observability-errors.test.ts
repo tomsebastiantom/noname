@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   errorIssueSchema,
+  errorIssueStatusQuerySchema,
   errorIssueStatusUpdateSchema,
   errorIssuesQuerySchema,
   errorOccurrenceSchema,
@@ -104,6 +105,13 @@ describe("observability error contracts", () => {
         snoozedUntil: "2026-12-02T12:00:00.000Z",
       }).success,
     ).toBe(false);
+    expect(
+      errorIssueStatusQuerySchema.safeParse({
+        from: "2026-12-01T00:00:00.000Z",
+        to: "2026-12-02T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+    expect(errorIssueStatusQuerySchema.safeParse({ limit: "10" }).success).toBe(false);
   });
 
   it("describes one sanitized occurrence shape for all sources", () => {

@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { documents as documentsTable } from "../domains/documents/schema";
 import type { EvidenceService } from "../domains/evidence/ports";
+import { errorIssues as errorIssuesTable } from "../domains/observability/schema";
 import { tenantProvisioning as tenantProvisioningTable } from "../domains/tenant-registry/provisioning/schema";
 import {
   type PurgeState,
@@ -85,6 +86,9 @@ export function createTenantPurge(deps: {
               .delete(tenantProvisioningTable)
               .where(eq(tenantProvisioningTable.orgId, tenantOrgId));
           } else {
+            // The tenant's error issue catalog/state belongs to the tenant; remove it in the same
+            // transaction that deletes the directory row, before control rows disappear.
+            await tx.delete(errorIssuesTable).where(eq(errorIssuesTable.orgId, tenantOrgId));
             await tx
               .delete(tenantDirectoryTable)
               .where(eq(tenantDirectoryTable.orgId, tenantOrgId));

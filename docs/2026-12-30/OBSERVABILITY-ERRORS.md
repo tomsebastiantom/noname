@@ -1,7 +1,8 @@
 # Observability errors — unified occurrence store and issue lifecycle (L163)
 
-Status: merged implementation note for the phase-2 errors slice (extends
-`docs/2026-12-29/OBSERVABILITY-WORKBENCH.md`).
+Status: implementation note for the phase-2 errors slice, **review-pending and not merged**
+(fix round complete after dual review; awaiting re-review). Extends
+`docs/2026-12-29/OBSERVABILITY-WORKBENCH.md`.
 
 ## Root cause this replaces
 
@@ -33,6 +34,9 @@ Postgres keyset, or authoritative occurrence/session counts.
 - **Issue list state** (filters, search, status/release/service, sort, keyset) runs in Postgres;
   the fixed order is `last_seen DESC, issue_id ASC`. Cursors are the shared encrypted
   `observability.errorIssues` kind bound to the normalized filters.
+- **Release filter** matches the issue's current/latest release (`last_release`, the value shown in
+  the Release column). `first_release` is retained for detail/audit but is not the list filter;
+  this is deliberate and documented rather than silently treating it as a historical release set.
 - **Identity** hashes `(service, type, normalized route, normalized message, top application
   frame)`. Worker routes are the stable `job:<queue>/<jobName>`; HTTP routes keep the method and
   matched route template; browser routes come from the sanitized URL.
@@ -41,13 +45,16 @@ Postgres keyset, or authoritative occurrence/session counts.
   release/environment/service/user/org claims are ignored.
 - **API** is `GET /api/observability/errors`, `GET /api/observability/errors/:issueId` and
   `PATCH /api/observability/errors/:issueId` (open/resolved/snoozed with `snoozedUntil` for
-  snooze). All use the existing `analytics:view` permission and trusted edge org. There is no
+  snooze). PATCH accepts the same `from`/`to` window as detail so its occurrence/session counts stay
+  comparable. All use the existing `analytics:view` permission and trusted edge org. There is no
   `/api/analytics/errors` alias. Browser `POST /api/analytics/error` remains the SDK ingest path
   and writes directly to `error_occurrences`.
 - **Boundaries**: `app.onError` records thrown 5xx/unhandled once; the middleware records direct
   5xx; a shared context flag prevents a second write. Worker `createTracedWorker` records only the
-  final attempt (`attemptsMade + 1 >= attempts`) and skips `DelayedError`. Boundary writes are
-  fire-and-forget; failures call `noteSwallowed`.
+  terminal failure (`attemptsMade + 1 >= attempts`, `UnrecoverableError`, or `job.discard()`),
+  skips `DelayedError`/intermediate retries, and requires an org id. `/health`, `/ready`, `/metrics`,
+  and empty-org HTTP requests never create occurrences. Boundary writes are fire-and-forget;
+  failures call `noteSwallowed`.
 
 ## Decisions, alternatives and precedent
 
@@ -71,3 +78,5 @@ never become occurrences. Old dev data is disposable per the operating contract.
 - `DEPLOYMENT_RELEASE` should be set to the deployment identifier; when unset the stamp is `dev`.
 - `error_occurrences` retains 90 days. Issue rows remain until their org is purged; counts for a
   bounded issue detail window come from occurrences in that window.
+- Tenant purge removes the org's `error_issues` rows in the same transaction as the final
+  directory control step (the occurrence rows expire by TTL).

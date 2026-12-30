@@ -87,6 +87,7 @@ function harness(
   };
   const issues: ErrorIssueStore = {
     upsertFromOccurrence: vi.fn(async () => undefined),
+    ensureFromOccurrence: vi.fn(async () => undefined),
     list: vi.fn(async () => overrides.rows ?? [issueRow()]),
     get: vi.fn(async () => ("getRow" in overrides ? (overrides.getRow ?? null) : issueRow())),
     updateStatus: vi.fn(async () =>
@@ -153,11 +154,68 @@ describe("observability error service", () => {
     });
     expect(occurrences.insert).toHaveBeenCalledTimes(1);
     expect(issues.upsertFromOccurrence).not.toHaveBeenCalled();
+    expect(issues.ensureFromOccurrence).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers a missing issue row on retry after the first occurrence insert succeeded but upsert failed", async () => {
+    let issueRow: ErrorIssueRow | null = null;
+    const occurrences = {
+      insert: vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false),
+      countsForIssues: vi.fn(async () => ({})),
+      listForIssue: vi.fn(async () => []),
+    } satisfies ErrorOccurrenceStore;
+    const issues = {
+      upsertFromOccurrence: vi.fn(async () => {
+        throw new Error("postgres unavailable");
+      }),
+      ensureFromOccurrence: vi.fn(async (row: ErrorOccurrenceRecord, _now: Date) => {
+        issueRow ??= {
+          orgId: row.orgId,
+          issueId: row.issueId,
+          status: "open",
+          snoozedUntil: null,
+          firstSeen: row.timestamp,
+          lastSeen: row.timestamp,
+          firstRelease: row.release,
+          lastRelease: row.release,
+          title: "Payment failed",
+          type: row.type,
+          route: row.route,
+          service: row.service,
+        };
+      }),
+      list: vi.fn(async () => []),
+      get: vi.fn(async () => null),
+      updateStatus: vi.fn(async () => null),
+    } satisfies ErrorIssueStore;
+    const service = createObservabilityErrorService({
+      occurrences,
+      issues,
+      now: () => NOW,
+      release: "r2",
+      environment: "test",
+      cursorCodec: codec,
+    });
+    const input = {
+      source: "browser" as const,
+      orgId: "org-1",
+      service: "web",
+      url: "/checkout",
+      message: "Payment failed",
+    };
+
+    await expect(service.record(input)).rejects.toThrow("postgres unavailable");
+    expect(issueRow).toBeNull();
+    await expect(service.record(input)).resolves.toBeTruthy();
+    expect(issueRow).not.toBeNull();
+    expect(issues.ensureFromOccurrence).toHaveBeenCalledTimes(1);
+    expect(issues.upsertFromOccurrence).toHaveBeenCalledTimes(1);
+    expect(occurrences.insert).toHaveBeenCalledTimes(2);
   });
 
   it("uses occurrence count from ClickHouse for issue rows, never the summed count attribute", async () => {
     const rows = [issueRow(), issueRow({ issueId: "b".repeat(64), lastSeen: NOW })];
-    const { service, occurrences } = harness({ rows });
+    const { service, occurrences, issues } = harness({ rows });
     const page = await service.listIssues({ orgId: "org-1" }, { limit: 1, position: null });
 
     expect(page.items).toHaveLength(1);
@@ -176,6 +234,7 @@ describe("observability error service", () => {
         window: { from: undefined, to: undefined },
       },
     ]);
+    expect(issues.list).toHaveBeenCalledWith({ orgId: "org-1" }, { limit: 2, position: null }, NOW);
   });
 
   it("returns the issue state with its latest occurrences and null for a missing issue", async () => {
@@ -207,17 +266,23 @@ describe("observability error service", () => {
   });
 
   it("updates status with a future snooze and refuses a past snooze", async () => {
-    const { service, issues } = harness({
+    const { service, issues, occurrences } = harness({
       updateRow: issueRow({
         status: "snoozed",
         snoozedUntil: new Date("2026-12-02T12:00:00.000Z"),
       }),
     });
     const until = "2026-12-02T12:00:00.000Z";
-    const issue = await service.updateStatus("org-1", ISSUE_ID, {
-      status: "snoozed",
-      snoozedUntil: until,
-    });
+    const window = {
+      from: new Date("2026-12-01T00:00:00.000Z"),
+      to: new Date("2026-12-02T00:00:00.000Z"),
+    };
+    const issue = await service.updateStatus(
+      "org-1",
+      ISSUE_ID,
+      { status: "snoozed", snoozedUntil: until },
+      window,
+    );
     expect(issue).toMatchObject({ status: "snoozed", snoozedUntil: until });
     expect(issues.updateStatus).toHaveBeenCalledWith(
       "org-1",
@@ -225,6 +290,7 @@ describe("observability error service", () => {
       { status: "snoozed", snoozedUntil: new Date(until) },
       NOW,
     );
+    expect(occurrences.countsForIssues).toHaveBeenCalledWith("org-1", [ISSUE_ID], window);
 
     const invalid = harness();
     await expect(

@@ -162,7 +162,15 @@ export const errorsActions = {
     setState(STATE.statusError, null);
     setState(STATE.statusLoading, true);
     try {
-      const issue = await updateErrorIssueStatus(issueId, update);
+      const from = filterText(record.from);
+      const to = filterText(record.to);
+      const issue =
+        from || to
+          ? await updateErrorIssueStatus(issueId, update, {
+              ...(from ? { from } : {}),
+              ...(to ? { to } : {}),
+            })
+          : await updateErrorIssueStatus(issueId, update);
       const state = currentState ?? {};
       const detail = state[STATE.detail] as ErrorIssueDetail | null | undefined;
       if (detail && detail.issue.issueId === issueId) {

@@ -1,6 +1,7 @@
 import {
   ERROR_ISSUE_FINGERPRINT_RE,
   errorIssueDetailQuerySchema,
+  errorIssueStatusQuerySchema,
   errorIssueStatusUpdateSchema,
   errorIssuesQuerySchema,
   observabilityErrorsRouteTable,
@@ -147,7 +148,16 @@ export function registerObservabilityErrorRoutes(
         issue?.message ?? "invalid error issue status update",
       );
     }
-    const issue = await service.updateStatus(orgId, issueId, parsed.data);
+    const query = errorIssueStatusQuerySchema.safeParse(c.req.query());
+    if (!query.success) {
+      const issue = query.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "query",
+        issue?.message ?? "invalid observability error status query",
+      );
+    }
+    const { from, to } = dateRangeFromQuery(c);
+    const issue = await service.updateStatus(orgId, issueId, parsed.data, { from, to });
     if (!issue) return notFound(c, "Error issue not found");
     return ok(
       c,

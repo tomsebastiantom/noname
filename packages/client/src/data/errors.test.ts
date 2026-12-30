@@ -105,11 +105,16 @@ describe("error issue queries", () => {
   it("PATCHes a status transition and parses the updated issue", async () => {
     const updated = { ...ISSUE, status: "resolved", snoozedUntil: null };
     const fetchMock = respondWith({ data: updated });
-    await expect(updateErrorIssueStatus(ISSUE_ID, { status: "resolved" })).resolves.toEqual(
-      updated,
-    );
+    await expect(
+      updateErrorIssueStatus(
+        ISSUE_ID,
+        { status: "resolved" },
+        { from: "2026-12-01T00:00:00.000Z", to: "2026-12-02T00:00:00.000Z" },
+      ),
+    ).resolves.toEqual(updated);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(String(url)).toBe(`/api/observability/errors/${ISSUE_ID}`);
+    expect(String(url)).toContain(`/api/observability/errors/${ISSUE_ID}?from=`);
+    expect(String(url)).toContain("to=2026-12-02T00");
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(String(init.body))).toEqual({ status: "resolved" });
   });

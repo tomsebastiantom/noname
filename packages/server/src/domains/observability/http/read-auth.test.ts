@@ -108,7 +108,15 @@ describe("observability error route auth", () => {
       body: JSON.stringify({ status: "resolved" }),
     });
     expect(adminPatch.status).toBe(200);
-    expect(updateStatus).toHaveBeenCalledWith("org-1", ISSUE_ID, { status: "resolved" });
+    expect(updateStatus).toHaveBeenCalledWith(
+      "org-1",
+      ISSUE_ID,
+      { status: "resolved" },
+      {
+        from: undefined,
+        to: undefined,
+      },
+    );
   });
 
   it("retains the analytics:view permission key", () => {

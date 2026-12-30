@@ -767,6 +767,8 @@ export const adminActionSchemas = {
         issueId: z.string().regex(/^[a-f0-9]{64}$/, "issueId must be a fingerprint"),
         status: z.enum(["open", "resolved", "snoozed"]),
         snoozedUntil: z.string().optional(),
+        from: z.string().optional(),
+        to: z.string().optional(),
       })
       .refine((value) => value.status !== "snoozed" || !!value.snoozedUntil, {
         message: "snoozedUntil is required when snoozing an issue",

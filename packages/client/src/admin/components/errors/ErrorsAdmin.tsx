@@ -247,6 +247,8 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
         issueId,
         status,
         ...(snoozedUntil ? { snoozedUntil } : {}),
+        ...(pagerQuery.from ? { from: pagerQuery.from } : {}),
+        ...(pagerQuery.to ? { to: pagerQuery.to } : {}),
       },
     });
   }

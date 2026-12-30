@@ -71,9 +71,17 @@ export async function fetchErrorIssue(
 export async function updateErrorIssueStatus(
   issueId: string,
   update: ErrorIssueStatusUpdate,
-  request: { signal?: AbortSignal } = {},
+  request: { from?: string; to?: string; signal?: AbortSignal } = {},
 ): Promise<ErrorIssue> {
-  return apiFetchDataParsed(observabilityErrorsRoutes.issue(issueId), errorIssueSchema, {
+  const url = buildPageUrl(
+    observabilityErrorsRoutes.issue(issueId),
+    {},
+    {
+      ...(request.from ? { from: request.from } : {}),
+      ...(request.to ? { to: request.to } : {}),
+    },
+  );
+  return apiFetchDataParsed(url, errorIssueSchema, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),

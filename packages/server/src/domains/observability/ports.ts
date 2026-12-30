@@ -87,9 +87,15 @@ export interface ErrorOccurrenceStore {
 
 export interface ErrorIssueStore {
   upsertFromOccurrence(occurrence: ErrorOccurrenceRecord, now: Date): Promise<void>;
+  /**
+   * Retry recovery: create the catalog row if the occurrence insert succeeded previously but the
+   * issue upsert failed. An existing row is left untouched, so a retry never reopens or bumps it.
+   */
+  ensureFromOccurrence(occurrence: ErrorOccurrenceRecord, now: Date): Promise<void>;
   list(
     filters: ErrorIssueFilters,
     page: { limit: number; position: ErrorIssueCursor | null },
+    now: Date,
   ): Promise<ErrorIssueRow[]>;
   get(orgId: string, issueId: string, now: Date): Promise<ErrorIssueRow | null>;
   updateStatus(
@@ -118,5 +124,6 @@ export interface ObservabilityErrorService {
     orgId: string,
     issueId: string,
     update: ErrorIssueStatusUpdate,
+    window?: { from?: Date; to?: Date },
   ): Promise<ErrorIssue | null>;
 }

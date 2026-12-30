@@ -318,7 +318,12 @@ describe("ErrorsAdmin", () => {
     await act(async () => resolve?.click());
     expect(hoisted.execute).toHaveBeenCalledWith({
       action: "setErrorIssueStatus",
-      params: { issueId: ISSUE_ID, status: "resolved" },
+      params: {
+        issueId: ISSUE_ID,
+        status: "resolved",
+        from: expect.any(String),
+        to: expect.any(String),
+      },
     });
 
     act(() => root.unmount());
@@ -334,7 +339,12 @@ describe("ErrorsAdmin", () => {
     await act(async () => reopen?.click());
     expect(hoisted.execute).toHaveBeenCalledWith({
       action: "setErrorIssueStatus",
-      params: { issueId: ISSUE_ID, status: "open" },
+      params: {
+        issueId: ISSUE_ID,
+        status: "open",
+        from: expect.any(String),
+        to: expect.any(String),
+      },
     });
 
     container.remove();
@@ -356,6 +366,8 @@ describe("ErrorsAdmin", () => {
           issueId: ISSUE_ID,
           status: "snoozed",
           snoozedUntil: "2026-12-02T12:00:00.000Z",
+          from: "2026-11-30T12:00:00.000Z",
+          to: "2026-12-01T12:00:00.000Z",
         },
       });
     } finally {

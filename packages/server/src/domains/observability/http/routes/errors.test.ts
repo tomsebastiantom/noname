@@ -139,23 +139,41 @@ describe("observability error issue routes", () => {
   });
 
   it("PATCHes resolve, reopen and snooze status transitions", async () => {
-    const updateStatus = vi.fn(async (_org: string, _id: string, update: { status: string }) => ({
-      ...ISSUE,
-      status: update.status,
-      snoozedUntil: update.status === "snoozed" ? "2026-12-02T12:00:00.000Z" : null,
-    }));
+    const updateStatus = vi.fn(
+      async (
+        _org: string,
+        _id: string,
+        update: { status: string },
+        _window: { from?: Date; to?: Date },
+      ) => ({
+        ...ISSUE,
+        status: update.status,
+        snoozedUntil: update.status === "snoozed" ? "2026-12-02T12:00:00.000Z" : null,
+      }),
+    );
     const routes = app({ updateStatus });
 
-    const resolved = await routes.request(`/errors/${ISSUE_ID}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "resolved" }),
-    });
+    const resolved = await routes.request(
+      `/errors/${ISSUE_ID}?from=2026-12-01T00:00:00.000Z&to=2026-12-02T00:00:00.000Z`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "resolved" }),
+      },
+    );
     expect(resolved.status).toBe(200);
     expect(
       observabilityErrorsRouteTable.issueStatus.response.safeParse(await data(resolved)).success,
     ).toBe(true);
-    expect(updateStatus).toHaveBeenLastCalledWith("org-1", ISSUE_ID, { status: "resolved" });
+    expect(updateStatus).toHaveBeenLastCalledWith(
+      "org-1",
+      ISSUE_ID,
+      { status: "resolved" },
+      {
+        from: new Date("2026-12-01T00:00:00.000Z"),
+        to: new Date("2026-12-02T00:00:00.000Z"),
+      },
+    );
 
     const snoozed = await routes.request(`/errors/${ISSUE_ID}`, {
       method: "PATCH",
@@ -163,10 +181,15 @@ describe("observability error issue routes", () => {
       body: JSON.stringify({ status: "snoozed", snoozedUntil: "2026-12-02T12:00:00.000Z" }),
     });
     expect(snoozed.status).toBe(200);
-    expect(updateStatus).toHaveBeenLastCalledWith("org-1", ISSUE_ID, {
-      status: "snoozed",
-      snoozedUntil: "2026-12-02T12:00:00.000Z",
-    });
+    expect(updateStatus).toHaveBeenLastCalledWith(
+      "org-1",
+      ISSUE_ID,
+      {
+        status: "snoozed",
+        snoozedUntil: "2026-12-02T12:00:00.000Z",
+      },
+      { from: undefined, to: undefined },
+    );
 
     const invalid = await routes.request(`/errors/${ISSUE_ID}`, {
       method: "PATCH",

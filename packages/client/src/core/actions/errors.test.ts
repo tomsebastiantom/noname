@@ -147,14 +147,24 @@ describe("errors pagination and detail loading", () => {
     state[STATE.detail] = { issue: ISSUE, occurrences: [] };
 
     await errorsActions.setErrorIssueStatus(
-      { issueId: ISSUE.issueId, status: "resolved" },
+      {
+        issueId: ISSUE.issueId,
+        status: "resolved",
+        from: "2026-12-01T00:00:00.000Z",
+        to: "2026-12-02T00:00:00.000Z",
+      },
       setState,
       state,
     );
 
-    expect(hoisted.updateErrorIssueStatus).toHaveBeenCalledWith(ISSUE.issueId, {
-      status: "resolved",
-    });
+    expect(hoisted.updateErrorIssueStatus).toHaveBeenCalledWith(
+      ISSUE.issueId,
+      { status: "resolved" },
+      {
+        from: "2026-12-01T00:00:00.000Z",
+        to: "2026-12-02T00:00:00.000Z",
+      },
+    );
     expect((state[STATE.detail] as { issue: { status: string } }).issue.status).toBe("resolved");
     expect((state[STATE.issues] as Array<{ status: string }>)[0]?.status).toBe("resolved");
     expect(state[STATE.statusLoading]).toBe(false);

@@ -81,8 +81,10 @@ export function createObservabilityErrorService(options: {
     const occurrence = buildErrorOccurrence(input, { release, environment, now: at });
     const inserted = await options.occurrences.insert(occurrence);
     // The occurrence row exists first; the issue catalog follows it. A duplicate retry of an
-    // existing occurrence is idempotent and must not reopen/resume an operator's lifecycle state.
+    // existing occurrence uses the insert-if-absent recovery path: it repairs a missing issue row
+    // left by a failed previous upsert without reopening or updating an existing row's lifecycle.
     if (inserted) await options.issues.upsertFromOccurrence(occurrence, at);
+    else await options.issues.ensureFromOccurrence(occurrence, at);
     return occurrence;
   }
 
@@ -98,10 +100,15 @@ export function createObservabilityErrorService(options: {
     },
 
     async listIssues(filters, page) {
-      const rows = await options.issues.list(filters, {
-        limit: page.limit + 1,
-        position: page.position,
-      });
+      const at = now();
+      const rows = await options.issues.list(
+        filters,
+        {
+          limit: page.limit + 1,
+          position: page.position,
+        },
+        at,
+      );
       const counts = await options.occurrences.countsForIssues(
         filters.orgId,
         rows.map((row) => row.issueId),
@@ -137,7 +144,12 @@ export function createObservabilityErrorService(options: {
       return detail;
     },
 
-    async updateStatus(orgId, issueId, update: ErrorIssueStatusUpdate): Promise<ErrorIssue | null> {
+    async updateStatus(
+      orgId,
+      issueId,
+      update: ErrorIssueStatusUpdate,
+      window: { from?: Date; to?: Date } = {},
+    ): Promise<ErrorIssue | null> {
       const at = now();
       let snoozedUntil: Date | null = null;
       if (update.status === "snoozed") {
@@ -153,7 +165,7 @@ export function createObservabilityErrorService(options: {
         at,
       );
       if (!row) return null;
-      const counts = await options.occurrences.countsForIssues(orgId, [issueId], {});
+      const counts = await options.occurrences.countsForIssues(orgId, [issueId], window);
       return issueDto(row, counts[issueId]);
     },
   };

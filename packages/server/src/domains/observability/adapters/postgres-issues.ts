@@ -51,27 +51,30 @@ function statusCondition(status: ErrorIssueStatus, now: Date): SQL {
  * (search, filters and keyset) so a page can never be reordered by a ClickHouse count query.
  */
 export function createPostgresErrorIssueStore(db: Database): ErrorIssueStore {
+  function issueValues(occurrence: ErrorOccurrenceRecord, now: Date) {
+    return {
+      orgId: occurrence.orgId,
+      issueId: occurrence.issueId,
+      status: "open" as const,
+      snoozedUntil: null,
+      firstSeen: occurrence.timestamp,
+      lastSeen: occurrence.timestamp,
+      firstRelease: occurrence.release,
+      lastRelease: occurrence.release,
+      title: errorIssueTitle({ message: occurrence.message, route: occurrence.route }),
+      type: occurrence.type,
+      route: occurrence.route,
+      service: occurrence.service,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
   return {
     async upsertFromOccurrence(occurrence: ErrorOccurrenceRecord, now: Date) {
-      const title = errorIssueTitle({ message: occurrence.message, route: occurrence.route });
       await db
         .insert(errorIssues)
-        .values({
-          orgId: occurrence.orgId,
-          issueId: occurrence.issueId,
-          status: "open",
-          snoozedUntil: null,
-          firstSeen: occurrence.timestamp,
-          lastSeen: occurrence.timestamp,
-          firstRelease: occurrence.release,
-          lastRelease: occurrence.release,
-          title,
-          type: occurrence.type,
-          route: occurrence.route,
-          service: occurrence.service,
-          createdAt: now,
-          updatedAt: now,
-        })
+        .values(issueValues(occurrence, now))
         .onConflictDoUpdate({
           target: [errorIssues.orgId, errorIssues.issueId],
           set: {
@@ -92,13 +95,20 @@ export function createPostgresErrorIssueStore(db: Database): ErrorIssueStore {
         });
     },
 
-    async list(filters: ErrorIssueFilters, page) {
-      const now = new Date();
+    async ensureFromOccurrence(occurrence: ErrorOccurrenceRecord, now: Date) {
+      await db
+        .insert(errorIssues)
+        .values(issueValues(occurrence, now))
+        .onConflictDoNothing({ target: [errorIssues.orgId, errorIssues.issueId] });
+    },
+
+    async list(filters: ErrorIssueFilters, page, now) {
       const conditions: SQL[] = [eq(errorIssues.orgId, filters.orgId)];
       if (filters.from) conditions.push(gte(errorIssues.lastSeen, filters.from));
       if (filters.to) conditions.push(lte(errorIssues.lastSeen, filters.to));
       if (filters.type) conditions.push(eq(errorIssues.type, filters.type));
       if (filters.route) conditions.push(eq(errorIssues.route, filters.route));
+      // The release filter is the current/latest release (`lastRelease`), the value the UI shows.
       if (filters.release) conditions.push(eq(errorIssues.lastRelease, filters.release));
       if (filters.service) conditions.push(eq(errorIssues.service, filters.service));
       if (filters.status) conditions.push(statusCondition(filters.status, now));

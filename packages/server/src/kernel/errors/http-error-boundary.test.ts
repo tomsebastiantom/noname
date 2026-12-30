@@ -9,12 +9,14 @@ import type { ErrorObservationSink } from "./error-observation";
 
 const SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
-function testApp() {
+function testApp(
+  identity: { orgId: string; userId: string } = { orgId: "org-1", userId: "user-1" },
+) {
   const sink: ErrorObservationSink = { recordInBackground: vi.fn() };
   const app = new Hono();
   app.use("*", async (c, next) => {
-    c.set(ORG_ID_KEY, "org-1");
-    c.set(USER_ID_KEY, "user-1");
+    c.set(ORG_ID_KEY, identity.orgId);
+    c.set(USER_ID_KEY, identity.userId);
     c.set("requestId", "req-1");
     await next();
   });
@@ -31,6 +33,9 @@ function testApp() {
   });
   app.get("/direct-404", (c) => c.json({ error: "missing" }, 404));
   app.get("/ok", (c) => c.json({ ok: true }));
+  app.get("/health", (c) => c.json({ error: "unhealthy" }, 500));
+  app.get("/ready", (c) => c.json({ error: "not ready" }, 500));
+  app.get("/metrics", (c) => c.json({ error: "metrics failed" }, 500));
   app.onError((err, c) => {
     // Mirrors production: one onError recording point, never duplicated by the middleware.
     recordHttpErrorOccurrence(err, c, sink);
@@ -99,5 +104,18 @@ describe("HTTP 5xx/unhandled error boundary", () => {
     const ok = await app.request("/ok");
     expect(ok.status).toBe(200);
     expect(sink.recordInBackground).toHaveBeenCalledTimes(1);
+  });
+
+  it("excludes platform probe paths and empty-org requests", async () => {
+    const { app, sink } = testApp();
+    for (const path of ["/health", "/ready", "/metrics"]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(500);
+    }
+    const anonymous = testApp({ orgId: "", userId: "" });
+    const noOrg = await anonymous.app.request("/direct-500");
+    expect(noOrg.status).toBe(500);
+    expect(sink.recordInBackground).not.toHaveBeenCalled();
+    expect(anonymous.sink.recordInBackground).not.toHaveBeenCalled();
   });
 });

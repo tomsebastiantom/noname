@@ -7,7 +7,7 @@ import {
   type Attributes,
   type Tracer,
 } from "@opentelemetry/api";
-import { DelayedError, type Job, Worker, type WorkerOptions } from "bullmq";
+import { DelayedError, UnrecoverableError, type Job, Worker, type WorkerOptions } from "bullmq";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { ErrorObservationSink } from "../errors/error-observation";
 import { ERROR_SERVICE_WORKER } from "../errors/error-identity";
@@ -75,11 +75,24 @@ export function jobOrgId(data: unknown): string | undefined {
 type DeferrableJob<T> = Pick<Job<T>, "id" | "name" | "attemptsMade" | "data"> & {
   delay?: number;
   opts?: { delay?: number; repeat?: unknown; attempts?: number };
+  discard?: () => void;
 };
 
 function isFinalAttempt<T>(job: DeferrableJob<T>): boolean {
   const attempts = job.opts?.attempts ?? 1;
   return attempts <= 1 || job.attemptsMade + 1 >= attempts;
+}
+
+/**
+ * BullMQ's three terminal-failure routes: exhausting attempts, a discarded job, or an
+ * UnrecoverableError (which fails immediately regardless of remaining attempts).
+ */
+function isTerminalFailure<T>(job: DeferrableJob<T>, error: unknown): boolean {
+  // BullMQ keeps `discarded` protected on Job; read the runtime flag without widening the port.
+  if ((job as unknown as { discarded?: boolean }).discarded === true) return true;
+  if (error instanceof UnrecoverableError) return true;
+  if (error instanceof Error && error.name === "UnrecoverableError") return true;
+  return isFinalAttempt(job);
 }
 
 function workerFailureInput<T>(queueName: string, job: DeferrableJob<T>, error: unknown) {
@@ -127,6 +140,8 @@ function recordWorkerFailure<T>(
   sink: ErrorObservationSink | null = workerErrorSink,
 ): void {
   if (!sink) return;
+  // Empty-org failures would be invisible in every tenant's Errors view; don't create platform noise.
+  if (!jobOrgId(job.data)) return;
   try {
     sink.recordInBackground(workerFailureInput(queueName, job, error));
   } catch (cause) {
@@ -200,9 +215,9 @@ export async function runTracedJob<T>(
             span.setAttribute("error.type", errorType(error));
             span.recordException(error instanceof Error ? error : new Error(String(error)));
             span.setStatus({ code: SpanStatusCode.ERROR });
-            // Only the attempt that exhausts the retry budget is an occurrence. Intermediate
-            // failures that later succeed are not issues; DelayedError is never a failure.
-            if (isFinalAttempt(job)) {
+            // Only a terminal failure is an occurrence: attempts exhausted, job.discard(), or
+            // UnrecoverableError. Intermediate failures that later succeed and DelayedError are not.
+            if (isTerminalFailure(job, error)) {
               onFinalFailure?.(queueName, job, error);
             }
           }

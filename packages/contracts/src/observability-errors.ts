@@ -89,6 +89,12 @@ export const errorIssueDetailQuerySchema = z.strictObject({
   limit: occurrenceLimitSchema,
 });
 
+/** PATCH returns the issue's counts for the same window the caller is viewing. */
+export const errorIssueStatusQuerySchema = z.strictObject({
+  from: optionalFilter,
+  to: optionalFilter,
+});
+
 /**
  * Operator lifecycle transition. `snoozed` requires a timestamp (the route rejects past times);
  * open/resolved must not carry one. The existing `analytics:view` permission model authorizes it.
@@ -141,4 +147,5 @@ export type ErrorIssuesQuery = z.infer<typeof errorIssuesQuerySchema>;
 export type ErrorOccurrence = z.infer<typeof errorOccurrenceSchema>;
 export type ErrorIssueDetail = z.infer<typeof errorIssueDetailSchema>;
 export type ErrorIssueDetailQuery = z.infer<typeof errorIssueDetailQuerySchema>;
+export type ErrorIssueStatusQuery = z.infer<typeof errorIssueStatusQuerySchema>;
 export type ErrorIssueStatusUpdate = z.infer<typeof errorIssueStatusUpdateSchema>;

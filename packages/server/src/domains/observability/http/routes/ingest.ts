@@ -12,6 +12,22 @@ function recordField(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+const TRACE_ID_RE = /^[0-9a-f]{32}$/i;
+const SPAN_ID_RE = /^[0-9a-f]{16}$/i;
+const ALL_ZERO = /^0+$/;
+const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
+function w3cId(value: unknown, pattern: RegExp): string {
+  const candidate = recordField(value).trim();
+  if (!pattern.test(candidate) || ALL_ZERO.test(candidate)) return "";
+  return candidate.toLowerCase();
+}
+
+function safeRequestId(value: unknown): string {
+  const candidate = recordField(value).trim();
+  return REQUEST_ID_RE.test(candidate) ? candidate : "";
+}
+
 /**
  * Browser error reports write directly to the occurrence store. Browser-supplied org, user,
  * release, environment, service and identity are never honored: org comes from the trusted edge
@@ -35,6 +51,9 @@ export function registerObservabilityErrorIngestRoutes(
         userId,
         sessionId: recordField(report.sessionId),
         occurrenceId: recordField(report.errorId),
+        traceId: w3cId(report.traceId, TRACE_ID_RE),
+        spanId: w3cId(report.spanId, SPAN_ID_RE),
+        requestId: safeRequestId(report.requestId),
         timestamp: browserReportTimestamp(report.timestamp, now),
         service: ERROR_SERVICE_WEB,
         route: recordField(report.url),

@@ -7,6 +7,8 @@ import type { ErrorObservationInput, ErrorObservationSink } from "./error-observ
 import { ERROR_SERVICE_API } from "./error-identity";
 
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Platform probes are not tenant errors; recording them would flood one invisible issue. */
+const EXCLUDED_PATHS = new Set(["/health", "/ready", "/metrics"]);
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -65,12 +67,15 @@ export function recordHttpErrorOccurrence(
   sink: ErrorObservationSink,
 ): void {
   if (c.get("errorOccurrenceRecorded")) return;
+  if (EXCLUDED_PATHS.has(c.req.path)) return;
+  const identity = sharedIdentity(c);
+  if (!identity.orgId) return;
   const classified = classifyRequestError(error);
   const status = classified?.status ?? 500;
   if (status < 500) return;
   const matched = routePattern(c);
   sink.recordInBackground({
-    ...sharedIdentity(c),
+    ...identity,
     source: "server",
     service: ERROR_SERVICE_API,
     route: `${c.req.method} ${matched}`,
@@ -93,9 +98,11 @@ export function installHttpErrorBoundary(app: Hono, sink: ErrorObservationSink):
     try {
       await next();
       if (c.res.status >= 500 && !c.get("errorOccurrenceRecorded")) {
+        const identity = sharedIdentity(c);
+        if (EXCLUDED_PATHS.has(c.req.path) || !identity.orgId) return;
         const matched = routePattern(c);
         sink.recordInBackground({
-          ...sharedIdentity(c),
+          ...identity,
           source: "server",
           service: ERROR_SERVICE_API,
           route: `${c.req.method} ${matched}`,
@@ -110,18 +117,21 @@ export function installHttpErrorBoundary(app: Hono, sink: ErrorObservationSink):
       const classified = classifyRequestError(error);
       const status = classified?.status ?? 500;
       if (status >= 500 && !c.get("errorOccurrenceRecorded")) {
-        const matched = routePattern(c);
-        sink.recordInBackground({
-          ...sharedIdentity(c),
-          source: "server",
-          service: ERROR_SERVICE_API,
-          route: `${c.req.method} ${matched}`,
-          type: classified?.code ?? errorType(error),
-          httpStatus: status,
-          message: classified?.message ?? errorMessage(error),
-          stack: error instanceof Error ? (error.stack ?? "") : "",
-        });
-        c.set("errorOccurrenceRecorded", true);
+        const identity = sharedIdentity(c);
+        if (!EXCLUDED_PATHS.has(c.req.path) && identity.orgId) {
+          const matched = routePattern(c);
+          sink.recordInBackground({
+            ...identity,
+            source: "server",
+            service: ERROR_SERVICE_API,
+            route: `${c.req.method} ${matched}`,
+            type: classified?.code ?? errorType(error),
+            httpStatus: status,
+            message: classified?.message ?? errorMessage(error),
+            stack: error instanceof Error ? (error.stack ?? "") : "",
+          });
+          c.set("errorOccurrenceRecorded", true);
+        }
       }
       throw error;
     }
