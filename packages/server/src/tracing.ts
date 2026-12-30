@@ -6,11 +6,11 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor, type SpanProcessor } from "@opentelemetry/sdk-trace";
 import { serverEnvironment, serverRelease } from "./platform/deployment";
+import { createDefaultSpanStore } from "./composition/clickhouse-span-store";
 import { SpanRedactionProcessor } from "./platform/tracing/span-attributes";
 import {
   SpanStoreProcessor,
   combineSpanProcessors,
-  getDefaultSpanStore,
   type SpanStore,
 } from "./platform/tracing/observability-spans";
 
@@ -81,7 +81,7 @@ export function buildTracingSdk(
       ? options.spanWriter
       : options.spanProcessor !== undefined
         ? null
-        : getDefaultSpanStore();
+        : createDefaultSpanStore();
   const processors: SpanProcessor[] = [exporterProcessor];
   if (storeWriter) {
     // Sits inside SpanRedactionProcessor, so it observes only already-redacted finished spans.

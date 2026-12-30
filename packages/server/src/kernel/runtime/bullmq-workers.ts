@@ -47,12 +47,13 @@ const workers = new Set<ClosableWorker>();
 /**
  * The process's worker-failure sink. The composition root registers it before any domain starts
  * its workers, so every `createTracedWorker` gets the same final-failure boundary without each
- * domain remembering to wire it.
+ * domain remembering to wire it. Like `tracingState` in `tracing.ts`, this is one process-wide
+ * late-bound holder deliberately kept in a const object rather than a module-scope `let`.
  */
-let workerErrorSink: ErrorObservationSink | null = null;
+const workerObservation: { errorSink: ErrorObservationSink | null } = { errorSink: null };
 
 export function registerWorkerErrorObservationSink(sink: ErrorObservationSink | null): void {
-  workerErrorSink = sink;
+  workerObservation.errorSink = sink;
 }
 
 export function registerBullmqWorker(worker: ClosableWorker): void {
@@ -135,7 +136,7 @@ function recordWorkerFailure<T>(
   queueName: string,
   job: DeferrableJob<T>,
   error: unknown,
-  sink: ErrorObservationSink | null = workerErrorSink,
+  sink: ErrorObservationSink | null = workerObservation.errorSink,
 ): void {
   if (!sink) return;
   // Empty-org failures would be invisible in every tenant's Errors view; don't create platform noise.

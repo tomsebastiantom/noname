@@ -34,13 +34,6 @@ function createClient(): ClickHouseClient {
   });
 }
 
-let client: ClickHouseClient | null = null;
-
-function ensureClient(): ClickHouseClient {
-  if (!client) client = createClient();
-  return client;
-}
-
 function toClickHouseTimestamp(value: Date): string {
   return value.toISOString().replace("T", " ").replace("Z", "");
 }
@@ -135,6 +128,14 @@ function fromRow(row: Record<string, unknown>): ErrorOccurrenceRecord {
  * inflate counts or occurrences.
  */
 export function createClickHouseErrorOccurrenceStore(): ErrorOccurrenceStore {
+  // The client belongs to this store instance, not to module scope: every composition gets its
+  // own lazy client and there is no process-global mutable singleton.
+  let client: ClickHouseClient | null = null;
+  const ensureClient = (): ClickHouseClient => {
+    if (!client) client = createClient();
+    return client;
+  };
+
   return {
     async insert(occurrence) {
       const db = ensureClient();

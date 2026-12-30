@@ -6,7 +6,6 @@ import { created } from "../../../../kernel/http/respond";
 import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { serverEnvironment, serverRelease } from "../../../../platform/deployment";
-import { getDefaultSpanStore } from "../../../../platform/tracing/observability-spans";
 import { enrichEventMeta, parseTrackIngest, sanitizeFrontendEvent } from "../../browser-ingest";
 import { SpanIngestError, browserSpansToStored, parseSpanIngest } from "../../browser-span-ingest";
 import { isGzipBuffer, parseReplayIngestBody } from "../../replay-ingest";
@@ -111,7 +110,8 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
     let body: unknown;
     try {
       body = await c.req.json();
-    } catch {
+    } catch (cause) {
+      noteSwallowed("analytics.span-payload", cause);
       return c.json({ error: "invalid span payload" }, 400);
     }
 
@@ -134,7 +134,14 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
       nowMs,
     });
     try {
-      await (deps.spanStore ?? getDefaultSpanStore()).write(records);
+      if (!deps.spanStore) {
+        noteSwallowed(
+          "analytics.span-store",
+          new Error("analytics routes were registered without a span store"),
+        );
+        return c.json({ error: "span store unavailable" }, 503);
+      }
+      await deps.spanStore.write(records);
     } catch (cause) {
       noteSwallowed("analytics.span-store", cause);
       return c.json({ error: "span store unavailable" }, 503);

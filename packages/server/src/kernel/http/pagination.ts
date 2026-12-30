@@ -421,7 +421,8 @@ export function pageCursorFingerprint(normalizedQuery: unknown): string {
 }
 
 export interface PageBuilderOptions extends CursorBinding {
-  codec: CursorCodec;
+  /** Resolved lazily: a single/final page has no next cursor, so it never needs cursor keys. */
+  codec: CursorCodec | (() => CursorCodec);
 }
 
 /**
@@ -447,9 +448,10 @@ export function pageFromRows<T, TPosition extends CursorPosition>(
   if (rows.length <= limit) return { items, nextCursor: null };
   const boundary = items[items.length - 1];
   if (boundary === undefined) return { items, nextCursor: null };
+  const codec = typeof options.codec === "function" ? options.codec() : options.codec;
   return {
     items,
-    nextCursor: options.codec.encode({
+    nextCursor: codec.encode({
       kind: options.kind,
       fingerprint: options.fingerprint,
       position: positionOf(boundary),
@@ -495,7 +497,9 @@ export function parsePageQuery(c: Pick<Context, "req">, options: PageQueryOption
   };
 }
 
-export interface PageRequestOptions extends PageBuilderOptions, PageQueryConfig {}
+export interface PageRequestOptions extends PageBuilderOptions, PageQueryConfig {
+  codec: CursorCodec;
+}
 
 export interface PageWindow<TPosition extends CursorPosition = CursorPosition> {
   limit: number;
