@@ -51,6 +51,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
       ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
       pagePublishEnabled: deps.pagePublisher !== undefined,
       ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
+      ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
     if (deps.pagePublisher) {
       registerAgentPagePublishRoutes(routes, {

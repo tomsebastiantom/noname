@@ -1,5 +1,11 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
-import type { CursorPage, LlmFunding, LlmModelRef } from "@noname/contracts";
+import type {
+  AgentDraftKind,
+  AgentDraftStatus,
+  CursorPage,
+  LlmFunding,
+  LlmModelRef,
+} from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 import type { TraceContext } from "../traces";
 import type { CanonicalMessage } from "./native/types";
@@ -265,6 +271,33 @@ export interface CreateAgentReviewRequestInput {
   requestedAt?: Date;
 }
 
+/** The minimal draft fact a queue classification needs; the page route loads the full draft later. */
+export interface AgentReviewQueueCandidateDraft {
+  id: string;
+  kind: AgentDraftKind;
+  status: AgentDraftStatus;
+}
+
+/**
+ * One open review request with just the facts needed to decide viewer visibility and section,
+ * without loading full task/draft projections or computing diffs. `run` is null when the run row
+ * is absent, which the queue omits just like a missing task.
+ */
+export interface AgentReviewQueueCandidate {
+  request: AgentReviewRequestDTO;
+  /** Exact UTC microsecond `requested_at` literal; the keyset tie-in for `requestedAt DESC, id DESC`. */
+  cursorRequestedAt: string;
+  run: {
+    status: AgentTaskStatus;
+    registeredAgentId: string | null;
+    createdBy: TaskAuditRecord | null;
+  } | null;
+  /** Owner of the run's registered agent, when that agent row exists in the org. */
+  agentOwnerUserId: string | null;
+  /** Drafts of the run selected by `request.draftIds`, with kind/status for classification. */
+  selectedDrafts: AgentReviewQueueCandidateDraft[];
+}
+
 export interface AgentTaskStorage {
   create(orgId: string, input: AgentTaskDTO): Promise<AgentTaskDTO>;
   findById(orgId: string, id: string): Promise<AgentTaskDTO | null>;
@@ -353,8 +386,11 @@ export interface AgentTaskStorage {
   ): Promise<AgentTaskDTO | null>;
   /** A run's open review request, if any. */
   findOpenReviewRequest(orgId: string, runId: string): Promise<AgentReviewRequestDTO | null>;
-  /** Open review requests for the org, newest first (bounded). */
-  listOpenReviewRequests(orgId: string, limit?: number): Promise<AgentReviewRequestDTO[]>;
+  /**
+   * All open review requests for the org, newest first, with the lightweight run/draft facts the
+   * viewer-scoped queue classification needs. No full task/draft projections, no diffs, no cap.
+   */
+  listReviewQueueCandidates(orgId: string): Promise<AgentReviewQueueCandidate[]>;
   /** Create an open review request for a run/draft set. */
   createReviewRequest(
     orgId: string,

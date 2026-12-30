@@ -8,7 +8,8 @@ import {
   type AgentPagePublishResult,
   type AgentPolicies,
   type AgentPolicy,
-  type AgentReviewQueueDto,
+  type AgentReviewQueueCounts,
+  type AgentReviewQueuePage,
   type AgentReviewRequestDto,
   type AgentRunDraftApplyResultDto,
   type AgentRunReviewDto,
@@ -329,9 +330,27 @@ export async function publishAgentPage(runId: string): Promise<AgentPagePublishR
   );
 }
 
-/** The open review queue, already filtered by the viewer's review/apply gates. */
-export async function fetchAgentReviewQueue(): Promise<AgentReviewQueueDto> {
-  return apiFetchDataParsed(agentRouteTable.reviews.path, agentRouteTable.reviews.response);
+/** One cursor page of the open review queue, already filtered by the viewer's review/apply gates. */
+export async function fetchAgentReviewQueue(
+  params: { limit?: number; cursor?: string | null; signal?: AbortSignal } = {},
+): Promise<AgentReviewQueuePage> {
+  const url = buildPageUrl(agentRouteTable.reviews.path, {
+    limit: params.limit,
+    cursor: params.cursor,
+  });
+  return apiFetchDataParsed(
+    url,
+    agentRouteTable.reviews.response,
+    params.signal ? { signal: params.signal } : {},
+  );
+}
+
+/** Whole-queue counts for the viewer; never page-local and never loading full queue rows. */
+export async function fetchAgentReviewQueueCounts(): Promise<AgentReviewQueueCounts> {
+  return apiFetchDataParsed(
+    agentRouteTable.reviewCounts.path,
+    agentRouteTable.reviewCounts.response,
+  );
 }
 
 /**

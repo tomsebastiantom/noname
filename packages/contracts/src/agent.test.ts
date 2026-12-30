@@ -19,7 +19,9 @@ import {
   agentPagePublishResultSchema,
   agentPoliciesSchema,
   agentPolicySchema,
-  agentReviewQueueDtoSchema,
+  agentReviewQueueCountsSchema,
+  agentReviewQueuePageSchema,
+  agentReviewQueueQuerySchema,
   agentRouteTable,
   agentTaskDtoSchema,
   agentTaskListQuerySchema,
@@ -375,7 +377,7 @@ describe("agent review queue wire shape", () => {
     diff: null,
   };
   const queue = {
-    reviews: [
+    items: [
       {
         id: "review-1",
         runId: "run-1",
@@ -396,32 +398,46 @@ describe("agent review queue wire shape", () => {
         },
       },
     ],
-    counts: {
-      needsMyReview: 0,
-      waitingOnSomeoneElse: 0,
-      readyToApply: 1,
-      actionable: 1,
-    },
+    nextCursor: "next-page",
   };
 
-  it("carries the section, provenance and explicit counts for a queue entry", () => {
-    const parsed = agentReviewQueueDtoSchema.safeParse(queue);
+  it("carries the section and provenance in a standard cursor page", () => {
+    const parsed = agentReviewQueuePageSchema.safeParse(queue);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.reviews[0]?.section).toBe("ready_to_apply");
-      expect(parsed.data.reviews[0]?.provenance.sources).toEqual(["doc-1", "doc-2"]);
-      expect(parsed.data.counts.actionable).toBe(1);
+      expect(parsed.data.items[0]?.section).toBe("ready_to_apply");
+      expect(parsed.data.items[0]?.provenance.sources).toEqual(["doc-1", "doc-2"]);
+      expect(parsed.data.nextCursor).toBe("next-page");
     }
   });
 
-  it("rejects an unknown section and a queue without counts", () => {
+  it("rejects an unknown section and non-page queue envelopes", () => {
     expect(
-      agentReviewQueueDtoSchema.safeParse({
+      agentReviewQueuePageSchema.safeParse({
         ...queue,
-        reviews: [{ ...queue.reviews[0], section: "needs_someone" }],
+        items: [{ ...queue.items[0], section: "needs_someone" }],
       }).success,
     ).toBe(false);
-    const { counts: _counts, ...withoutCounts } = queue;
-    expect(agentReviewQueueDtoSchema.safeParse(withoutCounts).success).toBe(false);
+    expect(agentReviewQueuePageSchema.safeParse({ reviews: queue.items }).success).toBe(false);
+    expect(agentReviewQueuePageSchema.safeParse({ ...queue, total: 1 }).success).toBe(false);
+  });
+
+  it("validates the reviewer queue query and whole-queue counts", () => {
+    expect(agentReviewQueueQuerySchema.safeParse({}).data).toEqual({ limit: 50 });
+    expect(agentReviewQueueQuerySchema.safeParse({ limit: "500" }).data).toEqual({ limit: 100 });
+    expect(agentReviewQueueQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
+    expect(agentReviewQueueQuerySchema.safeParse({ offset: "50" }).success).toBe(false);
+    expect(agentReviewQueueQuerySchema.safeParse({ cursor: "pc1.k.body" }).success).toBe(true);
+    expect(agentRouteTable.reviews.query).toBe(agentReviewQueueQuerySchema);
+    expect(agentRouteTable.reviews.response).toBe(agentReviewQueuePageSchema);
+    expect(agentRouteTable.reviewCounts.response).toBe(agentReviewQueueCountsSchema);
+    expect(
+      agentReviewQueueCountsSchema.safeParse({
+        needsMyReview: 1,
+        waitingOnSomeoneElse: 2,
+        readyToApply: 3,
+        actionable: 4,
+      }).success,
+    ).toBe(true);
   });
 });

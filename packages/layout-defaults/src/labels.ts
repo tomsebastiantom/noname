@@ -3664,6 +3664,8 @@ export const agentReviewQueueLabels = {
   waitingOnSomeoneElseLabel: "Waiting for someone with the permission to act on these drafts.",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   sectionsAriaLabel: "Draft review sections",
   needsMyReviewSectionLabel: "Needs my review",
   waitingOnSomeoneElseSectionLabel: "Waiting on someone else",

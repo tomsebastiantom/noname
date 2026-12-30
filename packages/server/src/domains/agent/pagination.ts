@@ -41,9 +41,11 @@ export const AGENT_TASKS_CURSOR_KIND = "agents.tasks";
 export const AGENT_DRAFTS_CURSOR_KIND = "agents.drafts";
 export const AGENT_REGISTRY_CURSOR_KIND = "agents.registry";
 export const AGENT_KILL_SWITCHES_CURSOR_KIND = "agents.kill-switches";
+export const AGENT_REVIEW_QUEUE_CURSOR_KIND = "agents.reviews";
 export const AGENT_LIST_SORT = "createdAt:desc,id:desc";
 export const AGENT_REGISTRY_SORT = "slug:asc,id:asc";
 export const AGENT_KILL_SWITCH_SORT = "scope:desc,createdAt:asc,id:asc";
+export const AGENT_REVIEW_QUEUE_SORT = "requestedAt:desc,id:desc";
 
 export interface AgentTaskListFilter {
   status?: string;
@@ -94,6 +96,18 @@ export function agentRegistryFingerprint(filter: { ownerUserId?: string } = {}):
 /** Kill switches have no filters; the sort is the only binding. */
 export function agentKillSwitchesFingerprint(): string {
   return pageCursorFingerprint({ filters: {}, sort: AGENT_KILL_SWITCH_SORT });
+}
+
+/**
+ * Review-queue pages bind the viewer plus the fixed newest-first sort. Visibility is re-evaluated
+ * for the current caller on every page; the binding only prevents one viewer's position from being
+ * replayed as another's.
+ */
+export function agentReviewQueueFingerprint(viewerUserId: string): string {
+  return pageCursorFingerprint({
+    filters: { viewerUserId },
+    sort: AGENT_REVIEW_QUEUE_SORT,
+  });
 }
 
 const TIMESTAMP_CURSOR_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;

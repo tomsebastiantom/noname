@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   fetchAgentAuthority: vi.fn(),
   fetchRegisteredAgents: vi.fn(),
   fetchAgentReviewQueue: vi.fn(),
+  fetchAgentReviewQueueCounts: vi.fn(),
   fetchAgentTaskById: vi.fn(),
   fetchAgentApprovalRequests: vi.fn(),
   fetchAgentRunReview: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("../../auth/agents", async (importOriginal) => {
     fetchAgentAuthority: mocks.fetchAgentAuthority,
     fetchRegisteredAgents: mocks.fetchRegisteredAgents,
     fetchAgentReviewQueue: mocks.fetchAgentReviewQueue,
+    fetchAgentReviewQueueCounts: mocks.fetchAgentReviewQueueCounts,
     fetchAgentTaskById: mocks.fetchAgentTaskById,
     fetchAgentApprovalRequests: mocks.fetchAgentApprovalRequests,
     fetchAgentRunReview: mocks.fetchAgentRunReview,
@@ -65,7 +67,7 @@ vi.mock("../../data/page-address", async (importOriginal) => {
   return { ...actual, resolvePageAddress: mocks.resolvePageAddress };
 });
 
-import { agentWorkspaceActions } from "./agent-workspace";
+import { agentWorkspaceActions, resetAgentReviewQueuePagerForTests } from "./agent-workspace";
 
 const AUTHORITY: AgentAuthoritySummaryDto = {
   agentType: "site_builder",
@@ -209,7 +211,7 @@ function approvalRequest(
   };
 }
 
-function queueEntry(): AgentReviewQueueEntry {
+function queueEntry(overrides: Partial<AgentReviewQueueEntry> = {}): AgentReviewQueueEntry {
   return {
     id: "review-1",
     runId: "run-1",
@@ -228,6 +230,7 @@ function queueEntry(): AgentReviewQueueEntry {
       model: "gpt-a",
       sources: null,
     },
+    ...overrides,
   };
 }
 
@@ -250,13 +253,14 @@ function useDefaultWires(): void {
   mocks.fetchAgentAuthority.mockResolvedValue(AUTHORITY);
   mocks.fetchRegisteredAgents.mockResolvedValue({ items: [AGENT], nextCursor: null });
   mocks.fetchAgentReviewQueue.mockResolvedValue({
-    reviews: [queueEntry()],
-    counts: {
-      needsMyReview: 1,
-      waitingOnSomeoneElse: 0,
-      readyToApply: 0,
-      actionable: 1,
-    },
+    items: [queueEntry()],
+    nextCursor: null,
+  });
+  mocks.fetchAgentReviewQueueCounts.mockResolvedValue({
+    needsMyReview: 1,
+    waitingOnSomeoneElse: 0,
+    readyToApply: 0,
+    actionable: 1,
   });
   mocks.fetchAgentTaskById.mockResolvedValue(TASK);
   mocks.fetchAgentApprovalRequests.mockResolvedValue([]);
@@ -299,6 +303,7 @@ function useDefaultWires(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetAgentReviewQueuePagerForTests();
   useDefaultWires();
 });
 
@@ -860,6 +865,7 @@ describe("reviewer queue", () => {
 
   it("keeps the queue error for the panel to render", async () => {
     mocks.fetchAgentReviewQueue.mockRejectedValue(new Error("HTTP 403"));
+    mocks.fetchAgentReviewQueueCounts.mockRejectedValue(new Error("HTTP 403"));
     const { state, setState } = harness();
 
     await agentWorkspaceActions.loadAgentReviewQueue({}, setState);
@@ -899,5 +905,37 @@ describe("reviewer queue", () => {
       readyToApply: 0,
       actionable: 1,
     });
+  });
+
+  it("walks the reviewer queue with the shared cursor pager and keeps its history", async () => {
+    mocks.fetchAgentReviewQueue
+      .mockResolvedValueOnce({ items: [queueEntry()], nextCursor: "cursor-1" })
+      .mockResolvedValueOnce({
+        items: [queueEntry({ id: "review-2" })],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({ items: [queueEntry()], nextCursor: "cursor-1" });
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentReviewQueue({}, setState);
+    expect(state[ADMIN_STATE.agentReview.nextCursor]).toBe("cursor-1");
+    expect(state[ADMIN_STATE.agentReview.pageCursors]).toEqual([null]);
+
+    await agentWorkspaceActions.nextAgentReviewQueuePage({}, setState);
+    expect(mocks.fetchAgentReviewQueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "cursor-1" }),
+    );
+    expect(state[ADMIN_STATE.agentReview.reviews]).toEqual([queueEntry({ id: "review-2" })]);
+    expect(state[ADMIN_STATE.agentReview.nextCursor]).toBeNull();
+    expect(state[ADMIN_STATE.agentReview.pageCursors]).toEqual([null, "cursor-1"]);
+    expect(mocks.fetchAgentReviewQueueCounts).toHaveBeenCalledTimes(1);
+
+    await agentWorkspaceActions.previousAgentReviewQueuePage({}, setState);
+    expect(mocks.fetchAgentReviewQueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: null }),
+    );
+    expect(state[ADMIN_STATE.agentReview.reviews]).toEqual([queueEntry()]);
+    expect(state[ADMIN_STATE.agentReview.nextCursor]).toBe("cursor-1");
+    expect(state[ADMIN_STATE.agentReview.pageCursors]).toEqual([null]);
   });
 });

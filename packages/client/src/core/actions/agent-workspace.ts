@@ -1,5 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
-import type { AgentApprovalDecisionInput, AgentAuthoritySummaryDto } from "@noname/contracts";
+import type {
+  AgentApprovalDecisionInput,
+  AgentAuthoritySummaryDto,
+  AgentReviewQueueEntry,
+} from "@noname/contracts";
 import { agentPageAddressSchema } from "@noname/contracts";
 import { getByPath } from "@json-render/core";
 import {
@@ -11,6 +15,7 @@ import {
   fetchAgentApprovalRequests,
   fetchAgentAuthority,
   fetchAgentReviewQueue,
+  fetchAgentReviewQueueCounts,
   fetchAgentRunReview,
   fetchAgentTaskById,
   fetchRegisteredAgents,
@@ -24,6 +29,13 @@ import { readSessionSnapshot } from "../../auth/session-snapshot";
 import type { AgentStartBlockCode } from "../../components/agents/agent-start-block";
 import { resolvePageAddress } from "../../data/page-address";
 import { ADMIN_STATE } from "../admin-state";
+import {
+  ActionPager,
+  applyPagerQuery,
+  nextPagerPage,
+  pageCursors,
+  previousPagerPage,
+} from "./action-pager";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 function message(error: unknown): string {
@@ -248,21 +260,49 @@ async function loadRunWorkspaceState(
   }
 }
 
-async function loadReviewQueueState(setState: CatalogSetState): Promise<void> {
-  setState(ADMIN_STATE.agentReview.loading, true);
-  setState(ADMIN_STATE.agentReview.error, null);
+type ReviewQueueQuery = Record<string, never>;
+
+const reviewQueuePager = new ActionPager<AgentReviewQueueEntry, ReviewQueueQuery>(
+  async ({ cursor, limit, signal }) =>
+    fetchAgentReviewQueue({
+      ...(limit !== undefined ? { limit } : {}),
+      cursor,
+      ...(signal ? { signal } : {}),
+    }),
+  (state, setState) => {
+    setState(ADMIN_STATE.agentReview.reviews, [...state.items]);
+    setState(ADMIN_STATE.agentReview.nextCursor, state.nextCursor);
+    setState(ADMIN_STATE.agentReview.pageCursors, pageCursors(state));
+    setState(ADMIN_STATE.agentReview.loading, state.loading);
+    setState(ADMIN_STATE.agentReview.error, state.error ? message(state.error) : null);
+  },
+);
+
+/** Test-only reset of the module-scoped queue pager between action tests. */
+export function resetAgentReviewQueuePagerForTests(): void {
+  reviewQueuePager.reset();
+}
+
+async function loadReviewQueueCountsState(setState: CatalogSetState): Promise<void> {
   try {
-    const queue = await fetchAgentReviewQueue();
-    setState(ADMIN_STATE.agentReview.reviews, queue.reviews);
-    setState(ADMIN_STATE.agentReview.counts, queue.counts);
+    const counts = await fetchAgentReviewQueueCounts();
+    setState(ADMIN_STATE.agentReview.counts, counts);
   } catch (error) {
-    setState(ADMIN_STATE.agentReview.error, message(error));
-    // The landing count must not keep showing a stale pre-error value.
+    // The top bar/landing count must not keep showing a stale pre-error value.
     setState(ADMIN_STATE.agentReview.counts, undefined);
+    setState(ADMIN_STATE.agentReview.error, message(error));
     throw error;
-  } finally {
-    setState(ADMIN_STATE.agentReview.loading, false);
   }
+}
+
+async function loadReviewQueueState(
+  setState: CatalogSetState,
+  mode: "restart" | "reload" = "restart",
+): Promise<void> {
+  const pager = reviewQueuePager.attach(setState, {});
+  const page = mode === "restart" ? applyPagerQuery(pager, {}, "restart") : pager.reload();
+  await page;
+  await loadReviewQueueCountsState(setState);
 }
 
 async function refreshLoadedSurfaces(
@@ -274,7 +314,7 @@ async function refreshLoadedSurfaces(
   if (runId) tasks.push(loadRunWorkspaceState(setState, runId, state));
   // Same nested-snapshot rule: the queue is loaded only when its shared state already exists.
   if (getByPath(state, ADMIN_STATE.agentReview.reviews) !== undefined) {
-    tasks.push(loadReviewQueueState(setState).catch(() => undefined));
+    tasks.push(loadReviewQueueState(setState, "reload").catch(() => undefined));
   }
   await Promise.all(tasks);
 }
@@ -501,10 +541,18 @@ export const agentWorkspaceActions = {
 
   loadAgentReviewQueue: (async (_params, setState) => {
     try {
-      await loadReviewQueueState(setState);
+      await loadReviewQueueState(setState, "restart");
     } catch {
       // The panel renders the stored error; do not reject the mount action.
     }
+  }) satisfies CatalogActionHandler,
+
+  nextAgentReviewQueuePage: (async (_params, setState) => {
+    await nextPagerPage(reviewQueuePager, setState);
+  }) satisfies CatalogActionHandler,
+
+  previousAgentReviewQueuePage: (async (_params, setState) => {
+    await previousPagerPage(reviewQueuePager, setState);
   }) satisfies CatalogActionHandler,
 
   approveAgentDraft: (async (params, setState, state) => {

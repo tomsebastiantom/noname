@@ -1561,4 +1561,41 @@ describe("reviewer queue", () => {
     expect(container.textContent).toContain("Not recorded");
     expect(container.textContent).not.toContain(rawAgentId);
   });
+
+  it("shows whole-queue section totals and walks pages through the shared pager actions", async () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          id: "review-page-2",
+          drafts: [draft({ title: "Page two row" })],
+        }),
+      ],
+      [ADMIN_STATE.agentReview.counts]: {
+        needsMyReview: 51,
+        waitingOnSomeoneElse: 2,
+        readyToApply: 3,
+        actionable: 54,
+      },
+      [ADMIN_STATE.agentReview.nextCursor]: "cursor-2",
+      [ADMIN_STATE.agentReview.pageCursors]: [null, "cursor-1"],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    const headings = Array.from(container.querySelectorAll("nav h3")).map(
+      (heading) => heading.textContent,
+    );
+    expect(headings[0]).toContain("Needs my review");
+    expect(headings[0]).toContain("51");
+    expect(headings[1]).toContain("2");
+    expect(headings[2]).toContain("3");
+
+    expect(button("Previous").disabled).toBe(false);
+    expect(button("Next").disabled).toBe(false);
+    await click("Next");
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "nextAgentReviewQueuePage" });
+    await click("Previous");
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "previousAgentReviewQueuePage" });
+  });
 });

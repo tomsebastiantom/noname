@@ -3,9 +3,10 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import { DomainError } from "../../../../kernel/errors/domain-error";
+import { createCursorCodec, type CursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import type { AgentDraftDTO } from "../../draft/ports";
-import type { AgentReviewRequestDTO, AgentTaskDTO } from "../../ports";
+import type { AgentReviewQueueCandidate, AgentReviewRequestDTO, AgentTaskDTO } from "../../ports";
 import { registerAgentReviewRoutes } from "./review";
 import { testIdentityResolver } from "./test-helpers";
 
@@ -37,6 +38,9 @@ const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const LAYOUT_DRAFT = "22222222-2222-4222-8222-222222222222";
 const CONTENT_DRAFT = "33333333-3333-4333-8333-333333333333";
 const AGENT_ID = "44444444-4444-4444-8444-444444444444";
+const TEST_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "r".repeat(32) }],
+});
 
 function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
   return {
@@ -115,6 +119,8 @@ function app(
     draftsByTask?: Record<string, AgentDraftDTO[]>;
     orgId?: string;
     owner?: string;
+    requests?: AgentReviewRequestDTO[];
+    cursorCodec?: CursorCodec;
     storage?: Record<string, unknown>;
     draftService?: Record<string, unknown>;
     onReviewRequested?: (event: unknown) => Promise<void>;
@@ -128,6 +134,23 @@ function app(
     draft({ id: CONTENT_DRAFT, kind: "content" }),
   ];
   const taskFor = (id: string) => options.tasks?.[id] ?? options.task ?? task();
+  const candidateFor = (request: AgentReviewRequestDTO): AgentReviewQueueCandidate => {
+    const runTask = taskFor(request.runId);
+    const wanted = new Set(request.draftIds);
+    return {
+      request,
+      cursorRequestedAt: `${request.requestedAt.toISOString().slice(0, -1)}000`,
+      run: {
+        status: runTask.status,
+        registeredAgentId: runTask.registeredAgentId,
+        createdBy: runTask.createdBy,
+      },
+      agentOwnerUserId: runTask.registeredAgentId ? (options.owner ?? "user-reviewer") : null,
+      selectedDrafts: (options.draftsByTask?.[request.runId] ?? drafts)
+        .filter((entry) => wanted.has(entry.id))
+        .map((entry) => ({ id: entry.id, kind: entry.kind, status: entry.status })),
+    };
+  };
   const listForTask = async (_org: string, taskId: string) =>
     options.draftsByTask?.[taskId] ?? drafts;
   const draftService = {
@@ -173,7 +196,7 @@ function app(
           note: input.note,
         }),
     ),
-    listOpenReviewRequests: vi.fn(async () => []),
+    listReviewQueueCandidates: vi.fn(async () => (options.requests ?? []).map(candidateFor)),
     resolveReviewRequestsForRun: vi.fn(async () => 1),
     ...options.storage,
   };
@@ -214,6 +237,7 @@ function app(
     ...(options.pagePublishEnabled ? { pagePublishEnabled: true } : {}),
     ...(options.tenantSettings ? { tenantSettings: options.tenantSettings } : {}),
     ...(options.onReviewRequested ? { onReviewRequested: options.onReviewRequested } : {}),
+    ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
@@ -318,6 +342,156 @@ describe("AR-AA1 GET /authority", () => {
   });
 });
 
+describe("AR-AA1 review queue pagination and whole-queue counts", () => {
+  beforeEach(() => {
+    audit.mockClear();
+    noteSwallowed.mockClear();
+    authState.userId = "user-reviewer";
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+  });
+
+  it("pages a >50 backlog through the shared cursor contract and counts every visible request", async () => {
+    const BASE = Date.UTC(2026, 11, 5, 2, 0, 0);
+    const backlog = Array.from({ length: 55 }, (_, index) => {
+      const n = String(index + 1).padStart(12, "0");
+      return reviewRequest({
+        id: `dddddddd-dddd-4ddd-8ddd-${n}`,
+        runId: `cccccccc-cccc-4ccc-8ccc-${n}`,
+        draftIds: [LAYOUT_DRAFT],
+        requestedAt: new Date(BASE - index * 60_000),
+      });
+    });
+    const { routes, draftService, serviceGet } = app({
+      requests: backlog,
+      cursorCodec: TEST_CODEC,
+    });
+    const first = await routes.request("/reviews");
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      data: { items: Array<{ id: string }>; nextCursor: string | null };
+    };
+    expect(firstBody.data.items.map((entry) => entry.id)).toEqual(
+      backlog.slice(0, 50).map((entry) => entry.id),
+    );
+    expect(firstBody.data.nextCursor).not.toBeNull();
+    // Only the page's rows load full task/draft projection; the other backlog rows are classified from
+    // the lightweight candidate read.
+    expect(draftService.listAllForTask).toHaveBeenCalledTimes(50);
+
+    const counts = await routes.request("/reviews/counts");
+    expect(counts.status).toBe(200);
+    const countBody = (await counts.json()) as { data: Record<string, number> };
+    expect(countBody.data).toEqual({
+      needsMyReview: 55,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 55,
+    });
+    expect(draftService.listAllForTask).toHaveBeenCalledTimes(50);
+    expect(serviceGet).toHaveBeenCalledTimes(50);
+
+    const second = await routes.request(
+      `/reviews?cursor=${encodeURIComponent(firstBody.data.nextCursor ?? "")}`,
+    );
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as {
+      data: { items: Array<{ id: string }>; nextCursor: string | null };
+    };
+    expect(secondBody.data.items.map((entry) => entry.id)).toEqual(
+      backlog.slice(50).map((entry) => entry.id),
+    );
+    expect(secondBody.data.nextCursor).toBeNull();
+  });
+
+  it("pages the viewer-filtered queue without short pages from hidden rows", async () => {
+    const runs = [
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+    ];
+    const requests = runs.map((runId, index) =>
+      reviewRequest({
+        id: `bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb${index + 1}`,
+        runId,
+        draftIds: [`draft-${index + 1}`],
+        requestedAt: new Date(Date.UTC(2026, 11, 5, 3, 0, 0) - index * 60_000),
+      }),
+    );
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      requests,
+      cursorCodec: TEST_CODEC,
+      tasks: {
+        [runs[0]!]: task({ id: runs[0]!, registeredAgentId: AGENT_ID }),
+        [runs[1]!]: task({ id: runs[1]!, registeredAgentId: null }),
+        [runs[2]!]: task({ id: runs[2]!, registeredAgentId: AGENT_ID }),
+        [runs[3]!]: task({ id: runs[3]!, registeredAgentId: AGENT_ID }),
+      },
+      draftsByTask: Object.fromEntries(
+        runs.map((runId, index) => [
+          runId,
+          [draft({ id: `draft-${index + 1}`, kind: "layout", taskId: runId })],
+        ]),
+      ),
+    });
+    const first = (await (await routes.request("/reviews?limit=2")).json()) as {
+      data: { items: Array<{ id: string }>; nextCursor: string | null };
+    };
+    expect(first.data.items.map((entry) => entry.id)).toEqual([requests[0]!.id, requests[2]!.id]);
+    expect(first.data.nextCursor).not.toBeNull();
+
+    const second = (await (
+      await routes.request(
+        `/reviews?limit=2&cursor=${encodeURIComponent(first.data.nextCursor ?? "")}`,
+      )
+    ).json()) as { data: { items: Array<{ id: string }>; nextCursor: string | null } };
+    expect(second.data.items.map((entry) => entry.id)).toEqual([requests[3]!.id]);
+    expect(second.data.nextCursor).toBeNull();
+
+    const counts = (await (await routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(counts.data).toEqual({
+      needsMyReview: 3,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 0,
+      actionable: 3,
+    });
+  });
+
+  it("refuses strict query violations and another viewer's cursor", async () => {
+    const requests = [
+      reviewRequest({ requestedAt: new Date("2026-12-05T04:00:00.000Z") }),
+      reviewRequest({
+        id: "55555555-5555-4555-8555-555555555556",
+        requestedAt: new Date("2026-12-05T04:01:00.000Z"),
+      }),
+    ];
+    const { routes } = app({ requests, cursorCodec: TEST_CODEC });
+    expect((await routes.request("/reviews?offset=10")).status).toBe(400);
+    expect((await routes.request("/reviews?limit=0")).status).toBe(400);
+
+    const first = (await (await routes.request("/reviews?limit=1")).json()) as {
+      data: { nextCursor: string | null };
+    };
+    expect(first.data.nextCursor).not.toBeNull();
+    authState.userId = "user-admin";
+    authState.permissions = ["agent:manage"];
+    const replay = await routes.request(
+      `/reviews?limit=1&cursor=${encodeURIComponent(first.data.nextCursor ?? "")}`,
+    );
+    expect(replay.status).toBe(400);
+    expect((await replay.json()) as { error: string }).toMatchObject({
+      error: expect.stringContaining("cursor"),
+    });
+  });
+});
+
 describe("AR-AA1 grouped run review", () => {
   beforeEach(() => {
     audit.mockClear();
@@ -379,8 +553,8 @@ describe("AR-AA1 grouped run review", () => {
       identity,
       storage: {
         findOpenReviewRequest: vi.fn(async () => reviewRequest()),
-        listOpenReviewRequests: vi.fn(async () => [reviewRequest()]),
       },
+      requests: [reviewRequest()],
     });
     const expected = {
       userId: "user-starter",
@@ -398,9 +572,9 @@ describe("AR-AA1 grouped run review", () => {
     const queueResponse = await routes.request("/reviews");
     expect(queueResponse.status).toBe(200);
     const queueBody = (await queueResponse.json()) as {
-      data: { reviews: Array<{ requestedBy: typeof expected }> };
+      data: { items: Array<{ requestedBy: typeof expected }> };
     };
-    expect(queueBody.data.reviews[0]?.requestedBy).toEqual(expected);
+    expect(queueBody.data.items[0]?.requestedBy).toEqual(expected);
     expect(identity.resolve).toHaveBeenCalledWith("org-1", "user-starter");
     expect(identity.resolveMany).toHaveBeenCalledWith("org-1", ["user-starter"]);
   });
@@ -418,8 +592,8 @@ describe("AR-AA1 grouped run review", () => {
       identity,
       storage: {
         findOpenReviewRequest: vi.fn(async () => reviewRequest()),
-        listOpenReviewRequests: vi.fn(async () => [reviewRequest()]),
       },
+      requests: [reviewRequest()],
     });
     const expected = { userId: "user-starter", displayName: "Starter Sam", email: null };
 
@@ -428,9 +602,9 @@ describe("AR-AA1 grouped run review", () => {
     };
     expect(runBody.data.review.requestedBy).toEqual(expected);
     const queueBody = (await (await routes.request("/reviews")).json()) as {
-      data: { reviews: Array<{ requestedBy: typeof expected }> };
+      data: { items: Array<{ requestedBy: typeof expected }> };
     };
-    expect(queueBody.data.reviews[0]?.requestedBy).toEqual(expected);
+    expect(queueBody.data.items[0]?.requestedBy).toEqual(expected);
 
     // With no display name and no visible email, the client's last resort is the stable id.
     const unnamed = app({
@@ -439,8 +613,8 @@ describe("AR-AA1 grouped run review", () => {
       }),
       storage: {
         findOpenReviewRequest: vi.fn(async () => reviewRequest()),
-        listOpenReviewRequests: vi.fn(async () => [reviewRequest()]),
       },
+      requests: [reviewRequest()],
     });
     const unnamedExpected = { userId: "user-starter", displayName: null, email: null };
     const unnamedRun = (await (await unnamed.routes.request(`/runs/${RUN_ID}/review`)).json()) as {
@@ -448,9 +622,9 @@ describe("AR-AA1 grouped run review", () => {
     };
     expect(unnamedRun.data.review.requestedBy).toEqual(unnamedExpected);
     const unnamedQueue = (await (await unnamed.routes.request("/reviews")).json()) as {
-      data: { reviews: Array<{ requestedBy: typeof unnamedExpected }> };
+      data: { items: Array<{ requestedBy: typeof unnamedExpected }> };
     };
-    expect(unnamedQueue.data.reviews[0]?.requestedBy).toEqual(unnamedExpected);
+    expect(unnamedQueue.data.items[0]?.requestedBy).toEqual(unnamedExpected);
   });
 
   it("projects canPublishPage from the run's address, applied drafts and publish permissions", async () => {
@@ -880,13 +1054,13 @@ describe("AR-AA1 request-review and reviewer queue", () => {
     authState.userId = "user-admin";
     authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
     const { routes } = app({
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       data: {
-        reviews: Array<{
+        items: Array<{
           id: string;
           canReview: boolean;
           canApplyAll: boolean;
@@ -894,8 +1068,8 @@ describe("AR-AA1 request-review and reviewer queue", () => {
         }>;
       };
     };
-    expect(body.data.reviews).toHaveLength(1);
-    const entry = body.data.reviews[0]!;
+    expect(body.data.items).toHaveLength(1);
+    const entry = body.data.items[0]!;
     expect(entry.canReview).toBe(true);
     expect(entry.canApplyAll).toBe(false);
     expect(entry.drafts.find((d) => d.id === CONTENT_DRAFT)?.canApply).toBe(true);
@@ -907,12 +1081,12 @@ describe("AR-AA1 request-review and reviewer queue", () => {
     authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
     const { routes } = app({
       owner: "someone-else",
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { data: { reviews: unknown[] } };
-    expect(body.data.reviews).toEqual([]);
+    const body = (await response.json()) as { data: { items: unknown[] } };
+    expect(body.data.items).toEqual([]);
   });
 });
 
@@ -934,13 +1108,13 @@ describe("AR-AA1 review queue sections and provenance", () => {
         model: "gpt-a",
         input: { sources: ["doc-1", "doc-2"] },
       }),
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       data: {
-        reviews: Array<{
+        items: Array<{
           section: string;
           provenance: Record<string, unknown>;
           drafts: Array<{
@@ -950,26 +1124,19 @@ describe("AR-AA1 review queue sections and provenance", () => {
             canApply: boolean;
           }>;
         }>;
-        counts: Record<string, number>;
       };
     };
-    expect(body.data.counts).toEqual({
-      needsMyReview: 1,
-      waitingOnSomeoneElse: 0,
-      readyToApply: 0,
-      actionable: 1,
-    });
-    expect(body.data.reviews[0]?.section).toBe("needs_my_review");
-    expect(body.data.reviews[0]?.provenance).toEqual({
+    expect(body.data.items[0]?.section).toBe("needs_my_review");
+    expect(body.data.items[0]?.provenance).toEqual({
       agentId: AGENT_ID,
       agentName: "Site builder",
       agentType: "site_builder",
       model: "gpt-a",
       sources: ["doc-1", "doc-2"],
     });
-    expect(body.data.reviews[0]?.drafts[0]?.createdAt).toBe("2026-12-05T00:00:00.000Z");
-    expect(body.data.reviews[0]?.drafts[0]?.appliedBy).toBeNull();
-    expect(storage.listOpenReviewRequests).toHaveBeenCalledWith("org-1", 50);
+    expect(body.data.items[0]?.drafts[0]?.createdAt).toBe("2026-12-05T00:00:00.000Z");
+    expect(body.data.items[0]?.drafts[0]?.appliedBy).toBeNull();
+    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-1");
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-1", RUN_ID);
   });
 
@@ -980,13 +1147,16 @@ describe("AR-AA1 review queue sections and provenance", () => {
     ];
     const ready = app({
       drafts: approved,
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const readyBody = (await (await ready.routes.request("/reviews")).json()) as {
-      data: { reviews: Array<{ section: string }>; counts: Record<string, number> };
+      data: { items: Array<{ section: string }> };
     };
-    expect(readyBody.data.reviews[0]?.section).toBe("ready_to_apply");
-    expect(readyBody.data.counts).toEqual({
+    expect(readyBody.data.items[0]?.section).toBe("ready_to_apply");
+    const readyCounts = (await (await ready.routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(readyCounts.data).toEqual({
       needsMyReview: 0,
       waitingOnSomeoneElse: 0,
       readyToApply: 1,
@@ -996,22 +1166,24 @@ describe("AR-AA1 review queue sections and provenance", () => {
     authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
     const waiting = app({
       drafts: approved,
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const waitingBody = (await (await waiting.routes.request("/reviews")).json()) as {
       data: {
-        reviews: Array<{
+        items: Array<{
           section: string;
           canApplyAll: boolean;
           drafts: Array<{ canApply: boolean }>;
         }>;
-        counts: Record<string, number>;
       };
     };
-    expect(waitingBody.data.reviews[0]?.section).toBe("waiting_on_someone_else");
-    expect(waitingBody.data.reviews[0]?.canApplyAll).toBe(false);
-    expect(waitingBody.data.reviews[0]?.drafts.find((entry) => !entry.canApply)).toBeDefined();
-    expect(waitingBody.data.counts).toEqual({
+    expect(waitingBody.data.items[0]?.section).toBe("waiting_on_someone_else");
+    expect(waitingBody.data.items[0]?.canApplyAll).toBe(false);
+    expect(waitingBody.data.items[0]?.drafts.find((entry) => !entry.canApply)).toBeDefined();
+    const waitingCounts = (await (await waiting.routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(waitingCounts.data).toEqual({
       needsMyReview: 0,
       waitingOnSomeoneElse: 1,
       readyToApply: 0,
@@ -1024,30 +1196,32 @@ describe("AR-AA1 review queue sections and provenance", () => {
     authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
     const { routes } = app({
       owner: "someone-else",
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       data: {
-        reviews: Array<{
+        items: Array<{
           section: string;
           canReview: boolean;
           requestedBy: { displayName: string | null };
           drafts: Array<{ canApprove: boolean; canApply: boolean }>;
         }>;
-        counts: Record<string, number>;
       };
     };
-    expect(body.data.reviews).toHaveLength(1);
-    const entry = body.data.reviews[0]!;
+    expect(body.data.items).toHaveLength(1);
+    const entry = body.data.items[0]!;
     expect(entry.section).toBe("waiting_on_someone_else");
     expect(entry.canReview).toBe(false);
     expect(entry.requestedBy.displayName).toBe("Starter Sam");
     expect(entry.drafts.every((entryDraft) => !entryDraft.canApprove && !entryDraft.canApply)).toBe(
       true,
     );
-    expect(body.data.counts).toEqual({
+    const counts = (await (await routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(counts.data).toEqual({
       needsMyReview: 0,
       waitingOnSomeoneElse: 1,
       readyToApply: 0,
@@ -1060,17 +1234,16 @@ describe("AR-AA1 review queue sections and provenance", () => {
     authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
     const { routes } = app({
       owner: "someone-else",
-      storage: {
-        listOpenReviewRequests: vi.fn(async () => [
-          reviewRequest({ requestedBy: "user-reviewer" }),
-        ]),
-      },
+      requests: [reviewRequest({ requestedBy: "user-reviewer" })],
     });
     const body = (await (await routes.request("/reviews")).json()) as {
-      data: { reviews: unknown[]; counts: Record<string, number> };
+      data: { items: unknown[] };
     };
-    expect(body.data.reviews).toEqual([]);
-    expect(body.data.counts.actionable).toBe(0);
+    expect(body.data.items).toEqual([]);
+    const counts = (await (await routes.request("/reviews/counts")).json()) as {
+      data: { actionable: number };
+    };
+    expect(counts.data.actionable).toBe(0);
   });
 
   it("counts needs-my-review separately from waiting and excludes all-terminal requests", async () => {
@@ -1104,25 +1277,25 @@ describe("AR-AA1 review queue sections and provenance", () => {
           }),
         ],
       },
-      storage: {
-        listOpenReviewRequests: vi.fn(async () => [
-          reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft-1"] }),
-          reviewRequest({ id: requestB, runId: RUN_B, draftIds: ["b-content", "b-layout"] }),
-          reviewRequest({ id: requestC, runId: RUN_C, draftIds: ["c-content"] }),
-        ]),
-      },
+      requests: [
+        reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft-1"] }),
+        reviewRequest({ id: requestB, runId: RUN_B, draftIds: ["b-content", "b-layout"] }),
+        reviewRequest({ id: requestC, runId: RUN_C, draftIds: ["c-content"] }),
+      ],
     });
     const body = (await (await routes.request("/reviews")).json()) as {
       data: {
-        reviews: Array<{ id: string; section: string }>;
-        counts: Record<string, number>;
+        items: Array<{ id: string; section: string }>;
       };
     };
-    expect(body.data.reviews.map((entry) => [entry.id, entry.section])).toEqual([
+    expect(body.data.items.map((entry) => [entry.id, entry.section])).toEqual([
       [requestA, "needs_my_review"],
       [requestB, "waiting_on_someone_else"],
     ]);
-    expect(body.data.counts).toEqual({
+    const counts = (await (await routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(counts.data).toEqual({
       needsMyReview: 1,
       waitingOnSomeoneElse: 1,
       readyToApply: 0,
@@ -1155,11 +1328,11 @@ describe("AR-AA1 review queue sections and provenance", () => {
         }),
         draft({ id: CONTENT_DRAFT, kind: "content", status: "draft" }),
       ],
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const body = (await (await routes.request("/reviews")).json()) as {
       data: {
-        reviews: Array<{
+        items: Array<{
           provenance: { sources: string[] | null };
           drafts: Array<{
             id: string;
@@ -1168,7 +1341,7 @@ describe("AR-AA1 review queue sections and provenance", () => {
         }>;
       };
     };
-    const entry = body.data.reviews[0]!;
+    const entry = body.data.items[0]!;
     expect(entry.provenance.sources).toEqual(["doc-9"]);
     expect(
       entry.drafts.find((item) => item.id === LAYOUT_DRAFT)?.appliedBy?.actor.displayName,
@@ -1183,11 +1356,11 @@ describe("AR-AA1 review queue sections and provenance", () => {
         draft({ id: LAYOUT_DRAFT, kind: "layout", registeredAgentId: AGENT_ID }),
         draft({ id: CONTENT_DRAFT, kind: "content", registeredAgentId: AGENT_ID }),
       ],
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+      requests: [reviewRequest()],
     });
     const body = (await (await routes.request("/reviews")).json()) as {
       data: {
-        reviews: Array<{
+        items: Array<{
           provenance: {
             agentId: string | null;
             agentName: string | null;
@@ -1196,7 +1369,7 @@ describe("AR-AA1 review queue sections and provenance", () => {
         }>;
       };
     };
-    expect(body.data.reviews[0]?.provenance).toMatchObject({
+    expect(body.data.items[0]?.provenance).toMatchObject({
       agentId: AGENT_ID,
       agentName: "Site builder",
       agentType: "site_builder",
@@ -1206,11 +1379,11 @@ describe("AR-AA1 review queue sections and provenance", () => {
   it("reads every queue row for the caller's own org only", async () => {
     const { routes, draftService, storage, serviceGet } = app({
       orgId: "org-2",
-      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest({ orgId: "org-2" })]) },
+      requests: [reviewRequest({ orgId: "org-2" })],
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
-    expect(storage.listOpenReviewRequests).toHaveBeenCalledWith("org-2", 50);
+    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-2");
     expect(serviceGet).toHaveBeenCalledWith("org-2", RUN_ID);
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-2", RUN_ID);
   });
@@ -1240,23 +1413,24 @@ describe("AR-AA1 review queue sections and provenance", () => {
         [RUN_A]: [draft({ id: "a-draft", kind: "layout", taskId: RUN_A })],
         [RUN_B]: [draft({ id: "b-draft", kind: "layout", taskId: RUN_B })],
       },
-      storage: {
-        listOpenReviewRequests: vi.fn(async () => [
-          reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft"] }),
-          reviewRequest({
-            id: requestB,
-            runId: RUN_B,
-            draftIds: ["b-draft"],
-            requestedBy: "user-outsider",
-          }),
-        ]),
-      },
+      requests: [
+        reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft"] }),
+        reviewRequest({
+          id: requestB,
+          runId: RUN_B,
+          draftIds: ["b-draft"],
+          requestedBy: "user-outsider",
+        }),
+      ],
     });
     const body = (await (await routes.request("/reviews")).json()) as {
-      data: { reviews: Array<{ id: string }>; counts: Record<string, number> };
+      data: { items: Array<{ id: string }> };
     };
-    expect(body.data.reviews.map((entry) => entry.id)).toEqual([requestA]);
-    expect(body.data.counts).toEqual({
+    expect(body.data.items.map((entry) => entry.id)).toEqual([requestA]);
+    const counts = (await (await routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(counts.data).toEqual({
       needsMyReview: 0,
       waitingOnSomeoneElse: 1,
       readyToApply: 0,

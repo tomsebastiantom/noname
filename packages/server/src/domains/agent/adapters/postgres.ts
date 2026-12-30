@@ -12,6 +12,7 @@ import type {
   AgentApprovalItemDTO,
   AgentApprovalRequestDTO,
   AgentReviewRequestDTO,
+  AgentReviewQueueCandidate,
   AgentTaskDTO,
   AgentTaskOutcome,
   AgentTaskStorage,
@@ -876,14 +877,86 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapReviewRequest(row) : null;
     },
 
-    async listOpenReviewRequests(orgId, limit = 50) {
+    async listReviewQueueCandidates(orgId): Promise<AgentReviewQueueCandidate[]> {
       const rows = await db
-        .select()
+        .select({
+          request: getTableColumns(agentReviewRequests),
+          cursorRequestedAt: sql<string>`to_char(${agentReviewRequests.requestedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+          runId: agentTasks.id,
+          runStatus: agentTasks.status,
+          runRegisteredAgentId: agentTasks.registeredAgentId,
+          runCreatedActorType: agentTasks.createdActorType,
+          runCreatedActorId: agentTasks.createdActorId,
+          runCreatedOnBehalfOf: agentTasks.createdOnBehalfOf,
+          runCreatedAt: agentTasks.created_at,
+          agentOwnerUserId: registeredAgents.ownerUserId,
+        })
         .from(agentReviewRequests)
+        .leftJoin(
+          agentTasks,
+          and(
+            eq(agentTasks.id, agentReviewRequests.runId),
+            eq(agentTasks.orgId, agentReviewRequests.orgId),
+          ),
+        )
+        .leftJoin(
+          registeredAgents,
+          and(
+            eq(registeredAgents.id, agentTasks.registeredAgentId),
+            eq(registeredAgents.orgId, agentTasks.orgId),
+          ),
+        )
         .where(and(eq(agentReviewRequests.orgId, orgId), eq(agentReviewRequests.status, "open")))
-        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id))
-        .limit(Math.max(1, Math.min(limit, 100)));
-      return rows.map(mapReviewRequest);
+        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id));
+      const runIds = [...new Set(rows.map((row) => row.request.runId))];
+      const draftRows =
+        runIds.length === 0
+          ? []
+          : await db
+              .select({
+                id: agentDrafts.id,
+                taskId: agentDrafts.taskId,
+                kind: agentDrafts.kind,
+                status: agentDrafts.status,
+              })
+              .from(agentDrafts)
+              .where(and(eq(agentDrafts.orgId, orgId), inArray(agentDrafts.taskId, runIds)));
+      const draftsByRun = new Map<string, typeof draftRows>();
+      for (const draftRow of draftRows) {
+        if (!draftRow.taskId) continue;
+        const list = draftsByRun.get(draftRow.taskId);
+        if (list) list.push(draftRow);
+        else draftsByRun.set(draftRow.taskId, [draftRow]);
+      }
+      return rows.map((row) => {
+        const request = mapReviewRequest(row.request);
+        const wanted = new Set(request.draftIds);
+        return {
+          request,
+          cursorRequestedAt: row.cursorRequestedAt,
+          run:
+            row.runId === null || row.runStatus === null
+              ? null
+              : {
+                  status: row.runStatus,
+                  registeredAgentId: row.runRegisteredAgentId,
+                  createdBy: mapAuditRecord(
+                    row.runCreatedActorType,
+                    row.runCreatedActorId,
+                    row.runCreatedOnBehalfOf,
+                    row.runCreatedAt,
+                  ),
+                },
+          agentOwnerUserId: row.runRegisteredAgentId ? row.agentOwnerUserId : null,
+          selectedDrafts: (draftsByRun.get(request.runId) ?? [])
+            .filter((draftRow) => wanted.has(draftRow.id))
+            .map((draftRow) => ({
+              id: draftRow.id,
+              kind: draftRow.kind,
+              status: draftRow.status,
+            })),
+        };
+      });
     },
 
     async createReviewRequest(orgId, input) {

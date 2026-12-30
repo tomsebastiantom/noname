@@ -732,6 +732,11 @@ export const AGENT_REVIEW_QUEUE_SECTIONS = [
 export const agentReviewQueueSectionSchema = z.enum(AGENT_REVIEW_QUEUE_SECTIONS);
 export type AgentReviewQueueSection = z.infer<typeof agentReviewQueueSectionSchema>;
 
+/**
+ * Whole-queue counts for one viewer across every open request they can see, never a page-local
+ * count. `actionable` is the top-bar count (needs my review or ready to apply); waiting and
+ * resolved-in-substance requests never enter it.
+ */
 export const agentReviewQueueCountsSchema = z.object({
   needsMyReview: z.number().int().nonnegative(),
   waitingOnSomeoneElse: z.number().int().nonnegative(),
@@ -771,15 +776,17 @@ export const agentReviewQueueEntrySchema = z.object({
 });
 export type AgentReviewQueueEntry = z.infer<typeof agentReviewQueueEntrySchema>;
 
-export const agentReviewQueueDtoSchema = z.object({
-  reviews: z.array(agentReviewQueueEntrySchema),
-  /**
-   * Explicit per-section counts of the returned rows. `actionable` is the top-bar count: requests
-   * this viewer can advance (needs my review or ready to apply), never waiting or resolved ones.
-   */
-  counts: agentReviewQueueCountsSchema,
+/** One cursor page of open review requests, newest first (`requestedAt DESC, id DESC`). */
+export const agentReviewQueuePageSchema = cursorPageSchema(agentReviewQueueEntrySchema);
+export type AgentReviewQueuePage = z.infer<typeof agentReviewQueuePageSchema>;
+
+/**
+ * The reviewer-queue query: the standard `limit`/`cursor` fields only. Strict: `offset` is refused.
+ * The cursor is bound to the viewer so one reviewer's position cannot be replayed as another's.
+ */
+export const agentReviewQueueQuerySchema = z.strictObject({
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
 });
-export type AgentReviewQueueDto = z.infer<typeof agentReviewQueueDtoSchema>;
 
 export const agentRouteTable = {
   registry: {
@@ -836,7 +843,13 @@ export const agentRouteTable = {
   reviews: {
     method: "GET",
     path: "/api/agents/reviews",
-    response: agentReviewQueueDtoSchema,
+    query: agentReviewQueueQuerySchema,
+    response: agentReviewQueuePageSchema,
+  },
+  reviewCounts: {
+    method: "GET",
+    path: "/api/agents/reviews/counts",
+    response: agentReviewQueueCountsSchema,
   },
   mintToken: {
     method: "POST",

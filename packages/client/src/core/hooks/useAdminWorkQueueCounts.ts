@@ -1,6 +1,6 @@
 import { adminOverviewPath, adminOverviewSchema } from "@noname/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchAgentReviewQueue } from "../../auth/agents";
+import { fetchAgentReviewQueueCounts } from "../../auth/agents";
 import { apiFetchDataParsed } from "../../lib/api";
 
 const INTEGRATIONS_PATH = "/admin/settings/integrations";
@@ -70,7 +70,7 @@ export function useAdminWorkQueueCounts(
         }
       };
       const queueRead = reviewHref
-        ? read(async () => (await fetchAgentReviewQueue()).counts.actionable)
+        ? read(async () => (await fetchAgentReviewQueueCounts()).actionable)
         : Promise.resolve(null);
       const integrationsRead = integrationsHref
         ? read(async () => {

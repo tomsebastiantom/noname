@@ -1601,6 +1601,8 @@ export const adminComponentSchemas = {
       waitingOnSomeoneElseLabel: z.string(),
       refreshLabel: z.string(),
       refreshingLabel: z.string(),
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       sectionsAriaLabel: z.string(),
       needsMyReviewSectionLabel: z.string(),
       waitingOnSomeoneElseSectionLabel: z.string(),

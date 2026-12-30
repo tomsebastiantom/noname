@@ -1323,6 +1323,12 @@ export const adminActionSchemas = {
   loadAgentReviewQueue: {
     description: "Load the open review requests filtered by the viewer's review/apply gates",
   },
+  nextAgentReviewQueuePage: {
+    description: "Load the next cursor page of the viewer's open review requests",
+  },
+  previousAgentReviewQueuePage: {
+    description: "Replay the previous cursor in the viewer's open review requests",
+  },
   applyAgentRunDrafts: {
     params: z.object({
       runId: z.string().min(1),

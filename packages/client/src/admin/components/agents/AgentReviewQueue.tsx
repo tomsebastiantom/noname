@@ -1,5 +1,6 @@
 import { useActions, useStateValue } from "@json-render/react";
 import {
+  type AgentReviewQueueCounts,
   type AgentReviewQueueEntry,
   type AgentReviewQueueSection,
   agentActorLabel,
@@ -15,6 +16,7 @@ import { fillLabelTemplate } from "../../../lib/label-template";
 import { ADMIN_AGENT_RUN_ROUTE_PATH, useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { PagerButtons } from "../shared/PagerButtons";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentReviewQueueLabels } from "./agent-review-queue-labels";
 import { isDraftActionable, runStatusLabel } from "./agent-workspace-model";
@@ -39,11 +41,13 @@ function sectionLabel(section: AgentReviewQueueSection, labels: AgentReviewQueue
 /**
  * The reviewer queue (`/admin/settings/agents/review`, RFC §9.4) as a two-pane workspace.
  *
- * The server partitions each request into Needs my review / Waiting on someone else / Ready to
- * apply from the viewer's own review and apply gates; the client never recomputes that decision.
- * The left pane lists those sections and selects one request; the right pane previews its drafts
- * with the diff open, the run provenance the projection actually carries, and only the actions the
- * viewer may take. Request changes uses the existing review-gated draft rejection with a note.
+ * The server paginates the viewer's filtered queue and partitions each request into Needs my review
+ * / Waiting on someone else / Ready to apply from the viewer's own review and apply gates; the
+ * client never recomputes that decision. Section badges show whole-queue counts, not the rows on
+ * this page. The left pane lists those sections and selects one request; the right pane previews
+ * its drafts with the diff open, the run provenance the projection actually carries, and only the
+ * actions the viewer may take. Request changes uses the existing review-gated draft rejection with
+ * a note.
  */
 export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>) {
   const { execute } = useActions();
@@ -55,15 +59,31 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
     (useStateValue(ADMIN_STATE.agentReview.reviews) as AgentReviewQueueEntry[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.agentReview.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agentReview.error) as string | null | undefined;
+  const counts = useStateValue(ADMIN_STATE.agentReview.counts) as
+    AgentReviewQueueCounts | undefined;
+  const nextCursor = useStateValue(ADMIN_STATE.agentReview.nextCursor) as string | null | undefined;
+  const pageCursors = (useStateValue(ADMIN_STATE.agentReview.pageCursors) as
+    Array<string | null> | undefined) ?? [null];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
   const [changesNote, setChangesNote] = useState("");
 
-  const sections = SECTION_ORDER.map((section) => ({
-    section,
-    label: sectionLabel(section, props),
-    items: reviews.filter((review) => review.section === section),
-  }));
+  const sections = SECTION_ORDER.map((section) => {
+    const items = reviews.filter((review) => review.section === section);
+    const total = counts
+      ? section === "needs_my_review"
+        ? counts.needsMyReview
+        : section === "waiting_on_someone_else"
+          ? counts.waitingOnSomeoneElse
+          : counts.readyToApply
+      : items.length;
+    return {
+      section,
+      label: sectionLabel(section, props),
+      items,
+      total,
+    };
+  });
   // The initial preview follows the workflow order (needs my review first), not whichever section
   // has the newest request; an explicit selection is always kept until that request disappears.
   const firstInSectionOrder = sections.flatMap((section) => section.items)[0] ?? null;
@@ -151,9 +171,9 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
                 <section key={sectionItem.section} aria-labelledby={headingId} className="min-w-0">
                   <h3 id={headingId} className="flex items-center gap-2 text-sm font-semibold">
                     {sectionItem.label}
-                    <Badge variant="outline">{sectionItem.items.length}</Badge>
+                    <Badge variant="outline">{sectionItem.total}</Badge>
                   </h3>
-                  {sectionItem.items.length === 0 ? (
+                  {sectionItem.total === 0 && sectionItem.items.length === 0 ? (
                     <p className="mt-2 text-xs text-muted-foreground">{props.sectionEmptyLabel}</p>
                   ) : (
                     <ul className="mt-2 space-y-2">
@@ -201,6 +221,16 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
                 </section>
               );
             })}
+            {pageCursors.length > 1 || nextCursor ? (
+              <PagerButtons
+                previousLabel={props.previousLabel}
+                nextLabel={props.nextLabel}
+                previousDisabled={loading || pageCursors.length <= 1}
+                nextDisabled={loading || !nextCursor}
+                onPrevious={() => void execute({ action: "previousAgentReviewQueuePage" })}
+                onNext={() => void execute({ action: "nextAgentReviewQueuePage" })}
+              />
+            ) : null}
           </nav>
 
           <section aria-label={props.previewAriaLabel} className="min-w-0">

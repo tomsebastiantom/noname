@@ -137,6 +137,8 @@ describe("the approved agent admin surfaces are spec-driven", () => {
       "loadAgentRunWorkspace",
       "decideAgentApprovalRequest",
       "loadAgentReviewQueue",
+      "nextAgentReviewQueuePage",
+      "previousAgentReviewQueuePage",
       "applyAgentRunDrafts",
       "requestAgentRunReview",
       "requestAgentRunChanges",
@@ -229,6 +231,8 @@ describe("the approved agent admin surfaces are spec-driven", () => {
       "provenanceSourcesLabel",
       "requestChangesLabel",
       "requestChangesHint",
+      "previousLabel",
+      "nextLabel",
     ]) {
       expect(schema, `AgentReviewQueue.${key}`).toHaveProperty(key);
     }

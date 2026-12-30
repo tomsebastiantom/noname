@@ -13,7 +13,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { createPostgresAgentTaskStorage } from "./adapters/postgres";
-import { agentApprovalItems, agentApprovalRequests, agentTasks } from "./schema";
+import {
+  agentApprovalItems,
+  agentApprovalRequests,
+  agentDrafts,
+  agentReviewRequests,
+  agentTasks,
+  registeredAgents,
+} from "./schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-approvals-${randomUUID()}`;
@@ -73,6 +80,9 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
   afterAll(async () => {
     await db.delete(agentApprovalItems).where(eq(agentApprovalItems.orgId, ORG));
     await db.delete(agentApprovalRequests).where(eq(agentApprovalRequests.orgId, ORG));
+    await db.delete(agentDrafts).where(eq(agentDrafts.orgId, ORG));
+    await db.delete(agentReviewRequests).where(eq(agentReviewRequests.orgId, ORG));
+    await db.delete(registeredAgents).where(eq(registeredAgents.orgId, ORG));
     await db.delete(agentTasks).where(eq(agentTasks.orgId, ORG));
     await db.$client.end({ timeout: 5 });
   });
@@ -269,8 +279,8 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       id: created.id,
       draftIds: ["draft-1", "draft-2"],
     });
-    const open = await storage.listOpenReviewRequests(ORG, 10);
-    expect(open.map((entry) => entry.id)).toContain(created.id);
+    const open = await storage.listReviewQueueCandidates(ORG);
+    expect(open.map((entry) => entry.request.id)).toContain(created.id);
     expect(await storage.resolveReviewRequestsForRun(ORG, taskId)).toBe(1);
     expect(await storage.findOpenReviewRequest(ORG, taskId)).toBeNull();
   });
@@ -387,9 +397,97 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     expect(second.id).toBe(first.id);
     expect(second.draftIds).toEqual(["draft-1", "draft-2"]);
     expect(second.note).toBe("second");
-    const open = (await storage.listOpenReviewRequests(ORG, 100)).filter(
-      (entry) => entry.runId === taskId,
+    const open = (await storage.listReviewQueueCandidates(ORG)).filter(
+      (entry) => entry.request.runId === taskId,
     );
     expect(open).toHaveLength(1);
+  });
+
+  it("projects review-queue candidates with run gate facts and only selected drafts", async () => {
+    const taskId = randomUUID();
+    const agentId = randomUUID();
+    const draftA = randomUUID();
+    const draftB = randomUUID();
+    const draftOther = randomUUID();
+    await db.insert(registeredAgents).values({
+      id: agentId,
+      orgId: ORG,
+      slug: `queue-${randomUUID()}`,
+      label: "Queue agent",
+      ownerUserId: "user-owner",
+      agentType: "site_builder",
+      allowedTools: [],
+    });
+    await db.insert(agentTasks).values({
+      id: taskId,
+      orgId: ORG,
+      type: "orchestrate",
+      status: "completed",
+      prompt: "queue candidate",
+      input: {},
+      registeredAgentId: agentId,
+      createdActorType: "human",
+      createdActorId: "user-starter",
+    });
+    await db.insert(agentDrafts).values([
+      {
+        id: draftA,
+        orgId: ORG,
+        taskId,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "layout",
+        status: "approved",
+        summary: "layout",
+        payload: {},
+      },
+      {
+        id: draftB,
+        orgId: ORG,
+        taskId,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "content",
+        status: "draft",
+        summary: "content",
+        payload: {},
+      },
+      {
+        id: draftOther,
+        orgId: ORG,
+        taskId,
+        registeredAgentId: agentId,
+        agentType: "site_builder",
+        kind: "content",
+        status: "draft",
+        summary: "not selected",
+        payload: {},
+      },
+    ]);
+    const created = await storage.createReviewRequest(ORG, {
+      runId: taskId,
+      draftIds: [draftA, draftB],
+      requestedBy: "user-starter",
+      note: "queue",
+      requestedAt: new Date("2026-12-05T01:02:03.456Z"),
+    });
+    const candidates = await storage.listReviewQueueCandidates(ORG);
+    const row = candidates.find((candidate) => candidate.request.id === created.id);
+    expect(row).toBeDefined();
+    expect(row?.request.draftIds).toEqual([draftA, draftB]);
+    expect(row?.cursorRequestedAt).toBe("2026-12-05T01:02:03.456000");
+    expect(row?.run).toMatchObject({
+      status: "completed",
+      registeredAgentId: agentId,
+      createdBy: { actorType: "human", actorId: "user-starter" },
+    });
+    expect(row?.agentOwnerUserId).toBe("user-owner");
+    expect(row?.selectedDrafts).toHaveLength(2);
+    expect(row?.selectedDrafts).toEqual(
+      expect.arrayContaining([
+        { id: draftA, kind: "layout", status: "approved" },
+        { id: draftB, kind: "content", status: "draft" },
+      ]),
+    );
   });
 });

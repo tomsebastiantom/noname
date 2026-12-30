@@ -470,6 +470,8 @@ export const ADMIN_STATE = {
   agentReview: {
     reviews: "/admin/agent-review/reviews",
     counts: "/admin/agent-review/counts",
+    nextCursor: "/admin/agent-review/nextCursor",
+    pageCursors: "/admin/agent-review/pageCursors",
     loading: "/admin/agent-review/loading",
     error: "/admin/agent-review/error",
   },

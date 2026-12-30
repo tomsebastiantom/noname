@@ -22,6 +22,8 @@ export type AgentReviewQueueLabels = AgentDraftReviewLabels &
     waitingOnSomeoneElseLabel: string;
     refreshLabel: string;
     refreshingLabel: string;
+    previousLabel: string;
+    nextLabel: string;
     sectionsAriaLabel: string;
     needsMyReviewSectionLabel: string;
     waitingOnSomeoneElseSectionLabel: string;
