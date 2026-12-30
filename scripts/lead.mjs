@@ -119,6 +119,7 @@ const WALKS_FILE = join(HOST_ROOT, ".dsh", "control", "walks.json");
 const WALK_DOC_FILE = join(HOST_ROOT, "docs", "progress", "LIVE-WALKS.md");
 const STATUS_DOC_FILE = join(HOST_ROOT, "docs", "progress", "COORDINATION-STATUS.md");
 const WALK_WINDOW_FILE = join(STATE_DIR, "walk-window.json");
+const SERVICE_STATE_FILE = join(STATE_DIR, "service-state.json");
 const IDENTITY = config.identity;
 const ALLOWED_KINDS = new Set([...KNOWN_KINDS, ...Object.keys(config.actions ?? {})]);
 
@@ -319,6 +320,48 @@ function writeWalkWindow(window) {
   renameSync(temporary, WALK_WINDOW_FILE);
 }
 
+function readServiceState() {
+  try {
+    const parsed = JSON.parse(readFileSync(SERVICE_STATE_FILE, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeServiceState(patch = {}) {
+  const now = Date.now();
+  const next = {
+    ...readServiceState(),
+    ...patch,
+    updatedAt: new Date(now).toISOString(),
+  };
+  mkdirSync(STATE_DIR, { recursive: true });
+  const temporary = `${SERVICE_STATE_FILE}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(temporary, SERVICE_STATE_FILE);
+  return next;
+}
+
+function tickServiceHeartbeat() {
+  return writeServiceState({ pid: process.pid, heartbeatAt: new Date().toISOString() });
+}
+
+function serviceStateView() {
+  const pid = servicePid();
+  const state = readServiceState();
+  return {
+    running: Boolean(pid),
+    pid,
+    owner: IDENTITY.owner,
+    run: IDENTITY.run,
+    startedAt: state.startedAt ?? null,
+    heartbeatAt: state.heartbeatAt ?? null,
+    maintenance: Boolean(state.maintenance),
+    maintenanceReason: state.maintenanceReason ?? null,
+  };
+}
+
 function clearWalkWindow() {
   try {
     unlinkSync(WALK_WINDOW_FILE);
@@ -393,6 +436,19 @@ function normalizeWalkIds(raw) {
   return [...new Set(ids)];
 }
 
+function checkpointRequest(request, phase, journalPatch = {}) {
+  const journal = { ...(request.journal ?? {}), ...journalPatch };
+  request.phase = phase;
+  request.journal = journal;
+  withStore(REQUESTS_FILE, (store) => {
+    const current = store.requests[request.id];
+    if (!current || current.status !== "running") return;
+    current.phase = phase;
+    current.journal = { ...(current.journal ?? {}), ...journalPatch };
+    current.updatedAt = new Date().toISOString();
+  });
+}
+
 function runCommand(command, args, extraEnv = {}, timeoutMs = config.timeoutMs ?? 0) {
   if (!Array.isArray(command) || command.length === 0) {
     throw protocolError("service action has no command", 3);
@@ -456,16 +512,18 @@ function runStack(mode) {
   };
 }
 
-function handleStack(request) {
+function handleStack(request, checkpoint) {
   if (request.kind === "stack_reset" && request.payload?.confirm !== true) {
     throw new Error('stack_reset requires payload {"confirm": true} (destructive reset + seed)');
   }
-  const main = refreshMainCheckout(HOST_ROOT);
   const mode = request.kind === "stack_reset" ? "reset" : "ensure";
+  checkpoint("refreshing", { mode });
+  const main = refreshMainCheckout(HOST_ROOT);
+  checkpoint("running", { mode, mainSha: main.sha });
   return { ...runStack(mode), main };
 }
 
-function handleMerge(request) {
+function handleMerge(request, checkpoint) {
   const payload = request.payload ?? {};
   const target = payload.sha ?? payload.branch;
   if (!target || typeof target !== "string") {
@@ -483,6 +541,11 @@ function handleMerge(request) {
   }
   const main = refreshMainCheckout(HOST_ROOT);
   const base = main.sha;
+  checkpoint("merging", {
+    target,
+    targetCommit: targetCommit.stdout.trim(),
+    base,
+  });
   const merge = spawnSync(
     "git",
     ["-C", HOST_ROOT, "merge", "--no-ff", "--no-edit", targetCommit.stdout.trim()],
@@ -499,17 +562,24 @@ function handleMerge(request) {
   const merged = spawnSync("git", ["-C", HOST_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" });
   const mergedSha = (merged.stdout ?? "").trim();
   const gateResults = [];
+  checkpoint("gates", {
+    mergedSha,
+    targetCommit: targetCommit.stdout.trim(),
+    base,
+  });
   try {
     for (const gate of config.merge?.gates ?? []) {
       if (!Array.isArray(gate) || gate.length === 0) continue;
       const result = runCommand(gate, [], {}, config.merge?.gateTimeoutMs ?? 0);
-      gateResults.push({ command: gate, exitCode: result.exitCode });
+      gateResults.push({ command: gate.join(" "), exitCode: result.exitCode });
+      checkpoint("gates", { gateResults });
       if (result.exitCode !== 0) {
         throw new Error(
           `merge gate failed: ${gate.join(" ")} (exit ${result.exitCode}): ${tail(result.stderr || result.stdout)}`,
         );
       }
     }
+    checkpoint("pushing", { gateResults });
     if (config.merge?.push !== false) {
       const push = spawnSync("git", ["-C", HOST_ROOT, "push", "origin", "main"], {
         encoding: "utf8",
@@ -535,7 +605,7 @@ function handleMerge(request) {
     mergedSha,
     base,
     target,
-    gates: gateResults.map(({ command, exitCode }) => ({ command: command.join(" "), exitCode })),
+    gates: gateResults,
     pushed: config.merge?.push !== false,
   };
 }
@@ -731,14 +801,14 @@ function handleAction(request) {
   return { exitCode: result.exitCode, stdout: tail(result.stdout), stderr: tail(result.stderr) };
 }
 
-function runRequest(request) {
+function runRequest(request, checkpoint) {
   switch (request.kind) {
     case "stack_ensure":
     case "stack_refresh":
     case "stack_reset":
-      return handleStack(request);
+      return handleStack(request, checkpoint);
     case "merge":
-      return handleMerge(request);
+      return handleMerge(request, checkpoint);
     case "walk_request":
       return handleWalkRequest(request);
     case "walk_claim":
@@ -755,7 +825,8 @@ function processOne() {
   if (!request) return false;
   let outcome = null;
   try {
-    const result = runRequest(request);
+    const checkpoint = (phase, journalPatch) => checkpointRequest(request, phase, journalPatch);
+    const result = runRequest(request, checkpoint);
     outcome = { status: "done", result };
   } catch (error) {
     outcome = {
@@ -781,6 +852,11 @@ function processOne() {
     );
   }
   const line = `[${new Date().toISOString()}] ${request.id} ${request.kind} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`;
+  appendServiceLog(line);
+  return true;
+}
+
+function appendServiceLog(line) {
   log(line);
   try {
     mkdirSync(STATE_DIR, { recursive: true });
@@ -788,7 +864,164 @@ function processOne() {
   } catch {
     /* logging must not fail the service */
   }
-  return true;
+}
+
+function requeueInterrupted(request, action, now = Date.now()) {
+  withStore(REQUESTS_FILE, (store) => {
+    const current = store.requests[request.id];
+    if (!current || current.status !== "running") return;
+    current.status = "queued";
+    current.phase = "queued";
+    current.error = null;
+    current.result = null;
+    current.finishedAt = null;
+    current.journal = {
+      ...(current.journal ?? {}),
+      recovery: { at: new Date(now).toISOString(), action },
+    };
+    current.updatedAt = new Date(now).toISOString();
+  });
+}
+
+/**
+ * Reconcile requests left `running` by a previous service process. A merge whose
+ * merged SHA is already on origin/main is complete; any local merge not pushed is
+ * rolled back to the journaled base and requeued. Stack actions are idempotent and
+ * requeue; other interrupted kinds are failed so the requester retries explicitly.
+ */
+function recoverInterruptedRequests() {
+  const store = readStore(REQUESTS_FILE);
+  const running = store.order
+    .map((id) => store.requests[id])
+    .filter((request) => request?.status === "running");
+  if (running.length === 0) return false;
+  spawnSync("git", ["-C", HOST_ROOT, "fetch", "origin"], { encoding: "utf8" });
+  let changed = false;
+  for (const request of running) {
+    const now = Date.now();
+    if (request.kind === "merge") {
+      const journal = request.journal ?? {};
+      const mergedSha = journal.mergedSha ?? null;
+      const base = journal.base ?? null;
+      if (mergedSha) {
+        const onOrigin = spawnSync(
+          "git",
+          ["-C", HOST_ROOT, "merge-base", "--is-ancestor", mergedSha, "origin/main"],
+          { encoding: "utf8" },
+        );
+        if (onOrigin.status === 0) {
+          withStore(REQUESTS_FILE, (current) =>
+            complete(current, request.id, {
+              status: "done",
+              result: {
+                mergedSha,
+                base,
+                target: journal.target ?? null,
+                gates: journal.gateResults ?? [],
+                pushed: true,
+                recovered: true,
+              },
+              now,
+            }),
+          );
+          appendServiceLog(
+            `[${new Date(now).toISOString()}] recovered ${request.id} merge: ${mergedSha.slice(0, 8)} already on origin/main`,
+          );
+          changed = true;
+          continue;
+        }
+      }
+      if (!base) {
+        if (mergedSha) {
+          withStore(REQUESTS_FILE, (current) =>
+            complete(current, request.id, {
+              status: "blocked",
+              error: `interrupted merge has journaled mergedSha ${mergedSha.slice(0, 8)} but no base; reconcile manually and retry`,
+              now,
+            }),
+          );
+          appendServiceLog(
+            `[${new Date(now).toISOString()}] recovered ${request.id} merge: blocked (merged merge without base)`,
+          );
+        } else {
+          requeueInterrupted(request, "requeued: merge had not journaled a base", now);
+          appendServiceLog(
+            `[${new Date(now).toISOString()}] recovered ${request.id} merge: requeued`,
+          );
+        }
+        changed = true;
+        continue;
+      }
+      const headResult = spawnSync("git", ["-C", HOST_ROOT, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      });
+      const head = (headResult.stdout ?? "").trim();
+      if (head === base) {
+        requeueInterrupted(request, "requeued: main is at the journaled base", now);
+        changed = true;
+        continue;
+      }
+      const descendant = spawnSync(
+        "git",
+        ["-C", HOST_ROOT, "merge-base", "--is-ancestor", base, head],
+        { encoding: "utf8" },
+      );
+      if (descendant.status !== 0) {
+        withStore(REQUESTS_FILE, (current) =>
+          complete(current, request.id, {
+            status: "blocked",
+            error: `interrupted merge cannot be reconciled: main ${head.slice(0, 8)} is not based on journaled base ${base.slice(0, 8)}`,
+            now,
+          }),
+        );
+        appendServiceLog(
+          `[${new Date(now).toISOString()}] recovered ${request.id} merge: blocked (unrecognised main)`,
+        );
+        changed = true;
+        continue;
+      }
+      const rollback = spawnSync("git", ["-C", HOST_ROOT, "reset", "--keep", base], {
+        encoding: "utf8",
+      });
+      if (rollback.status !== 0) {
+        withStore(REQUESTS_FILE, (current) =>
+          complete(current, request.id, {
+            status: "blocked",
+            error: `interrupted merge rollback to ${base.slice(0, 8)} failed: ${tail(rollback.stderr)}`,
+            now,
+          }),
+        );
+        changed = true;
+        continue;
+      }
+      requeueInterrupted(request, "requeued after rolling back an unpushed local merge", now);
+      appendServiceLog(
+        `[${new Date(now).toISOString()}] recovered ${request.id} merge: rolled back to ${base.slice(0, 8)} and requeued`,
+      );
+      changed = true;
+      continue;
+    }
+    if (["stack_ensure", "stack_refresh", "stack_reset"].includes(request.kind)) {
+      requeueInterrupted(request, "requeued: stack actions are idempotent", now);
+      appendServiceLog(
+        `[${new Date(now).toISOString()}] recovered ${request.id} ${request.kind}: requeued`,
+      );
+      changed = true;
+      continue;
+    }
+    withStore(REQUESTS_FILE, (current) =>
+      complete(current, request.id, {
+        status: "failed",
+        error: `interrupted ${request.kind} before completion; retry the request`,
+        now,
+      }),
+    );
+    appendServiceLog(
+      `[${new Date(now).toISOString()}] recovered ${request.id} ${request.kind}: failed (retry required)`,
+    );
+    changed = true;
+  }
+  return changed;
 }
 
 async function cmdServe() {
@@ -808,8 +1041,18 @@ async function cmdServe() {
   let lastRenew = Date.now();
   const renewEvery = Math.max(1000, Math.min(ttlMs / 3, 10 * 60_000));
   try {
+    const priorState = readServiceState();
+    writeServiceState({
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      heartbeatAt: new Date().toISOString(),
+      maintenance: Boolean(priorState.maintenance),
+      maintenanceReason: priorState.maintenanceReason ?? null,
+    });
+    recoverInterruptedRequests();
     safeWriteCoordinationStatusDoc();
     while (!stopping) {
+      tickServiceHeartbeat();
       const hadWindow = Boolean(readWalkWindow());
       expireWalkWindowIfStale();
       if (hadWindow && !readWalkWindow()) safeWriteCoordinationStatusDoc();
@@ -822,7 +1065,7 @@ async function cmdServe() {
           break;
         }
       }
-      const handled = processOne();
+      const handled = readServiceState().maintenance ? false : processOne();
       if (handled) safeWriteCoordinationStatusDoc();
       if (once) break;
       if (!handled) await sleep(pollMs);
@@ -830,6 +1073,7 @@ async function cmdServe() {
   } finally {
     removeOwnPidFile();
     releaseServiceLeases();
+    writeServiceState({ pid: null, stoppedAt: new Date().toISOString() });
     safeWriteCoordinationStatusDoc();
   }
   if (fatal) throw fatal;
@@ -892,6 +1136,68 @@ function cmdStop() {
   releaseServiceLeases();
   return { stopped: true, pid };
 }
+function cmdEnsure() {
+  rejectUnknownOptions(new Set(["--takeover"]));
+  const running = servicePid();
+  if (running) {
+    return {
+      protocol: PROTOCOL_VERSION,
+      started: false,
+      running: true,
+      pid: running,
+      maintenance: Boolean(readServiceState().maintenance),
+    };
+  }
+  const started = cmdStart();
+  return { protocol: PROTOCOL_VERSION, ...started, running: true };
+}
+
+function cmdPause() {
+  rejectUnknownOptions(new Set(["--reason"]));
+  const reason = value("--reason", "maintenance");
+  const state = writeServiceState({ maintenance: true, maintenanceReason: reason });
+  return {
+    protocol: PROTOCOL_VERSION,
+    maintenance: true,
+    maintenanceReason: reason,
+    updatedAt: state.updatedAt,
+  };
+}
+
+function cmdResume() {
+  rejectUnknownOptions(new Set());
+  writeServiceState({ maintenance: false, maintenanceReason: null });
+  return { protocol: PROTOCOL_VERSION, maintenance: false, maintenanceReason: null };
+}
+
+async function cmdDrain() {
+  rejectUnknownOptions(new Set(["--timeout", "--poll", "--reason"]));
+  const timeoutMs = Math.max(1, Number(value("--timeout", "300")) || 300) * 1000;
+  const pollMs = Math.max(50, Number(value("--poll", "250")) || 250);
+  const reason = value("--reason", "cutover drain");
+  writeServiceState({ maintenance: true, maintenanceReason: reason });
+  const started = Date.now();
+  for (;;) {
+    const store = readStore(REQUESTS_FILE);
+    const running = Object.values(store.requests).filter((request) => request.status === "running");
+    if (running.length === 0) {
+      return {
+        protocol: PROTOCOL_VERSION,
+        drained: true,
+        maintenance: true,
+        maintenanceReason: reason,
+        queue: summary(store),
+      };
+    }
+    if (Date.now() - started >= timeoutMs) {
+      throw protocolError(
+        `drain timed out: ${running.length} request(s) still running (${running.map((request) => request.id).join(", ")})`,
+        1,
+      );
+    }
+    await sleep(pollMs);
+  }
+}
 function removeStalePidFile() {
   try {
     const pid = Number(readFileSync(PID_FILE, "utf8").trim());
@@ -924,21 +1230,24 @@ async function cmdWait() {
   }
 }
 
-function statusSnapshot(requestId = null) {
+function statusSnapshot(requestId = null, requester = null) {
   const store = readStore(REQUESTS_FILE);
   let request = null;
   if (requestId) {
     request = store.requests[requestId];
     if (!request) throw protocolError(`unknown request ${requestId}`, 2);
   }
-  const pid = servicePid();
+  const requests = requester
+    ? store.order.map((id) => store.requests[id]).filter((item) => item?.requester === requester)
+    : null;
   return {
     protocol: PROTOCOL_VERSION,
-    service: { running: Boolean(pid), pid, owner: IDENTITY.owner, run: IDENTITY.run },
+    service: serviceStateView(),
     queue: summary(store),
     leases: leasesView(),
     stack: stackView(),
     walkWindow: walkWindowView(),
+    ...(requests ? { requester, requests } : {}),
     ...(request ? { request } : {}),
   };
 }
@@ -978,6 +1287,8 @@ function renderCoordinationStatus(status, now = Date.now()) {
     "",
     `- running: ${status.service.running ? "yes" : "no"}${status.service.pid ? ` · pid ${status.service.pid}` : ""}`,
     `- identity: ${status.service.owner}/${status.service.run}`,
+    `- maintenance: ${status.service.maintenance ? `yes${status.service.maintenanceReason ? ` (${status.service.maintenanceReason})` : ""}` : "no"}`,
+    `- heartbeat: ${status.service.heartbeatAt ?? "none"}${status.service.startedAt ? ` · started ${status.service.startedAt}` : ""}`,
     "",
     "## Leases",
     "",
@@ -1032,9 +1343,10 @@ function safeWriteCoordinationStatusDoc() {
 }
 
 function cmdStatus() {
-  rejectUnknownOptions(new Set(["--request", "--write-doc"]));
+  rejectUnknownOptions(new Set(["--request", "--requester", "--write-doc"]));
   const id = value("--request", null) ?? firstPositional();
-  const status = statusSnapshot(id);
+  const requester = value("--requester", null);
+  const status = statusSnapshot(id, requester);
   if (flag("--write-doc")) {
     writeCoordinationStatusDoc();
     status.statusDoc = STATUS_DOC_FILE;
@@ -1090,7 +1402,6 @@ function cmdCancel() {
 }
 
 function cmdDoctor() {
-  const pid = servicePid();
   return {
     protocol: PROTOCOL_VERSION,
     hostRoot: HOST_ROOT,
@@ -1100,7 +1411,7 @@ function cmdDoctor() {
     requestsFile: REQUESTS_FILE,
     pidFile: PID_FILE,
     logFile: LOG_FILE,
-    service: { running: Boolean(pid), pid },
+    service: serviceStateView(),
     leases: leasesView(),
     stack: stackView(),
     walkWindow: walkWindowView(),
@@ -1146,7 +1457,11 @@ async function main() {
   cancel <id> [--json]                        cancel a queued request
   serve [--once] [--poll ms] [--takeover]     run the singleton service loop (owns both leases)
   start [--takeover] [--json]                 start the detached service
+  ensure [--takeover] [--json]                start the service only if it is not running (plugin supervision)
   stop [--json]                               stop the service and release its leases
+  pause [--reason text] [--json]              enter maintenance (stop dispatching new requests)
+  resume [--json]                             leave maintenance and resume dispatch
+  drain [--timeout seconds] [--json]          enter maintenance and wait for running requests to finish
   doctor [--json]                             diagnose config/leases/pid/queue
 
   protocol v1; service config: .lead/service.json (see docs/2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md)`);
@@ -1172,8 +1487,20 @@ async function main() {
     case "start":
       valueToPrint = cmdStart();
       break;
+    case "ensure":
+      valueToPrint = cmdEnsure();
+      break;
     case "stop":
       valueToPrint = cmdStop();
+      break;
+    case "pause":
+      valueToPrint = cmdPause();
+      break;
+    case "resume":
+      valueToPrint = cmdResume();
+      break;
+    case "drain":
+      valueToPrint = await cmdDrain();
       break;
     case "doctor":
       valueToPrint = cmdDoctor();

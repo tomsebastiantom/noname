@@ -87,6 +87,7 @@ export function enqueue(store, input) {
     run: run ?? null,
     requester: requester ?? null,
     status: "queued",
+    phase: "queued",
     attempts: 0,
     createdAt: iso(now),
     updatedAt: iso(now),
@@ -101,6 +102,7 @@ export function claimNext(store, now = Date.now()) {
     const request = store.requests[id];
     if (request?.status !== "queued") continue;
     request.status = "running";
+    request.phase = "claimed";
     request.attempts = (request.attempts ?? 0) + 1;
     request.startedAt = iso(now);
     request.updatedAt = iso(now);
@@ -115,6 +117,7 @@ export function complete(store, id, outcome) {
   const { status = "done", result = null, error = null, now = Date.now() } = outcome ?? {};
   if (TERMINAL_STATUSES.has(request.status)) return request;
   request.status = status;
+  request.phase = status;
   request.result = result;
   request.error = error;
   request.finishedAt = iso(now);
@@ -131,6 +134,7 @@ export function cancel(store, id, actor) {
     );
   }
   request.status = "cancelled";
+  request.phase = "cancelled";
   request.updatedAt = iso(Date.now());
   request.cancelRequestedBy = actor ?? null;
   return request;

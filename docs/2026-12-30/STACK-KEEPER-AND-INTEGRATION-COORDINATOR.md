@@ -188,7 +188,8 @@ supervisors (detached stack service).
 ## 9. Implementation status (2026-12-30)
 
 - Implemented: `scripts/lead-core.mjs` (durable FIFO request store, terminal states, origin/main checkout checks),
-  `scripts/lead.mjs` (protocol v1 CLI: `status`, `request`, `wait`, `cancel`, `serve`, `start`, `stop`, `doctor`),
+  `scripts/lead.mjs` (protocol v1 CLI: `status`, `request`, `wait`, `cancel`, `serve`, `start`, `ensure`, `stop`,
+  `pause`, `resume`, `drain`, `doctor`),
   `.lead/service.json` (identity `lead-service`/`host`, `bun scripts/dev.mjs` stack command, `bun run verify` merge
   gate, auto stack refresh after merge), `bun run lead` entry, tests in `scripts/lead-core.test.mjs`.
 - The service owns both leases while running, serves only a clean `main` equal to `origin/main` (fetch + fast-forward
@@ -205,9 +206,19 @@ supervisors (detached stack service).
   path live only in `bun run lead`.
 - Generated co-ordination view: `docs/progress/COORDINATION-STATUS.md` is written by the service (startup, after
   each handled request, on walk-window expiry, on stop) and by `bun run lead status --write-doc`; it reports service,
-  host ownership, stack, request queue, walk window and active lane worktrees. `LIVE-WALKS.md` stays generated from
-  the walk queue.
-- Not implemented here: the generic DSH plugin (RFC handed to the creator-permission agent), push-right enforcement
-  (remote hook / scoped credential — until then single-integrator is still protocol-fenced), DSH session-cwd
-  routing. Live dev-stack verification on this host was not run (starting the service requires
-  `main == origin/main`; the shared checkout is ahead and other sessions are active).
+  host ownership, stack, request queue, walk window, maintenance flag, heartbeat and active lane worktrees.
+  `LIVE-WALKS.md` stays generated from the walk queue.
+- Self-healing service: requests journal phases (`claimed`/`refreshing`/`running`/`merging`/`gates`/`pushing`); on
+  startup the service reconciles `running` requests — a merge whose SHA is already on `origin/main` is completed, an
+  unpushed local merge is rolled back to the journaled base and requeued, stack actions are requeued, other
+  interrupted kinds fail so the requester retries. `service-state.json` carries pid/startedAt/heartbeatAt/maintenance;
+  `pause` stops dispatch, `resume` re-enables, `drain` pauses and waits for the running request to finish.
+  `status --requester <session-id>` returns that requester's requests (new session/compaction continuity), and
+  `ensure` starts the detached service only if no live pid exists. Service lifecycle supervision is the DSH Host
+  plugin's responsibility (RFC §3.1): timer calls `ensure` (auto-start, restart while Host alive, reattach on reload,
+  never kill the service on dispose). No OS service is required for the single-DSH-app setup.
+- Not implemented here: the generic DSH plugin itself and its lifecycle supervision/`lead_status` requester pass
+  (RFC §2.2/§3.1/§5 handed to the creator-permission agent), push-right enforcement (remote hook / scoped
+  credential — until then single-integrator is still protocol-fenced), DSH session-cwd routing. Live dev-stack
+  verification on this host was not run (starting the service requires `main == origin/main`; the shared checkout
+  is ahead and other sessions are active).

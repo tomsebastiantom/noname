@@ -1,8 +1,9 @@
 # Lead — coordination design: stack keeper + integration coordinator (2026-12-30)
 
-**Status:** docs complete; lead service protocol v1 implemented and focused tests pass; generic plugin delegated
-via RFC; live adoption/stack verification still pending (main is not equal to origin/main and other sessions are
-active).
+**Status:** docs complete; lead service protocol v1, walk window, self-healing phases/maintenance/heartbeat/requester
+status implemented and tested; generic plugin built by the other session; plugin Host supervision (auto-start /
+restart / reattach via `ensure`) specified in RFC §3.1 for that session; live adoption/stack verification still
+pending (main is not equal to origin/main and other sessions are active).
 
 **Base:** `7aa9a0fe` (HEAD when this ledger was written; the repo is also being modified by other active lanes).
 
@@ -89,6 +90,25 @@ active).
   commands. RFC §2.2/§4 now state that `request` is durable while the daemon is stopped and the plugin must surface
   `status.service.running=false`.
 
+## Self-healing service round (2026-12-30, follow-up)
+
+- `scripts/lead.mjs` / `lead-core.mjs`: `ensure` (start only when no live pid; same-identity restart reuses leases),
+  `pause`/`resume`/`drain` maintenance commands, `service-state.json` with pid/startedAt/heartbeatAt/maintenance,
+  `status --requester <session-id>` returning that requester's requests, and request `phase`/`journal` persistence.
+- Merge phases: `merging` (base/target/targetCommit), `gates` (mergedSha/gateResults), `pushing`; stack phases:
+  `refreshing`/`running` with mode and mainSha. On `serve` startup, running requests are reconciled: a merge whose
+  merged SHA is on `origin/main` is marked done; an unpushed local merge is rolled back to the journaled base and
+  requeued; stack actions requeue; other kinds fail so the requester retries explicitly. `status`/doctor/status doc
+  expose service heartbeat and maintenance.
+- Supervision model chosen: minimal supervision inside the DSH Host plugin (RFC §3.1) — on apply and on a timer it
+  calls `ensure --json`; this auto-starts the detached service, restarts it if it exits while the Host lives, and
+  reattaches after plugin reload; dispose never kills the service. No OS supervisor for the single-DSH-app setup.
+- Tests this round: `bun test scripts/lead-core.test.mjs --timeout=180000` — 9 pass / 0 fail (adds ensure/maintenance/
+  drain and startup-recovery merge/stack tests; requester-status assertion added to the CLI test). `bun fmt` + `bun
+  lint` on lead scripts clean; `bun run test:scripts` and `docs:check` rerun below.
+- Remaining for the plugin agent per RFC §3.1/§2.2: supervision timer calling `ensure`, pass the calling session id
+  to `status --requester` for `lead_status`, never kill the service on dispose; plugin README kind list.
+
 ## Not changed
 
 The documentation commits touched only docs; the service implementation commit `312e0b48` touched `.lead/service.json`,
@@ -97,7 +117,8 @@ live stack/DB operation was run. Evidence above comes from read-only inspection 
 
 ## Resume
 
-Next action: cut over to the lead service — ensure `main == origin/main`, stop/park other writers, run
+Next action: hand RFC §3.1 to the plugin session for the supervision timer + requester status pass; then cut over —
+ensure `main == origin/main`, `bun run lead drain`, stop/park other writers, run
 `bun run lead start --takeover`, verify `bun run lead status --write-doc` shows `lead-service/host` ownership and the
 generated view, exercise one fresh session with the plugin (`lead_status` / `lead_request walk_claim` /
 `lead_wait`), then run the live dev-stack walk through `walk_claim`/`walk_complete`. Add push-right enforcement

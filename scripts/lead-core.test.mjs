@@ -14,6 +14,7 @@ import {
   refreshMainCheckout,
   summary,
   withStore,
+  writeStore,
 } from "./lead-core.mjs";
 
 const LEAD = resolve("scripts/lead.mjs");
@@ -195,6 +196,159 @@ test(
 );
 
 test(
+  "ensure starts one detached service; maintenance pauses dispatch and drain/resume work",
+  { timeout: 180_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      writeConfig(root, stubConfig());
+      const first = JSON.parse(lead(root, ["ensure", "--json"]).stdout);
+      assert.equal(first.started, true);
+      assert.equal(first.running, true);
+      const second = JSON.parse(lead(root, ["ensure", "--json"]).stdout);
+      assert.equal(second.started, false);
+      assert.equal(second.pid, first.pid);
+
+      spawnSync(BUN, ["-e", "await new Promise((resolve) => setTimeout(resolve, 400))"], {
+        stdio: "ignore",
+      });
+      const running = JSON.parse(lead(root, ["status", "--json"]).stdout);
+      assert.equal(running.service.running, true);
+      assert.match(running.service.heartbeatAt, /^\d{4}-\d{2}-\d{2}T/);
+      assert.equal(running.service.maintenance, false);
+
+      const paused = JSON.parse(lead(root, ["pause", "--reason", "test", "--json"]).stdout);
+      assert.equal(paused.maintenance, true);
+      const created = JSON.parse(
+        lead(root, ["request", "--kind", "echo", "--payload", '{"x":9}', "--json"]).stdout,
+      );
+      spawnSync(BUN, ["-e", "await new Promise((resolve) => setTimeout(resolve, 1300))"], {
+        stdio: "ignore",
+      });
+      const held = JSON.parse(lead(root, ["status", "--json"]).stdout);
+      assert.equal(held.queue.counts.queued, 1);
+      assert.equal(held.queue.counts.done, 0);
+      assert.equal(held.service.maintenance, true);
+
+      const drained = JSON.parse(lead(root, ["drain", "--timeout", "2", "--json"]).stdout);
+      assert.equal(drained.drained, true);
+      assert.equal(drained.maintenance, true);
+      lead(root, ["resume", "--json"]);
+      const finished = JSON.parse(
+        lead(root, ["wait", created.request.id, "--timeout", "10", "--json"]).stdout,
+      );
+      assert.equal(finished.request.status, "done");
+      assert.equal(finished.request.phase, "done");
+    } finally {
+      lead(root, ["stop", "--json"], true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "startup recovery reconciles interrupted merges and requeues stack actions",
+  { timeout: 180_000 },
+  () => {
+    const { dir, origin, root, base } = initWithOrigin();
+    try {
+      mkdirSync(join(root, ".dsh"), { recursive: true });
+      writeFileSync(
+        join(root, ".dsh", "stub-stack.mjs"),
+        'console.log(JSON.stringify({ stack: { state: "running", sha: "stub", generation: 5 } }));\n',
+      );
+      writeConfig(
+        root,
+        stubConfig({
+          stack: { command: ["bun", ".dsh/stub-stack.mjs"] },
+          merge: { gates: [["bun", "-e", "process.exit(0)"]], push: true, autoStackRefresh: false },
+        }),
+      );
+      git(root, ["checkout", "-b", "lane/recover"]);
+      writeFileSync(join(root, "recover.txt"), "recover\n");
+      git(root, ["add", "recover.txt"]);
+      git(root, ["commit", "-m", "recover"]);
+      const targetCommit = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+      git(root, ["checkout", "main"]);
+      git(root, ["merge", "--no-ff", "--no-edit", "lane/recover"]);
+      const mergedLocal = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+
+      const store = emptyStore();
+      const mergeRequest = enqueue(store, {
+        kind: "merge",
+        payload: { branch: "lane/recover" },
+        owner: "a",
+        run: "r",
+        requester: "sess-recover",
+      });
+      mergeRequest.status = "running";
+      mergeRequest.phase = "pushing";
+      mergeRequest.journal = {
+        target: "lane/recover",
+        targetCommit,
+        base,
+        mergedSha: mergedLocal,
+      };
+      writeStore(join(root, ".dsh", "control", "lead", "requests.json"), store);
+
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const done = JSON.parse(lead(root, ["wait", mergeRequest.id, "--json"]).stdout);
+      assert.equal(done.request.status, "done");
+      assert.equal(done.request.result.pushed, true);
+      assert.equal(
+        git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(),
+        done.request.result.mergedSha,
+      );
+
+      // An already-pushed merge is marked done without re-merging.
+      const pushedStore = emptyStore();
+      const pushed = enqueue(pushedStore, {
+        kind: "merge",
+        payload: { branch: "lane/recover" },
+        owner: "a",
+        run: "r",
+        requester: "sess-recover",
+      });
+      pushed.status = "running";
+      pushed.phase = "pushing";
+      pushed.journal = {
+        target: "lane/recover",
+        targetCommit,
+        base,
+        mergedSha: done.request.result.mergedSha,
+        gateResults: [{ command: "stub", exitCode: 0 }],
+      };
+      writeStore(join(root, ".dsh", "control", "lead", "requests.json"), pushedStore);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const recovered = JSON.parse(lead(root, ["wait", pushed.id, "--json"]).stdout);
+      assert.equal(recovered.request.status, "done");
+      assert.equal(recovered.request.result.recovered, true);
+      assert.equal(recovered.request.result.pushed, true);
+
+      // A running stack action is requeued and reprocessed on startup.
+      const stackStore = emptyStore();
+      const stackRequest = enqueue(stackStore, {
+        kind: "stack_ensure",
+        payload: {},
+        owner: "a",
+        run: "r",
+        requester: "sess-recover",
+      });
+      stackRequest.status = "running";
+      stackRequest.phase = "running";
+      stackRequest.journal = { mode: "ensure", mainSha: done.request.result.mergedSha };
+      writeStore(join(root, ".dsh", "control", "lead", "requests.json"), stackStore);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const stackDone = JSON.parse(lead(root, ["wait", stackRequest.id, "--json"]).stdout);
+      assert.equal(stackDone.request.status, "done");
+      assert.equal(stackDone.request.result.mode, "ensure");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
   "CLI protocol: request → serve --once → wait; cancel and unknown kind; protocol check",
   { timeout: 120_000 },
   () => {
@@ -232,6 +386,10 @@ test(
       assert.equal(status.protocol, 1);
       assert.equal(status.queue.counts.done, 1);
       assert.equal(status.service.running, false);
+      const mine = JSON.parse(lead(root, ["status", "--requester", "sess-1", "--json"]).stdout);
+      assert.equal(mine.requester, "sess-1");
+      assert.equal(mine.requests.length, 1);
+      assert.equal(mine.requests[0].id, created.request.id);
       const written = JSON.parse(lead(root, ["status", "--write-doc", "--json"]).stdout);
       assert.match(written.statusDoc, /COORDINATION-STATUS\.md$/);
       const doc = readFileSync(written.statusDoc, "utf8");
