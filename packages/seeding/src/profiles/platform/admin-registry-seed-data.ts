@@ -14,9 +14,11 @@ import {
 import {
   adminAccessSpec,
   adminAccountSpec,
+  adminAgentAccessSpec,
   adminAgentCreateSpec,
   adminAgentPolicySpec,
   adminAgentReviewSpec,
+  adminAgentRunsSpec,
   adminAgentRunSpec,
   adminAgentsSpec,
   adminAiSpec,
@@ -167,6 +169,8 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
   admin_agents: adminAgentsSpec,
   admin_agents_create: adminAgentCreateSpec,
   admin_agents_review: adminAgentReviewSpec,
+  admin_agents_access: adminAgentAccessSpec,
+  admin_agents_runs: adminAgentRunsSpec,
   admin_agents_policy: adminAgentPolicySpec,
   admin_agents_run: adminAgentRunSpec,
   admin_platform: adminPlatformSpec,
@@ -177,13 +181,6 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
 };
 
 const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
-  admin_home: [
-    {
-      elementId: "agentLauncher",
-      prop: "reviewQueueLabel",
-      from: "Drafts to review",
-    },
-  ],
   admin_layout: [
     {
       elementId: "layoutAdmin",
@@ -216,20 +213,6 @@ const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
       elementId: "people",
       prop: "accessEmptyLabel",
       from: "No team or folder access.",
-    },
-  ],
-  admin_agents_policy: [
-    {
-      elementId: "agentPolicyForm",
-      prop: "killSwitchUpdatedColumnHeader",
-      from: "Changed",
-    },
-  ],
-  admin_agents: [
-    {
-      elementId: "agentsAdmin",
-      prop: "reviewPanelLinkLabel",
-      from: "Review queue →",
     },
   ],
   admin_orders: [
@@ -288,6 +271,8 @@ const PANEL_KEYS = [
   "admin_agents",
   "admin_agents_create",
   "admin_agents_review",
+  "admin_agents_access",
+  "admin_agents_runs",
   "admin_agents_policy",
   "admin_agents_run",
   "admin_platform",
@@ -568,23 +553,39 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     key: "agents.review",
     path: "/admin/settings/agents/review",
     panelKey: "admin_agents_review",
-    title: "Agents",
+    title: "Draft reviews",
     surface: "tenant",
     permissionsFrom: COMPONENT_PERMISSIONS.AgentReviewQueue,
   }),
   routeFrom({
-    key: "agents.policy",
-    path: "/admin/settings/agents/policy",
+    key: "agents.limits",
+    path: "/admin/settings/agents/limits",
     panelKey: "admin_agents_policy",
-    title: "Agents",
+    title: "Run limits",
     surface: "tenant",
     permissionsFrom: COMPONENT_PERMISSIONS.AgentPolicyForm,
+  }),
+  routeFrom({
+    key: "agents.access",
+    path: "/admin/settings/agents/access",
+    panelKey: "admin_agents_access",
+    title: "Access",
+    surface: "tenant",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents,
+  }),
+  routeFrom({
+    key: "agents.runs",
+    path: "/admin/settings/agents/runs",
+    panelKey: "admin_agents_runs",
+    title: "Run history",
+    surface: "tenant",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents,
   }),
   routeFrom({
     key: "agents.create",
     path: "/admin/agents/create",
     panelKey: "admin_agents_create",
-    title: "Create with AI",
+    title: "Create",
     surface: "tenant",
     permissionsFrom: COMPONENT_PERMISSIONS.AgentCreateComposer,
   }),

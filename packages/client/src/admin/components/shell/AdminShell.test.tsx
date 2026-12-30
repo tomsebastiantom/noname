@@ -146,7 +146,7 @@ const PROPS = {
   accountSecurity: "",
   storefront: "Open site ↗",
   signOut: "Sign out",
-  needsReviewLabel: "Needs review",
+  needsReviewLabel: "Drafts to review",
   signIn: "Sign in",
 } as never;
 
@@ -482,7 +482,7 @@ describe("AdminShell responsive navigation", () => {
     });
     expect(workQueue.reviewHref).toBe("/admin/settings/agents/review");
     const entry = container.querySelector('header a[href="/admin/settings/agents/review"]');
-    expect(entry?.textContent).toContain("Needs review");
+    expect(entry?.textContent).toContain("Drafts to review");
     expect(entry?.textContent).toContain("2");
   });
 

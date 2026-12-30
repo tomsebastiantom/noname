@@ -9,12 +9,11 @@ import type { AgentPolicyAdminLabels } from "./agent-policy-labels";
 
 const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
-  execute: vi.fn(async () => undefined),
 }));
 
 vi.mock("@json-render/react", () => ({
-  useActions: () => ({ execute: hoisted.execute }),
   useStateValue: (path: string) => hoisted.state[path],
+  useActions: () => ({ execute: async () => undefined }),
 }));
 
 vi.mock("../../../auth/admin-access", async (importOriginal) => {
@@ -45,29 +44,6 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   hoisted.state = {
     [ADMIN_STATE.agentPolicy.storedPolicies]: {},
-    [ADMIN_STATE.agentPolicy.killSwitches]: [
-      {
-        orgId: "org-1",
-        scope: "tenant",
-        agentId: null,
-        enabled: false,
-        reason: "Walk C fixture",
-        updatedBy: { userId: "user-1", displayName: "ZITADEL Admin", email: null },
-        updatedAt: "2026-12-26T02:37:59.000Z",
-      },
-    ],
-    [ADMIN_STATE.agentPolicy.killSwitchesNextCursor]: null,
-    [ADMIN_STATE.agentPolicy.killSwitchesCursors]: [null],
-    [ADMIN_STATE.agentPolicy.killSwitchesLoading]: false,
-    [ADMIN_STATE.agentPolicy.killSwitchesError]: null,
-    [ADMIN_STATE.agentPolicy.registry]: [
-      {
-        id: "agent-1",
-        slug: "org-1:walk-c-switch-agent",
-        label: "Walk C Switch Agent",
-        agentType: "site_builder",
-      },
-    ],
     [ADMIN_STATE.agentPolicy.loading]: false,
     [ADMIN_STATE.agentPolicy.error]: null,
   };
@@ -81,15 +57,18 @@ afterEach(() => {
   container.remove();
 });
 
-describe("AgentPolicyForm kill-switch truth", () => {
-  it("uses one Updated vocabulary and names the tenant-switch actor", async () => {
+describe("AgentPolicyForm run limits", () => {
+  it("names the per-agent-type action limit and contains no stop controls", async () => {
     await act(async () => {
       root.render(<AgentPolicyForm props={LABELS} emit={() => {}} />);
     });
 
-    expect(container.textContent).toContain("Updated");
-    expect(container.textContent).not.toContain("Changed");
-    expect(container.textContent).toContain("ZITADEL Admin");
-    expect(container.textContent).toContain("Walk C fixture");
+    expect(container.textContent).toContain("Action limit by agent type");
+    expect(container.textContent).toContain("Actions per run");
+    expect(container.textContent).toContain("Site builder agent");
+    expect(container.textContent).not.toContain("Kill switches");
+    expect(container.textContent).not.toContain("Kill state");
+    expect(container.textContent).not.toContain("Tenant switch");
+    expect(container.textContent).not.toContain("Stop runs");
   });
 });

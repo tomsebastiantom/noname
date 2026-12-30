@@ -60,6 +60,31 @@ export function activeAccessTab(pathname: string): AccessTabId {
   return "people";
 }
 
+export type AgentsTabId = "agents" | "limits" | "access" | "runs";
+
+/**
+ * The Agents workspace URL table. The default Agents route is the sidebar target; the other tab URLs are
+ * non-nav destinations that share the workspace tab strip. The spec, client wrapper, route seeds and tests
+ * read one table so a tab's href and its active state cannot drift.
+ */
+export const AGENTS_ROUTE_PATHS = {
+  agents: "/admin/settings/agents",
+  limits: "/admin/settings/agents/limits",
+  access: "/admin/settings/agents/access",
+  runs: "/admin/settings/agents/runs",
+  review: "/admin/settings/agents/review",
+  create: "/admin/agents/create",
+} as const satisfies Record<string, string>;
+
+/** Which Agents tab a route URL opens; unknown paths fall back to the default Agents tab. */
+export function activeAgentsTab(pathname: string): AgentsTabId {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === AGENTS_ROUTE_PATHS.limits) return "limits";
+  if (path === AGENTS_ROUTE_PATHS.access) return "access";
+  if (path === AGENTS_ROUTE_PATHS.runs) return "runs";
+  return "agents";
+}
+
 /** Storefront account page ids — personal user settings, not org admin. */
 export type AccountRouteId = "preferences" | "notifications" | "security";
 

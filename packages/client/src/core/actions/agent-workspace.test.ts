@@ -302,8 +302,8 @@ beforeEach(() => {
   useDefaultWires();
 });
 
-describe("Create with AI launcher", () => {
-  it("loads the server authority, runnable agent and permission-filtered review count", async () => {
+describe("Start card", () => {
+  it("loads the server authority and runnable agent without reading the review queue", async () => {
     const { state, setState } = harness();
 
     await agentWorkspaceActions.loadAgentLauncher({}, setState);
@@ -312,26 +312,8 @@ describe("Create with AI launcher", () => {
     expect(state[ADMIN_STATE.agentLaunch.authority]).toEqual(AUTHORITY);
     expect(state[ADMIN_STATE.agentLaunch.agent]).toEqual(AGENT);
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
-    expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
-    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
+    expect(mocks.fetchAgentReviewQueue).not.toHaveBeenCalled();
     expect(mocks.fetchAgentAuthority).toHaveBeenCalledWith("site_builder");
-  });
-
-  it("uses the queue's explicit actionable count for the launcher instead of deriving one from drafts", async () => {
-    mocks.fetchAgentReviewQueue.mockResolvedValue({
-      reviews: [],
-      counts: {
-        needsMyReview: 2,
-        waitingOnSomeoneElse: 0,
-        readyToApply: 1,
-        actionable: 3,
-      },
-    });
-    const { state, setState } = harness();
-
-    await agentWorkspaceActions.loadAgentLauncher({}, setState);
-
-    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(3);
   });
 
   it("blocks a user without a proposal path with the server's exact reason", async () => {
@@ -395,7 +377,7 @@ describe("Create with AI launcher", () => {
     expect(allowed[ADMIN_STATE.agentLaunch.agent]).toMatchObject({ id: "agent-1" });
   });
 
-  it("keeps the review link available to a reviewer who cannot start", async () => {
+  it("keeps the server blocker for a reviewer who cannot start", async () => {
     mocks.fetchAgentAuthority.mockResolvedValue({
       ...AUTHORITY,
       allowedTools: ["readDocument"],
@@ -406,8 +388,7 @@ describe("Create with AI launcher", () => {
     await agentWorkspaceActions.loadAgentLauncher({}, setState);
 
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("no_proposal");
-    expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
-    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
+    expect(mocks.fetchAgentReviewQueue).not.toHaveBeenCalled();
     expect(mocks.fetchRegisteredAgents).not.toHaveBeenCalled();
     expect(state[ADMIN_STATE.agentLaunch.error]).toBeNull();
   });
@@ -422,8 +403,7 @@ describe("Create with AI launcher", () => {
 
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("registry_forbidden");
     expect(state[ADMIN_STATE.agentLaunch.error]).toBeNull();
-    expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
-    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
+    expect(mocks.fetchAgentReviewQueue).not.toHaveBeenCalled();
   });
 });
 

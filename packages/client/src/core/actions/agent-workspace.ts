@@ -376,29 +376,13 @@ export const agentWorkspaceActions = {
   loadAgentLauncher: (async (_params, setState) => {
     setState(ADMIN_STATE.agentLaunch.loading, true);
     setState(ADMIN_STATE.agentLaunch.error, null);
-    const reviewsPromise = fetchAgentReviewQueue();
     try {
-      const [start, reviewsResult] = await Promise.all([
-        resolveAgentStart("site_builder"),
-        reviewsPromise.then(
-          (queue) => ({ ok: true as const, queue }),
-          (error: unknown) => ({ ok: false as const, error }),
-        ),
-      ]);
+      const start = await resolveAgentStart("site_builder");
       setState(ADMIN_STATE.agentLaunch.authority, start.authority);
       setState(ADMIN_STATE.agentLaunch.agent, start.agent);
       setState(ADMIN_STATE.agentLaunch.blockCode, start.blockCode);
       setState(ADMIN_STATE.agentLaunch.serverReason, start.serverReason);
       if (start.error) setState(ADMIN_STATE.agentLaunch.error, start.error);
-      if (reviewsResult.ok) {
-        setState(ADMIN_STATE.agentLaunch.reviewsAvailable, true);
-        // The launcher and top bar share the server's explicit actionable count; deriving it
-        // from rows here produced a different number than the queue projection.
-        setState(ADMIN_STATE.agentLaunch.reviewsCount, reviewsResult.queue.counts.actionable);
-      } else {
-        setState(ADMIN_STATE.agentLaunch.reviewsAvailable, false);
-        setState(ADMIN_STATE.agentLaunch.reviewsCount, 0);
-      }
     } catch (error) {
       setState(ADMIN_STATE.agentLaunch.error, message(error));
     } finally {

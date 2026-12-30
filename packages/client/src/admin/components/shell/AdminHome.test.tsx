@@ -86,7 +86,7 @@ describe("AdminHome personal notifications", () => {
 
   it("keeps the operational dashboard sections", async () => {
     await renderHome();
-    expect(container.textContent).toContain("Needs attention");
+    expect(container.textContent).toContain("Waiting on you");
     expect(container.textContent).toContain("System status");
   });
 });

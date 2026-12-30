@@ -88,8 +88,8 @@ export async function fetchRegisteredAgents(
 export async function registerAgent(input: {
   slug: string;
   label?: string;
-  /** The catalogue type the agent is built from; omitted for an untyped legacy agent. */
-  agentType?: string;
+  /** The catalogue type the agent is built from. New agents must choose one. */
+  agentType: string;
 }): Promise<RegisteredAgent> {
   return apiFetchDataParsed(agentRouteTable.register.path, registeredAgentDtoSchema, {
     method: "POST",

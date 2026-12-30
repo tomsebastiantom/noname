@@ -1,9 +1,11 @@
 import { adminActionSchemas, adminComponentSchemas } from "@noname/catalog";
-import { layoutEntry, validateLayoutSpec } from "@noname/layout-defaults";
+import { AGENTS_ROUTE_PATHS, layoutEntry, validateLayoutSpec } from "@noname/layout-defaults";
 import {
+  adminAgentAccessSpec,
   adminAgentCreateSpec,
   adminAgentPolicySpec,
   adminAgentReviewSpec,
+  adminAgentRunsSpec,
   adminAgentRunSpec,
   adminAgentsSpec,
   adminHomeSpec,
@@ -12,12 +14,9 @@ import { describe, expect, it } from "vitest";
 import { ROUTE_TABLE } from "../platform-routes";
 
 /**
- * RFC §9 wiring invariants, checked as data instead of by reading the spec file.
- *
- * A spec-driven agent surface is reachable only if four declarations agree: the seeded admin route (URL), the
- * panel spec (which component and which mounts), the component schema (the flat props the spec authors
- * against), and the action vocabulary (every MountAction/executed action is executable). The old per-tool
- * approval component, actions and copy are asserted gone.
+ * The agent surfaces are spec-driven. These invariants check the wiring that makes a panel reachable: the panel
+ * spec, its component schema, its mount/action vocabulary and the URL table must agree. The old link-only
+ * Agents siblings, review-queue shortcut and kill-switch panel are asserted gone.
  */
 
 type SpecBlock = { type: string; props: Record<string, unknown> };
@@ -34,13 +33,15 @@ function specBlocks(spec: unknown): SpecBlock[] {
 const AGENT_SPECS = {
   home: adminHomeSpec,
   review: adminAgentReviewSpec,
-  policy: adminAgentPolicySpec,
+  limits: adminAgentPolicySpec,
+  access: adminAgentAccessSpec,
+  runs: adminAgentRunsSpec,
   create: adminAgentCreateSpec,
   run: adminAgentRunSpec,
   inventory: adminAgentsSpec,
 } as const;
 
-describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
+describe("the approved agent admin surfaces are spec-driven", () => {
   it("no longer declares static catalog entries for the agent admin routes", () => {
     for (const key of ["admin_agents", "admin_agents_review", "admin_agents_policy"]) {
       expect(layoutEntry(key), key).toBeUndefined();
@@ -57,13 +58,17 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
     }
   });
 
-  it("registers the new components and removes the per-tool draft panel", () => {
+  it("registers the new workspace components and removes the per-tool draft panel", () => {
     for (const name of [
       "AgentLauncher",
       "AgentCreateComposer",
       "AgentRunWorkspace",
       "AgentReviewQueue",
       "AgentPolicyForm",
+      "AgentsAdmin",
+      "AgentsAdminForm",
+      "AgentAccessForm",
+      "AgentRunHistory",
     ]) {
       expect(adminComponentSchemas, name).toHaveProperty(name);
     }
@@ -75,22 +80,33 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
       "AgentCreateComposer",
     );
     expect(specBlocks(adminAgentRunSpec).map((block) => block.type)).toContain("AgentRunWorkspace");
+    expect(specBlocks(adminAgentRunsSpec).map((block) => block.type)).toContain("AgentRunHistory");
+    expect(specBlocks(adminAgentAccessSpec).map((block) => block.type)).toContain(
+      "AgentAccessForm",
+    );
+    for (const spec of [
+      adminAgentsSpec,
+      adminAgentPolicySpec,
+      adminAgentAccessSpec,
+      adminAgentRunsSpec,
+    ]) {
+      expect(specBlocks(spec).map((block) => block.type)).toContain("AgentsAdmin");
+    }
   });
 
-  it("puts the Create with AI launcher above What needs attention on the dashboard", () => {
+  it("puts the compact Start card above AdminHome on the dashboard", () => {
     const root = (adminHomeSpec as { elements: Record<string, { children?: unknown[] }> }).elements
       .panel;
     expect(root?.children).toEqual(["loadOverview", "loadAgentLauncher", "agentLauncher", "home"]);
     const launcher = specBlocks(adminHomeSpec).find((block) => block.type === "AgentLauncher");
-    expect(launcher?.props.heading).toBe("Create with AI");
+    expect(launcher?.props.heading).toBe("Start");
     expect(launcher?.props.quickActionLabel).toBe("Build a landing page");
     expect(launcher?.props.createHref).toBe("/admin/agents/create");
-    expect(launcher?.props.reviewQueueHref).toBe("/admin/settings/agents/review");
-    // The launcher carries its own heading, not a `title`, so the Dashboard panel chrome survives.
+    expect(launcher?.props.reviewQueueHref).toBeUndefined();
     expect(launcher?.props.title).toBeUndefined();
   });
 
-  it("mounts the new queue and run reads instead of the old per-tool queues", () => {
+  it("mounts review history only on the review panel now that Draft reviews has its own menu", () => {
     const mounts = [
       ...specBlocks(adminAgentReviewSpec),
       ...specBlocks(adminAgentsSpec),
@@ -109,13 +125,14 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
       specBlocks(adminAgentsSpec)
         .filter((block) => block.type === "MountAction")
         .map((block) => String(block.props.action)),
-    ).toContain("loadAgentReviewQueue");
+    ).not.toContain("loadAgentReviewQueue");
   });
 
   it("declares every action the agent surfaces mount or execute, and removes the old per-tool actions", () => {
     const executed = [
       "loadAgentLauncher",
       "loadAgentCreate",
+      "loadAgentRunHistory",
       "startAgentRun",
       "loadAgentRunWorkspace",
       "decideAgentApprovalRequest",
@@ -143,7 +160,6 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
       "selectAgentDraft",
       "loadAgentReview",
       "nextAgentDraftsPage",
-      // Old agent limit authority (LLM RFC): the budget read/write were deleted with it.
       "loadAgentBudget",
       "saveAgentBudget",
     ]) {
@@ -168,36 +184,37 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
     }
   });
 
-  it("keeps the settings inventory focused on agent type and run history", () => {
+  it("keeps task labels and task actions out of the Agents inventory tab", () => {
     const block = specBlocks(adminAgentsSpec).find(
       (candidate) => candidate.type === "AgentsAdminForm",
     );
-    expect(block?.props.agentTypeColumnHeader).toBe("Agent type");
-    expect(block?.props.viewTaskLabel).toBe("Open run");
-    expect(adminComponentSchemas.AgentsAdminForm.props.shape).not.toHaveProperty("approveLabel");
-    // Old limit authority copy/inputs are gone: only actionsPerRun remains an agent policy.
-    for (const key of [
-      "budgetSectionTitle",
-      "budgetSpendLabel",
-      "budgetBudgetLabel",
-      "budgetRunCeilingLabel",
-      "budgetWarnLabel",
-      "budgetInflightLabel",
-      "budgetSaveLabel",
-    ]) {
+    expect(block?.props.agentTypeColumnHeader).toBe("Purpose");
+    expect(block?.props.reviewPanelLinkLabel).toBeUndefined();
+    for (const key of ["viewTaskLabel", "promptColumnHeader", "tasksSectionTitle"]) {
       expect(adminComponentSchemas.AgentsAdminForm.props.shape, key).not.toHaveProperty(key);
     }
+    expect(adminComponentSchemas.AgentRunHistory.props.shape).toHaveProperty("viewTaskLabel");
+    expect(adminComponentSchemas.AgentRunHistory.props.shape).toHaveProperty(
+      "waitingForApprovalFilterLabel",
+    );
+    expect(adminComponentSchemas.AgentRunHistory.props.shape).toHaveProperty("typeColumnHeader");
+    expect(adminActionSchemas).toHaveProperty("loadAgentRunHistory");
+  });
+
+  it("keeps stop controls out of Run limits", () => {
+    const schema = adminComponentSchemas.AgentPolicyForm.props.shape;
     for (const key of [
-      "spendSectionTitle",
-      "spendLabel",
-      "budgetStateLabel",
-      "periodStartLabel",
-      "runCeilingColumnHeader",
-      "monthlyBudgetColumnHeader",
-      "runsPerMinuteColumnHeader",
+      "killStateColumnHeader",
+      "killSwitchesSectionTitle",
+      "killSwitchStateColumnHeader",
+      "enableSwitchLabel",
+      "clearSwitchLabel",
     ]) {
-      expect(adminComponentSchemas.AgentPolicyForm.props.shape, key).not.toHaveProperty(key);
+      expect(schema, key).not.toHaveProperty(key);
     }
+    const wrapper = specBlocks(adminAgentPolicySpec).find((block) => block.type === "AgentsAdmin");
+    expect(wrapper?.props.stopAllRunsLabel).toBe("Stop all runs");
+    expect(wrapper?.props.limitsHref).toBe(AGENTS_ROUTE_PATHS.limits);
   });
 
   it("declares the reviewer queue's sections, provenance and request-changes labels flat on the component", () => {
@@ -215,9 +232,5 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
     ]) {
       expect(schema, `AgentReviewQueue.${key}`).toHaveProperty(key);
     }
-    const agentsLanding = specBlocks(adminAgentsSpec).find(
-      (block) => block.type === "AgentsAdminForm",
-    );
-    expect(agentsLanding?.props.reviewPanelLinkLabel).toBe("Needs review →");
   });
 });

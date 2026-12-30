@@ -5,6 +5,7 @@ import {
   accountCommunicationPrefsLabels,
   accountNotificationsLabels,
   accountSecurityLabels,
+  agentAccessLabels,
   adminAccountLabels,
   adminAccountNotificationPrefsLabels,
   adminOverviewLabels,
@@ -13,8 +14,11 @@ import {
   agentLauncherLabels,
   agentPolicyAdminLabels,
   agentReviewQueueLabels,
+  agentRunHistoryLabels,
   agentRunWorkspaceLabels,
   agentsAdminLabels,
+  agentsWorkspaceLabels,
+  agentStopControlLabels,
   analyticsEventsAdminLabels,
   audiencesAdminLabels,
   authSettingsLabels,
@@ -49,7 +53,7 @@ import {
   visualEditorShellLabels,
   workflowsAdminLabels,
 } from "./labels";
-import { ACCESS_ROUTE_PATHS } from "./routes";
+import { ACCESS_ROUTE_PATHS, AGENTS_ROUTE_PATHS } from "./routes";
 
 export const loginSpec = {
   root: "page",
@@ -574,34 +578,41 @@ export const adminAccountSpec = adminPanelSpec(
   },
 );
 
-export const adminAgentsSpec = adminPanelSpec(
-  ["loadAgents", "loadAgentReviewQueue", "agentsAdmin"],
-  {
-    loadAgents: {
-      type: "MountAction",
-      props: specProps({ action: "loadAgentsAdmin" }, {}),
-    },
-    // The review count on this landing is the same actionable queue read the top bar uses; the
-    // review route itself stays URL-addressable and out of manifest.navigation.
-    loadAgentReviewQueue: {
-      type: "MountAction",
-      props: specProps({ action: "loadAgentReviewQueue" }, {}),
-    },
-    agentsAdmin: {
-      type: "AgentsAdminForm",
-      props: panelProps(
-        {
-          // F4 G7: the review and policy siblings are linked from this surface (they share its nav id).
-          reviewPanelHref: "/admin/settings/agents/review",
-          policyPanelHref: "/admin/settings/agents/policy",
-        },
-        "Agents",
-        "Register agents with a catalogue type and open their runs. Token, rate and model limits live in AI & LLM settings.",
-        agentsAdminLabels,
-      ),
-    },
+const AGENTS_WORKSPACE_HREF_PROPS = {
+  agentsHref: AGENTS_ROUTE_PATHS.agents,
+  limitsHref: AGENTS_ROUTE_PATHS.limits,
+  accessHref: AGENTS_ROUTE_PATHS.access,
+  runsHref: AGENTS_ROUTE_PATHS.runs,
+};
+const AGENTS_WORKSPACE_LABELS = { ...agentStopControlLabels, ...agentsWorkspaceLabels };
+const AGENTS_PAGE_TITLE = "Agents";
+const AGENTS_PAGE_DESCRIPTION =
+  "Manage the agents that can draft for your organization: their job, folder access, run limits and run history. Model and spend limits live in AI & LLM.";
+
+function agentsWorkspaceElement(children: string[]): Record<string, unknown> {
+  return {
+    type: "AgentsAdmin",
+    props: panelProps(
+      AGENTS_WORKSPACE_HREF_PROPS,
+      AGENTS_PAGE_TITLE,
+      AGENTS_PAGE_DESCRIPTION,
+      AGENTS_WORKSPACE_LABELS,
+    ),
+    children,
+  };
+}
+
+export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsWorkspace"], {
+  loadAgents: {
+    type: "MountAction",
+    props: specProps({ action: "loadAgentsAdmin" }, {}),
   },
-);
+  agentsWorkspace: agentsWorkspaceElement(["agentsAdmin"]),
+  agentsAdmin: {
+    type: "AgentsAdminForm",
+    props: panelProps({}, AGENTS_PAGE_TITLE, AGENTS_PAGE_DESCRIPTION, agentsAdminLabels),
+  },
+});
 
 /**
  * RFC §9.4 — the reviewer queue. One read (`GET /api/agents/reviews`) is already filtered by the viewer's
@@ -655,20 +666,36 @@ export const adminAgentRunSpec = adminPanelSpec(["agentRunWorkspace"], {
   },
 });
 
-/** F4 D6 — the per-agent policy and kill-switch panel (L37), spec-driven like every other admin surface. */
-export const adminAgentPolicySpec = adminPanelSpec(["loadAgentPolicy", "agentPolicyForm"], {
+/** F4 D6 — the per-agent-type action-limit tab, spec-driven like every other admin surface. */
+export const adminAgentPolicySpec = adminPanelSpec(["loadAgentPolicy", "agentsWorkspace"], {
   loadAgentPolicy: {
     type: "MountAction",
     props: specProps({ action: "loadAgentPolicy" }, {}),
   },
+  agentsWorkspace: agentsWorkspaceElement(["agentPolicyForm"]),
   agentPolicyForm: {
     type: "AgentPolicyForm",
-    props: panelProps(
-      {},
-      agentPolicyAdminLabels.title,
-      agentPolicyAdminLabels.description,
-      agentPolicyAdminLabels,
-    ),
+    props: panelProps({}, "Run limits", agentPolicyAdminLabels.description, agentPolicyAdminLabels),
+  },
+});
+
+export const adminAgentAccessSpec = adminPanelSpec(["agentsWorkspace"], {
+  agentsWorkspace: agentsWorkspaceElement(["agentAccessForm"]),
+  agentAccessForm: {
+    type: "AgentAccessForm",
+    props: panelProps({}, "Access", agentAccessLabels.accessDescription, agentAccessLabels),
+  },
+});
+
+export const adminAgentRunsSpec = adminPanelSpec(["loadAgents", "agentsWorkspace"], {
+  loadAgents: {
+    type: "MountAction",
+    props: specProps({ action: "loadAgentsAdmin" }, {}),
+  },
+  agentsWorkspace: agentsWorkspaceElement(["agentRunHistory"]),
+  agentRunHistory: {
+    type: "AgentRunHistory",
+    props: specProps({}, agentRunHistoryLabels),
   },
 });
 

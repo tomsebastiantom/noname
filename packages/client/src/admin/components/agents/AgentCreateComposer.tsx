@@ -384,16 +384,6 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
               placeholder={props.promptPlaceholder}
               onChange={(event) => setPrompt(event.target.value)}
             />
-            {agentType === "site_builder" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setPrompt(props.siteBuilderPrompt)}
-              >
-                {props.quickActionLabel}
-              </Button>
-            ) : null}
           </div>
 
           {eligibilityError ? (

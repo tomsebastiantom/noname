@@ -83,7 +83,7 @@ export const overviewActions = {
                   {
                     id: "agents_awaiting",
                     count: awaiting.items.length,
-                    href: "/admin/settings/agents/review",
+                    href: "/admin/settings/agents/runs?status=awaiting_approval",
                     hasMore: awaiting.nextCursor !== null,
                   },
                 ]

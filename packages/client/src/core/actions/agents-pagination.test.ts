@@ -38,7 +38,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
 });
 
-describe("agent registry and task pagers", () => {
+describe("agent registry and run-history pagers", () => {
   it("keeps both lists and their history when a task Next fails", async () => {
     let taskCalls = 0;
     mocks.fetchRegisteredAgents.mockImplementation(
@@ -54,6 +54,7 @@ describe("agent registry and task pagers", () => {
     const { state, setState } = harness();
 
     await agentActions.loadAgentsAdmin({}, setState);
+    await agentActions.loadAgentRunHistory({}, setState);
     await agentActions.nextAgentTasksPage({}, setState);
     expect(state[AGENTS.tasksCursors]).toEqual([null, "tasks-2"]);
     expect(state[AGENTS.registryCursors]).toEqual([null]);
@@ -70,6 +71,18 @@ describe("agent registry and task pagers", () => {
     expect(state[AGENTS.registryCursors]).toEqual([null]);
   });
 
+  it("passes the awaiting_approval filter to the task read and resets when it changes", async () => {
+    mocks.fetchRegisteredAgents.mockResolvedValue(page([], null));
+    mocks.fetchAgentTasks.mockResolvedValue(page([], null));
+    const { setState } = harness();
+
+    await agentActions.loadAgentRunHistory({ status: "awaiting_approval" }, setState);
+    expect(mocks.fetchAgentTasks.mock.calls.at(-1)?.[0]).toBe("awaiting_approval");
+
+    await agentActions.loadAgentRunHistory({}, setState);
+    expect(mocks.fetchAgentTasks.mock.calls.at(-1)?.[0]).toBeUndefined();
+  });
+
   it("does not add registry history when a registry Next fails", async () => {
     let registryCalls = 0;
     mocks.fetchRegisteredAgents.mockImplementation(
@@ -80,7 +93,6 @@ describe("agent registry and task pagers", () => {
         throw new Error("registry down");
       },
     );
-    mocks.fetchAgentTasks.mockResolvedValue(page([{ id: "t1" }], "tasks-2"));
     const { state, setState } = harness();
     await agentActions.loadAgentsAdmin({}, setState);
 

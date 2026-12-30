@@ -274,24 +274,26 @@ describe("AdminTopBar", () => {
     expect(container.querySelector('a[href="/account/notifications"]')).toBeNull();
   });
 
-  it("shows the Needs review entry only for actionable work and opens the projected route", () => {
+  it("shows the Drafts to review entry only for actionable work and opens the projected route", () => {
     render({ reviewHref: "/admin/settings/agents/review", needsReviewCount: 2 });
     const link = container.querySelector('a[href="/admin/settings/agents/review"]');
-    expect(link?.textContent).toContain("Needs review");
+    expect(link?.textContent).toContain("Drafts to review");
     expect(link?.textContent).toContain("2");
-    expect(link?.getAttribute("aria-label")).toBe("Needs review, 2 needing attention");
+    expect(link?.getAttribute("aria-label")).toBe("Drafts to review, 2 needing attention");
     act(() => (link as HTMLAnchorElement).click());
     expect(navigateApp).toHaveBeenCalledWith("/admin/settings/agents/review");
     // One personal inbox: the notification bell and its unread badge are unchanged.
     expect(buttonByLabel("Notifications, 2 unread")).toBeDefined();
   });
 
-  it("hides the Needs review entry at zero or when the manifest omits the review route", () => {
+  it("hides the Drafts to review entry at zero or when the manifest omits the review route", () => {
     render({ reviewHref: "/admin/settings/agents/review", needsReviewCount: 0 });
     expect(container.querySelector('a[href="/admin/settings/agents/review"]')).toBeNull();
     render({ reviewHref: null, needsReviewCount: 3 });
     expect(container.querySelector('a[href="/admin/settings/agents/review"]')).toBeNull();
-    expect(container.querySelector('a[aria-label="Needs review, 3 needing attention"]')).toBeNull();
+    expect(
+      container.querySelector('a[aria-label="Drafts to review, 3 needing attention"]'),
+    ).toBeNull();
   });
 
   it("omits Notification settings and Open site on the platform account but keeps My account and sign-out", () => {

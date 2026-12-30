@@ -4,7 +4,8 @@ import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { navigateApp } from "../../../platform/app-navigation";
 import type { DataTableColumn } from "../shared/DataTable";
-import type { AgentsAdminLabels } from "./agents-admin-labels";
+import type { AgentRunHistoryLabels } from "./agent-run-history-labels";
+import { runStatusLabel } from "./agent-workspace-model";
 
 /** A run's outcome decides how loudly it should read. `failed` is not a quiet grey badge. */
 function badgeVariantForRunStatus(
@@ -31,7 +32,7 @@ export function formatReviewer(task: AgentTask, unknownUserLabel: string): strin
  * grouped draft review live. There is no task-level or per-tool approval button here: the draft review is the
  * human consent, and the old proposal-approval UI is gone.
  */
-export function taskColumns(labels: AgentsAdminLabels): DataTableColumn<AgentTask>[] {
+export function taskColumns(labels: AgentRunHistoryLabels): DataTableColumn<AgentTask>[] {
   return [
     { key: "type", header: labels.typeColumnHeader, cell: (row) => row.type },
     {
@@ -42,7 +43,7 @@ export function taskColumns(labels: AgentsAdminLabels): DataTableColumn<AgentTas
         return (
           <span className="inline-flex items-center gap-2">
             <Badge variant={badgeVariantForRunStatus(status)} title={row.status}>
-              {status}
+              {runStatusLabel(row.status, labels)}
             </Badge>
             {row.usageBudgetState && row.usageBudgetState !== "ok" ? (
               <Badge variant={row.usageBudgetState === "stopped" ? "muted" : "outline"}>

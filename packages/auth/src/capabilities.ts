@@ -128,7 +128,10 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   IntegrationsOAuthForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
 
   // agents
+  AgentsAdmin: {},
   AgentsAdminForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+  AgentAccessForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+  AgentRunHistory: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
   /**
    * RFC §9.4 reviewer queue: the read audience is the drafts routes' own access list (`DRAFT_READ_PERMISSIONS` in
    * `agent/http/routes/drafts.ts`): any permission that lets a person act on some draft kind may read the queue. Keep

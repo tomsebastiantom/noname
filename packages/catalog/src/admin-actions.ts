@@ -10,6 +10,7 @@ import {
   adminRouteListQuerySchema,
   adminRouteSaveSchema,
   agentPageAddressSchema,
+  agentTaskStatusSchema,
   BULK_SUBMISSION_MAX,
   commsProviderSchema,
   commsTestEmailInputSchema,
@@ -1252,15 +1253,15 @@ export const adminActionSchemas = {
     description: "Move one scope list cursor page forward or back through saved cursor history",
   },
   loadAgentsAdmin: {
-    description: "Load registered agents and their access grants",
+    description: "Load the registered agents and the ownership probe for this viewer",
   },
   registerAgent: {
     params: z.object({
       slug: z.string().min(1),
       label: z.string().min(1).optional(),
-      agentType: z.string().min(1).optional(),
+      agentType: z.string().min(1),
     }),
-    description: "Register an agent with an optional catalogue type",
+    description: "Register an agent with a required catalogue type",
   },
   deleteRegisteredAgent: {
     params: z.object({ agentId: z.string().min(1) }),
@@ -1268,12 +1269,15 @@ export const adminActionSchemas = {
   },
   nextAgentTasksPage: { description: "Load the next agent task page" },
   previousAgentTasksPage: { description: "Return to the previous agent task page" },
+  loadAgentRunHistory: {
+    params: z.object({ status: agentTaskStatusSchema.optional() }),
+    description: "Load the run history, optionally filtered to one task status",
+  },
   nextAgentRegistryPage: { description: "Load the next registered agent page" },
   previousAgentRegistryPage: { description: "Return to the previous registered agent page" },
   // RFC §9 agent surfaces: server authority, run workspace, effect requests and grouped draft review.
   loadAgentLauncher: {
-    description:
-      "Load the dashboard launcher's authority, runnable site_builder agent and review badge",
+    description: "Load the dashboard Start card's authority and runnable site_builder agent",
   },
   loadAgentCreate: {
     params: z.object({ agentType: z.string().min(1).optional() }),
@@ -1364,7 +1368,7 @@ export const adminActionSchemas = {
     description: "Reject the selected open drafts with a note so the agent can revise them",
   },
   loadAgentPolicy: {
-    description: "Load the stored per-agent action ceilings and the kill-switch state",
+    description: "Load the stored per-agent-type action ceilings and the run-control state",
   },
   nextAgentKillSwitchesPage: { description: "Load the next kill-switch page" },
   previousAgentKillSwitchesPage: { description: "Return to the previous kill-switch page" },

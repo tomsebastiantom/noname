@@ -1,5 +1,6 @@
 import {
   type AgentTask,
+  type AgentTaskStatus,
   deleteRegisteredAgent,
   fetchAgentTasks,
   fetchRegisteredAgents,
@@ -21,6 +22,7 @@ import type { CatalogActionHandler, CatalogSetState } from "./types";
 const AGENTS = ADMIN_STATE.agents;
 
 type AgentListQuery = Record<string, never>;
+type AgentTaskListQuery = { status?: AgentTaskStatus };
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -42,9 +44,9 @@ const agentRegistryPager = new ActionPager<RegisteredAgent, AgentListQuery>(
 );
 
 /** Task history: same shared state machine, independent of the registry page. */
-const agentTasksPager = new ActionPager<AgentTask, AgentListQuery>(
-  async ({ cursor, limit, signal }) => {
-    const page = await fetchAgentTasks(undefined, limit, cursor, {
+const agentTasksPager = new ActionPager<AgentTask, AgentTaskListQuery>(
+  async ({ query, cursor, limit, signal }) => {
+    const page = await fetchAgentTasks(query.status, limit, cursor, {
       ...(signal ? { signal } : {}),
     });
     return { items: page.items, nextCursor: page.nextCursor };
@@ -77,11 +79,10 @@ async function refreshOwnedAgentsProbe(setState: CatalogSetState): Promise<void>
   }
 }
 
-/** After a write both tables reload the page they are showing (a failure keeps it). */
+/** After a registry write, reload the registry page and the ownership probe (a failure keeps the page). */
 async function refreshAgents(setState: CatalogSetState): Promise<void> {
   await Promise.all([
     agentRegistryPager.attach(setState, {}).reload(),
-    agentTasksPager.attach(setState, {}).reload(),
     refreshOwnedAgentsProbe(setState),
   ]);
 }
@@ -93,15 +94,17 @@ export const agentActions = {
     setState(ADMIN_STATE.agents.error, null);
     try {
       const registry = agentRegistryPager.attach(setState, {});
-      const tasks = agentTasksPager.attach(setState, {});
-      await Promise.all([
-        applyPagerQuery(registry, {}),
-        applyPagerQuery(tasks, {}),
-        refreshOwnedAgentsProbe(setState),
-      ]);
+      await Promise.all([applyPagerQuery(registry, {}), refreshOwnedAgentsProbe(setState)]);
     } finally {
       setState(ADMIN_STATE.agents.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  loadAgentRunHistory: (async (params, setState) => {
+    const status = (params as { status?: AgentTaskStatus } | undefined)?.status;
+    const query: AgentTaskListQuery = status ? { status } : {};
+    const pager = agentTasksPager.attach(setState, query);
+    await applyPagerQuery(pager, query, "restart");
   }) satisfies CatalogActionHandler,
 
   nextAgentTasksPage: (async (_params, setState) => {
@@ -124,12 +127,12 @@ export const agentActions = {
     const { slug, label, agentType } = params as {
       slug: string;
       label?: string;
-      agentType?: string;
+      agentType: string;
     };
     await registerAgent({
       slug,
       ...(label ? { label } : {}),
-      ...(agentType ? { agentType } : {}),
+      agentType,
     });
     await refreshAgents(setState);
   }) satisfies CatalogActionHandler,

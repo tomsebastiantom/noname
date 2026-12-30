@@ -97,6 +97,20 @@ async function code(response: Response): Promise<string | undefined> {
 }
 
 describe("agent registry satisfies its descriptors", () => {
+  it("requires a catalogue type for a new agent registration", async () => {
+    const register = vi.fn();
+    const routes = app({ register }, undefined, { permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] });
+
+    const response = await routes.request("/registry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slug: "copy-assistant" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(register).not.toHaveBeenCalled();
+  });
+
   it("serializes an agent's timestamps inside the cursor page envelope", async () => {
     const routes = app({ list: vi.fn(async () => ({ items: [AGENT], nextCursor: null })) });
 

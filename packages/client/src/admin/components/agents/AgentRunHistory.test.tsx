@@ -1,0 +1,114 @@
+// @vitest-environment happy-dom
+import { adminAgentRunsSpec } from "@noname/layout-defaults/specs";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { AgentRunHistory } from "./AgentRunHistory";
+import type { AgentRunHistoryLabels } from "./agent-run-history-labels";
+
+const hoisted = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  mounted: [] as unknown[][],
+  status: null as string | null,
+  setStatus: vi.fn(),
+  execute: vi.fn(async () => undefined),
+}));
+
+vi.mock("@json-render/react", () => ({
+  useActions: () => ({ execute: hoisted.execute }),
+  useStateValue: (path: string) => hoisted.state[path],
+}));
+
+vi.mock("../../../core/components/MountAction", () => ({
+  useMountAction: (...args: unknown[]) => {
+    hoisted.mounted.push(args);
+  },
+}));
+
+vi.mock("../../../platform/app-url-state", () => ({
+  useAppQueryParam: () => [hoisted.status, hoisted.setStatus],
+}));
+
+vi.mock("../../../auth/admin-access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/admin-access")>();
+  return {
+    ...actual,
+    useAdminSession: () => ({
+      loading: false,
+      session: { permissions: ["agent:manage"] },
+      retry: vi.fn(),
+    }),
+  };
+});
+
+const LABELS = (() => {
+  const spec = adminAgentRunsSpec as
+    { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
+  const panel = Object.values(spec?.elements ?? {}).find(
+    (element) => element.type === "AgentRunHistory",
+  );
+  return (panel?.props ?? {}) as unknown as AgentRunHistoryLabels;
+})();
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  hoisted.mounted = [];
+  hoisted.status = null;
+  hoisted.setStatus.mockClear();
+  hoisted.state = {
+    [ADMIN_STATE.agents.tasks]: [],
+    [ADMIN_STATE.agents.tasksLoading]: false,
+    [ADMIN_STATE.agents.tasksError]: null,
+    [ADMIN_STATE.agents.tasksNextCursor]: null,
+    [ADMIN_STATE.agents.tasksCursors]: [null],
+    [ADMIN_STATE.agents.hasOwnedAgents]: false,
+  };
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe("AgentRunHistory", () => {
+  it("loads the run history with the awaiting_approval filter from URL state", () => {
+    hoisted.status = "awaiting_approval";
+    act(() => {
+      root.render(<AgentRunHistory props={LABELS} emit={() => {}} />);
+    });
+
+    expect(hoisted.mounted).toContainEqual([
+      "loadAgentRunHistory",
+      { status: "awaiting_approval" },
+    ]);
+    expect(container.textContent).toContain(LABELS.waitingFilterDescription);
+    expect(container.textContent).toContain(LABELS.filteredEmptyTasksMessage);
+    const all = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === LABELS.allRunsFilterLabel,
+    ) as HTMLButtonElement;
+    expect(
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent === LABELS.waitingForApprovalFilterLabel)
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    act(() => all.click());
+    expect(hoisted.setStatus).toHaveBeenCalledWith(null);
+  });
+
+  it("loads all runs without a status filter by default", () => {
+    act(() => {
+      root.render(<AgentRunHistory props={LABELS} emit={() => {}} />);
+    });
+
+    expect(hoisted.mounted).toContainEqual(["loadAgentRunHistory", {}]);
+    expect(container.textContent).toContain(LABELS.emptyTasksMessage);
+    expect(container.textContent).not.toContain(LABELS.waitingFilterDescription);
+  });
+});

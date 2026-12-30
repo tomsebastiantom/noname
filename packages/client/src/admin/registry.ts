@@ -1,11 +1,14 @@
 import { AccountAdminForm } from "./components/account/AccountAdminForm";
 import { AccountPage } from "./components/account/AccountPage";
 import { DisplayLanguageForm } from "./components/account/DisplayLanguageForm";
+import { AgentAccessForm } from "./components/agents/AgentAccessForm";
 import { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
 import { AgentLauncher } from "./components/agents/AgentLauncher";
 import { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
 import { AgentReviewQueue } from "./components/agents/AgentReviewQueue";
+import { AgentRunHistory } from "./components/agents/AgentRunHistory";
 import { AgentRunWorkspace } from "./components/agents/AgentRunWorkspace";
+import { AgentsAdmin } from "./components/agents/AgentsAdmin";
 import { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
 import { AnalyticsEventsAdmin } from "./components/analytics/AnalyticsEventsAdmin";
 import { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
@@ -48,11 +51,14 @@ import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 export { AccountAdminForm } from "./components/account/AccountAdminForm";
 export { AccountPage } from "./components/account/AccountPage";
 export { DisplayLanguageForm } from "./components/account/DisplayLanguageForm";
+export { AgentAccessForm } from "./components/agents/AgentAccessForm";
 export { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
 export { AgentLauncher } from "./components/agents/AgentLauncher";
 export { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
 export { AgentReviewQueue } from "./components/agents/AgentReviewQueue";
+export { AgentRunHistory } from "./components/agents/AgentRunHistory";
 export { AgentRunWorkspace } from "./components/agents/AgentRunWorkspace";
+export { AgentsAdmin } from "./components/agents/AgentsAdmin";
 export { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
 export { AnalyticsEventsAdmin } from "./components/analytics/AnalyticsEventsAdmin";
 export { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
@@ -112,11 +118,14 @@ export const adminComponents = {
   DisplayLanguageForm,
   AccountSecurityForm,
   UsersAdminForm,
+  AgentsAdmin,
   AgentsAdminForm,
+  AgentAccessForm,
   AgentLauncher,
   AgentCreateComposer,
   AgentRunWorkspace,
   AgentReviewQueue,
+  AgentRunHistory,
   AgentPolicyForm,
   ScopeAdminForm,
   FeatureFlagsAdmin,

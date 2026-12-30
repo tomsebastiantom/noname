@@ -371,41 +371,33 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-describe("dashboard Create with AI launcher", () => {
+describe("dashboard Start card", () => {
   function launcherState(overrides: Record<string, unknown> = {}): void {
     hoisted.state = {
       [ADMIN_STATE.agentLaunch.authority]: AUTHORITY,
       [ADMIN_STATE.agentLaunch.agent]: AGENT,
       [ADMIN_STATE.agentLaunch.blockCode]: "none",
       [ADMIN_STATE.agentLaunch.serverReason]: null,
-      [ADMIN_STATE.agentLaunch.reviewsCount]: 2,
-      [ADMIN_STATE.agentLaunch.reviewsAvailable]: true,
       [ADMIN_STATE.agentLaunch.loading]: false,
       [ADMIN_STATE.agentLaunch.error]: null,
       ...overrides,
     };
   }
 
-  it("shows the authority line, the prefilled landing-page deep link and the permission-filtered review count", () => {
+  it("offers only the landing-page job and keeps authority and agent identity out of the dashboard card", () => {
     launcherState();
     render(<AgentLauncher props={LAUNCHER_PROPS as never} emit={() => {}} />);
 
-    expect(container.textContent).toContain("Create with AI");
-    expect(container.textContent).toContain("Running as: Ada Admin");
-    expect(container.textContent).not.toContain("Running as: user-1");
-    expect(container.textContent).toContain("can read + propose drafts");
-    expect(container.textContent).toContain("Site builder (site-builder)");
-    expect(container.textContent).not.toContain("org-1:site-builder");
+    expect(container.textContent).toContain("Start");
+    expect(container.textContent).not.toContain("Running as");
+    expect(container.textContent).not.toContain("can read + propose drafts");
+    expect(container.textContent).not.toContain("Site builder");
     const quick = Array.from(container.querySelectorAll("a")).find((link) =>
       link.textContent?.includes("Build a landing page"),
     );
-    expect(quick?.getAttribute("href")).toContain("/admin/agents/create?agentType=site_builder");
-    expect(quick?.getAttribute("href")).toContain("yoga%20studio");
-    const reviewLink = Array.from(container.querySelectorAll("a")).find((link) =>
-      link.textContent?.includes("Needs review"),
-    );
-    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
-    expect(reviewLink?.textContent).toContain("2");
+    expect(quick?.getAttribute("href")).toBe("/admin/agents/create?agentType=site_builder");
+    expect(container.textContent).not.toContain("Needs review");
+    expect(container.textContent).not.toContain("Open the composer");
   });
 
   it("disables the start action with the server's exact reason when the user cannot propose", () => {
@@ -429,25 +421,6 @@ describe("dashboard Create with AI launcher", () => {
     expect(container.textContent).toContain(
       "Start is unavailable: none of this agent's tools are within your permissions",
     );
-  });
-
-  it("still gives a reviewer without start permission the review-queue link", () => {
-    launcherState({
-      [ADMIN_STATE.agentLaunch.authority]: {
-        ...AUTHORITY,
-        allowedTools: ["readDocument"],
-        canPropose: false,
-        canApply: {},
-      },
-      [ADMIN_STATE.agentLaunch.blockCode]: "no_proposal",
-    });
-    render(<AgentLauncher props={LAUNCHER_PROPS as never} emit={() => {}} />);
-
-    expect(button("Build a landing page").disabled).toBe(true);
-    const reviewLink = Array.from(container.querySelectorAll("a")).find((link) =>
-      link.textContent?.includes("Needs review"),
-    );
-    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
   });
 });
 
@@ -1344,7 +1317,7 @@ describe("reviewer queue", () => {
     };
     render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
 
-    expect(container.textContent).toContain("No open review requests are waiting for you.");
+    expect(container.textContent).toContain("No drafts are waiting for you.");
   });
 
   it("uses neutral copy, never the raw id, when the requester has neither name nor email", () => {

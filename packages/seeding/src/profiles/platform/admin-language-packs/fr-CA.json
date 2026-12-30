@@ -28,7 +28,7 @@
     "notificationsMarkReadLabel": "Marquer comme lu",
     "notificationsSettingsLabel": "Paramètres de notification",
     "searchOpenNotificationsLabel": "Ouvrir les notifications",
-    "needsReviewLabel": "À réviser",
+    "needsReviewLabel": "Brouillons à réviser",
     "searchToggleNavigationLabel": "Afficher ou masquer la navigation",
     "profileMenuLabel": "Menu du compte",
     "profileNameFallbackLabel": "Compte",
@@ -64,6 +64,8 @@
     "flags": "Indicateurs de fonctionnalité",
     "replay": "Relecture de session",
     "traces": "Traces",
+    "create": "Créer",
+    "reviews": "Brouillons à réviser",
     "ai-llm": "IA et LLM",
     "agents": "Agents",
     "platform.home": "Console de la plateforme",
@@ -139,13 +141,19 @@
       "title": "Agents"
     },
     "admin_route.agents.review": {
-      "title": "Agents"
+      "title": "Brouillons à réviser"
     },
-    "admin_route.agents.policy": {
-      "title": "Agents"
+    "admin_route.agents.limits": {
+      "title": "Limites d'exécution"
+    },
+    "admin_route.agents.access": {
+      "title": "Accès"
+    },
+    "admin_route.agents.runs": {
+      "title": "Historique des exécutions"
     },
     "admin_route.agents.create": {
-      "title": "Créer avec l'IA"
+      "title": "Créer"
     },
     "admin_route.agents.run": {
       "title": "Exécution d'agent"

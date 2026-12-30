@@ -1,40 +1,31 @@
 // @vitest-environment happy-dom
+import { adminAgentsSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RegisteredAgent } from "../../../auth/agents";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import type { CatalogSubmit } from "../../../core/use-catalog-submit";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
 import { RegistryCard } from "./registry-card";
 
-const LABELS = {
-  registrySectionTitle: "Registered agents",
-  registrySectionDescription: "Create agents that draft on your behalf.",
-  slugLabel: "Slug",
-  slugPlaceholder: "copy-assistant",
-  labelLabel: "Display name",
-  labelPlaceholder: "Copy assistant",
-  agentTypeLabel: "Agent type",
-  agentTypePlaceholder: "Agent type cap.",
-  agentTypeUntypedLabel: "Untyped (legacy)",
-  agentTypeColumnHeader: "Agent type",
-  registerLabel: "Register agent",
-  registeringLabel: "Registering…",
-  deleteLabel: "Delete",
-  deleteConfirm: "Delete agent {slug}? This revokes all folder access.",
-  grantFolderLabel: "Grant folder editor access",
-  loadingLabel: "Loading agents",
-  retryLabel: "Retry",
-  emptyRegistryMessage: "No agents yet.",
-  previousLabel: "Previous",
-  nextLabel: "Next",
-  slugColumnHeader: "Slug",
-  labelColumnHeader: "Name",
-  ownerColumnHeader: "Owner",
-  unknownUserLabel: "Unknown user",
-  copyUserIdLabel: "Copy user ID",
-  folderSelectLabel: "Folder",
-} as unknown as AgentsAdminLabels;
+const hoisted = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+}));
+
+vi.mock("@json-render/react", () => ({
+  useStateValue: (path: string) => hoisted.state[path],
+  useActions: () => ({ execute: vi.fn(async () => undefined) }),
+}));
+
+const LABELS = (() => {
+  const spec = adminAgentsSpec as
+    { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
+  const panel = Object.values(spec?.elements ?? {}).find(
+    (element) => element.type === "AgentsAdminForm",
+  );
+  return (panel?.props ?? {}) as unknown as AgentsAdminLabels;
+})();
 
 const SUBMIT = vi.fn(async () => {});
 const CATALOG = {
@@ -67,25 +58,14 @@ const AGENT: RegisteredAgent = {
 let container: HTMLDivElement;
 let root: Root;
 
-function render(): void {
+function render(canManageStops = false): void {
   act(() => {
     root.render(
       <RegistryCard
         labels={LABELS}
         registry={[AGENT]}
         catalog={CATALOG}
-        slug=""
-        setSlug={() => {}}
-        label=""
-        setLabel={() => {}}
-        agentType=""
-        setAgentType={() => {}}
-        selectedAgentId={AGENT.id}
-        setSelectedAgentId={() => {}}
-        folderSlug=""
-        setFolderSlug={() => {}}
-        folderCatalog={[]}
-        folderOptions={[]}
+        canManageStops={canManageStops}
         registryNextCursor={null}
         registryCursors={[null]}
         loading={false}
@@ -100,6 +80,12 @@ function render(): void {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  SUBMIT.mockClear();
+  hoisted.state = {
+    [ADMIN_STATE.agentPolicy.killSwitches]: [],
+    [ADMIN_STATE.agentPolicy.killSwitchesLoading]: false,
+    [ADMIN_STATE.agentPolicy.killSwitchesError]: null,
+  };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -108,20 +94,17 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  SUBMIT.mockClear();
   vi.unstubAllGlobals();
 });
 
-describe("RegistryCard agent identity display", () => {
-  it("shows the human label and tenant-local slug, never the internal org-scoped id", () => {
+describe("RegistryCard", () => {
+  it("shows the human name and purpose without exposing the internal slug", () => {
     render();
 
     expect(container.textContent).toContain("Live Site Builder");
-    expect(container.textContent).toContain("live-site-builder");
+    expect(container.textContent).toContain("Site builder agent");
     expect(container.textContent).not.toContain("404294781938761764:live-site-builder");
-    expect(container.querySelector("#agent-picker")?.textContent).toContain(
-      "Live Site Builder (live-site-builder)",
-    );
+    expect(container.textContent).not.toContain("Untyped");
   });
 
   it("asks for deletion by the human label instead of the internal slug", () => {
@@ -138,5 +121,57 @@ describe("RegistryCard agent identity display", () => {
       "Delete agent Live Site Builder? This revokes all folder access.",
     );
     expect(SUBMIT).not.toHaveBeenCalled();
+  });
+
+  it("opens a typed Add agent form only after the secondary action and offers no untyped option", () => {
+    render();
+
+    expect(container.querySelector("#agent-type")).toBeNull();
+    const addButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === LABELS.addAgentButtonLabel,
+    ) as HTMLButtonElement;
+    act(() => addButton.click());
+
+    const type = container.querySelector("#agent-type") as HTMLSelectElement;
+    expect(type).not.toBeNull();
+    expect(Array.from(type.options).some((option) => option.textContent?.includes("Untyped"))).toBe(
+      false,
+    );
+    const submit = Array.from(container.querySelectorAll("button"))
+      .filter((button) => button.textContent === LABELS.registerLabel)
+      .at(-1) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+  });
+
+  it("lets an admin stop one agent from its row", () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    hoisted.state[ADMIN_STATE.agentPolicy.killSwitches] = [
+      {
+        orgId: "org-1",
+        scope: "agent",
+        agentId: AGENT.id,
+        enabled: false,
+        reason: null,
+        updatedBy: null,
+        updatedAt: "2026-12-29T00:00:00.000Z",
+      },
+    ];
+    render(true);
+
+    const stopButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === LABELS.stopThisAgentRunsLabel,
+    ) as HTMLButtonElement;
+    act(() => stopButton.click());
+
+    expect(confirm).toHaveBeenCalledWith(
+      "Stop runs for Live Site Builder? New runs are refused and running runs stop at their next step.",
+    );
+    expect(SUBMIT).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "setAgentKillSwitch",
+        params: { scope: "agent", agentId: AGENT.id, enabled: true },
+      }),
+    );
   });
 });

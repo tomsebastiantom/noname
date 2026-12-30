@@ -473,14 +473,12 @@ export const ADMIN_STATE = {
     loading: "/admin/agent-review/loading",
     error: "/admin/agent-review/error",
   },
-  /** The main dashboard's Create with AI launcher card: authority, runnable agent and review-queue badge. */
+  /** The main dashboard's Start card: authority and the runnable site_builder agent. */
   agentLaunch: {
     authority: "/admin/agent-launch/authority",
     agent: "/admin/agent-launch/agent",
     blockCode: "/admin/agent-launch/blockCode",
     serverReason: "/admin/agent-launch/serverReason",
-    reviewsCount: "/admin/agent-launch/reviewsCount",
-    reviewsAvailable: "/admin/agent-launch/reviewsAvailable",
     loading: "/admin/agent-launch/loading",
     error: "/admin/agent-launch/error",
   },
@@ -511,7 +509,7 @@ export const ADMIN_STATE = {
     loading: "/admin/agent-run/loading",
     error: "/admin/agent-run/error",
   },
-  /** The per-agent policy + kill-switch surface (`/admin/settings/agents/policy`). */
+  /** The run-limits tab and the shared agent stop-control reads. */
   agentPolicy: {
     storedPolicies: "/admin/agent-policy/stored-policies",
     killSwitches: "/admin/agent-policy/kill-switches",

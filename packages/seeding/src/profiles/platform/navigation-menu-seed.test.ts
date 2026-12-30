@@ -598,7 +598,7 @@ describe("platform navigation_menu seed", () => {
       const node = sidebar.nodes.find((candidate) => candidate.id === id);
       return node?.kind === "group" ? node.children.map((child) => child.id) : [];
     };
-    expect(childIds("ai")).toEqual(["ai-llm", "agents"]);
+    expect(childIds("ai")).toEqual(["create", "reviews", "agents", "ai-llm"]);
     expect(childIds("targeting")).toEqual(["audiences", "flags"]);
     expect(childIds("observability")).toEqual(["errors", "analytics", "replay", "traces"]);
     expect(childIds("settings")).toEqual(["auth", "languages", "domain", "integrations", "access"]);
@@ -989,7 +989,7 @@ describe("platform navigation_menu seed", () => {
     ).toThrow(/unknown group 'missing'/);
   });
 
-  it("maps every canonical sidebar/profile link to a seeded route exactly once (24 sidebar + 2 profile = 26)", () => {
+  it("maps every canonical sidebar/profile link to a seeded route exactly once (26 sidebar + 2 profile = 28)", () => {
     const materialized = materializeAdminNavigationMenus(ORG);
     const seedKeyByRouteId = new Map(
       ADMIN_ROUTE_SEEDS.map((route) => [adminSeedUuid(ORG, route.seedKey), route.seedKey]),
@@ -1016,6 +1016,8 @@ describe("platform navigation_menu seed", () => {
       "admin_route.ai",
       "admin_route.access",
       "admin_route.agents",
+      "admin_route.agents.create",
+      "admin_route.agents.review",
       "admin_route.analytics",
       "admin_route.audiences",
       "admin_route.auth",
@@ -1057,8 +1059,8 @@ describe("platform navigation_menu seed", () => {
     }
     expect(new Set(sidebarLinks).size).toBe(sidebarLinks.length);
     expect(new Set(profileLinks).size).toBe(profileLinks.length);
-    expect(sidebarLinks).toHaveLength(24);
+    expect(sidebarLinks).toHaveLength(26);
     expect(profileLinks).toHaveLength(2);
-    expect(sidebarLinks.length + profileLinks.length).toBe(26);
+    expect(sidebarLinks.length + profileLinks.length).toBe(28);
   });
 });

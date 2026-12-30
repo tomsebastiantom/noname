@@ -42,7 +42,7 @@ export const adminShellLabels = {
   notificationsMarkReadLabel: "Mark as read",
   notificationsSettingsLabel: "Notification settings",
   searchOpenNotificationsLabel: "Open notifications",
-  needsReviewLabel: "Needs review",
+  needsReviewLabel: "Drafts to review",
   searchToggleNavigationLabel: "Toggle navigation",
   profileMenuLabel: "Account menu",
   profileNameFallbackLabel: "Account",
@@ -2472,8 +2472,8 @@ export const adminOverviewLabels = {
   refreshingLabel: "Refreshing…",
   errorLabel: "Some checks could not be completed.",
   retryLabel: "Try again",
-  attentionTitle: "Needs attention",
-  attentionDescription: "Open items across orders, deliveries, workflows, agents and forms.",
+  attentionTitle: "Waiting on you",
+  attentionDescription: "Items that need a decision or action from you.",
   attentionEmptyLabel: "Nothing needs your attention right now.",
   attentionUnavailableLabel: "No checks are available for this account.",
   attentionErrorLabel: "Could not check what needs attention.",
@@ -2577,12 +2577,12 @@ export const adminOverviewLabels = {
       description: "Active staff who have not enrolled an authenticator app.",
     },
     agents_awaiting: {
-      label: "Agent runs waiting for approval",
-      description: "Agent tasks parked for a tool approval decision.",
+      label: "Runs waiting for approval",
+      description: "Runs parked before a guarded action; open the run to inspect it.",
     },
     agent_drafts: {
-      label: "Agent drafts to review",
-      description: "Generated drafts waiting for approval or apply.",
+      label: "Draft changes to review",
+      description: "Proposed changes waiting for a person to approve or apply.",
     },
     ...extensionOverviewProbeLabels(),
   },
@@ -2748,6 +2748,15 @@ export const scopeAdminLabels = {
   loadFailedMessage: "Failed to load scope",
 };
 
+const agentRunStatusLabels = {
+  statusQueuedLabel: "Queued",
+  statusRunningLabel: "Running",
+  statusWaitingLabel: "Waiting for approval",
+  statusSucceededLabel: "Succeeded",
+  statusFailedLabel: "Failed",
+  statusCancelledLabel: "Cancelled",
+};
+
 export const agentsAdminLabels = {
   loadingLabel: "Loading agents…",
   retryLabel: "Retry",
@@ -2756,18 +2765,22 @@ export const agentsAdminLabels = {
   forbiddenLabel: "Agents require content draft access.",
   registrySectionTitle: "Registered agents",
   registrySectionDescription:
-    "Create agents that draft on your behalf. Permissions are capped to what you hold.",
-  slugLabel: "Slug",
+    "These are the workers that can draft on your behalf. You can only start agents you own.",
+  addAgentButtonLabel: "Add agent",
+  cancelAddAgentLabel: "Cancel",
+  slugLabel: "Agent ID (slug)",
   slugPlaceholder: "copy-assistant",
+  slugHint: "A stable identifier such as copy-assistant. Use lowercase letters and hyphens.",
   labelLabel: "Display name",
   labelPlaceholder: "Copy assistant",
-  agentTypeLabel: "Agent type",
-  agentTypePlaceholder: "The catalogue type caps what this agent may propose and read.",
-  agentTypeUntypedLabel: "Untyped (legacy)",
-  agentTypeColumnHeader: "Agent type",
-  registerLabel: "Register agent",
-  registeringLabel: "Registering…",
-  registerSuccessMessage: "Agent registered.",
+  agentTypeLabel: "Purpose",
+  agentTypePlaceholder: "Choose a purpose",
+  agentTypeHint: "The purpose sets what this agent may read and propose.",
+  agentTypeColumnHeader: "Purpose",
+  agentTypeUnconfiguredLabel: "Not configured",
+  registerLabel: "Add agent",
+  registeringLabel: "Adding…",
+  registerSuccessMessage: "Agent added.",
   deleteLabel: "Delete",
   deleteConfirm: "Delete agent {slug}? This revokes all folder access.",
   deleteSuccessMessage: "Agent deleted.",
@@ -2776,30 +2789,72 @@ export const agentsAdminLabels = {
   mintSuccessMessage: "Copy this token now — it won't be shown again.",
   tokenExpiresLabel: "Expires",
   dismissLabel: "Dismiss",
-  grantFolderLabel: "Grant folder editor access",
-  grantFolderSuccessMessage: "Folder access granted.",
-  folderSelectLabel: "Folder",
-  emptyRegistryMessage: "No agents yet — register one above.",
-  tasksSectionTitle: "Agent tasks",
-  tasksSectionDescription:
-    "Run history for this inventory. Open a run to review its drafts and any effect approvals.",
-  emptyTasksMessage: "No agent tasks yet.",
-  slugColumnHeader: "Slug",
+  emptyRegistryMessage: "No agents yet. Add one to let it draft for you.",
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
   unknownUserLabel: "Unknown user",
   copyUserIdLabel: "Copy user ID",
+  stopThisAgentRunsLabel: "Stop runs",
+  resumeThisAgentRunsLabel: "Allow runs",
+  stopAgentRunsConfirmTemplate:
+    "Stop runs for {agent}? New runs are refused and running runs stop at their next step.",
+  stoppedLabel: "Stopped",
+  runningLabel: "Running",
+  stopEnabledMessage:
+    "Runs are stopped. New runs are refused and running runs stop at their next step.",
+  stopClearedMessage: "Runs are allowed again.",
+  runControlColumnHeader: "Run control",
+  stopReasonLabel: "Reason",
+};
+
+/**
+ * Draft review only handles proposed changes. Action approvals stay inside the run, where the exact
+ * grouped call and its arguments are visible.
+ */
+export const agentRunHistoryLabels = {
+  ...agentRunStatusLabels,
+  loadingLabel: "Loading runs…",
+  retryLabel: "Retry",
+  previousLabel: "Previous",
+  nextLabel: "Next",
+  unknownUserLabel: "Unknown user",
   statusColumnHeader: "Status",
   typeColumnHeader: "Type",
   promptColumnHeader: "Prompt",
   reviewedByColumnHeader: "Reviewed by",
   tasksForbiddenLabel:
     "Run history requires store admin or ownership of the agent linked to the run.",
+  emptyTasksMessage: "No runs yet.",
+  filteredEmptyTasksMessage: "No runs are waiting for approval.",
   viewTaskLabel: "Open run",
-  // F4 G7: the two sibling panels under this surface. They are linked from here because neither is its own sidebar
-  // item (the nav id stays `agents`) — a URL-only panel nobody can reach is not a review surface.
-  reviewPanelLinkLabel: "Needs review →",
-  policyPanelLinkLabel: "Per-agent policy and kill switches →",
+  filterAriaLabel: "Run history filter",
+  allRunsFilterLabel: "All runs",
+  waitingForApprovalFilterLabel: "Waiting for approval",
+  waitingFilterDescription:
+    "Runs paused for a person to approve a guarded action. Open a run to inspect the exact action and arguments.",
+};
+
+export const agentAccessLabels = {
+  loadingLabel: "Loading agents…",
+  retryLabel: "Retry",
+  accessSectionTitle: "Folder access",
+  agentLabel: "Agent",
+  agentNoneSelectedLabel: "Choose an agent",
+  folderSelectLabel: "Folder",
+  folderNoneSelectedLabel: "Choose a folder",
+  grantFolderLabel: "Grant folder editor access",
+  grantFolderSuccessMessage: "Folder access granted.",
+  accessDescription:
+    "An agent can propose drafts in the folders you grant here. It can never publish changes.",
+  emptyRegistryMessage: "Add an agent before granting folder access.",
+};
+
+export const agentsWorkspaceLabels = {
+  tabsAriaLabel: "Agents sections",
+  agentsTabLabel: "Agents",
+  limitsTabLabel: "Run limits",
+  accessTabLabel: "Access",
+  runsTabLabel: "Run history",
 };
 
 /** Copy for the workflow authoring panel, its builder, parameter editor, template preview and run history. */
@@ -3344,7 +3399,7 @@ const agentAuthorityLineLabels = {
 
 const agentStartBlockLabels = {
   startBlockedLoadingLabel: "Checking whether you can start a run…",
-  startBlockedNoAgentLabel: "No agent of this type is registered. Register one in Agent settings.",
+  startBlockedNoAgentLabel: "No agent of this type is available. Add one in Agents.",
   startBlockedNotOwnedLabel:
     "You can only start agents you own. This agent belongs to someone else.",
   startBlockedNoProposalLabel: "You can read with this agent but cannot propose drafts.",
@@ -3391,43 +3446,26 @@ const agentEffectApprovalLabels = {
   emptyLabel: "No effect approval is waiting.",
 };
 
-const agentRunStatusLabels = {
-  statusQueuedLabel: "Queued",
-  statusRunningLabel: "Running",
-  statusWaitingLabel: "Waiting for approval",
-  statusSucceededLabel: "Succeeded",
-  statusFailedLabel: "Failed",
-  statusCancelledLabel: "Cancelled",
-};
-
-/** Copy for the main dashboard's Create with AI launcher (`AgentLauncher`, RFC §9.0). */
+/** Copy for the main dashboard's Start card (`AgentLauncher`, RFC §9.0). */
 export const agentLauncherLabels = {
-  ...agentAuthorityLineLabels,
   ...agentStartBlockLabels,
-  heading: "Create with AI",
+  heading: "Start",
   description:
-    "Describe what you want built. The agent proposes drafts; you review them before anything changes.",
+    "Build a landing page from your description. The agent proposes drafts; you review and publish them.",
   quickActionLabel: "Build a landing page",
-  openComposerLabel: "Open the composer",
-  siteBuilderPrompt: "Build a landing page for a yoga studio.",
-  authorityTitle: "Your authority",
-  loadingLabel: "Checking what you can run…",
-  errorLabel: "Could not check your agent authority.",
+  loadingLabel: "Checking whether you can start…",
+  errorLabel: "Could not check whether you can start.",
   retryLabel: "Try again",
-  reviewQueueLabel: "Needs review",
-  manageAgentsLabel: "Agent settings",
   createHref: "/admin/agents/create",
-  reviewQueueHref: "/admin/settings/agents/review",
-  agentsSettingsHref: "/admin/settings/agents",
 };
 
 /** Copy and targets for the `/admin/agents/create` composer (`AgentCreateComposer`, RFC §9.1). */
 export const agentCreateLabels = {
   ...agentAuthorityLineLabels,
   ...agentStartBlockLabels,
-  title: "Create with AI",
+  title: "Create",
   description:
-    "Describe what to build. The agent proposes drafts; you review them before anything is applied.",
+    "Build a landing page from your description. The agent proposes drafts; you review, apply and publish them.",
   loadingLabel: "Checking your authority…",
   errorLabel: "Could not load this composer.",
   retryLabel: "Try again",
@@ -3435,7 +3473,7 @@ export const agentCreateLabels = {
   authorityCannotTitle: "Not available to you",
   backToDashboardLabel: "← Dashboard",
   reviewQueueLabel: "Drafts to review",
-  agentsSettingsLabel: "Agent settings",
+  agentsSettingsLabel: "Agents",
   promptLabel: "What should the agent build?",
   promptPlaceholder: "Describe the page or change you want…",
   promptHint:
@@ -3451,8 +3489,6 @@ export const agentCreateLabels = {
   pageAddressTakenLabel: "That address already has a page. Choose another address.",
   pageAddressCheckingLabel: "Checking address…",
   pageAddressCheckFailedLabel: "Could not check that address. Try again.",
-  quickActionLabel: "Build a landing page",
-  siteBuilderPrompt: "Build a landing page for a yoga studio.",
   modeLabel: "Mode",
   modeDraftsLabel: "Generate drafts",
   modeDraftsHint: "Creates drafts you can review. Nothing is applied.",
@@ -3464,7 +3500,7 @@ export const agentCreateLabels = {
   agentLabel: "Agent",
   startBlockedPromptLabel: "Enter what the agent should build before starting.",
   startBlockedAgentMissingLabel:
-    "No runnable agent is available for this agent type. Register one in Agent settings.",
+    "No runnable agent is available for this agent type. Add one in Agents.",
   modelLabel: "Model",
   modelOptionTemplate: "{model} · {provider}",
   modelDefaultSuffixLabel: " (default)",
@@ -3499,8 +3535,8 @@ export const agentRunWorkspaceLabels = {
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
   backToCreateLabel: "Create another",
-  reviewQueueLabel: "Review queue",
-  agentsSettingsLabel: "Agent settings",
+  reviewQueueLabel: "Draft reviews",
+  agentsSettingsLabel: "Agents",
   runIdLabel: "Run",
   promptLabel: "Request",
   statusLabel: "Status",
@@ -3579,13 +3615,13 @@ export const agentReviewQueueLabels = {
   ...agentDraftReviewBaseLabels,
   ...agentRunStatusLabels,
   unknownUserLabel: "Unknown user",
-  title: "Review queue",
+  title: "Draft reviews",
   description:
-    "Open review requests for drafts, filtered by what you can review and apply. Apply needs the draft-kind permission; review alone does not apply.",
+    "Proposed changes waiting for a person. Apply needs the draft-kind permission; reviewing alone does not apply.",
   loadingLabel: "Loading the review queue…",
   errorLabel: "Could not load the review queue.",
   retryLabel: "Try again",
-  emptyLabel: "No open review requests are waiting for you.",
+  emptyLabel: "No drafts are waiting for you.",
   reviewRequestTitle: "Review request",
   runLabel: "Run",
   requestedByTemplate: "Requested by {actor}",
@@ -3598,7 +3634,7 @@ export const agentReviewQueueLabels = {
   waitingOnSomeoneElseLabel: "Waiting for someone with the permission to act on these drafts.",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
-  sectionsAriaLabel: "Review queue sections",
+  sectionsAriaLabel: "Draft review sections",
   needsMyReviewSectionLabel: "Needs my review",
   waitingOnSomeoneElseSectionLabel: "Waiting on someone else",
   readyToApplySectionLabel: "Ready to apply",
@@ -3620,34 +3656,27 @@ export const agentReviewQueueLabels = {
   requestChangesMessage: "Changes requested. The open drafts were rejected with your note.",
 };
 
-/** F4 G5/G7 policy panel (`AgentPolicyForm`) — all copy carried by the layout spec. */
+/** F4 G5/G7 action-limit panel (`AgentPolicyForm`) — all copy carried by the layout spec. */
 export const agentPolicyAdminLabels = {
-  unknownUserLabel: "Unknown user",
-  title: "Agent policy",
+  title: "Run limits",
   description:
-    "The per-run action ceiling for each agent type, its stored overrides, and the stop switches. Token, rate, concurrency and model limits live in AI & LLM settings.",
-  loadingLabel: "Loading agent policy…",
-  forbiddenLabel: "Agent policy requires auth or agent management access.",
-  previousLabel: "Previous",
-  nextLabel: "Next",
-  policySectionTitle: "Action ceiling per agent",
+    "The per-run action limit for each agent type. Token, rate, concurrency and model limits live in AI & LLM.",
+  loadingLabel: "Loading run limits…",
+  forbiddenLabel: "Run limits require auth or agent management access.",
+  policySectionTitle: "Action limit by agent type",
   policySectionDescription:
-    "A blank field inherits the shipped default (24 tool calls per run). An override names only the ceiling it changes.",
-  agentColumnHeader: "Agent",
-  typeColumnHeader: "Catalogue type",
+    "A blank field inherits the shipped default (24 tool calls per run). An override applies to every agent of that type.",
+  agentColumnHeader: "Agent type",
+  typeColumnHeader: "Type key",
   draftKindsColumnHeader: "May propose",
   noDraftKindsLabel: "Read-only",
-  toolsColumnHeader: "Effective tools",
+  toolsColumnHeader: "Tools it can use",
   actionsPerRunColumnHeader: "Actions per run",
   overrideColumnHeader: "Override",
-  overrideOnLabel: "Overridden",
+  overrideOnLabel: "Override",
   overrideOffLabel: "Inherited",
-  killStateColumnHeader: "Kill state",
-  killTenantLabel: "Tenant switch",
-  killAgentLabel: "Agent switch",
-  killOffLabel: "Running",
-  editPolicyLabel: "Edit policy",
-  savePolicyLabel: "Save policy",
+  editPolicyLabel: "Edit limit",
+  savePolicyLabel: "Save limit",
   savingPolicyLabel: "Saving…",
   cancelLabel: "Cancel",
   clearOverrideLabel: "Clear override",
@@ -3656,23 +3685,32 @@ export const agentPolicyAdminLabels = {
     "Action ceiling saved. The effective value above is what the executor now enforces.",
   overrideClearedMessage: "Override cleared; this agent type falls back to the shipped default.",
   policyForbiddenLabel:
-    "Editing policy requires auth management access; the numbers are read-only here.",
-  killSwitchesSectionTitle: "Kill switches",
-  killSwitchesSectionDescription:
-    "A tenant switch stops every run in the org; an agent switch stops only that registration. Both are checked before a run starts and before each step.",
-  killSwitchesForbiddenLabel: "Kill-switch state requires agent management access:",
-  emptyKillSwitchesLabel: "No registered agents to stop individually.",
-  killSwitchScopeColumnHeader: "Scope",
-  killSwitchStateColumnHeader: "State",
-  killSwitchOnLabel: "Stopped",
-  killSwitchOffLabel: "Running",
-  killSwitchReasonColumnHeader: "Reason",
-  killSwitchUpdatedColumnHeader: "Updated",
-  enableSwitchLabel: "Stop runs",
-  clearSwitchLabel: "Clear stop",
-  killSwitchEnabledMessage:
-    "Kill switch on: new runs and the next step of running runs are refused.",
-  killSwitchClearedMessage: "Kill switch cleared; runs may start again.",
+    "Editing run limits requires auth management access; the numbers are read-only here.",
+};
+
+/** Stop-control copy shared by the Agents workspace banner and each agent row. */
+export const agentStopControlLabels = {
+  unknownUserLabel: "Unknown user",
+  stopControlsLoadingLabel: "Checking run controls…",
+  stopControlsErrorLabel: "Could not load run controls.",
+  stopControlsRetryLabel: "Try again",
+  stopAllRunsLabel: "Stop all runs",
+  resumeAllRunsLabel: "Allow runs again",
+  stopThisAgentRunsLabel: "Stop runs",
+  resumeThisAgentRunsLabel: "Allow runs",
+  stopAllRunsConfirmMessage:
+    "Stop every agent run in this organization? New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
+  stopAgentRunsConfirmTemplate:
+    "Stop runs for {agent}? New runs are refused and running runs stop at their next step.",
+  stopRunsImpactHint:
+    "New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
+  stoppedLabel: "Stopped",
+  runningLabel: "Running",
+  stopReasonLabel: "Reason",
+  stopEnabledMessage:
+    "Runs are stopped. New runs are refused and running runs stop at their next step.",
+  stopClearedMessage: "Runs are allowed again.",
+  runControlColumnHeader: "Run control",
 };
 
 export const accountCommunicationPrefsLabels = {
