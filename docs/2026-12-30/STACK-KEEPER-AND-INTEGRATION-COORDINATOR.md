@@ -1,0 +1,170 @@
+# Stack keeper and integration coordinator — design proposal
+
+**Status:** proposed 2026-12-30; documentation only. No code, CLI, lease or stack behaviour has been changed by this
+document. Review policy is deliberately left open (§7).
+
+**Owner request:** multiple DSH sessions (each with subagents) work on Noname; some sessions are compacted or
+abandoned while holding the dev-stack lease; every session that needs to test tries to take the lease. The owner
+wants one always-on owner for the dev stack, stack + DB reset + seeding only from `origin/main`, a way for any
+session to land work on `origin/main` after local checks by requesting it, and a request path for testing the dev
+stack. This document records the agreed direction and the alternatives considered.
+
+**Companions:** [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) §7,
+[COORDINATION-AND-ENVIRONMENT-CONTROL](../2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md).
+
+## 1. Findings — why the current model fails
+
+1. **The lease is held by an ephemeral agent session.** A session must acquire the environment lease to test; a
+   compacted, finished or abandoned session keeps it (leases are held until explicit release, and expiry is only a
+   freshness marker). Other sessions then wait on ownership rather than on work.
+2. **"Stack from main" is actually "stack from the primary checkout's working tree".** `scripts/dev.mjs` resolves
+   `ROOT` to the primary checkout, records `git rev-parse --short HEAD` of that checkout when the stack starts, and
+   launches the watching dev stack there. It never checks the branch, cleanliness or `origin/main`. `env reset` runs
+   `db:migrate` and the seed scripts with `cwd: ROOT`, so reset/seed come from whatever is checked out there.
+   Live-walk `claim` compares `stack.sha` with `status.head` — the same primary checkout's `HEAD` — not with a
+   verified `origin/main`.
+3. **Observed state at analysis (2026-12-30, ~10:51 ET).** Primary checkout on `main`, dirty (AGENTS.md, docs,
+   untracked files), `HEAD 212c9495`, `origin/main 23191a34`, `[ahead 16]`; shared stack generation 49 at SHA
+   `212c9495`; both leases and all three worktree reservations carried the same identity (`lead`, run
+   `2026-12-26-admin-ux-rollout`).
+4. **Subagents do not get their own worktree.** DSH's `subagent` tool has no `cwd` parameter; a new subagent
+   captures the parent's current working directory. `enter_worktree` only enters worktrees inside DSH's own pool
+   (default `.agents/worktrees`), not this repo's pre-existing `C:\Workspace\noname-lane-L*` directories. A lead
+   session rooted in `main` that spawns lane subagents therefore spawns them into `main`.
+5. **The integration lease is protocol-fenced only.** No mechanism stops any session from editing the primary
+   checkout or pushing `origin/main`; shared `owner`/`run` strings do not distinguish sessions.
+
+## 2. Recommended shape
+
+Authority is split across two long-lived host services plus a thin DSH plugin surface. Sessions become clients.
+
+### R1 — Stack keeper service (environment owner)
+
+- One long-lived host process with a fixed identity permanently owns the **environment** lease. Sessions never
+  acquire or release it and never run `env start/stop/restart/reset` directly.
+- Owns API/edge/client lifecycle, DB reset, migrate and seeding, serialized through a durable request queue.
+- Serves only a **clean, dedicated stack checkout at `origin/main`**: fetch, reset/checkout to the full SHA, verify
+  branch/cleanliness, record full SHA + generation in `stack.json`, then start. `env reset` runs migrate + seed from
+  that same verified checkout after the stack is restarted at that SHA.
+- A stack whose SHA is not current `origin/main` (or whose checkout is dirty) is marked stale and cannot satisfy a
+  walk claim.
+- Singleton lock prevents two instances (two DSH profiles/apps) from both acting as keeper. State is on disk, under
+  the primary checkout's `.dsh/` control area.
+- Requests: `ensure`, `refresh to origin/main`, `reset+seed` (explicit/destructive), `status`, `wait`. Only one
+  mutating request runs at a time; results report SHA, generation and health.
+
+### R2 — Integration coordinator service (main owner)
+
+- One long-lived host process is the **only** integrator and the only holder of the push right for `origin/main`
+  (integration authority).
+- Any session finishes in its own lane worktree, commits there, runs scoped local checks, then submits a **merge
+  request** (branch, worktree, base SHA, requester session, local-check evidence). It never pushes `main`.
+- Coordinator queues requests FIFO, rebases each onto current `origin/main`, resolves ordering, and on conflict
+  returns the request to its owning session; nobody else resolves another lane's conflicts.
+- Required reviews and gates run on the **combined merged tree** in a clean integration checkout before the push;
+  only a green result is pushed. The owner's review policy is open (§7); the service must be able to apply whatever
+  policy is decided without changing its role.
+- After an accepted push, coordinator tells the stack keeper to refresh to the new `origin/main`, then records the
+  merge in the coordinator ledger.
+- A human/agent "lead" session becomes optional (operator, policy watcher, review dispatcher). Compaction or loss
+  of any session does not stall the queue.
+
+### R3 — Sessions and worktrees
+
+- A lane session's working directory is its own reserved worktree; subagents inherit that directory, so a lane
+  worker never spawns work into `main`.
+- Sessions never write the primary checkout, never reset the DB and never push `origin/main`. They submit requests
+  and wait/subscribe for state changes.
+- Start a session in the lane directory (the Host chooses the cwd at start) rather than expecting a model tool to
+  move it: the subagent tool has no `cwd`, and the repo's manual worktrees are outside the DSH worktree pool.
+- Keep the existing reservation registry (cap 3, one worktree = one branch = one active lane, release on
+  merge/abandon). Use unique per-session/agent identity in leases, requests and reservations — not a shared
+  `lead` string.
+
+### R4 — DSH plugin is the control surface, not the authority
+
+- The plugin registers tools for sessions: e.g. `request_merge`, `coordinator_status`, `coordinator_wait`,
+  `stack_request` (`ensure`/`reset+seed`/`status`), `walk_request`. It can notify requesting sessions when their
+  request changes state.
+- All authority, queue state and locks live in the host services and on disk. The plugin holds none in memory, so
+  closing or restarting DSH loses nothing; the plugin reattaches to the services. The stack process itself is
+  detached and keeps running.
+- If the plugin is mounted in more than one Host instance/profile, the services' singleton locks (not the plugin)
+  guarantee one keeper and one coordinator. This matches the existing decision D7 that a DSH plugin may only be a
+  thin wrapper over a control layer that is enforceable outside any one session.
+
+### R5 — Walk serialization
+
+- The keeper retains stack ownership and grants a temporary **walk window/lock** to one walker at a time. The walk
+  runs on the stack at the exact merged SHA (after the coordinator's push + keeper refresh); evidence, SHA,
+  generation and `freshReset` are recorded. A fresh reset stays explicit. The window is a usage lock; ownership
+  never moves.
+
+### R6 — Shared stack tradeoff
+
+- The one shared stack always serves `origin/main`. Unmerged work in a session worktree cannot be live-tested on
+  it; lanes get scoped checks only, and live verification happens after integration. A live preview of a branch
+  would need a second stack/database (or a preview mode) and is rejected for now on this 16 GB host.
+
+## 3. Flow
+
+1. Session works in its lane worktree, commits, runs scoped checks, submits a merge request.
+2. Coordinator queues it and rebases onto current `origin/main`; conflicts bounce to the owning session.
+3. Coordinator runs the required reviews/gates on the merged result; only green is pushed.
+4. `origin/main` moves; coordinator notifies the stack keeper, which fetches and serves the new SHA (restart; reset +
+   seed only when required/explicit).
+5. A walk is claimed under a walk window/lock on the stack at that SHA; evidence is recorded.
+6. Requesting sessions are notified (merged / rejected / conflict / stack ready at SHA / walk result).
+
+## 4. Enforcement — what makes it real rather than convention
+
+- **`origin/main` push right:** the coordinator holds the only credential that may push `main`, or the remote
+  rejects `main` pushes that lack the coordinator's approval marker (pre-receive/update hook / branch protection).
+  A plugin or protocol alone cannot stop a session with git access; without one of these, "single integrator"
+  stays a promise.
+- **Stack/DB write:** the keeper is the only holder of the environment lease and the only writer of the stack/DB.
+- **Session placement:** only the coordinator/operator service (or a session the owner explicitly places there)
+  works in the primary checkout; lane sessions are rooted in worktrees.
+- Unique identities make stale or duplicate holders detectable.
+
+## 5. Alternatives considered
+
+| Option | Why not chosen |
+|---|---|
+| Status quo: session-held leases, handoff on demand | Compaction/death blocks everyone; every session queues on ownership; stack/reset source is an unverified working tree. |
+| DSH plugin as the owner/coordinator | Lives with the DSH app/profile and its memory; lost on close/restart or multiple instances; a plugin is not a host daemon. |
+| Per-lead or per-session stack/DB/ports | Second source of truth; 16 GB host cannot carry several stacks and databases; ports/browser conflicts. |
+| Any session pushes `origin/main` directly after local checks | Concurrent integrators; combined result is untested; `main` can break for everyone. Replaced by a serialized queue with gates on the merged tree. |
+| Dedicated stack checkout pinned to `origin/main` vs frozen primary checkout | Chosen: dedicated clean stack checkout at `origin/main`; the primary checkout stays for authoring/integration and is routinely dirty with progress ledgers. Cost: an additional checkout with its own dependencies, managed as host state. |
+| Keeping a particular "lead" session alive to hold both leases | Ties authority to session lifetime and context; an optional operator session is fine, but not the owner. |
+
+**Precedent:** Kubernetes controllers and leader-election leases (one desired-state owner, singleton lock, durable
+state); Bors/Mergify/GitHub merge queues (serialized integration with gates on the combined result); Git
+pre-receive hooks / branch protection (server-side enforcement of who may push a protected branch); process
+supervisors (detached stack service).
+
+## 6. What stays unchanged
+
+- One stack, one database, one browser per host; the environment lease still fences the stack from the CLI until
+  the keeper replaces that ownership.
+- Worktree cap and reservation rules; disjoint lane ownership; reviews are mandatory per the contract until the
+  review policy in §7 is decided.
+- The progress/coordinator ledgers and live-walk evidence stay the record of truth.
+
+## 7. Open items (not decided by this document)
+
+- **Review policy and count** — per-lane reviews today (Standards + Spec, plus DDD where relevant) followed by
+  per-merge regression and live verification; the owner wants to unify how many reviews happen and when. To be
+  discussed next; the coordinator service must implement whatever policy is chosen.
+- Implementation mechanism for the two services (Windows service vs supervised Bun process, naming, state layout,
+  request protocol) and the migration/adoption path from the current leases/CLI.
+- Which push-enforcement mechanism (credential scoping, remote hook, branch protection) and how it is verified.
+- Whether the live walk is delegated to a session under a walk window or automated inside the keeper.
+- Test plan for the services (queue serialization, singleton lock, SHA pinning, refusal on dirty/non-main tree,
+  queue conflict path).
+
+## 8. Status of this round
+
+- Written: this proposal and a lead progress ledger. No code, config, script, contract or lease was modified; no
+  stack/DB operation was run. Evidence above comes from read-only inspection (`git status`, `git rev-parse`,
+  `bun run env status --json`) and source reading on 2026-12-30.
