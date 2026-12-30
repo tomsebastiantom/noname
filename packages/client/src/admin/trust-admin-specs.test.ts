@@ -40,18 +40,23 @@ const REPLAY_PRIVACY_KEYS = [
   "privacyTitle",
   "privacyDescription",
   "privacyLoadingLabel",
+  "privacyInfoLabel",
   "privacyStatusOnLabel",
   "privacyStatusOffLabel",
   "privacySampleTemplate",
+  "privacySampleShortTemplate",
   "privacyDisabledMessage",
   "privacyZeroSamplingLocalDevOnlyLabel",
   "privacyZeroSamplingSampleRateLabel",
   "privacyMaskingTitle",
   "privacyMaskAllInputsOnLabel",
   "privacyMaskAllInputsOffLabel",
+  "privacyMaskAllInputsOnShortLabel",
+  "privacyMaskAllInputsOffShortLabel",
   "privacyPasswordAlwaysLabel",
   "privacyMaskedInputTypesTemplate",
   "privacyUnmaskedInputsNote",
+  "privacyTechnicalDetailsLabel",
   "privacyTextMaskingTemplate",
   "privacyCaptureTitle",
   "privacyCaptureDescription",
@@ -64,6 +69,7 @@ const REPLAY_PRIVACY_KEYS = [
   "privacyBotsExcludedLabel",
   "privacyBotsNotExcludedLabel",
   "privacyRetentionLinkLabel",
+  "privacyDialogCloseLabel",
 ] as const;
 
 const COMMS_TEST_KEYS = [
@@ -127,13 +133,14 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
   });
 
   it("[change] carries every new label in the schema, seed and component source", () => {
-    const replaySource = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
-      ),
-      "utf8",
-    );
+    // The privacy copy lives in its own component so the page file stays free of page-level width selectors
+    // (page-chrome-ownership). Scan both files: the page renders the trigger, the dialog renders the policy.
+    const replaySource = [
+      "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
+      "packages/client/src/admin/components/replay/ReplayPrivacy.tsx",
+    ]
+      .map((file) => fs.readFileSync(path.join(process.cwd(), file), "utf8"))
+      .join("\n");
     const commsSource = fs.readFileSync(
       path.join(
         process.cwd(),
@@ -169,7 +176,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     }
   });
 
-  it("[change] pins the SDK replay defaults the privacy card reports to the init source", () => {
+  it("[change] pins the SDK replay defaults the privacy status reports to the init source", () => {
     const sdkIndex = fs.readFileSync(
       path.join(process.cwd(), "packages/browser-sdk/src/index.ts"),
       "utf8",
@@ -212,7 +219,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     expect(policy).toContain("zeroSamplingReason");
     expect(policy).toContain("respectDoNotTrack");
     expect(policy).toContain("respectGlobalPrivacyControl");
-    // The client sample predicate the card reports is the exact one init passes.
+    // The client sample predicate the privacy status reports is the exact one init passes.
     expect(clientPolicy).toContain("isLocalDevHost()");
     expect(clientPolicy).toContain('zeroSamplingReason: "local-dev-host-only"');
     expect(clientPolicy).toContain("resolveReplayPrivacyPolicy(");

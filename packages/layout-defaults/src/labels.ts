@@ -1574,9 +1574,11 @@ export const sessionReplayAdminLabels = {
   privacyDescription:
     "What replay records, what is masked, and where it is controlled in this deployment.",
   privacyLoadingLabel: "Loading recording policy…",
+  privacyInfoLabel: "About recording & privacy",
   privacyStatusOnLabel: "Recording on",
   privacyStatusOffLabel: "Recording off",
   privacySampleTemplate: "{percent}% of eligible browser sessions are sampled for replay.",
+  privacySampleShortTemplate: "{percent}% sampled",
   privacyDisabledMessage: "Replay is disabled in this deployment.",
   privacyZeroSamplingLocalDevOnlyLabel:
     "This deployment samples replay only on local development hosts, so no new recordings are captured here.",
@@ -1586,10 +1588,13 @@ export const sessionReplayAdminLabels = {
   privacyMaskAllInputsOnLabel: "Input masking is on for this deployment.",
   privacyMaskAllInputsOffLabel:
     "Input masking is off for this deployment; only password inputs are masked.",
+  privacyMaskAllInputsOnShortLabel: "Inputs masked",
+  privacyMaskAllInputsOffShortLabel: "Only passwords masked",
   privacyPasswordAlwaysLabel: "Password inputs are always masked.",
   privacyMaskedInputTypesTemplate: "Masked input types: {types}.",
   privacyUnmaskedInputsNote:
     "Input types not listed above and checkbox/radio state are recorded as-is.",
+  privacyTechnicalDetailsLabel: "Technical details",
   privacyTextMaskingTemplate:
     "Page text is captured by default. {maskTextClass} masks the text and {blockClass} blocks the element. {ignoreClass} only suppresses input events; text and DOM changes inside it are still recorded.",
   privacyCaptureTitle: "What is captured",
@@ -1605,7 +1610,8 @@ export const sessionReplayAdminLabels = {
   privacyGpcNotRespectedLabel: "Global Privacy Control is not respected by this deployment.",
   privacyBotsExcludedLabel: "Automated browsers are skipped.",
   privacyBotsNotExcludedLabel: "Automated browsers are not skipped by this deployment.",
-  privacyRetentionLinkLabel: "View retention policy",
+  privacyRetentionLinkLabel: "Retention settings",
+  privacyDialogCloseLabel: "Close",
   forbiddenLabel: "Session replay requires the replay viewer or store admin role.",
   noChunksLabel: "No stored chunks for this session.",
 };

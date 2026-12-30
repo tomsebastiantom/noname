@@ -24,7 +24,9 @@ import type {
   ReplaySessionSummary,
   ReplayStorageStatus,
 } from "../../../data/session-replay";
+import { fillLabelTemplate } from "../../../lib/label-template";
 import { useAppQueryParam } from "../../../platform/app-url-state";
+import { RecordingPrivacyDialog, RecordingPrivacyStatus } from "./ReplayPrivacy";
 import { ReplayPlayer } from "./ReplayPlayer";
 import { AdminListState } from "../shared/AdminListState";
 
@@ -45,12 +47,6 @@ function formatBytes(bytes: number, labels: SessionReplayLabels): string {
     index += 1;
   }
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`;
-}
-
-function fillTemplate(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in values ? String(values[key]) : match,
-  );
 }
 
 function shortSessionId(sessionId: string): string {
@@ -85,15 +81,15 @@ function formatDuration(session: ReplaySessionSummary, labels: SessionReplayLabe
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "";
   const totalSeconds = Math.round((end - start) / 1000);
   if (totalSeconds < 60) {
-    return fillTemplate(labels.durationSecondsTemplate, { seconds: totalSeconds });
+    return fillLabelTemplate(labels.durationSecondsTemplate, { seconds: totalSeconds });
   }
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   if (hours > 0) {
-    return fillTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
+    return fillLabelTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
   }
-  return fillTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
+  return fillLabelTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
 }
 
 function RetentionControls({
@@ -175,107 +171,6 @@ function RetentionControls({
   );
 }
 
-function RecordingPrivacyCard({
-  labels,
-  policy,
-  onOpenRetention,
-}: {
-  labels: SessionReplayLabels;
-  policy: ReplayPrivacyPolicy | undefined;
-  onOpenRetention: () => void;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{labels.privacyTitle}</CardTitle>
-        <CardDescription>{labels.privacyDescription}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        {policy ? (
-          <>
-            <div className="space-y-1">
-              <p className="font-medium">
-                {policy.enabled && policy.sampleRate > 0
-                  ? labels.privacyStatusOnLabel
-                  : labels.privacyStatusOffLabel}
-                {policy.enabled ? (
-                  <>
-                    {" · "}
-                    {fillTemplate(labels.privacySampleTemplate, {
-                      percent: Math.round(policy.sampleRate * 100),
-                    })}
-                  </>
-                ) : null}
-              </p>
-              {!policy.enabled ? (
-                <p className="text-muted-foreground">{labels.privacyDisabledMessage}</p>
-              ) : policy.sampleRate === 0 ? (
-                <p className="text-muted-foreground">
-                  {policy.zeroSamplingReason === "local-dev-host-only"
-                    ? labels.privacyZeroSamplingLocalDevOnlyLabel
-                    : labels.privacyZeroSamplingSampleRateLabel}
-                </p>
-              ) : null}
-            </div>
-            <div className="space-y-1">
-              <p className="font-medium">{labels.privacyMaskingTitle}</p>
-              <p>
-                {policy.maskAllInputs
-                  ? labels.privacyMaskAllInputsOnLabel
-                  : labels.privacyMaskAllInputsOffLabel}
-              </p>
-              {policy.alwaysMaskedInputTypes.includes("password") ? (
-                <p>{labels.privacyPasswordAlwaysLabel}</p>
-              ) : null}
-              <p>
-                {fillTemplate(labels.privacyMaskedInputTypesTemplate, {
-                  types: policy.maskedInputTypes.join(", "),
-                })}
-              </p>
-              <p>{labels.privacyUnmaskedInputsNote}</p>
-              <p>
-                {fillTemplate(labels.privacyTextMaskingTemplate, {
-                  maskTextClass: policy.maskTextClass,
-                  blockClass: policy.blockClass,
-                  ignoreClass: policy.ignoreClass,
-                })}
-              </p>
-            </div>
-            <div className="space-y-1">
-              <p className="font-medium">{labels.privacyCaptureTitle}</p>
-              <p>{labels.privacyCaptureDescription}</p>
-            </div>
-            <div className="space-y-1">
-              <p className="font-medium">{labels.privacyConsentTitle}</p>
-              <p>{labels.privacyConfigurationDescription}</p>
-              <p>
-                {policy.privacy.respectDoNotTrack
-                  ? labels.privacyDntRespectedLabel
-                  : labels.privacyDntNotRespectedLabel}
-              </p>
-              <p>
-                {policy.privacy.respectGlobalPrivacyControl
-                  ? labels.privacyGpcRespectedLabel
-                  : labels.privacyGpcNotRespectedLabel}
-              </p>
-              <p>
-                {policy.privacy.excludeBots
-                  ? labels.privacyBotsExcludedLabel
-                  : labels.privacyBotsNotExcludedLabel}
-              </p>
-            </div>
-          </>
-        ) : (
-          <p className="text-muted-foreground">{labels.privacyLoadingLabel}</p>
-        )}
-        <Button type="button" size="sm" variant="outline" onClick={onOpenRetention}>
-          {labels.privacyRetentionLinkLabel}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
 export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>) {
   const labels = props;
   const { loading: sessionLoading, session } = useAdminRouteSession("replay");
@@ -316,6 +211,8 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
   const privacy = useStateValue(ADMIN_STATE.replay.privacy) as ReplayPrivacyPolicy | undefined;
 
   const [tab, setTab] = useState<"sessions" | "retention">("sessions");
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const privacyTriggerRef = useRef<HTMLButtonElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeSearch, setActiveSearch] = useState<string | undefined>(undefined);
   const [fromDate, setFromDate] = useState("");
@@ -454,38 +351,41 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
         </Alert>
       ) : null}
 
-      <div role="tablist" className="flex gap-2 border-b pb-2">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "sessions"}
-          className={`rounded-md px-3 py-1.5 text-sm ${
-            tab === "sessions" ? "bg-muted font-medium" : "text-muted-foreground"
-          }`}
-          onClick={() => setTab("sessions")}
-        >
-          {labels.sessionsTabLabel}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "retention"}
-          className={`rounded-md px-3 py-1.5 text-sm ${
-            tab === "retention" ? "bg-muted font-medium" : "text-muted-foreground"
-          }`}
-          onClick={() => setTab("retention")}
-        >
-          {labels.retentionTabLabel}
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <div role="tablist" className="flex gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "sessions"}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              tab === "sessions" ? "bg-muted font-medium" : "text-muted-foreground"
+            }`}
+            onClick={() => setTab("sessions")}
+          >
+            {labels.sessionsTabLabel}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "retention"}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              tab === "retention" ? "bg-muted font-medium" : "text-muted-foreground"
+            }`}
+            onClick={() => setTab("retention")}
+          >
+            {labels.retentionTabLabel}
+          </button>
+        </div>
+        <RecordingPrivacyStatus
+          labels={labels}
+          policy={privacy}
+          onOpen={() => setPrivacyOpen(true)}
+          triggerRef={privacyTriggerRef}
+        />
       </div>
 
       {tab === "sessions" ? (
         <>
-          <RecordingPrivacyCard
-            labels={labels}
-            policy={privacy}
-            onOpenRetention={() => setTab("retention")}
-          />
           {requestedMissing ? (
             <Alert>
               <AlertDescription>{labels.sessionNoLongerAvailableMessage}</AlertDescription>
@@ -608,7 +508,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                         </Button>
                       </div>
                       <span className="text-xs text-muted-foreground">
-                        {fillTemplate(labels.pageLabelTemplate, { page: pageNumber })}
+                        {fillLabelTemplate(labels.pageLabelTemplate, { page: pageNumber })}
                       </span>
                       <Button
                         type="button"
@@ -794,7 +694,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                 {retention.policy.state !== "ok" ? (
                   <Alert variant="destructive">
                     <AlertDescription>
-                      {fillTemplate(labels.retentionPolicyInvalidTemplate, {
+                      {fillLabelTemplate(labels.retentionPolicyInvalidTemplate, {
                         state: retention.policy.state,
                       })}
                     </AlertDescription>
@@ -818,12 +718,12 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     {labels.retentionUsageChunksLabel} ·{" "}
                     {formatBytes(retention.usage.bytes, labels)}
                     {retention.usage.unknownSizeChunks > 0
-                      ? ` ${fillTemplate(labels.retentionUsageUnknownSizeTemplate, {
+                      ? ` ${fillLabelTemplate(labels.retentionUsageUnknownSizeTemplate, {
                           count: retention.usage.unknownSizeChunks,
                         })}`
                       : null}
                     {retention.usage.expiredSessions > 0
-                      ? ` · ${fillTemplate(labels.retentionUsageExpiredTemplate, {
+                      ? ` · ${fillLabelTemplate(labels.retentionUsageExpiredTemplate, {
                           count: retention.usage.expiredSessions,
                         })}`
                       : null}
@@ -836,17 +736,17 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                       : labels.storageNotConfiguredValueLabel}
                   </p>
                   <p>
-                    {fillTemplate(labels.retentionPolicySourceTemplate, {
+                    {fillLabelTemplate(labels.retentionPolicySourceTemplate, {
                       source: retention.policy.source,
                     })}
                     {retention.policy.updatedAt
-                      ? ` · ${fillTemplate(labels.retentionPolicyUpdatedTemplate, {
+                      ? ` · ${fillLabelTemplate(labels.retentionPolicyUpdatedTemplate, {
                           when: new Date(retention.policy.updatedAt).toLocaleString(),
                         })}`
                       : ""}
-                    {` · ${fillTemplate(labels.retentionPolicyDaysTemplate, {
+                    {` · ${fillLabelTemplate(labels.retentionPolicyDaysTemplate, {
                       days: retention.policy.retentionDays,
-                    })}, ${fillTemplate(labels.retentionPolicyCapTemplate, {
+                    })}, ${fillLabelTemplate(labels.retentionPolicyCapTemplate, {
                       bytes: formatBytes(retention.policy.maxBytes, labels),
                     })}`}
                   </p>
@@ -857,13 +757,13 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     <p className="font-medium">{labels.retentionAppliedLabel}</p>
                     {retentionApplied.skipped ? (
                       <p className="text-amber-600">
-                        {fillTemplate(labels.retentionAppliedSkippedTemplate, {
+                        {fillLabelTemplate(labels.retentionAppliedSkippedTemplate, {
                           reason: retentionApplied.skipped,
                         })}
                       </p>
                     ) : (
                       <p>
-                        {fillTemplate(labels.retentionAppliedRemovedTemplate, {
+                        {fillLabelTemplate(labels.retentionAppliedRemovedTemplate, {
                           rows: retentionApplied.removedRows,
                           blobs: retentionApplied.removedBlobs,
                           bytes: formatBytes(retentionApplied.removedBytes, labels),
@@ -871,7 +771,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                           evicted: retentionApplied.evictedSessions,
                         })}
                         {retentionApplied.failedBlobs > 0
-                          ? ` ${fillTemplate(labels.retentionAppliedFailedBlobsTemplate, {
+                          ? ` ${fillLabelTemplate(labels.retentionAppliedFailedBlobsTemplate, {
                               count: retentionApplied.failedBlobs,
                             })}`
                           : ""}
@@ -884,6 +784,18 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
           </CardContent>
         </Card>
       )}
+      {privacyOpen ? (
+        <RecordingPrivacyDialog
+          labels={labels}
+          policy={privacy}
+          onOpenRetention={() => {
+            setPrivacyOpen(false);
+            setTab("retention");
+          }}
+          onClose={() => setPrivacyOpen(false)}
+          triggerRef={privacyTriggerRef}
+        />
+      ) : null}
     </div>
   );
 }
