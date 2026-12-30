@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   enrichFrontendErrorMeta,
   errorIssueTitle,
@@ -11,6 +11,16 @@ import {
 } from "./error-issues";
 
 describe("frontend error issue identity", () => {
+  it("counts malformed URLs without logging their raw credentials or query", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const malformed = "http://user:pass@host:bad/path?token=secret";
+
+    expect(errorRouteFromUrl(malformed)).toBeNull();
+    expect(sanitizeErrorUrl(malformed)).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("normalizes volatile values in the route, message and top frame", () => {
     const first = frontendErrorIdentity({
       type: "unhandled",

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { noteSwallowed } from "../../platform/swallowed";
+import { countSwallowed } from "../../platform/swallowed";
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
 const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,8 +51,8 @@ export function errorRouteFromUrl(raw: unknown): string | null {
       .map((segment) => (!segment ? segment : dynamicRouteSegment(segment) ? ":id" : segment))
       .join("/")
       .slice(0, 200);
-  } catch (error) {
-    noteSwallowed("analytics.error-issues#error-route", error);
+  } catch {
+    countSwallowed("analytics.error-issues#error-route");
     return null;
   }
 }
@@ -65,8 +65,8 @@ export function sanitizeErrorUrl(raw: unknown): string | null {
     const parsed = new URL(value, "http://error.invalid");
     // Relative errors must stay paths; an absolute URL may keep its host for operator diagnosis.
     return value.startsWith("/") ? parsed.pathname : `${parsed.origin}${parsed.pathname}`;
-  } catch (error) {
-    noteSwallowed("analytics.error-issues#sanitize-url", error);
+  } catch {
+    countSwallowed("analytics.error-issues#sanitize-url");
     return null;
   }
 }
