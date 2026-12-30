@@ -190,6 +190,13 @@ const agentRunStatusLabelProps = {
   statusCancelledLabel: z.string(),
 };
 
+const agentStopStateLabelProps = {
+  stoppedLabel: z.string(),
+  runningLabel: z.string(),
+  stopEnabledMessage: z.string(),
+  stopClearedMessage: z.string(),
+};
+
 const agentStopControlLabelProps = {
   unknownUserLabel: z.string(),
   stopControlsLoadingLabel: z.string(),
@@ -197,17 +204,18 @@ const agentStopControlLabelProps = {
   stopControlsRetryLabel: z.string(),
   stopAllRunsLabel: z.string(),
   resumeAllRunsLabel: z.string(),
+  stopAllRunsConfirmMessage: z.string(),
+  stopRunsImpactHint: z.string(),
+  stopReasonLabel: z.string(),
+  ...agentStopStateLabelProps,
+};
+
+const agentRowStopControlLabelProps = {
   stopThisAgentRunsLabel: z.string(),
   resumeThisAgentRunsLabel: z.string(),
-  stopAllRunsConfirmMessage: z.string(),
   stopAgentRunsConfirmTemplate: z.string(),
-  stopRunsImpactHint: z.string(),
-  stoppedLabel: z.string(),
-  runningLabel: z.string(),
-  stopReasonLabel: z.string(),
-  stopEnabledMessage: z.string(),
-  stopClearedMessage: z.string(),
   runControlColumnHeader: z.string(),
+  ...agentStopStateLabelProps,
 };
 
 /** Platform admin panels — settings, CMS, routing, team, flags, replay. */
@@ -1366,15 +1374,7 @@ export const adminComponentSchemas = {
       labelColumnHeader: z.string(),
       ownerColumnHeader: z.string(),
       copyUserIdLabel: z.string(),
-      stopThisAgentRunsLabel: z.string(),
-      resumeThisAgentRunsLabel: z.string(),
-      stopAgentRunsConfirmTemplate: z.string(),
-      stoppedLabel: z.string(),
-      runningLabel: z.string(),
-      stopEnabledMessage: z.string(),
-      stopClearedMessage: z.string(),
-      runControlColumnHeader: z.string(),
-      stopReasonLabel: z.string(),
+      ...agentRowStopControlLabelProps,
     }),
     description: "Registered agents, their owners and per-agent run controls",
   },
@@ -1383,11 +1383,16 @@ export const adminComponentSchemas = {
       ...panelLabels,
       loadingLabel: z.string(),
       retryLabel: z.string(),
+      previousLabel: z.string(),
+      nextLabel: z.string(),
       accessSectionTitle: z.string(),
       agentLabel: z.string(),
       agentNoneSelectedLabel: z.string(),
       folderSelectLabel: z.string(),
       folderNoneSelectedLabel: z.string(),
+      folderLoadingLabel: z.string(),
+      foldersLoadFailedMessage: z.string(),
+      foldersEmptyMessage: z.string(),
       grantFolderLabel: z.string(),
       grantFolderSuccessMessage: z.string(),
       accessDescription: z.string(),
@@ -1408,6 +1413,7 @@ export const adminComponentSchemas = {
       promptColumnHeader: z.string(),
       reviewedByColumnHeader: z.string(),
       tasksForbiddenLabel: z.string(),
+      probeErrorLabel: z.string(),
       emptyTasksMessage: z.string(),
       filteredEmptyTasksMessage: z.string(),
       viewTaskLabel: z.string(),

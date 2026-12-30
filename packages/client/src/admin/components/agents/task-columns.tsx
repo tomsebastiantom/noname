@@ -26,7 +26,7 @@ export function formatReviewer(task: AgentTask, unknownUserLabel: string): strin
 }
 
 /**
- * Run history for the Agent settings inventory surface.
+ * Run history for the Agents workspace.
  *
  * Opening a run goes to the dedicated workspace (`/admin/agents/runs/:runId`), where effect approvals and the
  * grouped draft review live. There is no task-level or per-tool approval button here: the draft review is the

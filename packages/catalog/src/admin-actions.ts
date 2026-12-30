@@ -1368,10 +1368,11 @@ export const adminActionSchemas = {
     description: "Reject the selected open drafts with a note so the agent can revise them",
   },
   loadAgentPolicy: {
-    description: "Load the stored per-agent-type action ceilings and the run-control state",
+    description: "Load the stored per-agent-type action ceilings",
   },
-  nextAgentKillSwitchesPage: { description: "Load the next kill-switch page" },
-  previousAgentKillSwitchesPage: { description: "Return to the previous kill-switch page" },
+  loadAgentRunControls: {
+    description: "Load the tenant and agent stop-control state for the Agents workspace",
+  },
   saveAgentPolicy: {
     params: z.object({
       agentType: z.string().min(1),

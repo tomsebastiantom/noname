@@ -13,6 +13,7 @@ const hoisted = vi.hoisted(() => ({
   status: null as string | null,
   setStatus: vi.fn(),
   execute: vi.fn(async () => undefined),
+  sessionPermissions: ["agent:manage"],
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -36,7 +37,7 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
     ...actual,
     useAdminSession: () => ({
       loading: false,
-      session: { permissions: ["agent:manage"] },
+      session: { permissions: hoisted.sessionPermissions },
       retry: vi.fn(),
     }),
   };
@@ -59,6 +60,7 @@ beforeEach(() => {
   hoisted.mounted = [];
   hoisted.status = null;
   hoisted.setStatus.mockClear();
+  hoisted.sessionPermissions = ["agent:manage"];
   hoisted.state = {
     [ADMIN_STATE.agents.tasks]: [],
     [ADMIN_STATE.agents.tasksLoading]: false,
@@ -66,6 +68,9 @@ beforeEach(() => {
     [ADMIN_STATE.agents.tasksNextCursor]: null,
     [ADMIN_STATE.agents.tasksCursors]: [null],
     [ADMIN_STATE.agents.hasOwnedAgents]: false,
+    [ADMIN_STATE.agents.loading]: false,
+    [ADMIN_STATE.agents.error]: null,
+    [ADMIN_STATE.agents.registryError]: null,
   };
   container = document.createElement("div");
   document.body.append(container);
@@ -99,7 +104,7 @@ describe("AgentRunHistory", () => {
         ?.getAttribute("aria-pressed"),
     ).toBe("true");
     act(() => all.click());
-    expect(hoisted.setStatus).toHaveBeenCalledWith(null);
+    expect(hoisted.setStatus).toHaveBeenCalledWith(null, { replace: true });
   });
 
   it("loads all runs without a status filter by default", () => {
@@ -110,5 +115,28 @@ describe("AgentRunHistory", () => {
     expect(hoisted.mounted).toContainEqual(["loadAgentRunHistory", {}]);
     expect(container.textContent).toContain(LABELS.emptyTasksMessage);
     expect(container.textContent).not.toContain(LABELS.waitingFilterDescription);
+  });
+
+  it("surfaces an ownership-probe failure instead of claiming the viewer is denied", () => {
+    hoisted.sessionPermissions = ["content:draft_write"];
+    hoisted.state[ADMIN_STATE.agents.error] = "probe down";
+    act(() => {
+      root.render(<AgentRunHistory props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).toContain(LABELS.probeErrorLabel);
+    expect(container.textContent).toContain("probe down");
+    expect(container.textContent).not.toContain(LABELS.tasksForbiddenLabel);
+  });
+
+  it("waits for the ownership probe instead of flashing a denial for an agent owner", () => {
+    hoisted.sessionPermissions = ["content:draft_write"];
+    hoisted.state[ADMIN_STATE.agents.loading] = true;
+    act(() => {
+      root.render(<AgentRunHistory props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).toContain(LABELS.loadingLabel);
+    expect(container.textContent).not.toContain(LABELS.tasksForbiddenLabel);
   });
 });

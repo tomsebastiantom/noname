@@ -10,12 +10,14 @@ The Dashboard and Agents surfaces mix three different jobs: starting an AI run, 
 ## Chosen shape
 
 - **Dashboard:** a `Start` card with the one current job (`Build a landing page`) and a `Waiting on you` list. The Start card carries no agent identity or authority paragraph; the composer shows authority. Draft changes link to `Draft reviews`; runs waiting for approval link to the run-history filter.
+- **Composer preset:** the hardcoded yoga-studio prompt shortcut is removed from the Start deep link and the composer; the person describes their own page. The composer still shows authority and the start controls.
 - **AI navigation:** `Create`, `Draft reviews`, `Agents`, `AI & LLM`.
 - **Agents tabs:** URL-backed `Agents | Run limits | Access | Run history`.
   - `Run limits` names the actual scope: one action ceiling per agent type, inherited from the shipped default unless overridden.
   - Stop controls move out of policy: tenant-wide `Stop all runs` in the Agents header and per-agent stop actions in the registry.
   - Access moves out of the registration card.
   - Run history moves out of the registration card and supports `?status=awaiting_approval` as a read-only finder.
+- **Tab permission honesty:** Access requires content-draft access plus scope/auth management because folder listing needs that read; Run history requires content-draft access because the run read does. The wrapper stays structural and each tab keeps its own route rule.
 - **No merged action-approvals inbox.** Action approvals remain inside the run, where the grouped calls, arguments and target are visible. The owner explicitly deferred a cross-run inbox.
 - **No website import yet.** It is added only after content/structure import, ownership confirmation, connected source, comparison with the original, partial-import reporting and draft review work end to end.
 - **No legacy type in new agents.** New registrations choose a real agent type. The untyped/legacy option is removed from the form and not offered by the server for new registrations.

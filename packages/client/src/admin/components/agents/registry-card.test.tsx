@@ -118,7 +118,7 @@ describe("RegistryCard", () => {
     act(() => deleteButton.click());
 
     expect(confirm).toHaveBeenCalledWith(
-      "Delete agent Live Site Builder? This revokes all folder access.",
+      LABELS.deleteConfirm.replace("{slug}", "Live Site Builder"),
     );
     expect(SUBMIT).not.toHaveBeenCalled();
   });
@@ -165,7 +165,7 @@ describe("RegistryCard", () => {
     act(() => stopButton.click());
 
     expect(confirm).toHaveBeenCalledWith(
-      "Stop runs for Live Site Builder? New runs are refused and running runs stop at their next step.",
+      LABELS.stopAgentRunsConfirmTemplate.replace("{agent}", "Live Site Builder"),
     );
     expect(SUBMIT).toHaveBeenCalledWith(
       expect.objectContaining({

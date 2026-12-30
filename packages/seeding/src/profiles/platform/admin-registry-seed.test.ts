@@ -248,6 +248,15 @@ describe("admin registry seed", () => {
     expect(review?.data.requiredAnyPermissions).toEqual(
       expect.arrayContaining([PERMISSIONS.CONTENT_DRAFT_WRITE]),
     );
+    const runHistory = routes.find((route) => route.data.path === "/admin/settings/agents/runs");
+    expect(runHistory?.data.requiredPermissions).toEqual([PERMISSIONS.CONTENT_DRAFT_WRITE]);
+    const folderAccess = routes.find(
+      (route) => route.data.path === "/admin/settings/agents/access",
+    );
+    expect(folderAccess?.data.requiredPermissions).toEqual([PERMISSIONS.CONTENT_DRAFT_WRITE]);
+    expect([...(folderAccess?.data.requiredAnyPermissions ?? [])].sort()).toEqual(
+      [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE].sort(),
+    );
     // RFC §9.0: the launcher's composer and run workspace are real deep-link routes in the manifest.
     for (const path of ["/admin/agents/create", "/admin/agents/runs/:runId"]) {
       const route = routes.find((candidate) => candidate.data.path === path);

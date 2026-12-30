@@ -43,6 +43,7 @@ const STOP_LABELS = (() => {
     (element) => element.type === "AgentsAdmin",
   );
   return (panel?.props ?? {}) as unknown as {
+    stopAllRunsLabel: string;
     stopAllRunsConfirmMessage: string;
     stopEnabledMessage: string;
   };
@@ -90,9 +91,9 @@ describe("AgentStopGate", () => {
       root.render(<AgentStopGate labels={STOP_LABELS as never} />);
     });
 
-    expect(hoisted.mounted).toContainEqual(["loadAgentPolicy"]);
+    expect(hoisted.mounted).toContainEqual(["loadAgentRunControls"]);
     const stop = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Stop all runs",
+      (button) => button.textContent === STOP_LABELS.stopAllRunsLabel,
     ) as HTMLButtonElement;
     await act(async () => {
       stop.click();
@@ -104,5 +105,19 @@ describe("AgentStopGate", () => {
       action: "setAgentKillSwitch",
       params: { scope: "tenant", enabled: true },
     });
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "loadAgentsAdmin" });
+  });
+
+  it("does not claim a running state while the switch read is still loading", () => {
+    hoisted.state[ADMIN_STATE.agentPolicy.killSwitchesLoading] = true;
+    act(() => {
+      root.render(<AgentStopGate labels={STOP_LABELS as never} />);
+    });
+
+    expect(container.textContent).not.toContain("Running");
+    const stop = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === STOP_LABELS.stopAllRunsLabel,
+    ) as HTMLButtonElement;
+    expect(stop.disabled).toBe(true);
   });
 });

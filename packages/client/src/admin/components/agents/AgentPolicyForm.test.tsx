@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { adminAgentPolicySpec } from "@noname/layout-defaults/specs";
+import { AGENT_CATALOGUE } from "@noname/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,9 +64,11 @@ describe("AgentPolicyForm run limits", () => {
       root.render(<AgentPolicyForm props={LABELS} emit={() => {}} />);
     });
 
-    expect(container.textContent).toContain("Action limit by agent type");
-    expect(container.textContent).toContain("Actions per run");
-    expect(container.textContent).toContain("Site builder agent");
+    expect(container.textContent).toContain(LABELS.policySectionTitle);
+    expect(container.textContent).toContain(LABELS.actionsPerRunColumnHeader);
+    expect(container.textContent).toContain(
+      AGENT_CATALOGUE.find((entry) => entry.type === "site_builder")?.label ?? "",
+    );
     expect(container.textContent).not.toContain("Kill switches");
     expect(container.textContent).not.toContain("Kill state");
     expect(container.textContent).not.toContain("Tenant switch");

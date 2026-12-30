@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import type { AdminComponentProps } from "@noname/catalog";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -10,21 +11,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AuditStamp } from "../shared/AuditStamp";
 
-export type AgentStopControlLabels = {
-  unknownUserLabel: string;
-  stopControlsLoadingLabel: string;
-  stopControlsErrorLabel: string;
-  stopControlsRetryLabel: string;
-  stopAllRunsLabel: string;
-  resumeAllRunsLabel: string;
-  stopAllRunsConfirmMessage: string;
-  stopRunsImpactHint: string;
-  stoppedLabel: string;
-  runningLabel: string;
-  stopReasonLabel: string;
-  stopEnabledMessage: string;
-  stopClearedMessage: string;
-};
+export type AgentStopControlLabels = AdminComponentProps<"AgentsAdmin">;
 
 /**
  * The tenant-wide stop control sits in the Agents workspace header, outside the tabs, because it is a safety
@@ -40,14 +27,15 @@ export function AgentStopGate({ labels }: { labels: AgentStopControlLabels }) {
 function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
   const { execute } = useActions();
   const { submit, pending, error, success } = useCatalogSubmit();
-  useMountAction("loadAgentPolicy");
+  useMountAction("loadAgentRunControls");
   const switches =
     (useStateValue(ADMIN_STATE.agentPolicy.killSwitches) as AgentKillSwitch[] | undefined) ?? [];
   const loading =
-    (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesLoading) as boolean | undefined) ?? false;
+    (useStateValue(ADMIN_STATE.agentPolicy.killSwitchesLoading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.agentPolicy.killSwitchesError) as
     string | null | undefined;
   const tenant = switches.find((row) => row.scope === "tenant") ?? null;
+  const known = !loading && loadError === null;
   const stopped = tenant?.enabled === true;
   const displayError = mergeCatalogError(error, loadError ?? null);
 
@@ -57,6 +45,9 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
       action: "setAgentKillSwitch",
       params: { scope: "tenant", enabled: !stopped },
       successMessage: stopped ? labels.stopClearedMessage : labels.stopEnabledMessage,
+      onSuccess: () => {
+        void execute({ action: "loadAgentsAdmin" });
+      },
     });
   }
 
@@ -65,9 +56,11 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            <Badge variant={stopped ? "muted" : "outline"}>
-              {stopped ? labels.stoppedLabel : labels.runningLabel}
-            </Badge>
+            {known ? (
+              <Badge variant={stopped ? "muted" : "outline"}>
+                {stopped ? labels.stoppedLabel : labels.runningLabel}
+              </Badge>
+            ) : null}
             <span>{labels.stopRunsImpactHint}</span>
           </div>
           {loading ? (
@@ -92,7 +85,7 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
           type="button"
           size="sm"
           variant={stopped ? "outline" : "destructive"}
-          disabled={pending || loading}
+          disabled={pending || !known}
           onClick={toggleTenantStop}
         >
           {stopped ? labels.resumeAllRunsLabel : labels.stopAllRunsLabel}
@@ -108,7 +101,7 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void execute({ action: "loadAgentPolicy" })}
+              onClick={() => void execute({ action: "loadAgentRunControls" })}
             >
               {labels.stopControlsRetryLabel}
             </Button>

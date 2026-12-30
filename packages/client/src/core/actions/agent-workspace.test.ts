@@ -310,7 +310,6 @@ describe("Start card", () => {
     await Promise.resolve();
 
     expect(state[ADMIN_STATE.agentLaunch.authority]).toEqual(AUTHORITY);
-    expect(state[ADMIN_STATE.agentLaunch.agent]).toEqual(AGENT);
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
     expect(mocks.fetchAgentReviewQueue).not.toHaveBeenCalled();
     expect(mocks.fetchAgentAuthority).toHaveBeenCalledWith("site_builder");
@@ -342,7 +341,6 @@ describe("Start card", () => {
     await agentWorkspaceActions.loadAgentLauncher({}, setState);
 
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("no_agent");
-    expect(state[ADMIN_STATE.agentLaunch.agent]).toBeNull();
   });
 
   it("finds a runnable agent beyond the first registry page instead of reporting none", async () => {
@@ -357,7 +355,6 @@ describe("Start card", () => {
     await agentWorkspaceActions.loadAgentLauncher({}, setState);
 
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
-    expect(state[ADMIN_STATE.agentLaunch.agent]).toMatchObject({ id: "agent-1" });
     expect(mocks.fetchRegisteredAgents).toHaveBeenCalledWith(100, "registry-page-2");
   });
 
@@ -374,7 +371,6 @@ describe("Start card", () => {
     const { state: allowed, setState: setAllowed } = harness();
     await agentWorkspaceActions.loadAgentLauncher({}, setAllowed);
     expect(allowed[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
-    expect(allowed[ADMIN_STATE.agentLaunch.agent]).toMatchObject({ id: "agent-1" });
   });
 
   it("keeps the server blocker for a reviewer who cannot start", async () => {

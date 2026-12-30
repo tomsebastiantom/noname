@@ -379,7 +379,6 @@ export const agentWorkspaceActions = {
     try {
       const start = await resolveAgentStart("site_builder");
       setState(ADMIN_STATE.agentLaunch.authority, start.authority);
-      setState(ADMIN_STATE.agentLaunch.agent, start.agent);
       setState(ADMIN_STATE.agentLaunch.blockCode, start.blockCode);
       setState(ADMIN_STATE.agentLaunch.serverReason, start.serverReason);
       if (start.error) setState(ADMIN_STATE.agentLaunch.error, start.error);

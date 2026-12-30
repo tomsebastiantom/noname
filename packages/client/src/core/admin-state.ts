@@ -473,10 +473,9 @@ export const ADMIN_STATE = {
     loading: "/admin/agent-review/loading",
     error: "/admin/agent-review/error",
   },
-  /** The main dashboard's Start card: authority and the runnable site_builder agent. */
+  /** The main dashboard's Start card: authority and the server's start blocker. */
   agentLaunch: {
     authority: "/admin/agent-launch/authority",
-    agent: "/admin/agent-launch/agent",
     blockCode: "/admin/agent-launch/blockCode",
     serverReason: "/admin/agent-launch/serverReason",
     loading: "/admin/agent-launch/loading",
@@ -513,11 +512,8 @@ export const ADMIN_STATE = {
   agentPolicy: {
     storedPolicies: "/admin/agent-policy/stored-policies",
     killSwitches: "/admin/agent-policy/kill-switches",
-    killSwitchesNextCursor: "/admin/agent-policy/kill-switches-next-cursor",
-    killSwitchesCursors: "/admin/agent-policy/kill-switches-cursors",
     killSwitchesLoading: "/admin/agent-policy/kill-switches-loading",
     killSwitchesError: "/admin/agent-policy/kill-switches-error",
-    registry: "/admin/agent-policy/registry",
     loading: "/admin/agent-policy/loading",
     error: "/admin/agent-policy/error",
   },

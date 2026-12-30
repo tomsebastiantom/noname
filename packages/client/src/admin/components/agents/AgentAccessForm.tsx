@@ -1,6 +1,11 @@
-import { useStateValue } from "@json-render/react";
+import { useActions, useStateValue } from "@json-render/react";
 import { agentDisplayName } from "@noname/contracts";
 import { useEffect, useMemo, useState } from "react";
+import {
+  type AdminAccessState,
+  routeAccessState,
+  useAdminSession,
+} from "../../../auth/admin-access";
 import type { RegisteredAgent } from "../../../auth/agents";
 import type { ScopeCatalogEntry } from "../../../auth/document-scope";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -18,14 +23,16 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { flattenFoldersForSelect, indentFolderLabel } from "../../folder-tree";
+import { AdminWriteScope } from "../shared/AdminWriteScope";
 import type { AgentAccessLabels } from "./agent-access-labels";
 
-/**
- * Folder access for an agent. Drafts still need a human to apply them and agents never publish; the grant only
- * chooses where the agent may propose changes.
- */
-export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
+type AgentAccessFormBodyProps = ComponentCtx<AgentAccessLabels> & {
+  writeState: AdminAccessState;
+};
+
+function AgentAccessFormBody({ props }: AgentAccessFormBodyProps) {
   const labels = props;
+  const { execute } = useActions();
   const catalog = useCatalogSubmit();
   const { submit, error, success, pending, reset } = catalog;
   useMountAction("loadAgentsAdmin");
@@ -34,7 +41,19 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
   const registryValue = useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined;
   const registry = useMemo(() => registryValue ?? [], [registryValue]);
   const loading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
+  const registryLoading =
+    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? false;
+  const registryNextCursor = useStateValue(ADMIN_STATE.agents.registryNextCursor) as
+    string | null | undefined;
+  const registryCursors = (useStateValue(ADMIN_STATE.agents.registryCursors) as
+    Array<string | null> | undefined) ?? [null];
+  const agentsError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
+  const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
+    string | null | undefined;
+  const readError = agentsError ?? registryError;
   const folders = useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined;
+  const scopeLoading = (useStateValue(ADMIN_STATE.scope.loading) as boolean | undefined) ?? false;
+  const scopeError = useStateValue(ADMIN_STATE.scope.error) as string | null | undefined;
   const folderCatalog = useMemo(
     () =>
       (folders ?? [])
@@ -50,6 +69,7 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
   const folderOptions = useMemo(() => flattenFoldersForSelect(folderCatalog), [folderCatalog]);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [folderSlug, setFolderSlug] = useState("");
+  const agentsBusy = loading || registryLoading;
 
   useEffect(() => {
     if (registry.length === 0) {
@@ -60,6 +80,16 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
       setSelectedAgentId(registry[0]?.id ?? "");
     }
   }, [registry, selectedAgentId]);
+
+  function previousRegistryPage(): void {
+    if (registryCursors.length <= 1) return;
+    void execute({ action: "previousAgentRegistryPage" });
+  }
+
+  function nextRegistryPage(): void {
+    if (!registryNextCursor) return;
+    void execute({ action: "nextAgentRegistryPage" });
+  }
 
   return (
     <Card>
@@ -78,7 +108,21 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
             <AlertDescription>{success}</AlertDescription>
           </Alert>
         ) : null}
-        {loading ? (
+        {readError ? (
+          <Alert variant="destructive">
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              <span>{readError}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void execute({ action: "loadAgentsAdmin" })}
+              >
+                {labels.retryLabel}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : agentsBusy ? (
           <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
         ) : registry.length === 0 ? (
           <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
@@ -102,6 +146,26 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
                     </option>
                   ))}
                 </select>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={registryLoading || registryCursors.length <= 1}
+                    onClick={previousRegistryPage}
+                  >
+                    {labels.previousLabel}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={registryLoading || !registryNextCursor}
+                    onClick={nextRegistryPage}
+                  >
+                    {labels.nextLabel}
+                  </Button>
+                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="agent-access-folder">{labels.folderSelectLabel}</Label>
@@ -110,6 +174,7 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
                   className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                   value={folderSlug}
                   onChange={(event) => setFolderSlug(event.target.value)}
+                  disabled={scopeLoading || Boolean(scopeError)}
                 >
                   <option value="">{labels.folderNoneSelectedLabel}</option>
                   {folderCatalog.map((folder) => {
@@ -122,11 +187,33 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
                     );
                   })}
                 </select>
+                {scopeLoading ? (
+                  <p className="text-xs text-muted-foreground">{labels.folderLoadingLabel}</p>
+                ) : !scopeError && folderCatalog.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{labels.foldersEmptyMessage}</p>
+                ) : null}
               </div>
             </div>
+            {scopeError ? (
+              <Alert variant="destructive">
+                <AlertDescription className="flex flex-wrap items-center gap-3">
+                  <span>{labels.foldersLoadFailedMessage}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void execute({ action: "listScopeCollections" })}
+                  >
+                    {labels.retryLabel}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <Button
               type="button"
-              disabled={pending || !selectedAgentId || !folderSlug}
+              disabled={
+                pending || !selectedAgentId || !folderSlug || scopeLoading || Boolean(scopeError)
+              }
               onClick={() => {
                 reset();
                 void submit({
@@ -142,5 +229,20 @@ export function AgentAccessForm({ props }: ComponentCtx<AgentAccessLabels>) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Folder access for an agent. The wrapper owns the same shared session/write gate as the rest of Agents; read
+ * failures stay visible and retryable instead of turning into an empty-picker message. Drafts still need a human
+ * to apply them, and agents never publish.
+ */
+export function AgentAccessForm(props: ComponentCtx<AgentAccessLabels>) {
+  const { loading, session, retry } = useAdminSession();
+  const writeState = routeAccessState("agents", loading, session);
+  return (
+    <AdminWriteScope state={writeState} onRetry={retry}>
+      <AgentAccessFormBody {...props} writeState={writeState} />
+    </AdminWriteScope>
   );
 }

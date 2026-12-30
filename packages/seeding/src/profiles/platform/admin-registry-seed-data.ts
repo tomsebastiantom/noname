@@ -8,6 +8,7 @@ import type { AdminPanelDraft } from "@noname/contracts";
 import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
 import {
   ACCESS_ROUTE_PATHS,
+  AGENTS_ROUTE_PATHS,
   PLATFORM_ONBOARDING_PATH,
   PLATFORM_TENANT_LIST_PATH,
 } from "@noname/layout-defaults";
@@ -543,7 +544,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "agents",
-    path: "/admin/settings/agents",
+    path: AGENTS_ROUTE_PATHS.agents,
     panelKey: "admin_agents",
     title: "Agents",
     surface: "tenant",
@@ -551,7 +552,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "agents.review",
-    path: "/admin/settings/agents/review",
+    path: AGENTS_ROUTE_PATHS.review,
     panelKey: "admin_agents_review",
     title: "Draft reviews",
     surface: "tenant",
@@ -559,7 +560,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "agents.limits",
-    path: "/admin/settings/agents/limits",
+    path: AGENTS_ROUTE_PATHS.limits,
     panelKey: "admin_agents_policy",
     title: "Run limits",
     surface: "tenant",
@@ -567,23 +568,23 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "agents.access",
-    path: "/admin/settings/agents/access",
+    path: AGENTS_ROUTE_PATHS.access,
     panelKey: "admin_agents_access",
     title: "Access",
     surface: "tenant",
-    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents,
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents_access,
   }),
   routeFrom({
     key: "agents.runs",
-    path: "/admin/settings/agents/runs",
+    path: AGENTS_ROUTE_PATHS.runs,
     panelKey: "admin_agents_runs",
     title: "Run history",
     surface: "tenant",
-    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents,
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents_runs,
   }),
   routeFrom({
     key: "agents.create",
-    path: "/admin/agents/create",
+    path: AGENTS_ROUTE_PATHS.create,
     panelKey: "admin_agents_create",
     title: "Create",
     surface: "tenant",
@@ -591,7 +592,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "agents.run",
-    path: "/admin/agents/runs/:runId",
+    path: AGENTS_ROUTE_PATHS.run,
     panelKey: "admin_agents_run",
     title: "Agent run",
     surface: "tenant",

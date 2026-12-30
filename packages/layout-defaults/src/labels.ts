@@ -2757,6 +2757,39 @@ const agentRunStatusLabels = {
   statusCancelledLabel: "Cancelled",
 };
 
+const agentStopStateLabels = {
+  stoppedLabel: "Stopped",
+  runningLabel: "Running",
+  stopEnabledMessage:
+    "Runs are stopped. New runs are refused and running runs stop at their next step.",
+  stopClearedMessage: "Runs are allowed again.",
+};
+
+/** Tenant-wide stop-control copy shared by the Agents workspace banner. */
+export const agentStopControlLabels = {
+  unknownUserLabel: "Unknown user",
+  stopControlsLoadingLabel: "Checking run controls…",
+  stopControlsErrorLabel: "Could not load run controls.",
+  stopControlsRetryLabel: "Try again",
+  stopAllRunsLabel: "Stop all runs",
+  resumeAllRunsLabel: "Allow runs again",
+  stopAllRunsConfirmMessage:
+    "Stop every agent run in this organization? New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
+  stopRunsImpactHint:
+    "New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
+  stopReasonLabel: "Reason",
+  ...agentStopStateLabels,
+};
+
+const agentRowStopControlLabels = {
+  stopThisAgentRunsLabel: "Stop runs",
+  resumeThisAgentRunsLabel: "Allow runs",
+  stopAgentRunsConfirmTemplate:
+    "Stop runs for {agent}? New runs are refused and running runs stop at their next step.",
+  runControlColumnHeader: "Run control",
+  ...agentStopStateLabels,
+};
+
 export const agentsAdminLabels = {
   loadingLabel: "Loading agents…",
   retryLabel: "Retry",
@@ -2794,17 +2827,7 @@ export const agentsAdminLabels = {
   ownerColumnHeader: "Owner",
   unknownUserLabel: "Unknown user",
   copyUserIdLabel: "Copy user ID",
-  stopThisAgentRunsLabel: "Stop runs",
-  resumeThisAgentRunsLabel: "Allow runs",
-  stopAgentRunsConfirmTemplate:
-    "Stop runs for {agent}? New runs are refused and running runs stop at their next step.",
-  stoppedLabel: "Stopped",
-  runningLabel: "Running",
-  stopEnabledMessage:
-    "Runs are stopped. New runs are refused and running runs stop at their next step.",
-  stopClearedMessage: "Runs are allowed again.",
-  runControlColumnHeader: "Run control",
-  stopReasonLabel: "Reason",
+  ...agentRowStopControlLabels,
 };
 
 /**
@@ -2823,7 +2846,8 @@ export const agentRunHistoryLabels = {
   promptColumnHeader: "Prompt",
   reviewedByColumnHeader: "Reviewed by",
   tasksForbiddenLabel:
-    "Run history requires store admin or ownership of the agent linked to the run.",
+    "Run history requires an organization admin or the owner of the agent linked to the run.",
+  probeErrorLabel: "Could not check which runs you can open.",
   emptyTasksMessage: "No runs yet.",
   filteredEmptyTasksMessage: "No runs are waiting for approval.",
   viewTaskLabel: "Open run",
@@ -2837,11 +2861,16 @@ export const agentRunHistoryLabels = {
 export const agentAccessLabels = {
   loadingLabel: "Loading agents…",
   retryLabel: "Retry",
+  previousLabel: "Previous",
+  nextLabel: "Next",
   accessSectionTitle: "Folder access",
   agentLabel: "Agent",
   agentNoneSelectedLabel: "Choose an agent",
   folderSelectLabel: "Folder",
   folderNoneSelectedLabel: "Choose a folder",
+  folderLoadingLabel: "Loading folders…",
+  foldersLoadFailedMessage: "Could not load folders.",
+  foldersEmptyMessage: "No folders yet. Create one in Access → Folder access.",
   grantFolderLabel: "Grant folder editor access",
   grantFolderSuccessMessage: "Folder access granted.",
   accessDescription:
@@ -3686,31 +3715,6 @@ export const agentPolicyAdminLabels = {
   overrideClearedMessage: "Override cleared; this agent type falls back to the shipped default.",
   policyForbiddenLabel:
     "Editing run limits requires auth management access; the numbers are read-only here.",
-};
-
-/** Stop-control copy shared by the Agents workspace banner and each agent row. */
-export const agentStopControlLabels = {
-  unknownUserLabel: "Unknown user",
-  stopControlsLoadingLabel: "Checking run controls…",
-  stopControlsErrorLabel: "Could not load run controls.",
-  stopControlsRetryLabel: "Try again",
-  stopAllRunsLabel: "Stop all runs",
-  resumeAllRunsLabel: "Allow runs again",
-  stopThisAgentRunsLabel: "Stop runs",
-  resumeThisAgentRunsLabel: "Allow runs",
-  stopAllRunsConfirmMessage:
-    "Stop every agent run in this organization? New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
-  stopAgentRunsConfirmTemplate:
-    "Stop runs for {agent}? New runs are refused and running runs stop at their next step.",
-  stopRunsImpactHint:
-    "New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
-  stoppedLabel: "Stopped",
-  runningLabel: "Running",
-  stopReasonLabel: "Reason",
-  stopEnabledMessage:
-    "Runs are stopped. New runs are refused and running runs stop at their next step.",
-  stopClearedMessage: "Runs are allowed again.",
-  runControlColumnHeader: "Run control",
 };
 
 export const accountCommunicationPrefsLabels = {

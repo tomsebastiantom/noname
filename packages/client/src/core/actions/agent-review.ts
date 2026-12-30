@@ -1,51 +1,19 @@
 import type { AgentPolicy } from "@noname/contracts";
 import {
-  type AgentKillSwitch,
   fetchAgentKillSwitches,
   fetchAgentPolicies,
-  fetchRegisteredAgents,
   setAgentKillSwitch as putAgentKillSwitch,
   saveAgentPolicies,
 } from "../../auth/agents";
 import { ADMIN_STATE } from "../admin-state";
-import {
-  ActionPager,
-  applyPagerQuery,
-  nextPagerPage,
-  pageCursors,
-  previousPagerPage,
-  reloadOrFirst,
-} from "./action-pager";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Tenant-wide first, then per-agent switches; page size 100 is the endpoint cap. */
-const agentKillSwitchesPager = new ActionPager<AgentKillSwitch, Record<string, never>>(
-  async ({ cursor, signal }) => {
-    const page = await fetchAgentKillSwitches(100, cursor, {
-      ...(signal ? { signal } : {}),
-    });
-    return { items: page.items, nextCursor: page.nextCursor };
-  },
-  (state, setState) => {
-    setState(ADMIN_STATE.agentPolicy.killSwitches, [...state.items]);
-    setState(ADMIN_STATE.agentPolicy.killSwitchesNextCursor, state.nextCursor);
-    setState(ADMIN_STATE.agentPolicy.killSwitchesCursors, pageCursors(state));
-    setState(ADMIN_STATE.agentPolicy.killSwitchesLoading, state.loading);
-    setState(ADMIN_STATE.agentPolicy.killSwitchesError, state.error ? message(state.error) : null);
-  },
-);
-
-/** Test-only reset of the module-scoped kill-switch pager between action tests. */
-export function resetAgentReviewPagersForTests(): void {
-  agentKillSwitchesPager.reset();
-}
-
 /**
- * Re-read the stored per-agent action ceilings (`tenant_settings.agentPolicies`) after a write.
+ * Re-read the stored per-agent-type action ceilings (`tenant_settings.agentPolicies`) after a write.
  *
  * The table is rendered from this read, so the row an operator sees is what the server would answer
  * the next reader — not an echo of the request. Token/rate/concurrency/model limits live in the
@@ -56,56 +24,41 @@ async function refreshPolicy(setState: CatalogSetState): Promise<void> {
   setState(ADMIN_STATE.agentPolicy.storedPolicies, stored);
 }
 
+/**
+ * The tenant and first-page switches feed the Agents header and per-agent controls. Per-row paused state comes
+ * from the server-derived registry row, so this read is not expected to page through every individual switch.
+ */
+async function refreshRunControls(setState: CatalogSetState): Promise<void> {
+  setState(ADMIN_STATE.agentPolicy.killSwitchesLoading, true);
+  setState(ADMIN_STATE.agentPolicy.killSwitchesError, null);
+  try {
+    const page = await fetchAgentKillSwitches(100, null);
+    setState(ADMIN_STATE.agentPolicy.killSwitches, [...page.items]);
+  } catch (error) {
+    setState(ADMIN_STATE.agentPolicy.killSwitchesError, message(error));
+  } finally {
+    setState(ADMIN_STATE.agentPolicy.killSwitchesLoading, false);
+  }
+}
+
 export const agentReviewActions = {
-  /**
-   * Policy is two reads with different guards: the stored action ceilings (settings read) and the
-   * switches (`agent:manage`). Each is tolerated separately so a reviewer who may not toggle a
-   * switch still sees the action ceilings.
-   */
+  /** The per-agent-type action ceilings are one guarded settings read; stop controls have their own read. */
   loadAgentPolicy: (async (_params, setState) => {
     setState(ADMIN_STATE.agentPolicy.loading, true);
     setState(ADMIN_STATE.agentPolicy.error, null);
-    setState(ADMIN_STATE.agentPolicy.killSwitchesError, null);
-    const killSwitchesPager = agentKillSwitchesPager.attach(setState, {});
     try {
-      const [stored, switches, registry] = await Promise.allSettled([
-        fetchAgentPolicies(),
-        applyPagerQuery(killSwitchesPager, {}),
-        fetchRegisteredAgents(100),
-      ]);
-      if (stored.status === "fulfilled") {
-        setState(ADMIN_STATE.agentPolicy.storedPolicies, stored.value);
-      } else {
-        setState(ADMIN_STATE.agentPolicy.storedPolicies, {});
-        setState(ADMIN_STATE.agentPolicy.error, message(stored.reason));
-      }
-      // The switch page mirrors itself through `agentKillSwitchesPager` (items, history, loading, error);
-      // a refusal or navigation failure keeps the current rows and exposes its own recoverable error.
-      void switches;
-      // The registry is a label source (agent id → name) and the per-agent `paused` flag; a refusal degrades labels,
-      // never the numbers.
-      setState(
-        ADMIN_STATE.agentPolicy.registry,
-        registry.status === "fulfilled" ? registry.value.items : [],
-      );
+      const stored = await fetchAgentPolicies();
+      setState(ADMIN_STATE.agentPolicy.storedPolicies, stored);
+    } catch (error) {
+      setState(ADMIN_STATE.agentPolicy.storedPolicies, {});
+      setState(ADMIN_STATE.agentPolicy.error, message(error));
     } finally {
       setState(ADMIN_STATE.agentPolicy.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
-  /** Page the kill-switch table (tenant row first, then per-agent switches). */
-  loadAgentPolicyKillSwitches: (async (params, setState) => {
-    void params;
-    const pager = agentKillSwitchesPager.attach(setState, {});
-    await applyPagerQuery(pager, {});
-  }) satisfies CatalogActionHandler,
-
-  nextAgentKillSwitchesPage: (async (_params, setState) => {
-    await nextPagerPage(agentKillSwitchesPager, setState);
-  }) satisfies CatalogActionHandler,
-
-  previousAgentKillSwitchesPage: (async (_params, setState) => {
-    await previousPagerPage(agentKillSwitchesPager, setState);
+  loadAgentRunControls: (async (_params, setState) => {
+    await refreshRunControls(setState);
   }) satisfies CatalogActionHandler,
 
   saveAgentPolicy: (async (params, setState) => {
@@ -143,6 +96,6 @@ export const agentReviewActions = {
       ...(agentId ? { agentId } : {}),
       ...(reason ? { reason } : {}),
     });
-    await reloadOrFirst(agentKillSwitchesPager, setState, {});
+    await refreshRunControls(setState);
   }) satisfies CatalogActionHandler,
 };

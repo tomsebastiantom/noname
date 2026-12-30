@@ -11,6 +11,7 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   mounted: [] as unknown[][],
   execute: vi.fn(async () => undefined),
+  session: { permissions: ["content:draft_write"] } as { permissions: string[] } | null,
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -23,6 +24,18 @@ vi.mock("../../../core/components/MountAction", () => ({
     hoisted.mounted.push(args);
   },
 }));
+
+vi.mock("../../../auth/admin-access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/admin-access")>();
+  return {
+    ...actual,
+    useAdminSession: () => ({
+      loading: false,
+      session: hoisted.session,
+      retry: vi.fn(),
+    }),
+  };
+});
 
 const LABELS = (() => {
   const spec = adminAgentAccessSpec as
@@ -40,6 +53,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   hoisted.mounted = [];
   hoisted.execute.mockClear();
+  hoisted.session = { permissions: ["content:draft_write"] };
   hoisted.state = {
     [ADMIN_STATE.agents.registry]: [
       {
@@ -50,9 +64,16 @@ beforeEach(() => {
       },
     ],
     [ADMIN_STATE.agents.loading]: false,
+    [ADMIN_STATE.agents.registryLoading]: false,
+    [ADMIN_STATE.agents.registryNextCursor]: null,
+    [ADMIN_STATE.agents.registryCursors]: [null],
+    [ADMIN_STATE.agents.error]: null,
+    [ADMIN_STATE.agents.registryError]: null,
     [ADMIN_STATE.scope.collections]: [
       { id: "folder-1", slug: "marketing", label: "Marketing", parentId: null },
     ],
+    [ADMIN_STATE.scope.loading]: false,
+    [ADMIN_STATE.scope.error]: null,
   };
   container = document.createElement("div");
   document.body.append(container);
@@ -91,5 +112,51 @@ describe("AgentAccessForm", () => {
       action: "grantAgentCollectionEditor",
       params: { agentId: "agent-1", collectionSlug: "marketing" },
     });
+  });
+
+  it("shows the shared verify notice when the access session cannot be read", () => {
+    hoisted.session = null;
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).toContain("We couldn't check your access.");
+  });
+
+  it("surfaces a registry read failure instead of claiming there are no agents", () => {
+    hoisted.state[ADMIN_STATE.agents.registry] = [];
+    hoisted.state[ADMIN_STATE.agents.registryError] = "agents unavailable";
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).toContain("agents unavailable");
+    expect(container.textContent).not.toContain(LABELS.emptyRegistryMessage);
+  });
+
+  it("surfaces a folder read failure and keeps the folder choice disabled", () => {
+    hoisted.state[ADMIN_STATE.scope.collections] = [];
+    hoisted.state[ADMIN_STATE.scope.error] = "folders unavailable";
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).toContain(LABELS.foldersLoadFailedMessage);
+    const folder = container.querySelector("#agent-access-folder") as HTMLSelectElement;
+    expect(folder.disabled).toBe(true);
+  });
+
+  it("pages the agent picker so owners beyond the first registry page remain reachable", () => {
+    hoisted.state[ADMIN_STATE.agents.registryNextCursor] = "agents-2";
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    const next = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === LABELS.nextLabel,
+    ) as HTMLButtonElement;
+    expect(next.disabled).toBe(false);
+    act(() => next.click());
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "nextAgentRegistryPage" });
   });
 });

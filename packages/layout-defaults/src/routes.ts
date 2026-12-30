@@ -74,6 +74,7 @@ export const AGENTS_ROUTE_PATHS = {
   runs: "/admin/settings/agents/runs",
   review: "/admin/settings/agents/review",
   create: "/admin/agents/create",
+  run: "/admin/agents/runs/:runId",
 } as const satisfies Record<string, string>;
 
 /** Which Agents tab a route URL opens; unknown paths fall back to the default Agents tab. */

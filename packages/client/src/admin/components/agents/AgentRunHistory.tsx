@@ -43,7 +43,13 @@ export function AgentRunHistory({ props }: ComponentCtx<AgentRunHistoryLabels>) 
     Array<string | null> | undefined) ?? [null];
   const hasOwnedAgents =
     (useStateValue(ADMIN_STATE.agents.hasOwnedAgents) as boolean | undefined) ?? false;
+  const agentsLoading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
+  const agentsError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
+  const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
+    string | null | undefined;
   const canManageAllTasks = sessionHasPermission(session, PERMISSIONS.AGENT_MANAGE);
+  const probePending = !canManageAllTasks && agentsLoading;
+  const probeError = !canManageAllTasks ? (agentsError ?? registryError) : null;
   const canSeeTasks = canManageAllTasks || hasOwnedAgents;
   const columns = taskColumns(labels);
 
@@ -69,7 +75,7 @@ export function AgentRunHistory({ props }: ComponentCtx<AgentRunHistoryLabels>) 
           size="sm"
           variant={waitingOnly ? "outline" : "secondary"}
           aria-pressed={!waitingOnly}
-          onClick={() => setStatus(null)}
+          onClick={() => setStatus(null, { replace: true })}
         >
           {labels.allRunsFilterLabel}
         </Button>
@@ -78,7 +84,7 @@ export function AgentRunHistory({ props }: ComponentCtx<AgentRunHistoryLabels>) 
           size="sm"
           variant={waitingOnly ? "secondary" : "outline"}
           aria-pressed={waitingOnly}
-          onClick={() => setStatus("awaiting_approval")}
+          onClick={() => setStatus("awaiting_approval", { replace: true })}
         >
           {labels.waitingForApprovalFilterLabel}
         </Button>
@@ -91,6 +97,24 @@ export function AgentRunHistory({ props }: ComponentCtx<AgentRunHistoryLabels>) 
         <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
       ) : session === null ? (
         <AdminWriteStateNotice state="unavailable" onRetry={retry} />
+      ) : probePending ? (
+        <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
+      ) : probeError ? (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-3">
+            <span>
+              {labels.probeErrorLabel} {probeError}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void execute({ action: "loadAgentsAdmin" })}
+            >
+              {labels.retryLabel}
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : !canSeeTasks ? (
         <Alert>
           <AlertDescription>{labels.tasksForbiddenLabel}</AlertDescription>

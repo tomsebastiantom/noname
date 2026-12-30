@@ -37,6 +37,8 @@ describe("admin capability classification", () => {
       "AdminShell",
       "AccessAdmin",
       "AccessTab",
+      // The Agents workspace wrapper is structural like AccessAdmin: every tab route has its own permission rule.
+      "AgentsAdmin",
       "IntegrationsTabs",
       "AdminTab",
       "AccountSecurityForm",

@@ -54,6 +54,11 @@ const MANAGE_PLATFORM_ADMIN_REGISTRY: PermissionRule = {
 const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
   any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
 };
+const AGENTS_READ: PermissionRule = { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] };
+const AGENTS_ACCESS_READ: PermissionRule = {
+  all: [PERMISSIONS.CONTENT_DRAFT_WRITE],
+  any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
+};
 const MANAGE_PLATFORM_LLM: PermissionRule = {
   all: [PERMISSIONS.PLATFORM_LLM_MANAGE],
 };
@@ -129,9 +134,9 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
 
   // agents
   AgentsAdmin: {},
-  AgentsAdminForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
-  AgentAccessForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
-  AgentRunHistory: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+  AgentsAdminForm: AGENTS_READ,
+  AgentAccessForm: AGENTS_ACCESS_READ,
+  AgentRunHistory: AGENTS_READ,
   /**
    * RFC §9.4 reviewer queue: the read audience is the drafts routes' own access list (`DRAFT_READ_PERMISSIONS` in
    * `agent/http/routes/drafts.ts`): any permission that lets a person act on some draft kind may read the queue. Keep
@@ -208,7 +213,9 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   access: MANAGE_SCOPE_OR_AUTH,
   users: MANAGE_SCOPE_OR_AUTH,
   scope: MANAGE_SCOPE_OR_AUTH,
-  agents: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+  agents: AGENTS_READ,
+  agents_access: AGENTS_ACCESS_READ,
+  agents_runs: AGENTS_READ,
   audiences: { all: [PERMISSIONS.TENANT_MANAGE] },
   domain: { all: [PERMISSIONS.TENANT_MANAGE] },
   languages: { all: [PERMISSIONS.TENANT_MANAGE] },

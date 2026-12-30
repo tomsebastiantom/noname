@@ -79,24 +79,24 @@ describe("AgentsAdmin tabs", () => {
     expect(container.textContent).toContain("Tab content");
     const links = Array.from(container.querySelectorAll("nav a"));
     expect(links.map((link) => link.textContent)).toEqual([
-      "Agents",
-      "Run limits",
-      "Access",
-      "Run history",
+      PROPS.agentsTabLabel,
+      PROPS.limitsTabLabel,
+      PROPS.accessTabLabel,
+      PROPS.runsTabLabel,
     ]);
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/admin/settings/agents",
-      "/admin/settings/agents/limits",
-      "/admin/settings/agents/access",
-      "/admin/settings/agents/runs",
+      PROPS.agentsHref,
+      PROPS.limitsHref,
+      PROPS.accessHref,
+      PROPS.runsHref,
     ]);
     const active = links.find((link) => link.getAttribute("aria-current") === "page");
-    expect(active?.textContent).toBe("Run limits");
+    expect(active?.textContent).toBe(PROPS.limitsTabLabel);
 
     act(() => {
       (links[2] as HTMLAnchorElement).click();
     });
-    expect(hoisted.navigate).toHaveBeenCalledWith("/admin/settings/agents/access");
+    expect(hoisted.navigate).toHaveBeenCalledWith(PROPS.accessHref);
   });
 
   it("hides tabs whose routes are absent from the caller's projected manifest", () => {
@@ -110,7 +110,7 @@ describe("AgentsAdmin tabs", () => {
     });
 
     const links = Array.from(container.querySelectorAll("nav a"));
-    expect(links.map((link) => link.textContent)).toEqual(["Agents"]);
-    expect(container.textContent).not.toContain("Run limits");
+    expect(links.map((link) => link.textContent)).toEqual([PROPS.agentsTabLabel]);
+    expect(container.textContent).not.toContain(PROPS.limitsTabLabel);
   });
 });

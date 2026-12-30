@@ -375,7 +375,6 @@ describe("dashboard Start card", () => {
   function launcherState(overrides: Record<string, unknown> = {}): void {
     hoisted.state = {
       [ADMIN_STATE.agentLaunch.authority]: AUTHORITY,
-      [ADMIN_STATE.agentLaunch.agent]: AGENT,
       [ADMIN_STATE.agentLaunch.blockCode]: "none",
       [ADMIN_STATE.agentLaunch.serverReason]: null,
       [ADMIN_STATE.agentLaunch.loading]: false,
