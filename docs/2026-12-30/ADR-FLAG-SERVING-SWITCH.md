@@ -63,11 +63,11 @@ The owner asked for the LaunchDarkly-style model: one serving switch on every fl
   15 of the failures reproduce on parent `d03910c9` (AR-AA1 review queue, module-state,
   mount-uniqueness) and 5 are the known parallel `http-tracing` flake (they pass on parent when run
   alone). None are in flags or touched files.
-- Parent-failing by mechanism (named cases, parent `d03910c9` has no offValue/serving semantics):
-  `serving-switch.test.ts` cases 1–5 (Off returns offValue and ignores targeting/scope; archived is
-  excluded from listServing; boolean/percentage off is false; `offValue:true` rejected; multivariate
-  off value defaults/updates); `FeatureFlagsAdmin.test.tsx` serving-switch cases (targeted rows have
-  a switch; switch sends status only; archived row has no switch; multivariate off value saved);
-  `flags-model.test.ts` off/archived summary and offValue build cases; HTTP public-route serving list
-  case. The lane could not run them against parent inside the capped worktree pool; the parent
-  behavior is directly contradicted by each assertion.
+- Parent-failing run: on merged-free worktree L62 at parent `d03910c9` (temporarily reserved and
+  restored after), the six changed/new test files produced **38 pass / 25 fail** (63 tests).
+  Named failures include: all 8 `serving-switch.test.ts` cases (listServing missing; offValue absent;
+  boolean/percentage off not fixed; multivariate off not derived; create still synthesizes always);
+  `FeatureFlagsAdmin.test.tsx` serving-switch + multivariate off-value + value-summary cases (no
+  switch rendered, old labels missing); `flags-model.test.ts` off/archived summary and offValue
+  build/draft cases; `flag-display.test.ts` `flag_off` mapping; `crud-pagination.test.ts` public
+  serving page-2 walk; `crud-routes.test.ts` public serving-list filter case.
