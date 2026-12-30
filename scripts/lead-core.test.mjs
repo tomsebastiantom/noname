@@ -12,6 +12,7 @@ import {
   enqueue,
   readStore,
   refreshMainCheckout,
+  stackCommandArgs,
   summary,
   withStore,
   writeStore,
@@ -202,6 +203,21 @@ test(
     }
   },
 );
+
+test("stack command args name the script once and include ownership", () => {
+  const base = ["bun", "scripts/dev.mjs"];
+  for (const mode of ["ensure", "refresh", "reset"]) {
+    const args = stackCommandArgs(mode, "lead-service", "host");
+    const fullArgs = [...base.slice(1), ...args];
+    assert.equal(fullArgs.filter((arg) => arg === "scripts/dev.mjs").length, 1);
+    assert.deepEqual(
+      args,
+      mode === "reset"
+        ? ["reset", "--yes", "--owner", "lead-service", "--run", "host", "--json"]
+        : [mode, "--owner", "lead-service", "--run", "host", "--json"],
+    );
+  }
+});
 
 test(
   "ensure starts one detached service; maintenance pauses dispatch and drain/resume work",
