@@ -194,14 +194,15 @@ parallel load and was reproduced as a performance defect in the guard itself.
   (`clickhouse-spans.ts → kernel/errors/domain-error`), `silent-catch` "do not grow" (analytics=1).
 - **Vocabulary-homes** is a performance/invariant guard, not a parent-failing behavior test: it
   passes alone on parent and now passes in the full parallel run (~1.8s isolated).
-- On the lane: full suite **9,744 pass / 168 skip / 0 fail** (9,912 tests / 1,317 files, ~250s);
-  the delta adds the synthetic re-export, injected-client close and analytics-span-store shutdown
-  tests; the debounce test now polls and the encoding guard reads files once.
+- On the lane (final): full suite **9,746 pass / 168 skip / 0 fail** (9,914 tests / 1,318 files,
+  ~313s); the delta adds the synthetic re-export, injected-client close and two analytics-span-store
+  shutdown-helper tests (the kernel thunk test was removed in the fix delta); the debounce test now
+  polls and the encoding guard reads tracked files once.
 
 ## Verification & precedent summary
 
 - Lane gates: typecheck 0, lint 0 (1 pre-existing warning), check:contracts 0, format:check 0, full
-  suite 9,744 pass / 168 skip / 0 fail.
+  suite 9,746 pass / 168 skip / 0 fail.
 - OSS precedent: cursor signing only when a cursor is returned (Stripe-style `has_more`/next-cursor
   semantics), ClickHouse Node client as injected instance with `close()`, OpenTelemetry stores
   configured/owned by the application, Hono sub-app composition, and repository rails
