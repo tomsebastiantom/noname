@@ -40,11 +40,11 @@ import {
   adminPlatformLlmSpec,
   adminPlatformOnboardingSpec,
   adminPlatformSpec,
-  adminReplaySpec,
+  adminSessionsSpec,
+  adminRequestsSpec,
   adminRoutesSpec,
   adminSiteDomainSpec,
   adminSiteLocalesSpec,
-  adminTracesSpec,
   adminWorkflowsEditorSpec,
   adminWorkflowsSpec,
 } from "@noname/layout-defaults/specs";
@@ -165,9 +165,9 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
   admin_site_domain: adminSiteDomainSpec,
   admin_site_locales: adminSiteLocalesSpec,
   admin_audiences: adminAudiencesSpec,
-  admin_replay: adminReplaySpec,
+  admin_sessions: adminSessionsSpec,
   admin_errors: adminErrorsSpec,
-  admin_traces: adminTracesSpec,
+  admin_requests: adminRequestsSpec,
   admin_analytics: adminAnalyticsSpec,
   admin_access: adminAccessSpec,
   admin_account: adminAccountSpec,
@@ -268,9 +268,9 @@ const PANEL_KEYS = [
   "admin_site_domain",
   "admin_site_locales",
   "admin_audiences",
-  "admin_replay",
+  "admin_sessions",
   "admin_errors",
-  "admin_traces",
+  "admin_requests",
   "admin_analytics",
   "admin_access",
   "admin_account",
@@ -644,20 +644,20 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.flags,
   }),
   routeFrom({
-    key: "replay",
-    path: "/admin/settings/replay",
-    panelKey: "admin_replay",
-    title: "Session replay",
+    key: "sessions",
+    path: "/admin/settings/sessions",
+    panelKey: "admin_sessions",
+    title: "Sessions",
     surface: "tenant",
-    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.replay,
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.sessions,
   }),
   routeFrom({
-    key: "traces",
-    path: "/admin/settings/traces",
-    panelKey: "admin_traces",
-    title: "Traces",
+    key: "requests",
+    path: "/admin/settings/requests",
+    panelKey: "admin_requests",
+    title: "Requests",
     surface: "tenant",
-    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.traces,
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.requests,
   }),
 
   routeFrom({
@@ -740,6 +740,18 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     system: true,
   }),
 ];
+
+/**
+ * Seed records retired in place by L165 (Sessions/Requests replace standalone Replay/Traces).
+ * `seedAdminRegistry` archives these explicit seed keys in every organization it reconciles; a
+ * re-seed therefore removes old routes, their navigation nodes and the now-unreferenced panels
+ * instead of leaving dead definitions behind.
+ */
+export const RETIRED_ADMIN_ROUTE_SEED_KEYS = ["admin_route.replay", "admin_route.traces"] as const;
+export const RETIRED_ADMIN_PANEL_SEED_KEYS = [
+  "admin_panel.admin_replay",
+  "admin_panel.admin_traces",
+] as const;
 
 /** The STAFF_PERMISSION_ANY fallback is re-exported here so a test can assert the home rule stayed intact. */
 export const ADMIN_HOME_STAFF_ANY = STAFF_PERMISSION_ANY;

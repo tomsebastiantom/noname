@@ -25,8 +25,36 @@ export interface ReplayPlayerProps {
   timelineClickLabel: string;
   timelineInputLabel: string;
   timelineCustomLabel: string;
+  /**
+   * Absolute timestamp (epoch ms) to seek to, e.g. an error or request moment from the session
+   * timeline. rrweb's `goto` takes an offset from the recording start, so the player computes the
+   * offset from the first stored event's timestamp.
+   */
+  seekToTimestampMs?: number | null;
   /** Parent-owned refetch for `unavailable`/`error`; without it those states carry no dead button. */
   onRetry?: () => void;
+}
+
+/** The recording start (first stored rrweb event timestamp), or null when no event carries one. */
+export function replayRecordingStartMs(events: readonly unknown[]): number | null {
+  for (const event of events) {
+    if (typeof event !== "object" || event === null) continue;
+    const timestamp = (event as { timestamp?: unknown }).timestamp;
+    if (typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp >= 0) {
+      return timestamp;
+    }
+  }
+  return null;
+}
+
+/** Offset passed to rrweb `goto` for an absolute timeline moment, clamped at the recording start. */
+export function replaySeekOffsetMs(
+  events: readonly unknown[],
+  seekToTimestampMs: number,
+): number | null {
+  const start = replayRecordingStartMs(events);
+  if (start === null || !Number.isFinite(seekToTimestampMs)) return null;
+  return Math.max(0, Math.round(seekToTimestampMs - start));
 }
 
 function formatOffset(ms: number): string {
@@ -107,6 +135,7 @@ export function ReplayPlayer({
   timelineClickLabel,
   timelineInputLabel,
   timelineCustomLabel,
+  seekToTimestampMs = null,
   onRetry,
 }: ReplayPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -114,6 +143,7 @@ export function ReplayPlayer({
   const [importError, setImportError] = useState<string | null>(null);
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const pendingSeekRef = useRef<number | null>(null);
 
   const disposePlayer = useCallback(() => {
     const player = playerRef.current as (Player & { $destroy?: () => void }) | null;
@@ -135,6 +165,22 @@ export function ReplayPlayer({
         timelineCustomLabel,
       })
     : null;
+
+  const applySeek = useCallback(() => {
+    const target = pendingSeekRef.current;
+    if (target === null || !readyEvents || !playerRef.current) return;
+    const offset = replaySeekOffsetMs(readyEvents, target);
+    if (offset === null) return;
+    const player = playerRef.current as Player & {
+      goto?: (timeOffset: number, play?: boolean) => void;
+    };
+    player.goto?.(offset, true);
+  }, [readyEvents]);
+
+  useEffect(() => {
+    pendingSeekRef.current = seekToTimestampMs;
+    applySeek();
+  }, [seekToTimestampMs, applySeek]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is the retry trigger, read only to force a re-run.
   useEffect(() => {
@@ -176,6 +222,7 @@ export function ReplayPlayer({
             showController: true,
           },
         });
+        applySeek();
       } catch (error) {
         if (!cancelled) {
           setPlayerError(error instanceof Error ? error.message : String(error));
@@ -187,7 +234,7 @@ export function ReplayPlayer({
       cancelled = true;
       disposePlayer();
     };
-  }, [readyEvents, attempt, disposePlayer]);
+  }, [readyEvents, attempt, disposePlayer, applySeek]);
 
   const retryAction = {
     label: playerRetryLabel,

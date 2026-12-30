@@ -80,12 +80,13 @@ export {
   platformLlmAdminLabels,
   platformOnboardingLabels,
   richTextEditorLabels,
-  sessionReplayAdminLabels,
+  sessionsAdminLabels,
   siteDomainLabels,
   siteLocalesLabels,
   submissionBulkBarLabels,
   surfaceBoundaryLabels,
   visualEditorShellLabels,
+  requestsAdminLabels,
 } from "./labels";
 export {
   type LayoutSpecValidation,

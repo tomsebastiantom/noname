@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { type AgentTask, parseOrchestrateOutput } from "../../../auth/agents";
 import { EffectApprovalCard } from "../../../components/agents/effect-approval-card";
 import { Button } from "../../../components/ui/button";
-import { jaegerTraceUrl } from "../../../lib/trace-url";
 import { resolveAgentTaskDiagnostics } from "../../agent/agent-task-diagnostics";
 import { taskNeedsColdReview, taskShowsLiveUndo } from "../../agent/agent-task-review";
 import { formatAgentTaskError } from "../../agent/format-agent-task-error";
@@ -87,7 +86,6 @@ function AgentMessageBody({
           executorInferred={diagnostics.executorInferred}
           queueInferred={diagnostics.queueInferred}
           model={task.model}
-          traceUrl={diagnostics.traceId ? jaegerTraceUrl(diagnostics.traceId) : null}
           rawError={diagnostics.rawError ?? task.error ?? undefined}
           labels={labels}
         />

@@ -131,10 +131,13 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
   const labels = props;
   const { execute } = useActions();
   const { loading: sessionLoading, session: adminSession } = useAdminSession();
+  const analyticsAllowed =
+    permissionAccessState(sessionLoading, adminSession, PERMISSIONS.ANALYTICS_VIEW) === "allowed";
   const replayAllowed =
     permissionAccessState(sessionLoading, adminSession, PERMISSIONS.SESSION_REPLAY) === "allowed";
   const traceAllowed =
     permissionAccessState(sessionLoading, adminSession, PERMISSIONS.TRACES_VIEW) === "allowed";
+  const sessionAllowed = analyticsAllowed || replayAllowed;
 
   const [view, setView] = useAppUrlState<ErrorsView>({
     parse: parseErrorsView,
@@ -354,17 +357,23 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
       header: labels.reportSessionColumnHeader,
       cell: (row: ErrorOccurrence) =>
         row.sessionId ? (
-          <span className="flex flex-col gap-0.5">
-            <span className="font-mono text-xs">{shortId(row.sessionId)}</span>
-            {replayAllowed ? (
+          sessionAllowed ? (
+            <span className="flex flex-col gap-0.5">
+              <span className="font-mono text-xs">{shortId(row.sessionId)}</span>
               <a
                 className="text-xs underline"
-                href={appHref(props.replayPath, { session: row.sessionId })}
+                href={appHref(props.sessionsPath, {
+                  session: row.sessionId,
+                  from: pagerQuery.from,
+                  to: pagerQuery.to,
+                })}
               >
-                {labels.openReplayLabel}
+                {labels.openSessionLabel}
               </a>
-            ) : null}
-          </span>
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">{labels.sessionHiddenLabel}</span>
+          )
         ) : (
           <span className="text-muted-foreground">{labels.noSessionLabel}</span>
         ),
@@ -374,17 +383,23 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
       header: labels.reportTraceColumnHeader,
       cell: (row: ErrorOccurrence) =>
         row.traceId ? (
-          <span className="flex flex-col gap-0.5">
-            <span className="font-mono text-xs">{shortId(row.traceId)}</span>
-            {traceAllowed ? (
+          traceAllowed ? (
+            <span className="flex flex-col gap-0.5">
+              <span className="font-mono text-xs">{shortId(row.traceId)}</span>
               <a
                 className="text-xs underline"
-                href={appHref(props.tracePath, { traceId: row.traceId })}
+                href={appHref(props.requestsPath, {
+                  trace: row.traceId,
+                  from: pagerQuery.from,
+                  to: pagerQuery.to,
+                })}
               >
-                {labels.openTraceLabel}
+                {labels.openRequestLabel}
               </a>
-            ) : null}
-          </span>
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">{labels.traceHiddenLabel}</span>
+          )
         ) : (
           <span className="text-muted-foreground">{labels.noTraceLabel}</span>
         ),

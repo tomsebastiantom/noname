@@ -239,6 +239,6 @@ export async function seedDemoTeamAndScope(options: {
     );
   }
   console.log(
-    "  Test: marketing → edit home with ?edit=true; publisher → publish; replay → /admin/settings/replay",
+    "  Test: marketing → edit home with ?edit=true; publisher → publish; sessions → /admin/settings/sessions",
   );
 }

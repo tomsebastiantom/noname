@@ -12,6 +12,7 @@ import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { mountExternalConnections } from "./composition/external-connections";
 import { mountObservabilityErrorHandling } from "./composition/observability-errors";
+import { mountObservabilityReadRoutes } from "./composition/observability-read";
 import { createFormContactPort } from "./composition/form-contact";
 import { createLlmComposition } from "./composition/llm";
 import { mountPreviewRoutes } from "./composition/preview";
@@ -362,6 +363,7 @@ export async function createApp(): Promise<Hono> {
   });
   mountAnalyticsRoutes(app, { analytics, observabilityErrors });
   app.route("/api/observability", observabilityErrors.routes);
+  mountObservabilityReadRoutes(app, replayStorage);
 
   const commerceStatic = createCommerceStaticManifest();
   const { evidence, commerceOrderProjector, auditSubjectPermissions } = mountEvidenceRoutes(app, {

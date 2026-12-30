@@ -36,7 +36,7 @@ function issueDto(row: ErrorIssueRow, counts: ErrorIssueCounts | undefined): Err
   };
 }
 
-function occurrenceDto(occurrence: ErrorOccurrenceRecord) {
+export function occurrenceDto(occurrence: ErrorOccurrenceRecord) {
   return {
     occurrenceId: occurrence.occurrenceId,
     issueId: occurrence.issueId,

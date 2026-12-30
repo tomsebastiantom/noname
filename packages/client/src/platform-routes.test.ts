@@ -93,7 +93,7 @@ describe("non-admin route matching", () => {
   it("highlights account nav items only for non-admin static routes", () => {
     expect(adminActiveNavFromPath("/account/security")).toBe("account_security");
     expect(adminActiveNavFromPath("/account/notifications")).toBe("account_notifications");
-    expect(adminActiveNavFromPath("/admin/settings/traces")).toBe("");
+    expect(adminActiveNavFromPath("/admin/settings/sessions")).toBe("");
     expect(adminActiveNavFromPath("/f/spring-form")).toBe("");
     expect(adminActiveNavFromPath("/checkout")).toBe("");
   });

@@ -13,7 +13,6 @@ import { registerAnalyticsIngestRoutes } from "./routes/ingest";
 import { registerAnalyticsPeopleRoutes } from "./routes/people";
 import { registerAnalyticsQueryRoutes } from "./routes/query";
 import { registerAnalyticsReplayRoutes } from "./routes/replay";
-import { registerAnalyticsTracesRoutes } from "./routes/traces";
 
 export interface AnalyticsReplayCollaborators {
   retention?: ReplayRetentionStore;
@@ -77,7 +76,6 @@ export function createAnalyticsRoutes(
   registerAnalyticsQueryRoutes(routes, deps);
   registerAnalyticsPeopleRoutes(routes, deps);
   registerAnalyticsReplayRoutes(routes, deps);
-  registerAnalyticsTracesRoutes(routes);
 
   return routes;
 }

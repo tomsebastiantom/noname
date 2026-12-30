@@ -1,5 +1,6 @@
 import { type Context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { STORED_SPAN_ATTRIBUTE_KEYS } from "@noname/contracts";
 import { serverEnvironment, serverRelease } from "../deployment";
 
 /**
@@ -42,35 +43,7 @@ const MAX_TRACE_IDENTITIES = 5000;
  * exception/message text and arbitrary attributes are deliberately absent; the OTLP/Jaeger export
  * still carries the redacted full span for engineering use.
  */
-export const STORED_SPAN_ATTRIBUTE_KEYS = new Set<string>([
-  "org.id",
-  "user.id",
-  "session.id",
-  "request.id",
-  "http.method",
-  "http.request.method",
-  "http.response.status_code",
-  "http.status_code",
-  "http.route",
-  "error.type",
-  "db.system",
-  "db.system.name",
-  "db.operation",
-  "db.operation.name",
-  "db.sql.table",
-  "db.collection.name",
-  "db.rows_affected",
-  "db.rows_returned",
-  "messaging.system",
-  "messaging.destination.name",
-  "bullmq.queue",
-  "bullmq.job.name",
-  "bullmq.job.id",
-  "bullmq.attempt",
-  "bullmq.publish.count",
-  "action.name",
-  "page.key",
-]);
+export { STORED_SPAN_ATTRIBUTE_KEYS };
 
 /** One span as stored in `observability_spans`. All tenant/release fields are server-owned. */
 export interface ObservabilitySpan {

@@ -192,8 +192,8 @@ describe("admin registry seed", () => {
       "/admin/settings/security",
       "/admin/settings/analytics",
       "/admin/settings/flags",
-      "/admin/settings/replay",
-      "/admin/settings/traces",
+      "/admin/settings/sessions",
+      "/admin/settings/requests",
     ]) {
       expect(paths.has(path), path).toBe(true);
     }
@@ -435,6 +435,77 @@ describe("admin registry seed", () => {
       position: null,
     });
     expect(versions.items).toHaveLength(1);
+  });
+
+  it("retires the old seeded Replay/Traces panels and routes in place, idempotently", async () => {
+    const { service } = setup();
+    for (const [panelKey, routeKey, path, title] of [
+      [
+        "admin_panel.admin_replay",
+        "admin_route.replay",
+        "/admin/settings/replay",
+        "Session replay",
+      ],
+      ["admin_panel.admin_traces", "admin_route.traces", "/admin/settings/traces", "Traces"],
+    ] as const) {
+      const panelId = adminSeedUuid(ORG, panelKey);
+      const panel = await service.createPanel(
+        ORG,
+        {
+          title,
+          description: null,
+          renderMode: "spec",
+          spec: {
+            root: "panel",
+            elements: {
+              panel: {
+                type: "StackBase",
+                props: { direction: "column", gap: 8, align: "stretch" },
+                children: [],
+              },
+            },
+          },
+          contentRefs: [],
+        },
+        ACTOR,
+        { key: panelKey, id: panelId },
+      );
+      const published = await service.publishPanel(ORG, panelId, panel.revision, ACTOR);
+      const routeId = adminSeedUuid(ORG, routeKey);
+      const route = await service.createRoute(
+        ORG,
+        {
+          path,
+          panelRef: published.id,
+          title,
+          surface: "tenant",
+          requiredPermissions: [PERMISSIONS.ANALYTICS_VIEW],
+        },
+        ACTOR,
+        { key: routeKey, id: routeId },
+      );
+      await service.publishRoute(ORG, routeId, route.revision, ACTOR);
+    }
+
+    const summary = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(summary.retired).toEqual({ panels: 2, routes: 2 });
+    const oldRoute = await service.getRoute(ORG, adminSeedUuid(ORG, "admin_route.replay"));
+    const oldPanel = await service.getPanel(ORG, adminSeedUuid(ORG, "admin_panel.admin_traces"));
+    expect(oldRoute?.status).toBe("archived");
+    expect(oldPanel?.status).toBe("archived");
+
+    const tenant = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: ROLE_PERMISSIONS.admin,
+    });
+    expect(tenant.routes.some((route) => route.path === "/admin/settings/replay")).toBe(false);
+    expect(tenant.routes.some((route) => route.path === "/admin/settings/traces")).toBe(false);
+    expect(tenant.routes.some((route) => route.path === "/admin/settings/sessions")).toBe(true);
+    expect(tenant.routes.some((route) => route.path === "/admin/settings/requests")).toBe(true);
+
+    const again = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(again.retired).toEqual({ panels: 0, routes: 0 });
   });
 
   it("never overwrites operator edits on re-seed and keeps system-route reservation fields locked", async () => {

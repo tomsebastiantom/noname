@@ -33,8 +33,9 @@ import { PlatformAdminFallbackForm } from "./components/platform/PlatformAdminFa
 import { PlatformLlmAdmin } from "./components/platform/PlatformLlmAdmin";
 import { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOnboarding";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
-import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
+import { RequestsAdmin } from "./components/requests/RequestsAdmin";
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
+import { SessionsAdmin } from "./components/sessions/SessionsAdmin";
 import { SiteDomainForm } from "./components/settings/SiteDomainForm";
 import { SiteLocalesForm } from "./components/settings/SiteLocalesForm";
 import { AdminTab, IntegrationsTabs } from "./components/shared/IntegrationsTabs";
@@ -45,7 +46,6 @@ import { AccessAdmin, AccessTab } from "./components/team/AccessAdmin";
 import { AccountSecurityForm } from "./components/team/AccountSecurityForm";
 import { ScopeAdminForm } from "./components/team/ScopeAdminForm";
 import { UsersAdminForm } from "./components/team/UsersAdminForm";
-import { TracesAdmin } from "./components/traces/TracesAdmin";
 import { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin";
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
@@ -82,7 +82,8 @@ export { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 export { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
 export { PlatformAdminFallbackForm } from "./components/platform/PlatformAdminFallbackForm";
 export { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOnboarding";
-export { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
+export { RequestsAdmin } from "./components/requests/RequestsAdmin";
+export { SessionsAdmin } from "./components/sessions/SessionsAdmin";
 export { SiteDomainForm } from "./components/settings/SiteDomainForm";
 export { SiteLocalesForm } from "./components/settings/SiteLocalesForm";
 export { AdminTab, IntegrationsTabs } from "./components/shared/IntegrationsTabs";
@@ -94,7 +95,6 @@ export { AccessAdmin, AccessTab } from "./components/team/AccessAdmin";
 export { AccountSecurityForm } from "./components/team/AccountSecurityForm";
 export { ScopeAdminForm } from "./components/team/ScopeAdminForm";
 export { UsersAdminForm } from "./components/team/UsersAdminForm";
-export { TracesAdmin } from "./components/traces/TracesAdmin";
 export { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin";
 export { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
@@ -139,10 +139,10 @@ export const adminComponents = {
   PageEntryAdmin,
   AdminRoutesManager,
   AdminHome,
-  SessionReplayAdmin,
+  SessionsAdmin,
   AnalyticsEventsAdmin,
   ErrorsAdmin,
-  TracesAdmin,
+  RequestsAdmin,
   PlatformTenantsAdmin,
   PlatformTenantOnboarding,
   PlatformLlmAdmin,

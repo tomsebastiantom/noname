@@ -167,8 +167,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AnalyticsEventsAdmin: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   ErrorsAdmin: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   FeatureFlagsAdmin: { all: [PERMISSIONS.FLAGS_WRITE] },
-  SessionReplayAdmin: { all: [PERMISSIONS.SESSION_REPLAY] },
-  TracesAdmin: { all: [PERMISSIONS.TRACES_VIEW] },
+  SessionsAdmin: { any: [PERMISSIONS.ANALYTICS_VIEW, PERMISSIONS.SESSION_REPLAY] },
+  RequestsAdmin: { all: [PERMISSIONS.TRACES_VIEW] },
   AudiencesAdmin: { all: [PERMISSIONS.TENANT_MANAGE] },
   // Forms are content-shaped: whoever may draft content may author a form; publishing needs CONTENT_PUBLISH at
   // the route (the panel is visible to drafters so they can prepare, and the publish call is rejected without it).
@@ -230,8 +230,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   analytics: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   errors: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   flags: { all: [PERMISSIONS.FLAGS_WRITE] },
-  replay: { all: [PERMISSIONS.SESSION_REPLAY] },
-  traces: { all: [PERMISSIONS.TRACES_VIEW] },
+  sessions: { any: [PERMISSIONS.ANALYTICS_VIEW, PERMISSIONS.SESSION_REPLAY] },
+  requests: { all: [PERMISSIONS.TRACES_VIEW] },
   platform: READ_PLATFORM,
   /** Platform-only onboarding route (`/admin/platform/onboarding`); creating a tenant requires platform write. */
   platform_onboarding: WRITE_PLATFORM,

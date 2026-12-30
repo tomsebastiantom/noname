@@ -174,16 +174,20 @@ describe("ErrorsAdmin", () => {
 
     expect(container.textContent).toContain("Payment failed");
     expect(container.textContent).toContain("Latest occurrences");
-    expect(container.textContent).toContain("Open replay");
-    expect(container.textContent).toContain("Open trace");
+    expect(container.textContent).toContain("Open session");
+    expect(container.textContent).toContain("Open request");
     const replay = [...container.querySelectorAll("a")].find(
-      (link) => link.textContent === "Open replay",
+      (link) => link.textContent === "Open session",
     );
-    expect(replay?.getAttribute("href")).toBe("/admin/settings/replay?session=sess-1");
+    const replayHref = replay?.getAttribute("href") ?? "";
+    expect(replayHref).toContain("/admin/settings/sessions?");
+    expect(replayHref).toContain("session=sess-1");
     const trace = [...container.querySelectorAll("a")].find(
-      (link) => link.textContent === "Open trace",
+      (link) => link.textContent === "Open request",
     );
-    expect(trace?.getAttribute("href")).toBe("/admin/settings/traces?traceId=trace-1");
+    const traceHref = trace?.getAttribute("href") ?? "";
+    expect(traceHref).toContain("/admin/settings/requests?");
+    expect(traceHref).toContain("trace=trace-1");
   });
 
   it("restores the list from Back/URL and loads the issue in the detail query", async () => {
@@ -210,10 +214,12 @@ describe("ErrorsAdmin", () => {
     });
     await render();
 
-    expect(container.textContent).not.toContain("Open replay");
-    expect(container.textContent).not.toContain("Open trace");
-    expect(container.textContent).toContain("sess-1");
-    expect(container.textContent).toContain("trace-1");
+    expect(container.textContent).not.toContain("Open session");
+    expect(container.textContent).not.toContain("Open request");
+    expect(container.textContent).not.toContain("sess-1");
+    expect(container.textContent).not.toContain("trace-1");
+    expect(container.textContent).toContain("Session hidden");
+    expect(container.textContent).toContain("Trace hidden");
   });
 
   it("mints a fresh time window on Refresh so new errors can appear", async () => {

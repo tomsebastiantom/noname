@@ -264,7 +264,12 @@ describe("AnalyticsEventsAdmin workspace", () => {
     const link = Array.from(container.querySelectorAll("a")).find(
       (anchor) => anchor.textContent?.trim() === "Open recording",
     );
-    expect(link?.getAttribute("href")).toBe(`/admin/settings/replay?session=${SESSION_ID}`);
+    const href = link?.getAttribute("href");
+    expect(href).toContain("/admin/settings/sessions?");
+    expect(href).toContain(`session=${SESSION_ID}`);
+    expect(href).toContain("tab=replay");
+    expect(href).toContain("from=");
+    expect(href).toContain("to=");
     expect(hoisted.bindings.at(-1)?.action).toBe("loadAnalyticsAdmin");
     expect(hoisted.bindings.at(-1)?.params).toMatchObject({
       tab: "people",

@@ -19,7 +19,7 @@ const MIGRATED_LISTS = [
   ["Agents registry", "packages/client/src/admin/components/agents/registry-card.tsx"],
   ["Analytics lists", "packages/client/src/admin/components/analytics/AnalyticsEventsAdmin.tsx"],
   ["Errors list", "packages/client/src/admin/components/errors/ErrorsAdmin.tsx"],
-  ["Traces list", "packages/client/src/admin/components/traces/TracesAdmin.tsx"],
+  ["Requests list", "packages/client/src/admin/components/requests/RequestsAdmin.tsx"],
   ["Forms list", "packages/client/src/admin/components/forms/FormsAdmin.tsx"],
   ["Team roster", "packages/client/src/admin/components/team/UsersAdminForm.tsx"],
   ["Feature flags", "packages/client/src/admin/components/flags/FeatureFlagsAdmin.tsx"],
@@ -36,7 +36,7 @@ const MIGRATED_LISTS = [
     "Integration webhooks",
     "packages/client/src/admin/components/integrations/WebhookSubscriptionsAdmin.tsx",
   ],
-  ["Replay sessions", "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx"],
+  ["Sessions list", "packages/client/src/admin/components/sessions/SessionsAdmin.tsx"],
 ] as const;
 
 /**

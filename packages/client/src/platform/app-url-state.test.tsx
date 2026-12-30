@@ -125,15 +125,15 @@ describe("shared app URL state", () => {
   });
 
   it("keeps pathname subscribers from re-rendering on query-only changes", async () => {
-    window.history.replaceState({}, "", "/admin/settings/traces");
+    window.history.replaceState({}, "", "/admin/settings/sessions");
     const { container, root } = await render(<PathnameProbe />);
     mounted.push({ container, root });
     expect(pathnameRenders).toBe(1);
 
-    await act(async () => navigateApp("/admin/settings/traces?traceId=one", { replace: true }));
+    await act(async () => navigateApp("/admin/settings/sessions?trace=one", { replace: true }));
     expect(pathnameRenders).toBe(1);
     expect(container.querySelector("[data-testid=pathname]")?.textContent).toBe(
-      "/admin/settings/traces",
+      "/admin/settings/sessions",
     );
 
     await act(async () => navigateApp("/admin/settings/flags"));
@@ -216,9 +216,9 @@ describe("shared app URL state", () => {
     const { container, root } = await render(<LocationProbe />);
     mounted.push({ container, root });
 
-    await act(async () => navigateApp("/admin/settings/replay?session=s1#player"));
+    await act(async () => navigateApp("/admin/settings/sessions?session=s1#player"));
     expect(container.querySelector("[data-testid=location]")?.textContent).toBe(
-      "/admin/settings/replay?session=s1#player",
+      "/admin/settings/sessions?session=s1#player",
     );
   });
 });

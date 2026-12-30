@@ -38,7 +38,6 @@ export function AgentFailureDetails({
   executorInferred,
   queueInferred,
   model,
-  traceUrl,
   rawError,
   labels,
 }: Readonly<{
@@ -49,7 +48,6 @@ export function AgentFailureDetails({
   executorInferred?: boolean;
   queueInferred?: boolean;
   model?: string | null;
-  traceUrl?: string | null;
   rawError?: string;
   labels: EditorShellLabels;
 }>) {
@@ -84,16 +82,6 @@ export function AgentFailureDetails({
           <div>
             <dt>{labels.agentFailureModelLabel}</dt>
             <dd>{model}</dd>
-          </div>
-        ) : null}
-        {traceUrl ? (
-          <div>
-            <dt>{labels.agentFailureTraceLabel}</dt>
-            <dd>
-              <a href={traceUrl} target="_blank" rel="noreferrer">
-                {labels.agentFailureOpenTraceLabel}
-              </a>
-            </dd>
           </div>
         ) : null}
       </dl>

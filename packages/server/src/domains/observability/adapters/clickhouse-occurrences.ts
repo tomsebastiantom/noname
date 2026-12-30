@@ -87,7 +87,7 @@ function toRow(occurrence: ErrorOccurrenceRecord) {
   };
 }
 
-function fromRow(row: Record<string, unknown>): ErrorOccurrenceRecord {
+export function occurrenceRecordFromRow(row: Record<string, unknown>): ErrorOccurrenceRecord {
   const sessionId = String(row.session_id ?? NIL_SESSION_ID);
   const breadcrumbs = jsonValue(row.breadcrumbs);
   const tags = jsonValue(row.tags);
@@ -250,7 +250,7 @@ export function createClickHouseErrorOccurrenceStore(): ErrorOccurrenceStore {
         query_params: params,
       });
       const rows = await result.json<Record<string, unknown>>();
-      return rows.map(fromRow);
+      return rows.map(occurrenceRecordFromRow);
     },
   };
 }
