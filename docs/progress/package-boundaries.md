@@ -1,10 +1,10 @@
 # package-boundaries — current package rules
 
-**State:** review
-**Branch / SHA:** main @ ee1932eb (policy diff staged on top)
+**State:** merged
+**Branch / SHA:** main; reviewed policy content landed at `7aa9a0fe` (origin/main); this follow-up records the landing correction
 **Wave:** n/a (docs-only policy update)
 **Owns:** `docs/2026-12-30/PACKAGE-BOUNDARIES.md`, `docs/README-2026-12.md` (policy entry only), `packages/README.md`, `packages/shared/README.md`, `packages/auth/README.md`, `packages/documents/README.md`, `docs/2026-07-31/SHARED-PACKAGES.md`, `docs/AGENT-OPERATING-CONTRACT.md`, `docs/progress/package-boundaries.md`
-**Updated:** 2026-12-30T11:18:00-05:00
+**Updated:** 2026-12-30T11:24:00-05:00
 
 ## Done
 
@@ -23,48 +23,58 @@
   2026-07-31 shared-packages document historical.
 - Primary-source research saved to `.dsh/scratch/package-structure-research.md` (eight official
   Nx, Turborepo, pnpm, and Bun sources; no numeric package threshold found).
-- Fixed Round-1 review findings: the policy now requires both the dated decision record and the
-  round's progress file, the current-month docs index has the policy entry, the package wording
-  no longer calls `notification-defaults` and `fixtures` "leaf" packages, `auth`'s README now
-  reflects the `./service-account` subpath, and the progress state/SHA are current.
+- Fixed all Round-1 review findings: the policy requires both the dated decision record and
+  progress file; the current-month index has the policy entry; package wording is
+  `lower-level` throughout; `auth`'s README documents the `./service-account` subpath; root
+  test commands use `bun run test`; the ledger records the real landing base.
+- **Landing incident and correction:** another agent's concurrent `git commit` swept the nine
+  staged policy files, plus its own `docs/progress/L166.md`, into already-pushed commit
+  `7aa9a0fe` under the message `docs(progress): record L166 merged and pushed`. The policy
+  content and all Round-1 fixes are intact there and passed Round-2 content review. Shared
+  history was not rewritten; this follow-up records the actual landing, closes the stale
+  ledger, and fixes the residual `leaves` wording. Unrelated `L166.md` changes were preserved.
 
 ## In flight
 
-- Round-2 dual review of the updated staged documentation diff.
+- Final push verification for this follow-up commit.
 
 ## Next
 
-1. Record Round-2 review verdicts here; fix any finding before staging again.
-2. `bun run env lease check integration --owner lead --run 2026-12-26-admin-ux-rollout`
-3. `git diff --cached --name-status HEAD` — must list only the nine policy docs paths.
-4. `git commit -m "docs(packages): publish seam-based package boundary rules"`
-5. `git push origin main`
-6. `git rev-parse HEAD` and `git rev-parse origin/main` — verify equality.
+1. `git push origin main`
+2. `git rev-parse HEAD` and `git rev-parse origin/main` — values must match.
+3. `git status --short -- docs/2026-12-30/PACKAGE-BOUNDARIES.md docs/progress/package-boundaries.md` — must be clean.
 
 ## Decisions
 
 | Date | Decision | Options considered (incl. OSS precedent) | Chosen | Why | Rollback |
 |---|---|---|---|---|---|
-| 2026-12-30 | Replace package rules with seam-based policy | Fixed consumer/LOC threshold; merge all small packages into a kernel; keep packages and adopt a seam rule | Seam-based rule | `http`/`retry` fail a numeric threshold but serve cross-runtime seams; `browser-sdk` has one internal consumer and no publishing; Nx/Turborepo/Bun guidance supports boundary reasoning over counts | Revert the policy commit; package structure and code are unchanged |
+| 2026-12-30 | Replace package rules with seam-based policy | Fixed consumer/LOC threshold; merge all small packages into a kernel; keep packages and adopt a seam rule | Seam-based rule | `http`/`retry` fail a numeric threshold but serve cross-runtime seams; `browser-sdk` has one internal consumer and no publishing; Nx/Turborepo/Bun guidance supports boundary reasoning over counts | Revert the policy content in a follow-up commit; package structure and code are unchanged |
+| 2026-12-30 | Preserve shared history after the concurrent landing | Force-push rewritten history; revert/reapply the mixed commit; record reality in a follow-up commit | Follow-up record | The content was already on `origin/main`; rewriting shared history while other agents work is riskier than recording the mixed landing and closing the ledger | Revert this follow-up; policy content remains in `7aa9a0fe` |
 
 ## Gates
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| Staged whitespace | `git diff --cached --check HEAD` | 0 | no output |
-| Worktree whitespace | `git diff --check` | 0 | no output |
-| Relative Markdown links | local path resolver over the nine changed docs | 0 | 15 checked, 0 broken |
+| Whitespace (follow-up) | `git diff --check` | 0 | no output |
+| Relative Markdown links | local path resolver over the changed docs | 0 | 15 checked, 0 broken before the race; rerun on follow-up |
+| Review-round 1 | Standards + Spec | — | Standards NOT CLEAN (2 P1, 3 P2); Spec CLEAN (2 P2); all fixed |
+| Review-round 2 | Standards + Spec | — | Content clean; both NOT CLEAN only on the concurrent mixed/pushed landing and stale ledger; fixed in this follow-up |
 | Code tests/typecheck | not applicable | — | docs-only; no code or package manifest changed |
 | Live browser walk | not applicable | — | docs-only; no runtime surface changed |
 
 ## Evidence
 
 - Package metrics: 21 private `0.0.1` packages, 4 build scripts, 0 manifest dependency cycles.
-- Staged set: the nine docs paths above; unrelated working-tree changes are not staged.
-- Round-1 Standards review: NOT CLEAN — 2 P1 (dual record requirement, missing current-month
-  index entry), 3 P2 (leaf wording, progress state/SHA, auth single-`.`. claim). All fixed.
-- Round-1 Spec review: CLEAN — no P0/P1; 2 P2 ledger-state/SHA, both fixed.
-- Round-2 review verdict and push SHA: pending.
+- Policy landing: `7aa9a0fe` on `origin/main` contains the reviewed nine-file policy diff plus
+  unrelated `docs/progress/L166.md`; `git show --stat 7aa9a0fe` records 10 files.
+- Round-1 Standards findings: dual record requirement, missing current-month index entry, leaf
+  wording, stale ledger, auth single-`.`. claim — all fixed.
+- Round-1 Spec: clean on content; ledger-state/SHA P2 fixed.
+- Round-2 Standards/Spec: policy content and every delta fix verified correct, links resolve,
+  whitespace clean; not clean solely because the concurrent commit landed mid-review and the
+  ledger still recorded pre-landing state. This follow-up closes those items.
+- Working tree has unrelated agent edits (AGENTS.md, infra docs, code under
+  `packages/server/src/domains/agent/`, and others); none are staged or included by this task.
 
 ## Blockers
 
@@ -72,6 +82,6 @@
 
 ## Resume here
 
-> On `main` at `ee1932eb` (policy diff staged on top), finish Round-2 review, then run
-> `git commit -m "docs(packages): publish seam-based package boundary rules"` and
-> `git push origin main`. Do not stage unrelated worktree changes.
+> Work closed. Policy content is on `main` and `origin/main` at `7aa9a0fe`; this follow-up
+> records the landing correction and wording cleanup. Verify with
+> `git rev-parse HEAD` and `git rev-parse origin/main`; no further action is needed.

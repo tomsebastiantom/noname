@@ -84,9 +84,9 @@ internal interface.
 - **A numeric threshold (`LOC`, consumer count, package count).** Rejected: `http` and `retry` are tiny
   but sit across runtime boundaries, while `browser-sdk` is large but has one internal consumer and no
   distribution. Neither size nor count measures a seam.
-- **Merge all small leaves into `@noname/shared` or a new kernel package.** Rejected: it would mix pure
-  helpers with network, crypto, and CRDT dependencies, break the isolation the leaves exist to provide,
-  and create the junk drawer the shared package rules forbid.
+- **Merge all small lower-level packages into `@noname/shared` or a new kernel package.** Rejected: it
+  would mix pure helpers with network, crypto, and CRDT dependencies, break the isolation those
+  packages exist to provide, and create the junk drawer the shared package rules forbid.
 - **Keep the packages and publish one seam-based rule.** Chosen: it preserves the justified boundaries,
   gives future package decisions a single test, and names the one current reassessment candidate.
 
