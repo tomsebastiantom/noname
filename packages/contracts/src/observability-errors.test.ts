@@ -116,6 +116,15 @@ describe("observability error contracts", () => {
 
   it("describes one sanitized occurrence shape for all sources", () => {
     expect(errorOccurrenceSchema.safeParse(OCCURRENCE).success).toBe(true);
+    expect(
+      errorOccurrenceSchema.safeParse({
+        ...OCCURRENCE,
+        sessionId: null,
+        traceId: null,
+        spanId: null,
+        requestId: null,
+      }).success,
+    ).toBe(true);
     expect(errorOccurrenceSchema.safeParse({ ...OCCURRENCE, source: "worker" }).success).toBe(true);
     expect(errorOccurrenceSchema.safeParse({ ...OCCURRENCE, source: "edge" }).success).toBe(false);
     expect(errorOccurrenceSchema.safeParse({ ...OCCURRENCE, count: 0 }).success).toBe(false);

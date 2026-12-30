@@ -269,6 +269,7 @@ describe("ClickHouse observability read store — session timeline and errors", 
     expect(call.query).toContain("GROUP BY event_id");
     expect(call.query).toContain("FROM error_occurrences FINAL");
     expect(call.query).toContain("FROM observability_spans FINAL");
+    expect(call.query).toContain("trace_id IN (SELECT trace_id FROM observability_spans FINAL");
     expect(call.query).toContain("GROUP BY trace_id");
     expect(call.query).toContain("expires_at > now64(3)");
     expect(call.query).toContain(

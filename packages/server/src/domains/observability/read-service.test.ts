@@ -620,6 +620,14 @@ describe("session timeline — dedup, ordering and request markers", () => {
           route: "/api/cart",
           kind: "server",
         }),
+        memorySpan({
+          spanId: spanId(4),
+          traceId: traceId(2),
+          parentSpanId: spanId(3),
+          startTime: at(7, 1),
+          name: "SELECT orders",
+          kind: "internal",
+        }),
       ],
     };
   }
@@ -651,10 +659,91 @@ describe("session timeline — dedup, ordering and request markers", () => {
       outcome: "error",
       spanCount: 2,
     });
+    const requestWithSessionlessChild = page.items.find(
+      (item) => item.kind === "request" && item.id === traceId(2),
+    );
+    expect(requestWithSessionlessChild).toMatchObject({
+      kind: "request",
+      route: "/api/cart",
+      spanCount: 2,
+    });
     expect(JSON.stringify(page)).not.toContain("secret-token-value");
     for (const event of page.items.filter((item) => item.kind === "event")) {
       expect(event).not.toHaveProperty("meta");
     }
+  });
+
+  it("aggregates session-less children of a session's trace only inside the window", async () => {
+    const spans = [
+      memorySpan({
+        spanId: spanId(10),
+        traceId: traceId(10),
+        sessionId: sid(1),
+        startTime: at(1),
+        name: "GET /api/cart",
+        kind: "server",
+      }),
+      memorySpan({
+        spanId: spanId(11),
+        traceId: traceId(10),
+        parentSpanId: spanId(10),
+        startTime: at(1, 1),
+        name: "SELECT cart",
+        kind: "internal",
+      }),
+      memorySpan({
+        spanId: spanId(12),
+        traceId: traceId(10),
+        parentSpanId: spanId(10),
+        startTime: new Date(TO.getTime() + 1000),
+        name: "SELECT outside window",
+        kind: "internal",
+      }),
+      // The session's only span of trace 11 is outside the window; its session-less child inside
+      // the window must not create a marker for this session.
+      memorySpan({
+        spanId: spanId(13),
+        traceId: traceId(11),
+        sessionId: sid(1),
+        startTime: new Date(FROM.getTime() - 1000),
+        name: "GET /api/outside",
+        kind: "server",
+      }),
+      memorySpan({
+        spanId: spanId(14),
+        traceId: traceId(11),
+        parentSpanId: spanId(13),
+        startTime: at(2),
+        name: "SELECT orders",
+        kind: "internal",
+      }),
+    ];
+    const read = service({
+      events: [
+        {
+          eventId: "ev-pin",
+          sessionId: sid(1),
+          timestamp: at(1),
+          eventType: "page_view",
+          pageKey: "/cart",
+          meta: {},
+        },
+      ],
+      spans,
+    });
+    const page = await read.getSessionTimeline(
+      ORG,
+      sid(1),
+      WINDOW,
+      { limit: 50, position: null },
+      ALL,
+    );
+    const markers = page.items.filter((item) => item.kind === "request");
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toMatchObject({
+      id: traceId(10),
+      spanCount: 2,
+    });
   });
 
   it("omits request markers and trace ids for analytics-only callers; trace viewers get both", async () => {

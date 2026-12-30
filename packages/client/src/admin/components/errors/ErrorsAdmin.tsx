@@ -131,13 +131,13 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
   const labels = props;
   const { execute } = useActions();
   const { loading: sessionLoading, session: adminSession } = useAdminSession();
-  const analyticsAllowed =
-    permissionAccessState(sessionLoading, adminSession, PERMISSIONS.ANALYTICS_VIEW) === "allowed";
   const replayAllowed =
     permissionAccessState(sessionLoading, adminSession, PERMISSIONS.SESSION_REPLAY) === "allowed";
   const traceAllowed =
     permissionAccessState(sessionLoading, adminSession, PERMISSIONS.TRACES_VIEW) === "allowed";
-  const sessionAllowed = analyticsAllowed || replayAllowed;
+  // The server discloses occurrence session correlation only with session:replay (the error
+  // detail route already requires analytics:view).
+  const sessionAllowed = replayAllowed;
 
   const [view, setView] = useAppUrlState<ErrorsView>({
     parse: parseErrorsView,
@@ -356,8 +356,8 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
       key: "session",
       header: labels.reportSessionColumnHeader,
       cell: (row: ErrorOccurrence) =>
-        row.sessionId ? (
-          sessionAllowed ? (
+        sessionAllowed ? (
+          row.sessionId ? (
             <span className="flex flex-col gap-0.5">
               <span className="font-mono text-xs">{shortId(row.sessionId)}</span>
               <a
@@ -372,18 +372,18 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
               </a>
             </span>
           ) : (
-            <span className="text-xs text-muted-foreground">{labels.sessionHiddenLabel}</span>
+            <span className="text-muted-foreground">{labels.noSessionLabel}</span>
           )
         ) : (
-          <span className="text-muted-foreground">{labels.noSessionLabel}</span>
+          <span className="text-xs text-muted-foreground">{labels.sessionHiddenLabel}</span>
         ),
     },
     {
       key: "trace",
       header: labels.reportTraceColumnHeader,
       cell: (row: ErrorOccurrence) =>
-        row.traceId ? (
-          traceAllowed ? (
+        traceAllowed ? (
+          row.traceId ? (
             <span className="flex flex-col gap-0.5">
               <span className="font-mono text-xs">{shortId(row.traceId)}</span>
               <a
@@ -398,10 +398,10 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
               </a>
             </span>
           ) : (
-            <span className="text-xs text-muted-foreground">{labels.traceHiddenLabel}</span>
+            <span className="text-muted-foreground">{labels.noTraceLabel}</span>
           )
         ) : (
-          <span className="text-muted-foreground">{labels.noTraceLabel}</span>
+          <span className="text-xs text-muted-foreground">{labels.traceHiddenLabel}</span>
         ),
     },
     {

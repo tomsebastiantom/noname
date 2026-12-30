@@ -64,39 +64,57 @@ describe("error issue queries", () => {
     await expect(fetchErrorIssues({})).rejects.toThrow(/occurrenceCount/);
   });
 
-  it("parses an issue detail with its occurrences", async () => {
+  it("parses an issue detail with its occurrences, including server-redacted correlation", async () => {
+    const occurrence = {
+      occurrenceId: "evt-1",
+      issueId: ISSUE_ID,
+      timestamp: "2026-12-01T11:00:00.000Z",
+      sessionId: "sess-1",
+      userId: "",
+      traceId: "trace-1",
+      spanId: "span-1",
+      requestId: null,
+      service: "web",
+      source: "browser",
+      type: "unhandled",
+      httpStatus: null,
+      message: "Payment failed",
+      stack: "Error: failed",
+      url: "https://shop.example/checkout",
+      userAgent: "Chrome",
+      breadcrumbs: [],
+      tags: {},
+      route: "/checkout",
+      release: "r2",
+      environment: "test",
+      count: 2,
+    };
     const detail = {
       issue: ISSUE,
       occurrences: [
+        occurrence,
         {
-          occurrenceId: "evt-1",
-          issueId: ISSUE_ID,
-          timestamp: "2026-12-01T11:00:00.000Z",
-          sessionId: "sess-1",
-          userId: "",
-          traceId: "trace-1",
-          spanId: "span-1",
+          ...occurrence,
+          occurrenceId: "evt-2",
+          sessionId: null,
+          traceId: null,
+          spanId: null,
           requestId: null,
-          service: "web",
-          source: "browser",
-          type: "unhandled",
-          httpStatus: null,
-          message: "Payment failed",
-          stack: "Error: failed",
-          url: "https://shop.example/checkout",
-          userAgent: "Chrome",
-          breadcrumbs: [],
-          tags: {},
-          route: "/checkout",
-          release: "r2",
-          environment: "test",
-          count: 2,
         },
       ],
     };
     respondWith({ data: detail });
 
-    await expect(fetchErrorIssue(ISSUE_ID, {})).resolves.toEqual(detail);
+    const parsed = await fetchErrorIssue(ISSUE_ID, {});
+    expect(parsed).toEqual(detail);
+    expect(parsed.occurrences[1]).toMatchObject({
+      sessionId: null,
+      traceId: null,
+      spanId: null,
+      requestId: null,
+      message: "Payment failed",
+      stack: "Error: failed",
+    });
     expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain(
       `/api/observability/errors/${ISSUE_ID}`,
     );

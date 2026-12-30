@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { orgMiddleware } from "../../../platform/org";
 import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
+import { createObservabilityErrorService } from "../service";
 import { createObservabilityErrorRoutes } from "./api";
 
 vi.mock("../../../kernel/runtime/zitadel-project-id", () => ({
@@ -19,6 +20,37 @@ const adminToken = signTestToken({
 const editorToken = signTestToken({
   sub: "user-editor",
   [zitadelProjectRolesClaimKey("proj-123")]: { editor: { "org-1": "Tenant One" } },
+});
+
+const analystToken = signTestToken({
+  sub: "user-analyst",
+  [zitadelProjectRolesClaimKey("proj-123")]: { analyst: { "org-1": "Tenant One" } },
+});
+
+const traceViewerToken = signTestToken({
+  sub: "user-trace-viewer",
+  [zitadelProjectRolesClaimKey("proj-123")]: { trace_viewer: { "org-1": "Tenant One" } },
+});
+
+const replayViewerToken = signTestToken({
+  sub: "user-replay-viewer",
+  [zitadelProjectRolesClaimKey("proj-123")]: { replay_viewer: { "org-1": "Tenant One" } },
+});
+
+const analystTraceToken = signTestToken({
+  sub: "user-analyst-trace",
+  [zitadelProjectRolesClaimKey("proj-123")]: {
+    analyst: { "org-1": "Tenant One" },
+    trace_viewer: { "org-1": "Tenant One" },
+  },
+});
+
+const analystReplayToken = signTestToken({
+  sub: "user-analyst-replay",
+  [zitadelProjectRolesClaimKey("proj-123")]: {
+    analyst: { "org-1": "Tenant One" },
+    replay_viewer: { "org-1": "Tenant One" },
+  },
 });
 
 const ISSUE_ID = "a".repeat(64);
@@ -80,11 +112,16 @@ describe("observability error route auth", () => {
       headers: { Authorization: `Bearer ${adminToken}`, "x-org-id": "org-1" },
     });
     expect(adminDetail.status).toBe(200);
-    expect(getIssue).toHaveBeenCalledWith("org-1", ISSUE_ID, {
-      from: undefined,
-      to: undefined,
-      limit: 50,
-    });
+    expect(getIssue).toHaveBeenCalledWith(
+      "org-1",
+      ISSUE_ID,
+      {
+        from: undefined,
+        to: undefined,
+        limit: 50,
+      },
+      { replay: true, traces: true },
+    );
 
     const editorPatch = await app.request(`/api/observability/errors/${ISSUE_ID}`, {
       method: "PATCH",
@@ -121,5 +158,119 @@ describe("observability error route auth", () => {
 
   it("retains the analytics:view permission key", () => {
     expect(PERMISSIONS.ANALYTICS_VIEW).toBe("analytics:view");
+  });
+
+  it("redacts occurrence correlation by replay and traces permissions while keeping message and stack", async () => {
+    const occurrence = {
+      occurrenceId: "11111111-2222-4333-8444-555555555555",
+      issueId: ISSUE_ID,
+      orgId: "org-1",
+      userId: "user-1",
+      sessionId: "sess-1",
+      traceId: "trace-1",
+      spanId: "span-1",
+      requestId: "req-1",
+      timestamp: new Date("2026-12-01T11:00:00.000Z"),
+      service: "web",
+      source: "browser" as const,
+      route: "/checkout",
+      type: "unhandled",
+      httpStatus: null,
+      message: "Payment failed",
+      stack: "Error: failed",
+      breadcrumbs: [],
+      tags: {},
+      url: null,
+      userAgent: null,
+      count: 1,
+      release: "r2",
+      environment: "test",
+    };
+    const row = {
+      orgId: "org-1",
+      issueId: ISSUE_ID,
+      status: "open" as const,
+      snoozedUntil: null,
+      firstSeen: new Date("2026-12-01T10:00:00.000Z"),
+      lastSeen: new Date("2026-12-01T11:00:00.000Z"),
+      firstRelease: "r1",
+      lastRelease: "r2",
+      title: "Payment failed",
+      type: "unhandled",
+      route: "/checkout",
+      service: "web",
+    };
+    const service = createObservabilityErrorService({
+      occurrences: {
+        insert: vi.fn(async () => true),
+        countsForIssues: vi.fn(async () => ({
+          [ISSUE_ID]: { occurrenceCount: 1, sessionCount: 1 },
+        })),
+        listForIssue: vi.fn(async () => [occurrence]),
+      },
+      issues: {
+        upsertFromOccurrence: vi.fn(async () => undefined),
+        ensureFromOccurrence: vi.fn(async () => undefined),
+        list: vi.fn(async () => [row]),
+        get: vi.fn(async () => row),
+        updateStatus: vi.fn(async () => row),
+      },
+      now: () => new Date("2026-12-01T12:00:00.000Z"),
+      release: "r2",
+      environment: "test",
+    });
+    const app = testApp(service as never);
+    const detail = (token: string) =>
+      app.request(`/api/observability/errors/${ISSUE_ID}`, {
+        headers: { Authorization: `Bearer ${token}`, "x-org-id": "org-1" },
+      });
+    async function occurrenceFor(token: string) {
+      const response = await detail(token);
+      const body = (await response.json()) as {
+        data?: { occurrences: Array<Record<string, unknown>> };
+      };
+      return { status: response.status, occurrence: body.data?.occurrences[0] };
+    }
+
+    const analyst = await occurrenceFor(analystToken);
+    expect(analyst.status).toBe(200);
+    expect(analyst.occurrence).toMatchObject({
+      sessionId: null,
+      traceId: null,
+      spanId: null,
+      requestId: null,
+      message: "Payment failed",
+      stack: "Error: failed",
+    });
+
+    const admin = await occurrenceFor(adminToken);
+    expect(admin.status).toBe(200);
+    expect(admin.occurrence).toMatchObject({
+      sessionId: "sess-1",
+      traceId: "trace-1",
+      spanId: "span-1",
+      requestId: "req-1",
+    });
+
+    const analystTrace = await occurrenceFor(analystTraceToken);
+    expect(analystTrace.status).toBe(200);
+    expect(analystTrace.occurrence).toMatchObject({
+      sessionId: null,
+      traceId: "trace-1",
+      spanId: "span-1",
+      requestId: "req-1",
+    });
+
+    const analystReplay = await occurrenceFor(analystReplayToken);
+    expect(analystReplay.status).toBe(200);
+    expect(analystReplay.occurrence).toMatchObject({
+      sessionId: "sess-1",
+      traceId: null,
+      spanId: null,
+      requestId: null,
+    });
+
+    expect((await detail(traceViewerToken)).status).toBe(403);
+    expect((await detail(replayViewerToken)).status).toBe(403);
   });
 });

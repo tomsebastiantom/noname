@@ -23,6 +23,9 @@ const NIL_SESSION_ID = "00000000-0000-0000-0000-000000000000";
 const SESSION_UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const ROOT_KEY_SQL =
   "if(isNull(parent_span_id) OR parent_span_id = '', toUInt8(0), toUInt8(1)), started_at, span_id";
+/** Select traces involving one session first; callers then aggregate every span of those traces. */
+const SESSION_TRACE_IDS_SQL =
+  "trace_id IN (SELECT trace_id FROM observability_spans FINAL WHERE org_id = {orgId:String} AND started_at >= {from:DateTime64(3)} AND started_at <= {to:DateTime64(3)} AND expires_at > now64(3) AND lower(ifNull(session_id, '')) = {sessionId:String})";
 
 function getClickHouseCredentials(): { username: string; password: string } {
   const username = process.env.CLICKHOUSE_USER;
@@ -363,9 +366,7 @@ export function createClickHouseObservabilityReadStore(
     if (params.sessionId) {
       // Select the traces that contain this session first, then aggregate every span of those
       // traces: a server/worker child span may carry no session of its own and must still count.
-      inner.push(
-        "trace_id IN (SELECT trace_id FROM observability_spans FINAL WHERE org_id = {orgId:String} AND started_at >= {from:DateTime64(3)} AND started_at <= {to:DateTime64(3)} AND expires_at > now64(3) AND lower(ifNull(session_id, '')) = {sessionId:String})",
-      );
+      inner.push(SESSION_TRACE_IDS_SQL);
       queryParams.sessionId = params.sessionId;
     }
     if (params.traceId) {
@@ -626,7 +627,7 @@ export function createClickHouseObservabilityReadStore(
             uniqExact(span_id) AS spanCount
           FROM observability_spans FINAL
           WHERE org_id = {orgId:String}
-            AND lower(ifNull(session_id, '')) = {sessionId:String}
+            AND ${SESSION_TRACE_IDS_SQL}
             AND started_at >= {from:DateTime64(3)}
             AND started_at <= {to:DateTime64(3)}
             AND expires_at > now64(3)

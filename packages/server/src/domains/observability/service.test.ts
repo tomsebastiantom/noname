@@ -4,6 +4,7 @@ import { noteSwallowed } from "../../platform/swallowed";
 import type {
   ErrorIssueRow,
   ErrorIssueStore,
+  ErrorOccurrenceAccess,
   ErrorOccurrenceRecord,
   ErrorOccurrenceStore,
 } from "./ports";
@@ -18,6 +19,7 @@ const NOW = new Date("2026-12-01T12:00:00.000Z");
 const ISSUE_ID = "a".repeat(64);
 const SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const UUID = "11111111-2222-4333-8444-555555555555";
+const ALL_ACCESS: ErrorOccurrenceAccess = { replay: true, traces: true };
 
 const codec = createCursorCodec({
   keys: [{ version: "1", secret: "k".repeat(64) }],
@@ -76,6 +78,7 @@ function harness(
     rows?: ErrorIssueRow[];
     getRow?: ErrorIssueRow | null;
     updateRow?: ErrorIssueRow | null;
+    occurrence?: Partial<ErrorOccurrenceRecord>;
   } = {},
 ) {
   const occurrences: ErrorOccurrenceStore = {
@@ -83,7 +86,7 @@ function harness(
     countsForIssues: vi.fn(async () => ({
       [ISSUE_ID]: { occurrenceCount: 7, sessionCount: 3 },
     })),
-    listForIssue: vi.fn(async () => [occurrenceRecord()]),
+    listForIssue: vi.fn(async () => [occurrenceRecord(overrides.occurrence)]),
   };
   const issues: ErrorIssueStore = {
     upsertFromOccurrence: vi.fn(async () => undefined),
@@ -239,11 +242,16 @@ describe("observability error service", () => {
 
   it("returns the issue state with its latest occurrences and null for a missing issue", async () => {
     const { service, occurrences, issues } = harness();
-    const detail = await service.getIssue("org-1", ISSUE_ID, {
-      from: new Date("2026-12-01T00:00:00.000Z"),
-      to: NOW,
-      limit: 10,
-    });
+    const detail = await service.getIssue(
+      "org-1",
+      ISSUE_ID,
+      {
+        from: new Date("2026-12-01T00:00:00.000Z"),
+        to: NOW,
+        limit: 10,
+      },
+      ALL_ACCESS,
+    );
     expect(detail?.issue).toMatchObject({ issueId: ISSUE_ID, occurrenceCount: 7 });
     expect(detail?.occurrences[0]).toMatchObject({
       occurrenceId: UUID,
@@ -261,8 +269,64 @@ describe("observability error service", () => {
     });
 
     const missing = harness({ getRow: null });
-    await expect(missing.service.getIssue("org-1", ISSUE_ID, { limit: 10 })).resolves.toBeNull();
+    await expect(
+      missing.service.getIssue("org-1", ISSUE_ID, { limit: 10 }, ALL_ACCESS),
+    ).resolves.toBeNull();
     expect(missing.occurrences.listForIssue).not.toHaveBeenCalled();
+  });
+
+  it("gates occurrence correlation ids while keeping the sanitized message and stack", async () => {
+    const { service } = harness({
+      occurrence: {
+        traceId: "trace-1",
+        spanId: "span-1",
+        requestId: "req-1",
+      },
+    });
+    const options = { limit: 10 };
+
+    const analyst = await service.getIssue("org-1", ISSUE_ID, options, {
+      replay: false,
+      traces: false,
+    });
+    expect(analyst?.occurrences[0]).toMatchObject({
+      sessionId: null,
+      traceId: null,
+      spanId: null,
+      requestId: null,
+      message: "Payment failed count=7",
+      stack: "Error: failed",
+    });
+
+    const replay = await service.getIssue("org-1", ISSUE_ID, options, {
+      replay: true,
+      traces: false,
+    });
+    expect(replay?.occurrences[0]).toMatchObject({
+      sessionId: SESSION,
+      traceId: null,
+      spanId: null,
+      requestId: null,
+    });
+
+    const traces = await service.getIssue("org-1", ISSUE_ID, options, {
+      replay: false,
+      traces: true,
+    });
+    expect(traces?.occurrences[0]).toMatchObject({
+      sessionId: null,
+      traceId: "trace-1",
+      spanId: "span-1",
+      requestId: "req-1",
+    });
+
+    const admin = await service.getIssue("org-1", ISSUE_ID, options, ALL_ACCESS);
+    expect(admin?.occurrences[0]).toMatchObject({
+      sessionId: SESSION,
+      traceId: "trace-1",
+      spanId: "span-1",
+      requestId: "req-1",
+    });
   });
 
   it("updates status with a future snooze and refuses a past snooze", async () => {

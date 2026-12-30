@@ -248,9 +248,20 @@ export function createMemoryObservabilityReadStore(
         });
       }
       if (query.includeRequests) {
+        // A trace involves this session when any of its spans carries it; then every span of
+        // those traces in the window contributes (a worker/server child may have no session).
+        const matchingTraceIds = new Set(
+          spans
+            .filter(
+              (span) =>
+                (span.sessionId ?? "").toLowerCase() === query.sessionId &&
+                inWindow(span.startTime, query.window),
+            )
+            .map((span) => span.traceId),
+        );
         const traceSpans = new Map<string, StoredSpanRow[]>();
         for (const span of spans) {
-          if ((span.sessionId ?? "").toLowerCase() !== query.sessionId) continue;
+          if (!matchingTraceIds.has(span.traceId)) continue;
           if (!inWindow(span.startTime, query.window)) continue;
           const list = traceSpans.get(span.traceId) ?? [];
           list.push(span);
