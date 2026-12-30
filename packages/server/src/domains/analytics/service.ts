@@ -97,7 +97,7 @@ export function createAnalyticsService(
   return {
     async track(orgId, input) {
       const event = buildFrontendEvent(orgId, input);
-      await queue.add("ingest", { events: [event], ...injectTraceCarrier() });
+      await queue.add("ingest", { orgId, events: [event], ...injectTraceCarrier() });
       return { eventId: event.eventId, accepted: true };
     },
 
@@ -111,7 +111,7 @@ export function createAnalyticsService(
         await queue.addBulk(
           chunks.map((chunk) => ({
             name: "ingest",
-            data: { events: chunk, ...injectTraceCarrier() },
+            data: { orgId, events: chunk, ...injectTraceCarrier() },
           })),
         );
       }
@@ -138,7 +138,7 @@ export function createAnalyticsService(
       if (AUDIT_EVENTS.has(eventType)) {
         await storage.ingest(event);
       } else {
-        await queue.add("ingest", { events: [event], ...injectTraceCarrier() });
+        await queue.add("ingest", { orgId, events: [event], ...injectTraceCarrier() });
       }
     },
 

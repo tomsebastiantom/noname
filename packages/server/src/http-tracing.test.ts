@@ -71,6 +71,7 @@ describe("HTTP server spans", () => {
       return c.text("ok");
     });
     app.get("/secret/:id", (c) => c.text("ok"));
+    app.get("/preview/:token", (c) => c.text("ok"));
     app.get("/missing", () => {
       throw new NotFoundError("thing", "id-1");
     });
@@ -154,6 +155,22 @@ describe("HTTP server spans", () => {
     if (typeof span?.attributes["http.target"] === "string") {
       expect(span.attributes["http.target"]).toBe("/secret/abc");
     }
+  });
+
+  it("never exports a capability token in a path, only the matched route template", async () => {
+    await request("/preview/path-token-secret");
+    const span = serverSpans()[0];
+    expect(span).toBeDefined();
+    expect(span?.attributes["http.route"]).toBe("/preview/:token");
+    for (const key of ["url.full", "url.path", "http.url", "http.target", "url.query"]) {
+      expect(span?.attributes[key]).toBeUndefined();
+    }
+    const exported = JSON.stringify({
+      name: span?.name,
+      attributes: span?.attributes,
+      events: span?.events,
+    });
+    expect(exported).not.toContain("path-token-secret");
   });
 
   it("classifies a thrown domain 4xx as a non-error span carrying its domain code", async () => {

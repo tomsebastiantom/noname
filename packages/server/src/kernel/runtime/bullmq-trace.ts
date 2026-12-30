@@ -1,4 +1,13 @@
-import { context, propagation, type Context } from "@opentelemetry/api";
+import {
+  context,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type Attributes,
+  type Context,
+  type Tracer,
+} from "@opentelemetry/api";
 
 export type TraceCarrier = {
   traceparent?: string;
@@ -27,4 +36,47 @@ export function extractTraceCarrier(data: unknown): Context | null {
     traceparent: record.traceparent,
     ...(typeof record.tracestate === "string" ? { tracestate: record.tracestate } : {}),
   });
+}
+
+function publishErrorType(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && code.length > 0) return code;
+  }
+  return error instanceof Error ? error.name : "Error";
+}
+
+/**
+ * The Queue-layer publish span. Carrier injection stays at each producer call (guard-enforced), so
+ * the publish span and the worker span are siblings under the producing request.
+ */
+export async function traceQueuePublish<T>(
+  queueName: string,
+  jobNames: readonly string[],
+  operation: () => Promise<T>,
+  tracer: Tracer = trace.getTracer("noname-server.bullmq-queue"),
+): Promise<T> {
+  const attributes: Attributes = {
+    "messaging.system": "bullmq",
+    "messaging.destination.name": queueName,
+    "bullmq.queue": queueName,
+    "bullmq.publish.count": jobNames.length,
+  };
+  if (jobNames.length > 0) attributes["bullmq.job.names"] = jobNames.join(",");
+  return tracer.startActiveSpan(
+    `bullmq.publish ${queueName}`,
+    { kind: SpanKind.PRODUCER, attributes },
+    async (span) => {
+      try {
+        return await operation();
+      } catch (error) {
+        span.setAttribute("error.type", publishErrorType(error));
+        span.recordException(error instanceof Error ? error : new Error(String(error)));
+        span.setStatus({ code: SpanStatusCode.ERROR });
+        throw error;
+      } finally {
+        span.end();
+      }
+    },
+  );
 }

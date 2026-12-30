@@ -5,6 +5,7 @@ import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 /** RFC-COMMS-004 §3 — one job per queued broadcast; the worker drains it in batches. */
 export interface BroadcastJobData {
   broadcastId: string;
+  orgId: string;
 }
 
 export function getCommsBroadcastQueue() {

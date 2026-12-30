@@ -7,7 +7,7 @@ import {
   type Attributes,
   type Tracer,
 } from "@opentelemetry/api";
-import { Job, Worker, type WorkerOptions } from "bullmq";
+import { DelayedError, type Job, Worker, type WorkerOptions } from "bullmq";
 import { logRaw } from "../../platform/logger";
 import { extractTraceCarrier } from "./bullmq-trace";
 /**
@@ -51,22 +51,30 @@ function errorType(error: unknown): string {
   return error instanceof Error ? error.name : "Error";
 }
 
-/**
- * Tenant is safe to attach because producers pass orgId in the job payload; nested analytics events
- * carry it on the first event. Nothing else from `job.data` is recorded.
- */
+/** Tenant is safe to attach because every tenant-bearing job contract carries orgId top-level. */
 export function jobOrgId(data: unknown): string | undefined {
   if (!data || typeof data !== "object") return undefined;
   const record = data as Record<string, unknown>;
-  if (typeof record.orgId === "string" && record.orgId.length > 0) return record.orgId;
-  if (Array.isArray(record.events)) {
-    const first = record.events[0];
-    if (first && typeof first === "object") {
-      const orgId = (first as Record<string, unknown>).orgId;
-      if (typeof orgId === "string" && orgId.length > 0) return orgId;
-    }
-  }
-  return undefined;
+  return typeof record.orgId === "string" && record.orgId.length > 0 ? record.orgId : undefined;
+}
+
+type DeferrableJob<T> = Pick<Job<T>, "id" | "name" | "attemptsMade" | "data"> & {
+  delay?: number;
+  opts?: { delay?: number; repeat?: unknown };
+};
+
+/**
+ * A retry or delayed/scheduled execution is a new attempt, not a continuation of the original
+ * request. It becomes a root linked to the producer context instead of a child that stretches the
+ * request's trace across queue time.
+ */
+function isDeferredJob<T>(job: DeferrableJob<T>): boolean {
+  return (
+    job.attemptsMade > 0 ||
+    (job.delay ?? 0) > 0 ||
+    (job.opts?.delay ?? 0) > 0 ||
+    job.opts?.repeat != null
+  );
 }
 
 /**
@@ -75,7 +83,7 @@ export function jobOrgId(data: unknown): string | undefined {
  */
 export async function runTracedJob<T>(
   queueName: string,
-  job: Pick<Job<T>, "id" | "name" | "attemptsMade" | "data">,
+  job: DeferrableJob<T>,
   processor: () => unknown | Promise<unknown>,
   tracer: Tracer = trace.getTracer("noname-server.bullmq-worker"),
 ): Promise<unknown> {
@@ -90,18 +98,31 @@ export async function runTracedJob<T>(
   const orgId = jobOrgId(job.data);
   if (orgId) attributes["org.id"] = orgId;
 
-  const parentContext = extractTraceCarrier(job.data) ?? ROOT_CONTEXT;
+  const producerContext = extractTraceCarrier(job.data);
+  const deferred = isDeferredJob(job);
+  const producerSpanContext = producerContext
+    ? trace.getSpan(producerContext)?.spanContext()
+    : undefined;
+  const parentContext = deferred ? ROOT_CONTEXT : (producerContext ?? ROOT_CONTEXT);
+  const links =
+    deferred && producerSpanContext && trace.isSpanContextValid(producerSpanContext)
+      ? [{ context: producerSpanContext }]
+      : undefined;
   return context.with(parentContext, () =>
     tracer.startActiveSpan(
       `bullmq.process ${queueName}`,
-      { kind: SpanKind.CONSUMER, attributes },
+      { kind: SpanKind.CONSUMER, attributes, ...(links ? { links } : {}) },
       async (span) => {
         try {
           return await processor();
         } catch (error) {
-          span.setAttribute("error.type", errorType(error));
-          span.recordException(error instanceof Error ? error : new Error(String(error)));
-          span.setStatus({ code: SpanStatusCode.ERROR });
+          // DelayedError is BullMQ's normal "reschedule this job" control flow (e.g. agent rate
+          // limits), not a failed execution.
+          if (!(error instanceof DelayedError)) {
+            span.setAttribute("error.type", errorType(error));
+            span.recordException(error instanceof Error ? error : new Error(String(error)));
+            span.setStatus({ code: SpanStatusCode.ERROR });
+          }
           throw error;
         } finally {
           span.end();

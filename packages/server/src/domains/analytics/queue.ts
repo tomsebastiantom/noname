@@ -17,7 +17,7 @@ import type { AnalyticsEventDTO } from "./ports";
  * on a crash — and because {@link AnalyticsJobData.events} is inserted as one statement, a batch
  * either lands or does not.
  */
-export type AnalyticsJobData = { events: AnalyticsEventDTO[] };
+export type AnalyticsJobData = { orgId: string; events: AnalyticsEventDTO[] };
 
 const DEFAULT_INGEST_BATCH_SIZE = 500;
 

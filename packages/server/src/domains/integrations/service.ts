@@ -161,7 +161,11 @@ export function createIntegrationsService(deps: {
   const enqueueProviderEvent =
     deps.enqueueProviderEvent ??
     (async (event, jobId) => {
-      await getProviderEventQueue().add("process", { event, ...injectTraceCarrier() }, { jobId });
+      await getProviderEventQueue().add(
+        "process",
+        { orgId: event.orgId, event, ...injectTraceCarrier() },
+        { jobId },
+      );
     });
 
   async function loadMergedOAuthConnections(

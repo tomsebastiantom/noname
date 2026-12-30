@@ -60,7 +60,7 @@ export interface NotificationsServiceDeps {
   broadcasts?: BroadcastStore;
   /** The clock, injected for tests of quiet hours and delays; production omits it. */
   now?: () => Date;
-  enqueueBroadcast?: (id: string) => Promise<void>;
+  enqueueBroadcast?: (id: string, orgId: string) => Promise<void>;
   /** Shared opaque-cursor codec; tests inject a fixed key, production resolves env lazily. */
   cursorCodec?: CursorCodec;
 }

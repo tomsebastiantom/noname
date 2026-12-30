@@ -1,7 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { createClient } from "@clickhouse/client";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
-import { clickHouseTracer } from "../../../platform/tracing/clickhouse";
+import { createTracedClickHouseClient } from "../../../platform/tracing/clickhouse";
 import { agentEvalError } from "../errors";
 import {
   type AgentEvalResultRow,
@@ -36,13 +35,12 @@ function getClickHouseCredentials(): { username: string; password: string } {
 function createEvalClickHouseClient(): ClickHouseClient {
   const url = process.env.CLICKHOUSE_URL || "http://localhost:8123";
   const { username, password } = getClickHouseCredentials();
-  return createClient({
+  return createTracedClickHouseClient({
     url,
     username,
     password,
     database: process.env.CLICKHOUSE_DB || "app",
     request_timeout: 10_000,
-    tracer: clickHouseTracer(),
   });
 }
 

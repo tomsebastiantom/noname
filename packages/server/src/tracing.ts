@@ -6,7 +6,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor, type SpanProcessor } from "@opentelemetry/sdk-trace";
-import { HttpAttributeSanitizingSpanProcessor } from "./platform/tracing/span-attributes";
+import { SpanRedactionProcessor } from "./platform/tracing/span-attributes";
 
 const DEFAULT_OTLP_BASE = "http://localhost:4318";
 
@@ -31,7 +31,11 @@ export function resolveOtlpTracesEndpoint(env: NodeJS.ProcessEnv = process.env):
 }
 
 /** The OpenTelemetry SDK and whether start ran — one mutable thing, process-wide by nature. */
-const tracingState: { sdk: NodeSDK | null; started: boolean } = { sdk: null, started: false };
+const tracingState: { sdk: NodeSDK | null; started: boolean; stopping: Promise<void> | null } = {
+  sdk: null,
+  started: false,
+  stopping: null,
+};
 
 /**
  * Builds the exact SDK the server starts. The explicit instrumentation list is deliberate: the bulk
@@ -59,7 +63,7 @@ export function buildTracingSdk(options: { spanProcessor?: SpanProcessor } = {})
     }),
     textMapPropagator: new W3CTraceContextPropagator(),
     contextManager: new AsyncLocalStorageContextManager(),
-    spanProcessors: [new HttpAttributeSanitizingSpanProcessor(processor)],
+    spanProcessors: [new SpanRedactionProcessor(processor)],
     instrumentations: [
       // Incoming request spans are named by kernel/http/http-tracing once Hono has matched the route.
       new HttpInstrumentation(),
@@ -97,26 +101,34 @@ export function tracingStarted(): boolean {
   return tracingState.started;
 }
 
-export async function stopTracing(): Promise<void> {
+/**
+ * Shutdown is owned by the entrypoint (after its queue drain). Concurrent callers share one in-flight
+ * promise, and sdk/started stay set until shutdown completes so `startTracing` cannot create a second
+ * SDK while the first is draining.
+ */
+export function stopTracing(): Promise<void> {
+  if (tracingState.stopping) return tracingState.stopping;
   const sdk = tracingState.sdk;
-  tracingState.sdk = null;
-  tracingState.started = false;
-  if (!sdk) return;
-  try {
-    await sdk.shutdown();
-  } catch (cause) {
-    // Lazy by design: the swallowed-failure metric module must not load before instrumentation.
-    const { noteSwallowed } = await import("./platform/swallowed");
-    noteSwallowed("tracing.shutdown", cause);
-  } finally {
-    // NodeSDK registers global providers; unregister so a stopped/restarted process does not hand
-    // spans to the shut-down provider.
-    trace.disable();
-    propagation.disable();
-    context.disable();
-  }
-}
+  if (!sdk) return Promise.resolve();
 
-process.on("SIGTERM", () => {
-  void stopTracing();
-});
+  const shutdown = (async () => {
+    try {
+      await sdk.shutdown();
+    } catch (cause) {
+      // Lazy by design: the swallowed-failure metric module must not load before instrumentation.
+      const { noteSwallowed } = await import("./platform/swallowed");
+      noteSwallowed("tracing.shutdown", cause);
+    } finally {
+      // NodeSDK registers global providers; unregister so a stopped/restarted process does not hand
+      // spans to the shut-down provider.
+      trace.disable();
+      propagation.disable();
+      context.disable();
+      tracingState.sdk = null;
+      tracingState.started = false;
+      tracingState.stopping = null;
+    }
+  })();
+  tracingState.stopping = shutdown;
+  return shutdown;
+}

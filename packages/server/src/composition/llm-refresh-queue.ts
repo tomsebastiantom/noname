@@ -276,7 +276,7 @@ export function createBullmqLlmRefreshQueue(): LlmModelRefreshQueuePort {
   const queue = getLlmRefreshQueue();
   const port: LlmRefreshQueuePort = {
     getJob: (jobId) => queue.getJob(jobId),
-    add: (name, data, options) => queue.add(name, data, options),
+    add: (name, data, options) => queue.add(name, { ...data, ...injectTraceCarrier() }, options),
   };
   const lock = createLlmRefreshEnqueueLock();
   return {
