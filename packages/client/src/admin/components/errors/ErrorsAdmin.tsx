@@ -1,6 +1,6 @@
 import type { AdminComponentProps } from "@noname/catalog";
 import { useActions, useStateValue } from "@json-render/react";
-import { type FormEvent, useMemo } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
 import { PERMISSIONS } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -107,9 +107,10 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
     serialize: (value, location) => errorsViewHref(value, location),
   });
 
+  const [windowAnchor, setWindowAnchor] = useState(() => new Date());
   const pagerQuery = useMemo(
-    () => errorsPagerQuery({ range: view.range, q: view.q, type: view.type }),
-    [view.range, view.q, view.type],
+    () => errorsPagerQuery({ range: view.range, q: view.q, type: view.type }, windowAnchor),
+    [windowAnchor, view.range, view.q, view.type],
   );
   const listParams = useMemo(() => ({ ...pagerQuery }), [pagerQuery]);
   useMountAction("loadErrorsAdmin", listParams);
@@ -143,22 +144,19 @@ export function ErrorsAdmin({ props }: Readonly<ComponentCtx<ErrorsAdminLabels>>
   const hasFilters = view.q.length > 0 || view.type !== "";
   const refreshing = view.issue ? detailLoading : loading;
 
-  const handleRefresh = async () => {
-    if (view.issue) {
-      await execute({
-        action: "loadErrorDetail",
-        params: { issueId: view.issue, from: pagerQuery.from, to: pagerQuery.to },
-      });
-      return;
-    }
-    await execute({ action: "loadErrorsAdmin", params: listParams });
-  };
+  function handleRefresh() {
+    // The current window is the stable anchor for cursor pages. Refresh mints a new upper bound,
+    // which reloads page 1 so errors that arrived after mount become visible.
+    setWindowAnchor(new Date());
+  }
 
   function updateFilters(next: Partial<Pick<ErrorsView, "range" | "q" | "type">>) {
+    setWindowAnchor(new Date());
     setView({ ...view, ...next, issue: null }, { replace: true });
   }
 
   function clearFilters() {
+    setWindowAnchor(new Date());
     setView({ ...view, q: "", type: "", issue: null }, { replace: true });
   }
 

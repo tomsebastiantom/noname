@@ -1,10 +1,20 @@
 import { createHash } from "node:crypto";
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const LONG_HEX = /[0-9a-f]{16,}/gi;
 const NUMBER = /\d+(?:\.\d+)?/g;
-const STACK_LOCATION = /:\d+(?::\d+)?\)?$/;
+const STACK_LOCATION = /:\d+(?::\d+)?(\s*\)?)$/;
+const ABSOLUTE_URL = /\bhttps?:\/\/[^\s"'`<>]+/gi;
+const RELATIVE_QUERY = /(\/[^\s"'`<>?#]*)\?[^\s"'`<>]*/g;
+const RELATIVE_HASH = /(\/[^\s"'`<>?#]*)#[^\s"'`<>]*/g;
+const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
+const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const SENSITIVE_ASSIGNMENT =
+  /\b(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|password|passwd|secret|authorization|cookie|session[_-]?id)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)/gi;
+const FRAMEWORK_FRAME =
+  /node_modules|\/vendor(?:[.-]|\.js)|vendor-|polyfills?|react-dom|scheduler|webpack|browser-sdk|noname\.js|chrome-extension:|moz-extension:|safari-extension:|^\s*at\s+(?:Array\.|Object\.|Promise\.)/i;
 
 function textField(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -12,6 +22,14 @@ function textField(value: unknown): string {
 
 function metaRecord(meta: Record<string, unknown> | undefined): Record<string, unknown> {
   return meta ?? {};
+}
+
+function dynamicRouteSegment(segment: string): boolean {
+  if (/^\d+$/.test(segment)) return true;
+  if (UUID_SEGMENT.test(segment) || /^[0-9a-f]{8,}$/i.test(segment)) return true;
+  // Opaque slugs and ULID-like identifiers normally contain both letters and digits. Semantic
+  // words such as "checkout" or "add-to-cart" stay literal so the route remains readable.
+  return /^(?=.*[a-z])(?=.*\d)[a-z0-9_-]{8,}$/i.test(segment);
 }
 
 /**
@@ -25,11 +43,7 @@ export function errorRouteFromUrl(raw: unknown): string | null {
     const pathname = new URL(value, "http://error.invalid").pathname || "/";
     return pathname
       .split("/")
-      .map((segment) => {
-        if (!segment) return segment;
-        if (/^\d+$/.test(segment) || /^[0-9a-f]{8,}$/i.test(segment)) return ":id";
-        return segment;
-      })
+      .map((segment) => (!segment ? segment : dynamicRouteSegment(segment) ? ":id" : segment))
       .join("/")
       .slice(0, 200);
   } catch {
@@ -50,8 +64,48 @@ export function sanitizeErrorUrl(raw: unknown): string | null {
   }
 }
 
+/**
+ * Scrub credentials/PII from free-form error evidence without destroying debugging value.
+ * URLs lose query/fragment/userinfo; tokens, email addresses and sensitive key=value pairs are masked.
+ */
+export function sanitizeErrorText(raw: unknown, maxLength = 8000): string {
+  const value = textField(raw);
+  if (!value) return "";
+  return value
+    .replace(ABSOLUTE_URL, (match) => sanitizeErrorUrl(match) ?? match)
+    .replace(RELATIVE_QUERY, "$1")
+    .replace(RELATIVE_HASH, "$1")
+    .replace(JWT, "<token>")
+    .replace(BEARER, "Bearer <token>")
+    .replace(SENSITIVE_ASSIGNMENT, "$1$2<redacted>")
+    .replace(EMAIL, "<email>")
+    .slice(0, maxLength);
+}
+
+function sanitizeValue(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return sanitizeErrorText(value);
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= 4) return "[truncated]";
+  if (Array.isArray(value)) {
+    return value.slice(0, 100).map((item) => sanitizeValue(item, depth + 1));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value).slice(0, 100)) {
+    out[key] = sanitizeValue(item, depth + 1);
+  }
+  return out;
+}
+
+function sanitizeRecord(record: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    out[key] = sanitizeValue(value);
+  }
+  return out;
+}
+
 export function normalizeErrorMessage(message: unknown): string {
-  const firstLine = textField(message).split(/\r?\n/)[0]?.trim() ?? "";
+  const firstLine = sanitizeErrorText(message, 1000).split(/\r?\n/)[0]?.trim() ?? "";
   return firstLine
     .replace(UUID, "<uuid>")
     .replace(EMAIL, "<email>")
@@ -63,10 +117,14 @@ export function normalizeErrorMessage(message: unknown): string {
 
 /** Top application frame only; line/column numbers are not part of the issue identity. */
 export function topErrorFrame(stack: unknown): string {
-  const lines = textField(stack).split(/\r?\n/);
+  const lines = sanitizeErrorText(stack, 8000).split(/\r?\n/);
+  const atLines = lines.filter((line) => /^\s*at\s/.test(line));
   const frame =
-    lines.find((line) => /^\s*at\s/.test(line)) ?? lines.find((line) => line.length > 0) ?? "";
-  return frame.trim().replace(STACK_LOCATION, "").replace(NUMBER, "<n>").slice(0, 240);
+    atLines.find((line) => !FRAMEWORK_FRAME.test(line)) ??
+    atLines[0] ??
+    lines.find((line) => line.length > 0) ??
+    "";
+  return frame.trim().replace(STACK_LOCATION, "$1").replace(NUMBER, "<n>").slice(0, 240);
 }
 
 export type FrontendErrorIdentity = {
@@ -81,7 +139,7 @@ export function frontendErrorIdentity(
   meta: Record<string, unknown> | undefined,
 ): FrontendErrorIdentity {
   const record = metaRecord(meta);
-  const type = textField(record.type) || "error";
+  const type = sanitizeErrorText(record.type, 64) || "error";
   const route = errorRouteFromUrl(record.url);
   const normalizedMessage = normalizeErrorMessage(record.message) || "(no message)";
   const topFrame = topErrorFrame(record.stack);
@@ -102,22 +160,28 @@ export function enrichFrontendErrorMeta(
   meta: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
   const record = metaRecord(meta);
-  if (!record.message && !record.stack && !record.url) return record;
-  const identity = frontendErrorIdentity(record);
+  // Sanitize the whole report (message, stack, breadcrumbs, tags and any nested data) first, then
+  // recompute identity from the sanitized values. This always overwrites client-supplied identity
+  // fields, including when the display fields are empty.
+  const sanitized = sanitizeRecord(record);
+  sanitized.message = sanitizeErrorText(record.message, 1000);
+  sanitized.stack = sanitizeErrorText(record.stack, 8000);
   const url = sanitizeErrorUrl(record.url);
+  sanitized.url = url;
+  const identity = frontendErrorIdentity({ ...sanitized, url });
   return {
-    ...record,
-    ...(url ? { url } : { url: null }),
+    ...sanitized,
+    type: identity.type,
     issueFingerprint: identity.issueFingerprint,
     errorRoute: identity.route,
   };
 }
 
-/** Display title: message, or a route-aware fallback. Never includes a URL query string. */
+/** Display title: sanitized message, or a route-aware fallback. Never includes a URL query string. */
 export function errorIssueTitle(meta: Record<string, unknown> | undefined): string {
   const record = metaRecord(meta);
-  const message = textField(record.message);
+  const message = sanitizeErrorText(record.message, 500).split(/\r?\n/)[0]?.trim() ?? "";
   if (message) return message.slice(0, 160);
-  const route = textField(record.errorRoute);
+  const route = sanitizeErrorText(record.errorRoute, 200);
   return route ? `Error on ${route}` : "Unknown error";
 }

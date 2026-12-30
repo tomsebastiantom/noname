@@ -6,6 +6,7 @@ import {
   frontendErrorIdentity,
   normalizeErrorMessage,
   sanitizeErrorUrl,
+  sanitizeErrorText,
   topErrorFrame,
 } from "./error-issues";
 
@@ -81,5 +82,82 @@ describe("frontend error issue identity", () => {
     expect(meta.url).toBe("/cart/123");
     expect(meta.errorRoute).toBe("/cart/:id");
     expect(errorIssueTitle(meta)).toBe("Boom 123");
+  });
+
+  it("normalizes UUID and opaque-id route segments but leaves words readable", () => {
+    expect(errorRouteFromUrl("/admin/orders/550e8400-e29b-41d4-a716-446655440000")).toBe(
+      "/admin/orders/:id",
+    );
+    expect(errorRouteFromUrl("/products/yoga-mat-123")).toBe("/products/:id");
+    expect(errorRouteFromUrl("/checkout")).toBe("/checkout");
+  });
+
+  it("picks the first application frame over framework frames", () => {
+    expect(
+      topErrorFrame(
+        "Error: failed\n    at vendorFn (https://shop.example/vendor.js:1:2)\n    at submit (https://shop.example/assets/main.js:10:2)",
+      ),
+    ).toBe("at submit (https://shop.example/assets/main.js)");
+  });
+
+  it("scrubs tokens, emails, URL queries and sensitive values from error text", () => {
+    const text = sanitizeErrorText(
+      "token=abc123 jane@example.com Authorization: Bearer secret-token Bearer solo-token https://shop.example/checkout?token=url-secret#done eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature",
+    );
+    expect(text).toContain("token=<redacted>");
+    expect(text).toContain("<email>");
+    expect(text).toContain("Bearer <token>");
+    expect(text).toContain("https://shop.example/checkout");
+    expect(text).toContain("<token>");
+    for (const secret of [
+      "abc123",
+      "jane@example.com",
+      "secret-token",
+      "url-secret",
+      "eyJhbGciOiJIUzI1NiJ9",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("sanitizes stored message, stack, tags and breadcrumbs", () => {
+    const meta = enrichFrontendErrorMeta({
+      type: "unhandled",
+      message: "Failed with token=abc123 for jane@example.com",
+      stack: "Error: failed\n at submit (https://shop.example/main.js?token=stack-secret:12:3)",
+      url: "/checkout?token=url-secret",
+      tags: { auth: "Bearer tag-secret", email: "jane@example.com" },
+      breadcrumbs: [
+        {
+          message: "Clicked with token=crumb-secret",
+          data: { email: "jane@example.com" },
+          timestamp: 1,
+        },
+      ],
+    });
+    const serialized = JSON.stringify(meta);
+    for (const secret of [
+      "abc123",
+      "jane@example.com",
+      "stack-secret",
+      "url-secret",
+      "tag-secret",
+      "crumb-secret",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(meta.message).toBe("Failed with token=<redacted> for <email>");
+    expect(errorIssueTitle(meta)).toBe("Failed with token=<redacted> for <email>");
+  });
+
+  it("overwrites identity even when a report has no display fields", () => {
+    const meta = enrichFrontendErrorMeta({
+      type: "unhandled",
+      issueFingerprint: "a".repeat(64),
+      errorRoute: "/spoofed",
+    });
+    expect(meta.issueFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(meta.issueFingerprint).not.toBe("a".repeat(64));
+    expect(meta.errorRoute).toBeNull();
   });
 });

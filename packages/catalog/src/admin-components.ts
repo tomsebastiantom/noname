@@ -2499,7 +2499,6 @@ export const adminComponentSchemas = {
       sessionsColumnHeader: z.string(),
       firstSeenColumnHeader: z.string(),
       lastSeenColumnHeader: z.string(),
-      routeColumnHeader: z.string(),
       previousPageLabel: z.string(),
       nextPageLabel: z.string(),
       detailTitle: z.string(),

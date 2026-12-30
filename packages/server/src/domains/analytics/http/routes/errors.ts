@@ -16,24 +16,25 @@ import {
   lazyAnalyticsCursorCodec,
 } from "../../pagination";
 import type { ErrorIssueFilters } from "../../ports";
-import { errorRouteFromUrl, sanitizeErrorUrl } from "../../error-issues";
+import { errorRouteFromUrl, sanitizeErrorText, sanitizeErrorUrl } from "../../error-issues";
 import { dateRangeFromQuery } from "../query-filters";
 import { denyUnlessAnalyticsView, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";
 
 const ISSUE_DEFAULT_LIMIT = 25;
 const ISSUE_MAX_LIMIT = 100;
+const NOT_A_SESSION = "00000000-0000-0000-0000-000000000000";
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function redactedMessage(value: unknown): string {
-  return typeof value === "string" ? value.slice(0, 500) : "";
+  return sanitizeErrorText(value, 500);
 }
 
 function redactedStack(value: unknown): string {
-  return typeof value === "string" ? value.slice(0, 4000) : "";
+  return sanitizeErrorText(value, 4000);
 }
 
 function reportCount(value: unknown): number {
@@ -139,10 +140,11 @@ export function registerAnalyticsErrorRoutes(routes: Hono, deps: AnalyticsRouteD
     const occurrences = events.map((event) => {
       const meta = event.meta;
       const url = sanitizeErrorUrl(meta.url);
+      const sessionId = event.sessionId === NOT_A_SESSION ? "" : event.sessionId;
       return {
         eventId: event.eventId,
         timestamp: event.timestamp.toISOString(),
-        sessionId: event.sessionId,
+        sessionId,
         traceId: nonEmptyString(meta.traceId),
         spanId: nonEmptyString(meta.spanId),
         type: nonEmptyString(meta.type) ?? "error",

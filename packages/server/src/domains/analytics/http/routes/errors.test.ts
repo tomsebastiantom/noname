@@ -158,4 +158,34 @@ describe("analytics error issue routes", () => {
     expect(response.status).toBe(403);
     expect(listErrorIssues).not.toHaveBeenCalled();
   });
+
+  it("scrubs inline secrets and reports the nil session as absent", async () => {
+    const routes = app({
+      listErrorIssues: vi.fn(async () => ({ items: [ISSUE], nextCursor: null })),
+      query: vi.fn(async () => [
+        {
+          ...OCCURRENCE_EVENT,
+          sessionId: "00000000-0000-0000-0000-000000000000",
+          meta: {
+            ...OCCURRENCE_EVENT.meta,
+            message: "Payment failed token=abc123 jane@example.com",
+            stack: "Error: failed token=stack-secret",
+            url: "https://shop.example/checkout?token=url-secret",
+          },
+        },
+      ]),
+    });
+
+    const response = await routes.request(`/errors/${ISSUE_ID}`);
+    const payload = await data(response);
+    const detail = payload as {
+      occurrences: Array<{ sessionId: string; message: string; stack: string; url: string }>;
+    };
+    expect(detail.occurrences[0]).toMatchObject({
+      sessionId: "",
+      message: "Payment failed token=<redacted> <email>",
+      stack: "Error: failed token=<redacted>",
+      url: "https://shop.example/checkout",
+    });
+  });
 });

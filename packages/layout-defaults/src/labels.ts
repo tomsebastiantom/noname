@@ -2644,7 +2644,6 @@ export const errorsAdminLabels = {
   sessionsColumnHeader: "Sessions",
   firstSeenColumnHeader: "First seen",
   lastSeenColumnHeader: "Last seen",
-  routeColumnHeader: "Route",
   previousPageLabel: "Previous",
   nextPageLabel: "Next",
   detailTitle: "Error issue",

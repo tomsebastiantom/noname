@@ -754,7 +754,8 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       if (filters.q) {
         having.push(
           `(positionCaseInsensitive(argMax(JSONExtractString(meta, 'message'), timestamp), {q:String}) > 0
-            OR positionCaseInsensitive(argMax(JSONExtractString(meta, 'errorRoute'), timestamp), {q:String}) > 0)`,
+            OR positionCaseInsensitive(argMax(JSONExtractString(meta, 'errorRoute'), timestamp), {q:String}) > 0
+            OR positionCaseInsensitive(argMax(JSONExtractString(meta, 'type'), timestamp), {q:String}) > 0)`,
         );
         params.q = filters.q;
       }

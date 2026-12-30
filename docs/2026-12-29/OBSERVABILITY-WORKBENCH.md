@@ -24,18 +24,23 @@ The first entry point is an error issue or a user session, not a raw span table.
   report/session counts, first/last seen and route/message/type filters.
 - `GET /api/analytics/errors/:issueId` returns the issue summary and its latest sanitized reports
   (including session and trace identifiers for conditional links).
-- New spec-driven **Errors** admin panel: URL-owned range/search/type filters, cursor pager,
-  issue detail, replay/trace links gated by their own permissions, and a nav/route seed
+- New spec-driven **Errors** admin panel: URL-owned range/search/type/issue state, a client-held
+  cursor pager, issue detail, replay/trace links gated by their own permissions, and a nav/route seed
   (`admin_errors` at `/admin/settings/errors`).
 
 **Still open in later slices:**
 
 - Server/worker error occurrences and one occurrence store for both browser and server errors.
 - Mutable issue state (open/resolved/snoozed) and release filtering.
+- URL-owned list cursor/page (the cursor currently lives in the client pager history, so a reload
+  returns to page 1) and a cursor pager for the bounded occurrence preview (latest 50, max 200).
+- Stored-report counts are intentionally "Reports", not raw exception counts: the SDK dedups within a
+  tab and stores a cumulative per-report count, so summing that attribute would overcount.
 - The full Sessions workbench (replay + analytics timeline side by side) and a unified
   investigation route.
 - Trace transport reliability, SQL/ClickHouse/queue instrumentation and browser span export
-  (lane L162 is implementing the server/DB/queue foundation in parallel).
+  (L162 has the server/DB/queue foundation on its own lane, review pending; browser span export
+  remains open).
 - Grounded AI explanations.
 
 ## Final information architecture

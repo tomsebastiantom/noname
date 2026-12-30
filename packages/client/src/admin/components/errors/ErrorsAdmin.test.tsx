@@ -14,6 +14,7 @@ const hoisted = vi.hoisted(() => ({
   execute: vi.fn(
     async (_binding: { action?: string; params?: Record<string, unknown> }) => undefined,
   ),
+  permission: "allowed" as "allowed" | "denied",
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -27,7 +28,7 @@ vi.mock("../../../auth/admin-access", () => ({
     session: { permissions: ["analytics:view", "session:replay", "traces:view"] },
     retry: () => undefined,
   }),
-  permissionAccessState: () => "allowed",
+  permissionAccessState: () => hoisted.permission,
 }));
 
 const ISSUE = {
@@ -97,6 +98,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/admin/settings/errors");
   hoisted.state = baseState();
   hoisted.execute.mockClear();
+  hoisted.permission = "allowed";
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -180,5 +182,51 @@ describe("ErrorsAdmin", () => {
       params: expect.objectContaining({ issueId: OTHER_ISSUE_ID }),
     });
     expect(container.textContent).toContain("Error issue not found");
+  });
+
+  it("hides replay and trace links when the session lacks those capabilities", async () => {
+    hoisted.permission = "denied";
+    window.history.replaceState(null, "", `/admin/settings/errors?issue=${ISSUE_ID}`);
+    hoisted.state = baseState({
+      [ADMIN_STATE.errors.selectedIssueId]: ISSUE_ID,
+      [ADMIN_STATE.errors.detail]: DETAIL,
+    });
+    await render();
+
+    expect(container.textContent).not.toContain("Open replay");
+    expect(container.textContent).not.toContain("Open trace");
+    expect(container.textContent).toContain("sess-1");
+    expect(container.textContent).toContain("trace-1");
+  });
+
+  it("mints a fresh time window on Refresh so new errors can appear", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T12:00:00.000Z"));
+    try {
+      await render();
+      const before = hoisted.execute.mock.calls.filter(
+        (call) => call[0].action === "loadErrorsAdmin",
+      );
+      expect(before.at(-1)?.[0].params).toMatchObject({
+        from: "2026-11-30T12:00:00.000Z",
+        to: "2026-12-01T12:00:00.000Z",
+      });
+
+      vi.setSystemTime(new Date("2026-12-01T12:05:00.000Z"));
+      const refresh = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Refresh",
+      );
+      await act(async () => refresh?.click());
+
+      const after = hoisted.execute.mock.calls.filter(
+        (call) => call[0].action === "loadErrorsAdmin",
+      );
+      expect(after.at(-1)?.[0].params).toMatchObject({
+        from: "2026-11-30T12:05:00.000Z",
+        to: "2026-12-01T12:05:00.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

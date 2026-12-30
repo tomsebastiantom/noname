@@ -254,6 +254,8 @@
     },
     "admin_panel.admin_errors": {
       "errorsAdmin": {
+        "title": "Erreurs",
+        "description": "Erreurs frontend regroupées, sessions touchées et requêtes associées.",
         "loadingLabel": "Chargement des erreurs…",
         "retryLabel": "Réessayer",
         "empty": "Aucune erreur signalée dans cette période.",
@@ -280,7 +282,6 @@
         "sessionsColumnHeader": "Sessions",
         "firstSeenColumnHeader": "Première apparition",
         "lastSeenColumnHeader": "Dernière apparition",
-        "routeColumnHeader": "Route",
         "previousPageLabel": "Précédent",
         "nextPageLabel": "Suivant",
         "detailTitle": "Problème d'erreur",

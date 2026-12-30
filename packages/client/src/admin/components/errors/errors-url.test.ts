@@ -25,18 +25,16 @@ describe("errors URL state", () => {
     ).toEqual(EMPTY_ERRORS_VIEW);
   });
 
-  it("serializes filters, clears issue when filtering, and keeps unrelated params", () => {
+  it("serializes filters, drops the old cursor/page, and keeps unrelated params", () => {
     const base = appLocationFromHref(
       `/admin/settings/errors?range=7d&q=pay&issue=${ISSUE_ID}&walk=1&cursor=abc`,
     );
     expect(
       errorsViewHref({ ...EMPTY_ERRORS_VIEW, range: "7d", q: "pay", issue: ISSUE_ID }, base),
     ).toBe(`/admin/settings/errors?range=7d&q=pay&issue=${ISSUE_ID}&walk=1`);
-    expect(
-      errorsViewHref({ ...EMPTY_ERRORS_VIEW, range: "7d", q: "pay", issue: ISSUE_ID }, base, {
-        clearIssue: true,
-      }),
-    ).toBe("/admin/settings/errors?range=7d&q=pay&walk=1");
+    expect(errorsViewHref({ ...EMPTY_ERRORS_VIEW, range: "7d", q: "pay", issue: null }, base)).toBe(
+      "/admin/settings/errors?range=7d&q=pay&walk=1",
+    );
   });
 
   it("computes one stable window for the pager query", () => {

@@ -51,19 +51,14 @@ export function parseErrorsView(location: AppLocation): ErrorsView {
   };
 }
 
-/** Write the screen filters/issues while preserving unrelated query keys; a filter change clears issue. */
-export function errorsViewHref(
-  view: ErrorsView,
-  location: AppLocation,
-  options: { clearIssue?: boolean } = {},
-): string {
-  const issue = options.clearIssue ? null : view.issue;
+/** Write the screen filters/issues while preserving unrelated query keys. */
+export function errorsViewHref(view: ErrorsView, location: AppLocation): string {
   return appLocationHref(
     withAppQuery(location, {
       range: view.range === EMPTY_ERROR_RANGE ? null : view.range,
       q: view.q.trim() || null,
       type: view.type || null,
-      issue,
+      issue: view.issue,
       cursor: null,
       page: null,
     }),

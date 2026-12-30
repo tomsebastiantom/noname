@@ -145,6 +145,42 @@ describe("analytics read auth", () => {
     });
   });
 
+  it("GET /errors and /errors/:issueId enforce analytics:view and the trusted org", async () => {
+    const issueId = "a".repeat(64);
+    const issue = {
+      issueId,
+      type: "unhandled",
+      title: "Payment failed",
+      route: "/checkout",
+      firstSeen: "2026-12-01T10:00:00.000Z",
+      lastSeen: "2026-12-01T11:00:00.000Z",
+      reportCount: 1,
+      sessionCount: 1,
+    };
+    const listErrorIssues = vi.fn(async () => ({ items: [issue], nextCursor: null }));
+    const app = testApp(replayService({ listErrorIssues, query: vi.fn(async () => []) }));
+
+    const unauthenticated = await app.request("/api/analytics/errors", {
+      headers: { "x-org-id": "org-1" },
+    });
+    expect(unauthenticated.status).toBe(401);
+
+    const editor = await app.request("/api/analytics/errors", {
+      headers: { Authorization: `Bearer ${editorToken}`, "x-org-id": "org-1" },
+    });
+    expect(editor.status).toBe(403);
+    expect(listErrorIssues).not.toHaveBeenCalled();
+
+    const admin = await app.request(`/api/analytics/errors/${issueId}`, {
+      headers: { Authorization: `Bearer ${adminToken}`, "x-org-id": "org-1" },
+    });
+    expect(admin.status).toBe(200);
+    expect(listErrorIssues).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1", issueFingerprint: issueId }),
+      { limit: 1, position: null },
+    );
+  });
+
   it("GET /events excludes replay chunk rows by default and resolves the verified actor for display", async () => {
     const eventWithActor: AnalyticsEventDTO = {
       ...sampleEvent,
