@@ -1,6 +1,6 @@
 # admin-work-first — work-first admin UX refactor
 
-**State:** code verified at `492a09be`; integrated with local `main` (L162) at `e7356470`; ready for owner-run testing
+**State:** merged to local `main` at `3e187b8e`; owner-run testing pending
 **Branch / verified code:** lane/L70-admin-work-first; feature head `e7356470` (merge of local main `f0642309` into verified `492a09be`; this ledger is a docs-only commit after it)
 **Wave:** 1
 **Owns:** admin dashboard, AI navigation, Draft reviews, Agents tabs and controls, agent policy/stop surfaces, related catalog/labels/spec/seed/tests; plus two upstream gate/privacy prerequisites in analytics error-issues
@@ -13,6 +13,7 @@
 - Independent Standards + Spec reviews on `8b26ffee` (pre-rebase feature commit) and delta reviews on `d6986742` (pre-rebase fix commit) completed. Fixes: Access shared gate, error/loading states, pagination, per-tab permissions, owner-or-admin grant gating, session-unknown hint suppression, probe/error decoupling; Run limits policy-only; tenant stop registry refresh and unknown-state honesty; dead kill-switch pager/read/state removal; stop label sharing; shared AGENTS route paths in seed; dead launcher agent state removed; URL replace semantics; test failure-path coverage. Final Spec deltas PASS; final Standards findings (raw URL logging, missing probe tests, stale ledger) fixed.
 - Upstream prerequisites fixed after rebasing/merging current main: `df75372e` counts malformed URL catches for the silent-catch gate; `2ce2a3f3` uses `countSwallowed` so raw userinfo/query never logs; `492a09be` adds probe-coupling tests. The rebased merge then took main's equivalent privacy-safe `countSwallowed` implementation for error-issues.
 - Merged local `main` (`f0642309`, includes L162 observability) into the lane at `e7356470`; conflict in `error-issues.ts` resolved to main's privacy-safe version. Ran `bun install --frozen-lockfile` after the merge for L162 OpenTelemetry modules.
+- Fast-forwarded local `main` to `3e187b8e` (feature + L162 + handed-off docs); primary checkout's unrelated uncommitted docs remain untouched. This ledger update is a final docs-only commit after it.
 
 ## Gates
 
@@ -51,4 +52,4 @@
 
 ## Resume here
 
-> Feature and review fixes are complete; verified at `492a09be`, integrated with local main at `e7356470`. Fast-forward local `main` to the branch head (preserve primary checkout's unrelated uncommitted docs), release the L70 worktree reservation, and hand the owner the reset/seed + test checklist. Do not run the live walk.
+> Merged locally at `3e187b8e`; code verified at `492a09be` and combined build at `e7356470`. Release the L70 worktree reservation and hand the owner the reset/seed + test checklist. Do not run the live walk; do not push unrelated local L162 work without owner instruction.
