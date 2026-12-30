@@ -237,4 +237,6 @@ parallel load and was reproduced as a performance defect in the guard itself.
 Each fix is independent: `agentCursorCodec`/review cursor codec timing; the four observability
 adapter/sink holders; clickhouse-spans + composition span store + analytics deps + shutdown task;
 the tracing catch; the analytics ingest catch; `routes/analytics.ts` + bootstrap mount; the
-vocabulary helper optimization.
+vocabulary helper optimization; the encoding/debounce guard fixes. Rollback for #10: revert
+`scripts/gate-affected-tests.mjs` (restore broad-only `--parallel`) and `scripts/dev-cli.test.mjs`
+(restore the ROOT-is-primary assumption).
