@@ -13,7 +13,11 @@ export function shouldStripQueryOrg(pathname: string, method: string): boolean {
   return policyFor(method, pathname)?.stripOrg === "query";
 }
 
-/** Remove orgId from public SDK JSON bodies — the edge already resolved the org into `x-org-id`. */
+/**
+ * Remove browser-claimed identity from public SDK JSON bodies: the edge already resolved the org
+ * into the signed `x-org-id`/`x-user-id` headers (and the origin's ingest boundary strips/ignores
+ * claims nested in events). No public ingest body may carry its own org or user id through the edge.
+ */
 export function stripOrgFromPublicJsonBody(pathname: string, bodyText: string): string {
   if (!bodyText.trim()) return bodyText;
 
@@ -28,7 +32,9 @@ export function stripOrgFromPublicJsonBody(pathname: string, bodyText: string): 
   if (pathname === "/api/flags/evaluate" && parsed && typeof parsed === "object") {
     const body = parsed as Record<string, unknown>;
     if (body.context && typeof body.context === "object" && body.context !== null) {
-      const { orgId: _removed, ...rest } = body.context as Record<string, unknown>;
+      const rest = { ...(body.context as Record<string, unknown>) };
+      delete rest.orgId;
+      delete rest.userId;
       body.context = rest;
     }
     return JSON.stringify(body);
@@ -39,7 +45,9 @@ export function stripOrgFromPublicJsonBody(pathname: string, bodyText: string): 
   }
 
   if (parsed && typeof parsed === "object") {
-    const { orgId: _removed, ...rest } = parsed as Record<string, unknown>;
+    const rest = { ...(parsed as Record<string, unknown>) };
+    delete rest.orgId;
+    delete rest.userId;
     return JSON.stringify(rest);
   }
 

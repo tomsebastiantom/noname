@@ -46,6 +46,9 @@ import {
   stripOrgFromSearch,
 } from "./strip-public-org";
 
+/** The opaque browser session UUID the origin reads for span/error correlation (never authorization). */
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Upstream fetch with a small retry for idempotent reads.
  *
@@ -95,10 +98,6 @@ function hasCollabTicket(url: URL): boolean {
  */
 function acceptsAnonymousCaller(method: string, pathname: string): boolean {
   return prefersOptionalAuth(method, pathname);
-}
-
-function forwardsSessionId(method: string, pathname: string): boolean {
-  return policyFor(method, pathname)?.forwardSessionId ?? false;
 }
 
 function stripAccessToken(search: string): string {
@@ -321,7 +320,10 @@ export function createApiProxyRoutes() {
       const tracestate = c.req.header("tracestate");
       if (tracestate) headers.set("tracestate", tracestate);
       const sessionId = c.req.header("x-session-id");
-      if (sessionId && forwardsSessionId(c.req.method, pathname)) {
+      // Opaque correlation (never authorization): a validated UUID session reaches every origin
+      // handler so server spans and the error boundary can attach session.id to the same session
+      // the browser trace/SDK already uses. Arbitrary header text is dropped, not forwarded.
+      if (sessionId && SESSION_ID_RE.test(sessionId)) {
         headers.set("x-session-id", sessionId);
       }
       // The origin verifies whatever credential it authorizes by (`verifiedTokenPayload` -> JWKS): actor-authenticated

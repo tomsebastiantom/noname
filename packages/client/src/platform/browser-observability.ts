@@ -111,7 +111,7 @@ export function initBrowserObservability(): Promise<void> {
         // resource timing stays available to SDK consumers that opt in.
         performance: { captureResourceTiming: false },
         replay: deploymentReplayOptions(),
-        trace: { propagateFetch: true },
+        trace: { propagateFetch: true, exportSpans: true },
       });
       if (!sdk.enabled) return;
       // Distinguish "the org has no flags" from "flags could not load"; the latter falls back to defaults on
@@ -257,6 +257,38 @@ export function subscribeFlagLayoutRefresh(listener: () => void): () => void {
 
 export function getBrowserSdk(): BrowserSDK | null {
   return sdk;
+}
+
+/**
+ * Run an explicit user action under one browser trace root. The SDK is started lazily, so an action
+ * before telemetry init simply runs untraced rather than waiting for the recorder.
+ */
+export function runBrowserAction<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+  if (sdk && typeof sdk.trace.runAction === "function") {
+    return sdk.trace.runAction(name, work);
+  }
+  // Start synchronously so callers that relied on execute() starting in the same tick keep working;
+  // the result is still a promise, so callers can await the action.
+  try {
+    return Promise.resolve(work());
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+/**
+ * Mark mount, polling and scheduled work as background: its fetches must not be attributed to a
+ * user action or the page-load root (the SDK's fetch patch gives them their own fetch-root trace).
+ */
+export function runBrowserBackground<T>(work: () => T | Promise<T>): Promise<T> {
+  if (sdk && typeof sdk.trace.runBackground === "function") {
+    return sdk.trace.runBackground(work);
+  }
+  try {
+    return Promise.resolve(work());
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 export function getBrowserSessionId(): string | null {

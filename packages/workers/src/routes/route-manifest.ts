@@ -40,8 +40,6 @@ export interface RoutePolicy {
   stripOrg: "body" | "query" | "none";
   /** The slug-resolution entry point itself: no org required, no org to sign. */
   resolveSlug: boolean;
-  /** Forward the browser session id to the origin (schema reads and render attribution). */
-  forwardSessionId: boolean;
   /**
    * The origin performs a multi-step identity-provider flow for this lane. Use the auth-upstream
    * budget instead of the generic origin budget so a slow credential check is not cut off by the
@@ -63,7 +61,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: true,
   },
   {
     method: GET,
@@ -73,7 +70,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: true,
-    forwardSessionId: false,
   },
   // F4 D7 / L44: the edge's per-site redirect map read. Public like the schema read beside it — a redirect is
   // storefront data, the caller is an anonymous browser via the edge, and the tenant comes from the path. The edge
@@ -86,7 +82,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -96,7 +91,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- auth flows (anonymous; org from the path segment) -----------------------------------------
@@ -108,7 +102,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -118,7 +111,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -128,7 +120,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
     authFlow: true,
   },
   {
@@ -139,7 +130,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
     authFlow: true,
   },
   {
@@ -150,7 +140,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
     authFlow: true,
   },
   {
@@ -161,7 +150,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
     authFlow: true,
   },
   {
@@ -172,7 +160,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
     authFlow: true,
   },
   {
@@ -183,7 +170,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
     authFlow: true,
   },
   /**
@@ -204,7 +190,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "path",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- browser SDK ingest (anonymous; org from Host, client orgId stripped) -----------------------
@@ -219,7 +204,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
+    // Opaque session correlation for server spans/errors; never authorization.
   },
   {
     method: POST,
@@ -230,7 +215,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -241,7 +225,16 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/analytics\/spans$/,
+    public: true,
+    optionalAuth: true,
+    anonymousOnInvalidCredential: true,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
   },
   {
     method: POST,
@@ -251,7 +244,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- flags: public metadata, SSE, ticket minting -----------------------------------------------
@@ -263,7 +255,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -273,7 +264,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "query",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -283,7 +273,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- provider callbacks (public; the provider's own signature is the credential) ---------------
@@ -295,7 +284,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -305,7 +293,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -315,7 +302,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -325,7 +311,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -335,7 +320,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   // The form password gate (RFC-FORM-003 §5.3): a visitor has no account and the password is the credential. The
   // origin verifies it, rate-limits per form per address and answers a short-lived signed token; the edge only
@@ -348,7 +332,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -358,7 +341,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -368,7 +350,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- capabilities: publishable key at origin; **checkout only** also accepts an optional JWT ----
@@ -390,7 +371,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -400,7 +380,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   // --- MCP endpoint: the caller's bearer is forwarded so the origin can resolve an external connection credential
   //     (`nmec_`, connection-only — never a user JWT or publishable key) and enforce its explicit grants. The path
@@ -413,7 +392,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- workflow API (A3): the external surface. Anonymous-capable, the caller's credential forwarded so the
@@ -430,7 +408,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -440,7 +417,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -450,7 +426,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -460,7 +435,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -470,7 +444,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -480,7 +453,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -490,7 +462,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "body",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- self-serve signup (G3): the tenant acquisition path, anonymous by definition -----------------
@@ -508,7 +479,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -518,7 +488,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -528,7 +497,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -538,7 +506,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -548,7 +515,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- render attribution (authenticated; forwards the session id) --------------------------------
@@ -560,7 +526,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: true,
   },
 
   // --- preview exit: deletes only the caller's own cookie ------------------------------------------
@@ -572,7 +537,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- preview review links: the reviewer has no account by design --------------------------------
@@ -594,7 +558,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -604,7 +567,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -614,7 +576,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: POST,
@@ -624,7 +585,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "host",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 
   // --- operational endpoints --------------------------------------------------------------------
@@ -636,7 +596,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -646,7 +605,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
   {
     method: GET,
@@ -656,7 +614,6 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     orgFrom: "none",
     stripOrg: "none",
     resolveSlug: false,
-    forwardSessionId: false,
   },
 ];
 

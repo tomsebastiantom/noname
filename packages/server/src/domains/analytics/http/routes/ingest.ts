@@ -5,9 +5,10 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created } from "../../../../kernel/http/respond";
 import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
+import { serverEnvironment, serverRelease } from "../../../../platform/deployment";
+import { getDefaultSpanStore } from "../../../../platform/tracing/observability-spans";
 import { enrichEventMeta, parseTrackIngest, sanitizeFrontendEvent } from "../../browser-ingest";
-import { recordBrowserSpans } from "../../browser-span-export";
-import { parseSpanIngest } from "../../browser-span-ingest";
+import { SpanIngestError, browserSpansToStored, parseSpanIngest } from "../../browser-span-ingest";
 import { isGzipBuffer, parseReplayIngestBody } from "../../replay-ingest";
 import type { AnalyticsRouteDeps } from "./deps";
 
@@ -104,17 +105,47 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
   });
 
   routes.post("/spans", async (c) => {
-    const body = await c.req.json();
-    const { spans } = parseSpanIngest(body);
     const orgId = requireHeaderOrgId(c);
     if (orgId instanceof Response) return orgId;
-    if (spans.length === 0) {
-      return c.json({ error: "no spans" }, 400);
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "invalid span payload" }, 400);
     }
-    const accepted = recordBrowserSpans(orgId, spans);
+
+    const nowMs = Date.now();
+    let spans;
+    try {
+      spans = parseSpanIngest(body, nowMs).spans;
+    } catch (cause) {
+      if (cause instanceof SpanIngestError) {
+        return c.json({ error: "invalid span payload" }, 400);
+      }
+      throw cause;
+    }
+
+    const records = browserSpansToStored(spans, {
+      orgId,
+      userId: getUserId(c),
+      release: serverRelease(),
+      environment: serverEnvironment(),
+      nowMs,
+    });
+    try {
+      await (deps.spanStore ?? getDefaultSpanStore()).write(records);
+    } catch (cause) {
+      noteSwallowed("analytics.span-store", cause);
+      return c.json({ error: "span store unavailable" }, 503);
+    }
     return created(
       c,
-      parseWire(analyticsIngestRouteTable.spans.response, { accepted }, "analytics span ingest"),
+      parseWire(
+        analyticsIngestRouteTable.spans.response,
+        { accepted: records.length },
+        "analytics span ingest",
+      ),
     );
   });
 }

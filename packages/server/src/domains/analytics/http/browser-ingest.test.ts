@@ -10,14 +10,25 @@ import {
 } from "../browser-ingest";
 import type { AnalyticsService } from "../ports";
 import type { ReplayBlobStorage } from "../replay-storage";
+import type { SpanStore } from "../../../platform/tracing/observability-spans";
 import { createAnalyticsRoutes } from "./api";
 
-function testApp(service: AnalyticsService, replayStorage: ReplayBlobStorage | null = null) {
+function testApp(
+  service: AnalyticsService,
+  replayStorage: ReplayBlobStorage | null = null,
+  spanStore?: SpanStore,
+) {
   const app = new Hono();
   app.use("*", orgMiddleware);
   app.route(
     "/api/analytics",
-    createAnalyticsRoutes(service, replayStorage, async () => []),
+    createAnalyticsRoutes(
+      service,
+      replayStorage,
+      async () => [],
+      {},
+      spanStore ? { spanStore } : {},
+    ),
   );
   return app;
 }
@@ -348,35 +359,56 @@ describe("analytics browser ingest routes", () => {
     expect(track).not.toHaveBeenCalled();
   });
 
-  it("POST /spans accepts browser span batch", async () => {
+  it("POST /spans stores a sanitized browser span batch with trusted tenant/user and server release", async () => {
     const track = vi.fn();
     const trackBatch = vi.fn();
-    const app = testApp({ track, trackBatch } as unknown as AnalyticsService);
+    const written: unknown[] = [];
+    const spanStore: SpanStore = {
+      async write(spans) {
+        written.push(...spans);
+      },
+    };
+    const app = testApp({ track, trackBatch } as unknown as AnalyticsService, null, spanStore);
     const traceId = "a".repeat(32);
     const spanId = "b".repeat(16);
+    const sessionId = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const now = Date.now();
 
     const res = await app.request("/api/analytics/spans", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-org-id": "org-1",
+        "x-user-id": "user-7",
+      },
       body: JSON.stringify({
         spans: [
           {
             traceId,
             spanId,
-            name: "document.load",
-            startTimeMs: Date.now() - 100,
+            sessionId,
+            kind: "page_load",
+            name: "page_load",
+            startTimeMs: now - 100,
             durationMs: 100,
-            attributes: { "browser.service": "noname-browser" },
+            attributes: {
+              "page.key": "/checkout",
+              "url.full": "https://store.test/checkout?token=top-secret",
+              "org.id": "spoof-org",
+              "user.id": "spoof-user",
+            },
             status: "ok",
           },
           {
             traceId,
             spanId: "c".repeat(16),
             parentSpanId: spanId,
-            name: "fetch GET /api/pages",
-            startTimeMs: Date.now() - 50,
+            sessionId,
+            kind: "fetch",
+            name: "fetch",
+            startTimeMs: now - 50,
             durationMs: 50,
-            attributes: { "browser.service": "noname-browser", "http.method": "GET" },
+            attributes: { "http.method": "GET", "http.status_code": "404" },
             status: "ok",
           },
         ],
@@ -387,5 +419,97 @@ describe("analytics browser ingest routes", () => {
     const body = (await res.json()) as { data?: { accepted?: number } };
     expect(body.data?.accepted).toBe(2);
     expect(track).not.toHaveBeenCalled();
+    expect(written).toHaveLength(2);
+    const stored = written as Array<Record<string, unknown>>;
+    expect(stored[0]).toMatchObject({
+      orgId: "org-1",
+      userId: "user-7",
+      service: "noname-browser",
+      sessionId,
+      kind: "page_load",
+      name: "page_load",
+      route: "/checkout",
+      status: "ok",
+    });
+    expect(stored[1]).toMatchObject({
+      orgId: "org-1",
+      userId: "user-7",
+      kind: "fetch",
+      outcome: "rejected",
+      route: null,
+    });
+    expect(JSON.stringify(written)).not.toContain("top-secret");
+    expect(JSON.stringify(written)).not.toContain("spoof-org");
+    expect(JSON.stringify(written)).not.toContain("spoof-user");
+    expect(stored[0]?.release).toBe("dev");
+    expect(stored[0]?.environment).toBe("test"); // bun test sets NODE_ENV=test
+  });
+
+  it("POST /spans rejects the old bare-array wire and bad shapes", async () => {
+    const track = vi.fn();
+    let writes = 0;
+    const spanStore: SpanStore = {
+      async write() {
+        writes += 1;
+      },
+    };
+    const app = testApp(
+      { track, trackBatch: vi.fn() } as unknown as AnalyticsService,
+      null,
+      spanStore,
+    );
+    const span = {
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      sessionId: "0f8fad5b-d9cb-469f-a165-70867728950e",
+      kind: "fetch",
+      name: "fetch",
+      startTimeMs: Date.now(),
+      durationMs: 1,
+      status: "ok",
+    };
+    for (const body of [
+      [span],
+      { spans: [{ ...span, kind: "action", name: "fetch" }] },
+      { spans: [{ ...span, sessionId: "bad session" }] },
+      { spans: [span], orgId: "spoof-org" },
+      { spans: [span], userId: "spoof-user" },
+    ]) {
+      const res = await app.request("/api/analytics/spans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(writes).toBe(0);
+  });
+
+  it("POST /spans returns 503 when the span store cannot write, rather than falsely acknowledging", async () => {
+    const spanStore: SpanStore = {
+      async write() {
+        throw new Error("clickhouse down");
+      },
+    };
+    const app = testApp({ track: vi.fn() } as unknown as AnalyticsService, null, spanStore);
+    const res = await app.request("/api/analytics/spans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
+      body: JSON.stringify({
+        spans: [
+          {
+            traceId: "a".repeat(32),
+            spanId: "b".repeat(16),
+            sessionId: "0f8fad5b-d9cb-469f-a165-70867728950e",
+            kind: "fetch",
+            name: "fetch",
+            startTimeMs: Date.now(),
+            durationMs: 1,
+            status: "ok",
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(503);
   });
 });

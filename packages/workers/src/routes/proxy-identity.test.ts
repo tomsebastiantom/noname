@@ -118,7 +118,12 @@ describe("proxy identity contract", () => {
   });
 
   it("asserts the verified actor on browser ingest while keeping anonymous ingest anonymous", async () => {
-    for (const path of ["/api/analytics/track", "/api/analytics/error", "/api/analytics/replay"]) {
+    for (const path of [
+      "/api/analytics/track",
+      "/api/analytics/error",
+      "/api/analytics/replay",
+      "/api/analytics/spans",
+    ]) {
       const signedIn = await forwardedHeaders("POST", path, "user-token");
       expect(signedIn.get("x-user-id"), path).toBe("account-1");
       expect(signedIn.has("Authorization"), path).toBe(false);
@@ -135,7 +140,12 @@ describe("proxy identity contract", () => {
       reason: "invalid_token",
       detail: "expired",
     });
-    for (const path of ["/api/analytics/track", "/api/analytics/error", "/api/analytics/replay"]) {
+    for (const path of [
+      "/api/analytics/track",
+      "/api/analytics/error",
+      "/api/analytics/replay",
+      "/api/analytics/spans",
+    ]) {
       const headers = await forwardedHeaders("POST", path, "expired-token");
       expect(headers.get("x-user-id"), path).toBe("");
       expect(headers.has("Authorization"), path).toBe(false);

@@ -6,6 +6,7 @@ describe("edge public routes", () => {
     expect(isPublicRoute("POST", "/api/analytics/track")).toBe(true);
     expect(isPublicRoute("POST", "/api/analytics/error")).toBe(true);
     expect(isPublicRoute("POST", "/api/analytics/replay")).toBe(true);
+    expect(isPublicRoute("POST", "/api/analytics/spans")).toBe(true);
   });
 
   it("allows anonymous flags evaluate and stream", () => {

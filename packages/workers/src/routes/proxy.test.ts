@@ -47,6 +47,88 @@ describe("API proxy optional authentication", () => {
     expect(headers.has("Authorization")).toBe(false);
   });
 
+  it("forwards an anonymous sendBeacon span batch with spoofed org/user stripped", async () => {
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+    const spans = [
+      {
+        traceId: "a".repeat(32),
+        spanId: "b".repeat(16),
+        sessionId: "0f8fad5b-d9cb-469f-a165-70867728950e",
+        kind: "fetch",
+        name: "fetch",
+        startTimeMs: 1_700_000_000_000,
+        durationMs: 10,
+        status: "ok",
+      },
+    ];
+    const response = await app.request(
+      "http://store.test/api/analytics/spans",
+      {
+        method: "POST",
+        // navigator.sendBeacon sends the JSON string as text/plain by default.
+        headers: {
+          "content-type": "text/plain;charset=UTF-8",
+          "x-session-id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+        },
+        body: JSON.stringify({ orgId: "spoof-org", userId: "spoof-user", spans }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-org-id")).toBe("org-1");
+    expect(headers.get("x-user-id")).toBe("");
+    expect(headers.has("Authorization")).toBe(false);
+    expect(headers.get("x-session-id")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(headers.get("content-type")).toContain("text/plain");
+    expect(JSON.parse(String(init.body))).toEqual({ spans });
+  });
+
+  it("drops an invalid x-session-id instead of forwarding arbitrary header text", async () => {
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+    await app.request(
+      "http://store.test/api/analytics/spans",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "text/plain",
+          "x-session-id": "not-a-uuid token=secret",
+        },
+        body: "{}",
+      },
+      env,
+    );
+    const headers = new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers);
+    expect(headers.has("x-session-id")).toBe(false);
+  });
+
+  it("forwards a validated x-session-id on an authenticated route for span/error correlation", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "user-1",
+        roleGrants: [{ roleKey: "admin", grantOrgIds: ["org-1"] }],
+      },
+    });
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+    const sessionId = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    await app.request(
+      "http://store.test/api/documents/page",
+      {
+        headers: { Authorization: "Bearer user-token", "x-session-id": sessionId },
+      },
+      env,
+    );
+    const headers = new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers);
+    expect(headers.get("x-session-id")).toBe(sessionId);
+  });
+
   it("forwards the Cloudflare client address as x-client-address and ignores a client-supplied one", async () => {
     const fetchMock = mockOrigin();
     const app = createApiProxyRoutes();

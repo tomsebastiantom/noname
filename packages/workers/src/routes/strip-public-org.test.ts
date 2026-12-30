@@ -8,11 +8,16 @@ import {
 describe("strip-public-org", () => {
   it("strips orgId from analytics ingest bodies", () => {
     expect(shouldStripBodyOrg("/api/analytics/track", "POST")).toBe(true);
+    expect(shouldStripBodyOrg("/api/analytics/spans", "POST")).toBe(true);
     const out = stripOrgFromPublicJsonBody(
-      "/api/analytics/track",
-      JSON.stringify({ orgId: "spoof", events: [{ eventType: "page_view" }] }),
+      "/api/analytics/spans",
+      JSON.stringify({
+        orgId: "spoof-org",
+        userId: "spoof-user",
+        spans: [{ traceId: "a".repeat(32) }],
+      }),
     );
-    expect(JSON.parse(out)).toEqual({ events: [{ eventType: "page_view" }] });
+    expect(JSON.parse(out)).toEqual({ spans: [{ traceId: "a".repeat(32) }] });
   });
 
   it("leaves batch track arrays unchanged", () => {
@@ -26,6 +31,7 @@ describe("strip-public-org", () => {
       JSON.stringify({
         context: {
           orgId: "spoof",
+          userId: "spoof-user",
           subject: { kind: "session", key: "00000000-0000-4000-8000-000000000001" },
           contextProperties: {},
         },

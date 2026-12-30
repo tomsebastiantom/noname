@@ -4,6 +4,7 @@ import { createZitadelIdentityResolver } from "../../../kernel/auth/zitadel/user
 import type { CursorCodec } from "../../../kernel/http/pagination";
 import { noteSwallowed, noteSwallowedUnreachable } from "../../../platform/swallowed";
 import type { AnalyticsService } from "../ports";
+import type { SpanStore } from "../../../platform/tracing/observability-spans";
 import { createReplayRetentionStore, type ReplayRetentionStore } from "../replay-retention-store";
 import type { ReplayBlobStorage } from "../replay-storage";
 import { describeReplayStorage, replayStorageUnavailableMessage } from "../replay-storage";
@@ -25,7 +26,7 @@ export function createAnalyticsRoutes(
   replayStorage: ReplayBlobStorage | null,
   getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"],
   replay: AnalyticsReplayCollaborators = {},
-  options: { cursorCodec?: CursorCodec } = {},
+  options: { cursorCodec?: CursorCodec; spanStore?: SpanStore } = {},
 ) {
   const routes = new Hono();
   const deps: AnalyticsRouteDeps = {
@@ -33,6 +34,7 @@ export function createAnalyticsRoutes(
     replayStorage,
     getAudiencePerformance,
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
+    ...(options.spanStore ? { spanStore: options.spanStore } : {}),
     replay: {
       retention: replay.retention ?? createReplayRetentionStore(replayStorage),
       identity: replay.identity ?? createZitadelIdentityResolver(),

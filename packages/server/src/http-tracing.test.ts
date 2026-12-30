@@ -1,3 +1,6 @@
+// The determinism regression for the old module-load hook lives in http-tracing-preloaded.test.ts:
+// there every HTTP module is loaded before the SDK starts, so the old HttpInstrumentation never
+// attaches. This file keeps the production-like dynamic-import order.
 import { context, propagation, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +14,7 @@ import { buildTracingSdk } from "./tracing";
 describe("HTTP server spans", () => {
   let sdk: ReturnType<typeof buildTracingSdk>;
   let exporter: InMemorySpanExporter;
+  let processor: SimpleSpanProcessor;
   let server: {
     close(): void;
     once(event: string, listener: () => void): void;
@@ -22,8 +26,9 @@ describe("HTTP server spans", () => {
   async function request(path: string, headers: Record<string, string> = {}): Promise<Response> {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
     await response.text();
-    // The server span ends on the response-finish event, which can trail fetch resolving.
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // The SDK resource resolves async attributes (host id) before SimpleSpanProcessor exports;
+    // await the real completion signal instead of sleeping.
+    await processor.forceFlush();
     return response;
   }
 
@@ -33,11 +38,11 @@ describe("HTTP server spans", () => {
 
   beforeAll(async () => {
     exporter = new InMemorySpanExporter();
-    sdk = buildTracingSdk({ spanProcessor: new SimpleSpanProcessor(exporter) });
+    processor = new SimpleSpanProcessor(exporter);
+    sdk = buildTracingSdk({ spanProcessor: processor });
     sdk.start();
 
-    // Dynamic after the SDK starts, exactly like tracing-preload -> index: any static import of these
-    // would load node:http before instrumentation attaches and produce no server spans.
+    // Dynamic after the SDK starts, exactly like tracing-preload -> index.
     const [
       { Hono },
       { serve },
@@ -139,6 +144,7 @@ describe("HTTP server spans", () => {
       "x-test-org": "org-1",
       "x-test-user": "user-7",
       "x-request-id": "req-12345678",
+      "x-session-id": "0f8fad5b-d9cb-469f-a165-70867728950e",
     });
     const span = serverSpans()[0];
     expect(span?.name).toBe("GET /hello/:id");
@@ -146,6 +152,7 @@ describe("HTTP server spans", () => {
     expect(span?.attributes["org.id"]).toBe("org-1");
     expect(span?.attributes["user.id"]).toBe("user-7");
     expect(span?.attributes["request.id"]).toBe("req-12345678");
+    expect(span?.attributes["session.id"]).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
     expect(response.headers.get("x-request-id")).toBe("req-12345678");
   });
 
@@ -222,5 +229,13 @@ describe("HTTP server spans", () => {
       })),
     );
     expect(exported).not.toContain("998877");
+  });
+
+  it("ignores a non-UUID session header instead of storing arbitrary text", async () => {
+    await request("/hello/abc", { "x-session-id": "not-a-uuid token=secret-text" });
+    const span = serverSpans()[0];
+    expect(span).toBeDefined();
+    expect(span?.attributes["session.id"]).toBeUndefined();
+    expect(JSON.stringify(span?.attributes)).not.toContain("secret-text");
   });
 });

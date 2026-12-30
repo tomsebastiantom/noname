@@ -47,23 +47,29 @@ export interface ErrorReport {
   count: number;
 }
 
-export interface SpanContext {
-  traceId: string;
-  spanId: string;
-  end: () => void;
-  setAttribute: (key: string, value: string) => void;
-}
+export type BrowserSpanKind = "page_load" | "action" | "fetch";
+export type BrowserSpanStatus = "ok" | "error";
+export type BrowserSpanAttributeKey =
+  "action.name" | "page.key" | "http.method" | "http.status_code";
 
-/** Finished browser span exported to the server OTLP proxy. */
+/** Finished browser span exported to `POST /api/analytics/spans` (strict safe shape). */
 export interface BrowserSpanExport {
   traceId: string;
   spanId: string;
   parentSpanId?: string;
-  name: string;
+  sessionId: string;
+  kind: BrowserSpanKind;
+  /** Closed name vocabulary: exactly the kind. */
+  name: BrowserSpanKind;
   startTimeMs: number;
   durationMs: number;
-  attributes?: Record<string, string>;
-  status?: "ok" | "error";
+  status: BrowserSpanStatus;
+  attributes?: Partial<Record<BrowserSpanAttributeKey, string>>;
+}
+
+export interface TraceContext {
+  traceId: string;
+  spanId: string;
 }
 
 export interface WebVitalMetric {
@@ -94,8 +100,16 @@ export interface ErrorsModule {
 }
 
 export interface TraceModule {
-  startSpan(name: string, attributes?: Record<string, string>): SpanContext;
-  getTraceHeaders(): { traceparent: string; tracestate?: string };
+  /** Run one explicit user action in its own trace; fetches started while it is open are children. */
+  runAction<T>(name: string, work: () => T | Promise<T>): Promise<T>;
+  /** Mark work as background (polling/mount), so its fetches are not attributed to a user action. */
+  runBackground<T>(work: () => T | Promise<T>): Promise<T>;
+  /** W3C headers for a manual request that should join the current action/page-load trace. */
+  getTraceHeaders(): { traceparent?: string; tracestate?: string; "x-session-id"?: string };
+  /** Current trace/span for event/error correlation; empty ids when no context is active. */
+  getContext(): TraceContext;
+  /** The app's current page key (never a raw URL); null clears it. */
+  setPageKey(key: string | null): void;
   flush(): Promise<void>;
 }
 
@@ -164,7 +178,6 @@ export interface BrowserSDKOptions {
   };
   trace?: {
     enabled?: boolean;
-    serviceName?: string;
     propagateFetch?: boolean;
     exportSpans?: boolean;
     sampleRate?: number;
