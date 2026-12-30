@@ -7,6 +7,7 @@ import {
   type CursorPosition,
   createCursorCodec,
   cursorCodecFromEnv,
+  fetchCursorPageWithPrevious,
   InvalidCursorError,
   InvalidPageLimitError,
   PAGE_CURSOR_ACTIVE_KEY_ENV,
@@ -16,6 +17,7 @@ import {
   parseLimitOffset,
   parsePageQuery,
   parsePageRequest,
+  splitDirectedCursorPosition,
 } from "./pagination";
 import { ok } from "./respond";
 
@@ -387,6 +389,74 @@ describe("parsePageRequest over HTTP", () => {
     expect(() =>
       parsePageQuery(stubContext({ cursor: "x".repeat(MAX_PAGE_CURSOR_LENGTH + 1) })),
     ).toThrow(InvalidCursorError);
+  });
+});
+
+describe("fetchCursorPageWithPrevious", () => {
+  const rows = ["a", "b", "c", "d", "e", "f"].map((id, index) => ({
+    id,
+    at: `2026-12-16T10:0${6 - index}:00.000Z`,
+  }));
+  const display = rows; // caller's display order (newest first)
+  const positionOf = (row: (typeof rows)[number]) => [row.at, row.id] as const;
+  const fetchRows = async ({
+    direction,
+    key,
+    limit,
+  }: {
+    direction: "after" | "before";
+    key: readonly (string | number | boolean | null)[] | null;
+    limit: number;
+  }) => {
+    if (!key) return display.slice(0, limit);
+    const index = display.findIndex((row) => row.at === key[0] && row.id === key[1]);
+    const before = display.slice(0, Math.max(0, index));
+    const after = display.slice(index + 1);
+    return (direction === "after" ? after : before.slice().reverse()).slice(0, limit);
+  };
+  const build = (limit: number, position: CursorPosition | null) =>
+    fetchCursorPageWithPrevious({
+      limit,
+      position: position === null ? null : (position as never),
+      fetchRows,
+      positionOf,
+      codec: codec(),
+      ...BINDING,
+    });
+
+  it("walks forward and backward with real positions and no client history", async () => {
+    const first = await build(2, null);
+    expect(first.items.map((row) => row.id)).toEqual(["a", "b"]);
+    expect(first.previousCursor).toBeNull();
+    expect(first.nextCursor).not.toBeNull();
+
+    const second = await build(2, codec().decode(first.nextCursor!, BINDING));
+    // decode returns the wire position; splitDirectedCursorPosition is what domain routes call.
+    expect(second.items.map((row) => row.id)).toEqual(["c", "d"]);
+    expect(second.previousCursor).not.toBeNull();
+    expect(second.nextCursor).not.toBeNull();
+
+    const back = await build(2, codec().decode(second.previousCursor!, BINDING));
+    expect(back.items.map((row) => row.id)).toEqual(["a", "b"]);
+    expect(back.previousCursor).toBeNull();
+    expect(codec().decode(back.nextCursor!, BINDING)).toEqual(
+      codec().decode(first.nextCursor!, BINDING),
+    );
+
+    const third = await build(2, codec().decode(second.nextCursor!, BINDING));
+    expect(third.items.map((row) => row.id)).toEqual(["e", "f"]);
+    expect(third.nextCursor).toBeNull();
+    const thirdBack = await build(2, codec().decode(third.previousCursor!, BINDING));
+    expect(thirdBack.items.map((row) => row.id)).toEqual(["c", "d"]);
+  });
+
+  it("splits a directed position and rejects a position without a direction or keys", () => {
+    expect(splitDirectedCursorPosition(["before", "at", "id"])).toEqual({
+      direction: "before",
+      key: ["at", "id"],
+    });
+    expect(() => splitDirectedCursorPosition(["sideways", "at", "id"])).toThrow(InvalidCursorError);
+    expect(() => splitDirectedCursorPosition(["before"])).toThrow(InvalidCursorError);
   });
 });
 

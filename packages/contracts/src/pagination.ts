@@ -87,3 +87,18 @@ export function cursorPageSchema<T extends z.ZodType>(itemSchema: T) {
     nextCursor: z.string().nullable(),
   });
 }
+
+/**
+ * A keyset page that can also be walked backwards from a URL-owned cursor.
+ *
+ * `previousCursor` is a real position (the page's first row), never an offset or a history
+ * bookmark: the server can serve the page before the current one after a reload or Back/Forward
+ * without the client having visited it first. It is null on the first page.
+ */
+export function cursorPageWithPreviousSchema<T extends z.ZodType>(itemSchema: T) {
+  return z.strictObject({
+    items: z.array(itemSchema),
+    nextCursor: z.string().nullable(),
+    previousCursor: z.string().nullable(),
+  });
+}

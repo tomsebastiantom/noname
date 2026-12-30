@@ -5,7 +5,7 @@ import {
   lazyCursorCodecFromEnv,
   pageCursorFingerprint,
 } from "../../kernel/http/pagination";
-import type { EventQueryFilters, ReplayUserFilter } from "./ports";
+import type { EventQueryFilters } from "./ports";
 
 /**
  * Cursor bindings and decoded-position validation for the analytics collections.
@@ -13,19 +13,16 @@ import type { EventQueryFilters, ReplayUserFilter } from "./ports";
  * The shared kernel owns the encrypted codec, kind/fingerprint binding and page builder. This
  * module owns only the meaning of a position for each endpoint's ordered query:
  * - events: `timestamp DESC, event_id DESC` (ClickHouse DateTime64(3), UUID tie-breaker);
- * - replay sessions: `max(timestamp) DESC, sessionId DESC` over replay chunk events.
+ * - people sessions: `lastTimestamp DESC, sessionId DESC` over analytics events.
  */
 export type AnalyticsEventCursorPosition = readonly [lastTimestamp: string, eventId: string];
-export type ReplaySessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
 export type AnalyticsSessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
 
 export const ANALYTICS_EVENTS_CURSOR_KIND = "analytics.events";
-export const ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND = "analytics.replay.sessions";
 export const ANALYTICS_SESSIONS_CURSOR_KIND = "analytics.people.sessions";
 
 const EVENTS_SORT_DESC = "timestamp:desc,eventId:desc";
 const EVENTS_SORT_ASC = "timestamp:asc,eventId:asc";
-const REPLAY_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
 const ANALYTICS_SESSIONS_SORT = "lastTimestamp:desc,sessionId:desc";
 
 function isoOrNull(value: Date | undefined): string | null {
@@ -61,24 +58,6 @@ export function analyticsEventsFingerprint(
   });
 }
 
-/** Fingerprint of the replay page's user/date filters and its last-activity ordering. */
-export function replaySessionsFingerprint(filters: {
-  userFilter?: ReplayUserFilter | null;
-  from?: Date | null;
-  to?: Date | null;
-}): string {
-  const user = filters.userFilter ?? null;
-  return pageCursorFingerprint({
-    filters: {
-      userId: user?.userId ?? null,
-      userEmail: user?.userEmail ?? null,
-      from: isoOrNull(filters.from ?? undefined),
-      to: isoOrNull(filters.to ?? undefined),
-    },
-    sort: REPLAY_SESSIONS_SORT,
-  });
-}
-
 /** Fingerprint of the people session page: identity/session scope, dates, and last-activity ordering. */
 export function analyticsSessionsFingerprint(filters: {
   userId?: string | null;
@@ -111,21 +90,6 @@ function isCursorTimestamp(value: unknown): value is string {
 export function assertAnalyticsEventCursorPosition(
   raw: readonly unknown[],
 ): AnalyticsEventCursorPosition {
-  if (
-    raw.length !== 2 ||
-    !isCursorTimestamp(raw[0]) ||
-    typeof raw[1] !== "string" ||
-    raw[1].length === 0 ||
-    raw[1].length > 128
-  ) {
-    throw new InvalidCursorError("malformed");
-  }
-  return [raw[0], raw[1]] as const;
-}
-
-export function assertReplaySessionCursorPosition(
-  raw: readonly unknown[],
-): ReplaySessionCursorPosition {
   if (
     raw.length !== 2 ||
     !isCursorTimestamp(raw[0]) ||

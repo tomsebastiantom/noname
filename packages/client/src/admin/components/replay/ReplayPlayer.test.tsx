@@ -2,7 +2,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ReplayPlayer, type ReplayPlayerProps } from "./ReplayPlayer";
+import {
+  ReplayPlayer,
+  type ReplayPlayerProps,
+  replayRecordingStartMs,
+  replaySeekOffsetMs,
+} from "./ReplayPlayer";
 
 const hoisted = vi.hoisted(() => ({
   instances: [] as Array<{ goto: ReturnType<typeof vi.fn> }>,
@@ -85,5 +90,39 @@ describe("ReplayPlayer timeline", () => {
     });
 
     expect(hoisted.instances[0]?.goto).toHaveBeenCalledWith(1_000, true);
+  });
+});
+
+describe("ReplayPlayer seek to an absolute timestamp (rrweb goto)", () => {
+  it("seeks to the offset from the recording start when the player mounts", async () => {
+    await act(async () => {
+      root.render(<ReplayPlayer {...props()} seekToTimestampMs={2_500} />);
+    });
+    await vi.waitFor(() => expect(hoisted.instances).toHaveLength(1));
+    await vi.waitFor(() => expect(hoisted.instances[0]?.goto).toHaveBeenCalledWith(1_500, true));
+  });
+
+  it("re-seeks when the selected timeline moment changes", async () => {
+    const base = props();
+    await act(async () => {
+      root.render(<ReplayPlayer {...base} seekToTimestampMs={2_500} />);
+    });
+    await vi.waitFor(() => expect(hoisted.instances).toHaveLength(1));
+    await act(async () => {
+      root.render(<ReplayPlayer {...base} seekToTimestampMs={3_500} />);
+    });
+    await vi.waitFor(() => expect(hoisted.instances[0]?.goto).toHaveBeenCalledWith(2_500, true));
+  });
+
+  it("computes the offset from the first stored event and clamps before the start", () => {
+    const events = [
+      { type: 4, timestamp: 1_000 },
+      { type: 3, timestamp: 2_000 },
+    ];
+    expect(replayRecordingStartMs(events)).toBe(1_000);
+    expect(replayRecordingStartMs([{ type: 4 }])).toBeNull();
+    expect(replaySeekOffsetMs(events, 2_500)).toBe(1_500);
+    expect(replaySeekOffsetMs(events, 500)).toBe(0);
+    expect(replaySeekOffsetMs([{ type: 4 }], 2_500)).toBeNull();
   });
 });

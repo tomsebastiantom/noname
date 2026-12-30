@@ -5,6 +5,8 @@ import type { PlatformAdminService } from "../../../../server/src/domains/platfo
 import {
   ADMIN_PANEL_SEEDS,
   ADMIN_ROUTE_SEEDS,
+  RETIRED_ADMIN_PANEL_SEED_KEYS,
+  RETIRED_ADMIN_ROUTE_SEED_KEYS,
   type AdminLabelMigration,
   type AdminPanelSeed,
   type AdminRouteSeed,
@@ -20,6 +22,8 @@ export interface AdminRegistrySeedSummary {
     pendingDrafts: string[];
   };
   routes: { created: number; published: number; unchanged: number };
+  /** Explicit retirements applied to old seed records (Replay/Traces → Sessions/Requests). */
+  retired: { panels: number; routes: number };
 }
 
 export interface AdminRegistrySeedOptions {
@@ -162,6 +166,7 @@ export async function seedAdminRegistry(
   const summary: AdminRegistrySeedSummary = {
     panels: { created: 0, updated: 0, published: 0, unchanged: 0, pendingDrafts: [] },
     routes: { created: 0, published: 0, unchanged: 0 },
+    retired: { panels: 0, routes: 0 },
   };
 
   const panelIds = new Map<string, string>();
@@ -344,6 +349,50 @@ export async function seedAdminRegistry(
     }
     summary.routes.published += 1;
     log(`route ${seed.key} (${seed.path}): published revision ${current.revision}`);
+  }
+
+  // Retirement is explicit and idempotent: the old Replay/Traces seed records are archived after
+  // the replacement Sessions/Requests routes are published (so operator access is preserved).
+  // Routes go first because a live route blocks archiving its panel.
+  for (const seedKey of RETIRED_ADMIN_ROUTE_SEED_KEYS) {
+    const id = adminSeedUuid(orgId, seedKey);
+    const current = await service.getRoute(orgId, id);
+    if (!current || current.status === "archived") continue;
+    const key = await service.getRouteSeedKey(orgId, id);
+    if (key !== seedKey) {
+      throw new Error(
+        `admin registry seed: document '${id}' is not retired seed route '${seedKey}' (key '${key ?? "null"}')`,
+      );
+    }
+    await service.archiveRoute(orgId, id, current.revision, actor);
+    summary.retired.routes += 1;
+    log(`route ${seedKey}: archived retired seed record`);
+  }
+  for (const seedKey of RETIRED_ADMIN_PANEL_SEED_KEYS) {
+    const id = adminSeedUuid(orgId, seedKey);
+    const current = await service.getPanel(orgId, id);
+    if (!current || current.status === "archived") continue;
+    const key = await service.getPanelSeedKey(orgId, id);
+    if (key !== seedKey) {
+      throw new Error(
+        `admin registry seed: document '${id}' is not retired seed panel '${seedKey}' (key '${key ?? "null"}')`,
+      );
+    }
+    try {
+      await service.archivePanel(orgId, id, current.revision, actor);
+      summary.retired.panels += 1;
+      log(`panel ${seedKey}: archived retired seed record`);
+    } catch (error) {
+      // An operator-created route still points at the old panel: keep the panel reachable rather
+      // than deleting content the operator built, and report what was skipped.
+      if ((error as { code?: string }).code === "ADMIN_PANEL_IN_USE") {
+        log(
+          `panel ${seedKey}: kept because an operator route still references it; retired seed routes were archived`,
+        );
+        continue;
+      }
+      throw error;
+    }
   }
 
   return summary;

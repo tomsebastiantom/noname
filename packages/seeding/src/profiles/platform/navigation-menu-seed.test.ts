@@ -453,6 +453,47 @@ describe("platform navigation_menu seed", () => {
     expect(restored.publication?.shared.hasDraftChanges).toBe(false);
   });
 
+  it("drops retired replay/traces navigation nodes when the canonical menus are re-seeded", async () => {
+    const { services, content } = setup();
+    await seedAdminNavigationMenus(services, ORG);
+    const live = await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, {
+      environment: "live",
+    });
+    const sidebar = live.find((entry) => entry.data.menu === "admin.sidebar")!;
+    const nodes = clone(sidebar.data.nodes) as MenuNode[];
+    const observability = nodes.find((node) => node.id === "observability");
+    if (observability?.kind !== "group") throw new Error("observability group missing");
+    observability.children.push(
+      {
+        id: "replay",
+        kind: "link",
+        icon: "replay",
+        target: { kind: "adminRoute", routeId: adminSeedUuid(ORG, "admin_route.replay") },
+      },
+      {
+        id: "traces",
+        kind: "link",
+        icon: "trace",
+        target: { kind: "adminRoute", routeId: adminSeedUuid(ORG, "admin_route.traces") },
+      },
+    );
+    await content.updateById(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, sidebar.id, {
+      ...sidebar.data,
+      nodes,
+    });
+
+    const summary = await seedAdminNavigationMenus(services, ORG);
+    expect(summary.menus.find((menu) => menu.menu === "admin.sidebar")?.outcome).toBe("updated");
+    const restored = (
+      await content.findByType(ORG, ADMIN_NAVIGATION_CONTENT_TYPE, { environment: "live" })
+    ).find((entry) => entry.data.menu === "admin.sidebar")!;
+    const ids = allNodes(restored.data.nodes as MenuNode[]).map((node) => node.id);
+    expect(ids).not.toContain("replay");
+    expect(ids).not.toContain("traces");
+    expect(ids).toContain("sessions");
+    expect(ids).toContain("requests");
+  });
+
   it("updates a drifted content-type schema, and refuses to choose between duplicate menu entries", async () => {
     const { services, content, contentTypes } = setup();
     await seedAdminNavigationMenus(services, ORG);
@@ -602,10 +643,10 @@ describe("platform navigation_menu seed", () => {
     expect(childIds("targeting")).toEqual(["audiences", "flags"]);
     expect(childIds("observability")).toEqual([
       "errors",
+      "sessions",
       "analytics",
       "ai-usage",
-      "replay",
-      "traces",
+      "requests",
     ]);
     expect(childIds("settings")).toEqual(["auth", "languages", "domain", "integrations", "access"]);
     // The platform group is surface-filtered for a tenant caller.
@@ -1043,9 +1084,9 @@ describe("platform navigation_menu seed", () => {
       "admin_route.platform.home",
       "admin_route.platform.language-fallback",
       "admin_route.platform.llm",
-      "admin_route.replay",
+      "admin_route.requests",
       "admin_route.routes",
-      "admin_route.traces",
+      "admin_route.sessions",
       "admin_route.workflows",
     ];
     expect(sidebarLinks.slice().sort()).toEqual(expectedSidebar.slice().sort());

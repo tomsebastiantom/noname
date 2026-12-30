@@ -5,7 +5,7 @@ import { Button } from "../../../components/ui/button";
 import { fillLabelTemplate } from "../../../lib/label-template";
 import { AdminModalDialog } from "../shared/AdminModalDialog";
 
-type ReplayPrivacyLabels = AdminComponentProps<"SessionReplayAdmin">;
+type ReplayPrivacyLabels = AdminComponentProps<"SessionsAdmin">;
 
 function recordingIsActive(policy: ReplayPrivacyPolicy): boolean {
   return policy.enabled && policy.sampleRate > 0;

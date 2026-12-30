@@ -47,10 +47,10 @@ import {
   platformTenantsAdminLabels,
   schedulesAdminLabels,
   scopeAdminLabels,
-  sessionReplayAdminLabels,
+  sessionsAdminLabels,
   siteDomainLabels,
   siteLocalesLabels,
-  tracesAdminLabels,
+  requestsAdminLabels,
   usersAdminLabels,
   visualEditorShellLabels,
   workflowsAdminLabels,
@@ -486,30 +486,26 @@ export const adminAudiencesSpec = adminPanelSpec(["loadAudiences", "audiencesAdm
   },
 });
 
-export const adminReplaySpec = adminPanelSpec(["replayAdmin"], {
-  replayAdmin: {
-    type: "SessionReplayAdmin",
+export const adminSessionsSpec = adminPanelSpec(["sessionsAdmin"], {
+  sessionsAdmin: {
+    type: "SessionsAdmin",
     props: panelProps(
-      {},
-      "Session replay",
-      "Playable recordings only. Select a session to watch it and inspect its details.",
-      sessionReplayAdminLabels,
+      { requestsPath: "/admin/settings/requests", errorsPath: "/admin/settings/errors" },
+      "Sessions",
+      "Investigate a visitor session across timeline, replay, errors and request traces.",
+      sessionsAdminLabels,
     ),
   },
 });
 
-export const adminTracesSpec = adminPanelSpec(["loadTraces", "tracesAdmin"], {
-  loadTraces: {
-    type: "MountAction",
-    props: specProps({ action: "loadTracesAdmin" }, {}),
-  },
-  tracesAdmin: {
-    type: "TracesAdmin",
+export const adminRequestsSpec = adminPanelSpec(["requestsAdmin"], {
+  requestsAdmin: {
+    type: "RequestsAdmin",
     props: panelProps(
-      {},
-      "Traces",
-      "Distributed traces captured from instrumented server requests.",
-      tracesAdminLabels,
+      { sessionsPath: "/admin/settings/sessions" },
+      "Requests",
+      "Search request traces and read their span waterfall with safe technical details.",
+      requestsAdminLabels,
     ),
   },
 });
@@ -518,7 +514,7 @@ export const adminErrorsSpec = adminPanelSpec(["errorsAdmin"], {
   errorsAdmin: {
     type: "ErrorsAdmin",
     props: panelProps(
-      { replayPath: "/admin/settings/replay", tracePath: "/admin/settings/traces" },
+      { sessionsPath: "/admin/settings/sessions", requestsPath: "/admin/settings/requests" },
       "Errors",
       "Unified browser, server and worker error issues, lifecycle status and occurrences.",
       errorsAdminLabels,
@@ -530,8 +526,8 @@ export const adminAnalyticsSpec = adminPanelSpec(["analyticsAdmin"], {
   analyticsAdmin: {
     type: "AnalyticsEventsAdmin",
     props: panelProps(
-      // URL state selects the tab and the record; the replay route is the existing page that owns playback.
-      { replayPath: "/admin/settings/replay" },
+      // URL state selects the tab and the record; the Sessions page owns playback.
+      { sessionsPath: "/admin/settings/sessions" },
       "Analytics",
       "Explore tracked events, then open a person's sessions and event timeline. Recordings open in Replay.",
       analyticsEventsAdminLabels,

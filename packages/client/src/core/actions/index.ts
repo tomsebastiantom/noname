@@ -19,14 +19,14 @@ import { overviewActions } from "./overview";
 import { platformActions } from "./platform";
 import { platformAdminActions } from "./platform-admin";
 import { platformLlmActions } from "./platform-llm";
-import { replayActions } from "./replay";
+import { requestsActions } from "./requests";
 import { routingActions } from "./routing";
 import { scheduleActions, scheduleCreateActions } from "./schedules";
 import { scopeActions } from "./scope";
+import { sessionsActions } from "./sessions";
 import { signupActions } from "./signup";
 import { siteLocaleActions } from "./site-locales";
 import { teamActions } from "./team";
-import { tracesActions } from "./traces";
 import type { CatalogActionMap } from "./types";
 import { userPreferencesActions } from "./user-preferences";
 import { workflowActions } from "./workflows";
@@ -47,10 +47,10 @@ export const coreActionHandlers = {
   ...siteLocaleActions,
   ...userPreferencesActions,
   ...routingActions,
-  ...replayActions,
+  ...sessionsActions,
+  ...requestsActions,
   ...errorsActions,
   ...analyticsActions,
-  ...tracesActions,
   ...platformActions,
   ...platformAdminActions,
   ...scheduleActions,

@@ -1,36 +1,19 @@
-import { analyticsReplayRouteTable, type ReplaySessionSummary } from "@noname/contracts";
-import { sessionReplayAdminLabels } from "@noname/layout-defaults";
+import { analyticsReplayRouteTable } from "@noname/contracts";
+import { sessionsAdminLabels } from "@noname/layout-defaults";
 import type { z } from "zod";
 import { apiHeaders } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
-import { buildPageUrl } from "../lib/pagination";
-
-export type { ReplaySessionSummary };
 
 /**
- * The wire shapes derive from the contract's route table, so the console cannot drift from the server: the same zod object
- * parses the response and infers the type.
+ * The wire shapes derive from the contract's route table, so the console cannot drift from the
+ * server: the same zod object parses the response and infers the type.
  */
-export type ReplaySessionsPage = z.infer<typeof analyticsReplayRouteTable.sessions.response>;
-export type ReplayRetentionPolicy = ReplaySessionsPage["retention"];
-export type ReplayStorageStatus = ReplaySessionsPage["storage"];
 export type ReplayRetentionUsage = z.infer<typeof analyticsReplayRouteTable.retention.response>;
+export type ReplayRetentionPolicy = ReplayRetentionUsage["policy"];
+export type ReplayStorageStatus = ReplayRetentionUsage["storage"];
 export type ReplayRetentionApply = z.infer<
   typeof analyticsReplayRouteTable.retentionApply.response
 >;
-
-export interface ReplaySessionListFilter {
-  userId?: string;
-  userEmail?: string;
-  q?: string;
-  /** ISO instants bounding the chunk timestamps (the table's date filter). */
-  from?: string;
-  to?: string;
-  /** Opaque keyset cursor returned as `nextCursor` by the previous page. */
-  cursor?: string | null;
-  /** Page size; omitted uses the endpoint default (50, capped at 100). */
-  limit?: number;
-}
 
 /**
  * A chunk read has four outcomes, and the UI has to tell them apart: a stored-but-empty chunk is not a missing one, and a
@@ -52,32 +35,6 @@ export type ReplayPlayback =
 
 /** What the console holds while the chunks are being read — the fourth state the UI must render, not an empty list. */
 export type ReplayPlaybackState = { status: "loading" } | ReplayPlayback;
-
-/** Standard `limit`/`cursor` request URL with the replay domain filters preserved. */
-export function replaySessionsPageUrl(filter: ReplaySessionListFilter = {}): string {
-  return buildPageUrl(
-    analyticsReplayRouteTable.sessions.path,
-    { limit: filter.limit, cursor: filter.cursor },
-    {
-      userId: filter.userId?.trim() || undefined,
-      userEmail: filter.userEmail?.trim() || undefined,
-      q: filter.q?.trim() || undefined,
-      from: filter.from?.trim() || undefined,
-      to: filter.to?.trim() || undefined,
-    },
-  );
-}
-
-export async function fetchReplaySessions(
-  filter?: ReplaySessionListFilter,
-  options: { signal?: AbortSignal } = {},
-): Promise<ReplaySessionsPage> {
-  return apiFetchDataParsed(
-    replaySessionsPageUrl(filter),
-    analyticsReplayRouteTable.sessions.response,
-    options.signal ? { signal: options.signal } : {},
-  );
-}
 
 function chunkUrl(storageKey: string): string {
   const encodedKey = storageKey.split("/").map(encodeURIComponent).join("/");
@@ -102,7 +59,7 @@ export async function fetchReplayChunk(storageKey: string): Promise<ReplayChunkL
   if (response.status === 404) return { state: "missing", storageKey, reason: "not_found" };
   if (response.status === 403) return { state: "missing", storageKey, reason: "forbidden" };
   if (response.status === 503) {
-    let message = sessionReplayAdminLabels.playerUnavailableLabel;
+    let message = sessionsAdminLabels.playerUnavailableLabel;
     try {
       const body = (await response.json()) as { error?: string };
       if (typeof body.error === "string" && body.error) message = body.error;

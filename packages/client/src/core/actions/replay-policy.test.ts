@@ -15,14 +15,14 @@ vi.mock("../../platform/browser-replay-policy", () => ({
   getDeploymentReplayPolicy: () => POLICY,
 }));
 
-import { replayActions } from "./replay";
+import { sessionsActions } from "./sessions";
 
-describe("loadReplayPrivacy action (UX-REPLAY-02)", () => {
-  it("writes the deployment policy read into replay state", async () => {
+describe("loadSessionsReplayPrivacy action (UX-REPLAY-02)", () => {
+  it("writes the deployment policy read into sessions state", async () => {
     const writes = new Map<string, unknown>();
 
-    await replayActions.loadReplayPrivacy({}, (path, value) => writes.set(path, value));
+    await sessionsActions.loadSessionsReplayPrivacy({}, (path, value) => writes.set(path, value));
 
-    expect(writes.get(ADMIN_STATE.replay.privacy)).toEqual(POLICY);
+    expect(writes.get(ADMIN_STATE.sessions.privacy)).toEqual(POLICY);
   });
 });

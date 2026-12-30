@@ -22,7 +22,7 @@ import {
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { appLocationHref } from "../../../platform/app-navigation";
-import { useAppUrlState } from "../../../platform/app-url-state";
+import { appHref, useAppUrlState } from "../../../platform/app-url-state";
 import type {
   AnalyticsAggregationRow,
   AnalyticsEventRow,
@@ -50,7 +50,7 @@ const NIL_SESSION_ID = "00000000-0000-0000-0000-000000000000";
 type AnalyticsEventsLabels = {
   title: string;
   description: string | null;
-  replayPath: string;
+  sessionsPath: string;
   loadingLabel: string;
   retryLabel: string;
   sessionsLoadingLabel: string;
@@ -941,7 +941,16 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
                 selectedSession?.hasRecording ? (
                   replayAccess === "allowed" ? (
                     <Button asChild variant="outline" size="sm">
-                      <a href={`${props.replayPath}?session=${encodeURIComponent(view.session)}`}>
+                      <a
+                        href={appHref(props.sessionsPath, {
+                          session: view.session,
+                          from:
+                            rangeWindow.from ??
+                            new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+                          to: rangeWindow.to ?? new Date().toISOString(),
+                          tab: "replay",
+                        })}
+                      >
                         {labels.recordingOpenLabel}
                       </a>
                     </Button>

@@ -20,9 +20,9 @@
     "parsed": 6
   },
   "packages/server/src/domains/agent/http/routes/review.ts": {
-    "routes": 5,
-    "responders": 5,
-    "parsed": 5
+    "routes": 6,
+    "responders": 6,
+    "parsed": 6
   },
   "packages/server/src/domains/agent/http/routes/tasks.ts": {
     "routes": 7,
@@ -50,14 +50,9 @@
     "parsed": 6
   },
   "packages/server/src/domains/analytics/http/routes/replay.ts": {
-    "routes": 5,
-    "responders": 6,
-    "parsed": 6
-  },
-  "packages/server/src/domains/analytics/http/routes/traces.ts": {
-    "routes": 2,
-    "responders": 2,
-    "parsed": 2
+    "routes": 4,
+    "responders": 5,
+    "parsed": 5
   },
   "packages/server/src/domains/attestation/http/api.ts": {
     "routes": 1,
@@ -288,6 +283,16 @@
     "routes": 1,
     "responders": 1,
     "parsed": 1
+  },
+  "packages/server/src/domains/observability/http/routes/requests.ts": {
+    "routes": 2,
+    "responders": 2,
+    "parsed": 2
+  },
+  "packages/server/src/domains/observability/http/routes/sessions.ts": {
+    "routes": 5,
+    "responders": 5,
+    "parsed": 5
   },
   "packages/server/src/domains/platform-admin/http/routes.ts": {
     "routes": 19,

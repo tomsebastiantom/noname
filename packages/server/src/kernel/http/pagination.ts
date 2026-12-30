@@ -530,6 +530,101 @@ export function parsePageRequest<TPosition extends CursorPosition = CursorPositi
   };
 }
 
+/** Which side of a keyset boundary a page request reads: display-forward or display-backward. */
+export type PageDirection = "after" | "before";
+
+/**
+ * A bidirectional keyset cursor position: the direction plus the boundary row's sort key.
+ *
+ * `after` walks forward in display order (the "next" page); `before` walks backward to the page
+ * that precedes the boundary. Both directions are real server positions, so a URL-owned cursor
+ * can restore a page after reload or Back/Forward without the client replaying history.
+ */
+export type DirectedCursorPosition<TKey extends CursorPosition = CursorPosition> = readonly [
+  PageDirection,
+  ...TKey,
+];
+
+export function splitDirectedCursorPosition(raw: CursorPosition): {
+  direction: PageDirection;
+  key: CursorPosition;
+} {
+  const [direction, ...rest] = raw;
+  if (direction !== "after" && direction !== "before") {
+    throw new InvalidCursorError("malformed");
+  }
+  if (rest.length === 0) throw new InvalidCursorError("malformed");
+  return { direction, key: rest };
+}
+
+export interface PageWithPrevious<T> {
+  items: T[];
+  nextCursor: string | null;
+  previousCursor: string | null;
+}
+
+/**
+ * Build a keyset page in both directions.
+ *
+ * `fetchRows` returns rows nearest the requested boundary first: for `after` that is display
+ * order, for `before` that is reverse display order. The helper reverses a backward page into
+ * display order and mints both real cursors:
+ * - `nextCursor` is the boundary after the page's last row when another row exists outward, or
+ *   when the page was reached backwards (the row the caller came from still exists).
+ * - `previousCursor` is the boundary before the page's first row when the caller came from a
+ *   cursor, or when the backward fetch proved there are newer rows beyond this page.
+ * A first page has no previous cursor. No offsets, no client-side history.
+ */
+export async function fetchCursorPageWithPrevious<
+  T,
+  TKey extends CursorPosition = CursorPosition,
+>(options: {
+  limit: number;
+  position: DirectedCursorPosition<TKey> | null;
+  fetchRows: (input: { direction: PageDirection; key: TKey | null; limit: number }) => Promise<T[]>;
+  positionOf: (row: T) => TKey;
+  codec: CursorCodec;
+  kind: string;
+  fingerprint: string;
+}): Promise<PageWithPrevious<T>> {
+  const { limit } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
+    throw new RangeError(`page limit must be an integer from 1 to ${MAX_PAGE_LIMIT}`);
+  }
+  const indexSafeLimit = limit;
+  const position = options.position;
+  const direction: PageDirection = position === null ? "after" : position[0];
+  const key = position === null ? null : (position.slice(1) as unknown as TKey);
+  const rows = await options.fetchRows({ direction, key, limit: indexSafeLimit + 1 });
+
+  const nearest = rows.slice(0, indexSafeLimit);
+  const items = direction === "before" ? [...nearest].reverse() : nearest;
+  const hasMoreOutward = rows.length > indexSafeLimit;
+
+  const encode = (dir: PageDirection, row: T): string =>
+    options.codec.encode({
+      kind: options.kind,
+      fingerprint: options.fingerprint,
+      position: [dir, ...options.positionOf(row)] as CursorPosition,
+    });
+
+  if (items.length === 0) return { items, nextCursor: null, previousCursor: null };
+  const first = items[0] as T;
+  const last = items[items.length - 1] as T;
+  if (direction === "before") {
+    return {
+      items,
+      nextCursor: encode("after", last),
+      previousCursor: hasMoreOutward ? encode("before", first) : null,
+    };
+  }
+  return {
+    items,
+    nextCursor: hasMoreOutward ? encode("after", last) : null,
+    previousCursor: position !== null ? encode("before", first) : null,
+  };
+}
+
 /**
  * Runtime key configuration for the shared cursor codec.
  *

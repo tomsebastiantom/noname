@@ -13,6 +13,7 @@ import type {
   ErrorIssueCounts,
   ErrorIssueRow,
   ErrorIssueStore,
+  ErrorOccurrenceAccess,
   ErrorOccurrenceRecord,
   ErrorOccurrenceStore,
   ObservabilityErrorService,
@@ -36,7 +37,7 @@ function issueDto(row: ErrorIssueRow, counts: ErrorIssueCounts | undefined): Err
   };
 }
 
-function occurrenceDto(occurrence: ErrorOccurrenceRecord) {
+export function occurrenceDto(occurrence: ErrorOccurrenceRecord) {
   return {
     occurrenceId: occurrence.occurrenceId,
     issueId: occurrence.issueId,
@@ -60,6 +61,18 @@ function occurrenceDto(occurrence: ErrorOccurrenceRecord) {
     release: occurrence.release,
     environment: occurrence.environment,
     count: occurrence.count,
+  };
+}
+
+/** Keep the sanitized message/stack; gate only the occurrence's correlation ids. */
+function occurrenceDetailDto(occurrence: ErrorOccurrenceRecord, access: ErrorOccurrenceAccess) {
+  const dto = occurrenceDto(occurrence);
+  return {
+    ...dto,
+    sessionId: access.replay ? dto.sessionId : null,
+    traceId: access.traces ? dto.traceId : null,
+    spanId: access.traces ? dto.spanId : null,
+    requestId: access.traces ? dto.requestId : null,
   };
 }
 
@@ -122,7 +135,7 @@ export function createObservabilityErrorService(options: {
       });
     },
 
-    async getIssue(orgId, issueId, request) {
+    async getIssue(orgId, issueId, request, access) {
       const at = now();
       const row = await options.issues.get(orgId, issueId, at);
       if (!row) return null;
@@ -139,7 +152,7 @@ export function createObservabilityErrorService(options: {
       ]);
       const detail: ErrorIssueDetail = {
         issue: issueDto(row, counts[issueId]),
-        occurrences: occurrences.map(occurrenceDto),
+        occurrences: occurrences.map((occurrence) => occurrenceDetailDto(occurrence, access)),
       };
       return detail;
     },

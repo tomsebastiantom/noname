@@ -40,7 +40,7 @@ export const errorOccurrenceSchema = z.object({
   occurrenceId: z.string(),
   issueId: z.string().regex(ERROR_ISSUE_FINGERPRINT_RE),
   timestamp: z.string(),
-  sessionId: z.string(),
+  sessionId: z.string().nullable(),
   userId: z.string(),
   traceId: z.string().nullable(),
   spanId: z.string().nullable(),

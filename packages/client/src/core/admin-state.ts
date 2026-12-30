@@ -148,32 +148,46 @@ export const ADMIN_STATE = {
     loading: "/admin/routing/loading",
     error: "/admin/routing/error",
   },
-  replay: {
-    /** One row per playable session; the server filters unavailable/expired sessions before sending the list. */
-    sessions: "/admin/replay/sessions",
-    /** Opaque cursor for the next page; `null` when the list is complete. */
-    nextCursor: "/admin/replay/nextCursor",
-    /** Cursor stack for visited pages: index 0 is page 1 (`null`), each Next pushes its fetch cursor. */
-    pageCursors: "/admin/replay/pageCursors",
-    loading: "/admin/replay/loading",
-    error: "/admin/replay/error",
-    selectedSessionId: "/admin/replay/selectedSessionId",
+  sessions: {
+    /** One row per session in the window, unioned from analytics, errors, spans and replay chunks. */
+    items: "/admin/sessions/items",
+    /** Opaque keyset cursors from the server; both are real positions, not client history. */
+    nextCursor: "/admin/sessions/nextCursor",
+    previousCursor: "/admin/sessions/previousCursor",
+    loading: "/admin/sessions/loading",
+    error: "/admin/sessions/error",
+    /** The selected session's identity/window/sections (replay only when permitted). */
+    detail: "/admin/sessions/detail",
+    detailLoading: "/admin/sessions/detailLoading",
+    detailError: "/admin/sessions/detailError",
+    selectedSessionId: "/admin/sessions/selectedSessionId",
+    timeline: "/admin/sessions/timeline",
+    timelineNextCursor: "/admin/sessions/timelineNextCursor",
+    timelinePreviousCursor: "/admin/sessions/timelinePreviousCursor",
+    timelineLoading: "/admin/sessions/timelineLoading",
+    timelineError: "/admin/sessions/timelineError",
+    errors: "/admin/sessions/errors",
+    errorsNextCursor: "/admin/sessions/errorsNextCursor",
+    errorsPreviousCursor: "/admin/sessions/errorsPreviousCursor",
+    errorsLoading: "/admin/sessions/errorsLoading",
+    errorsError: "/admin/sessions/errorsError",
+    requests: "/admin/sessions/requests",
+    requestsNextCursor: "/admin/sessions/requestsNextCursor",
+    requestsPreviousCursor: "/admin/sessions/requestsPreviousCursor",
+    requestsLoading: "/admin/sessions/requestsLoading",
+    requestsError: "/admin/sessions/requestsError",
     /** The player's explicit outcome — loading/ready/empty/missing/unavailable/error — never "no events, so nothing". */
-    playback: "/admin/replay/playback",
+    playback: "/admin/sessions/playback",
     /** The tenant's retention policy as last read or saved, plus its usage. */
-    retention: "/admin/replay/retention",
-    retentionLoading: "/admin/replay/retentionLoading",
-    retentionSaving: "/admin/replay/retentionSaving",
-    retentionError: "/admin/replay/retentionError",
-    retentionSaved: "/admin/replay/retentionSaved",
+    retention: "/admin/sessions/retention",
+    retentionLoading: "/admin/sessions/retentionLoading",
+    retentionSaving: "/admin/sessions/retentionSaving",
+    retentionError: "/admin/sessions/retentionError",
+    retentionSaved: "/admin/sessions/retentionSaved",
     /** The last apply run's result (what the purge actually removed). */
-    retentionApplied: "/admin/replay/retentionApplied",
-    /** The filters the table was last loaded with, so a save can reload the same view. */
-    filters: "/admin/replay/filters",
-    /** The storage backend descriptor the server reported. */
-    storage: "/admin/replay/storage",
+    retentionApplied: "/admin/sessions/retentionApplied",
     /** The deployment's effective replay sampling + masking policy (from the SDK init source). */
-    privacy: "/admin/replay/privacy",
+    privacy: "/admin/sessions/privacy",
   },
   flags: {
     flags: "/admin/flags/rows",
@@ -302,14 +316,16 @@ export const ADMIN_STATE = {
     timelineLoading: "/admin/analytics/timelineLoading",
     timelineError: "/admin/analytics/timelineError",
   },
-  traces: {
-    traces: "/admin/traces/rows",
-    loading: "/admin/traces/loading",
-    error: "/admin/traces/error",
-    selectedTraceId: "/admin/traces/selectedTraceId",
-    detailSpans: "/admin/traces/detailSpans",
-    detailLoading: "/admin/traces/detailLoading",
-    detailError: "/admin/traces/detailError",
+  requests: {
+    items: "/admin/requests/items",
+    nextCursor: "/admin/requests/nextCursor",
+    previousCursor: "/admin/requests/previousCursor",
+    loading: "/admin/requests/loading",
+    error: "/admin/requests/error",
+    detail: "/admin/requests/detail",
+    detailLoading: "/admin/requests/detailLoading",
+    detailError: "/admin/requests/detailError",
+    selectedTraceId: "/admin/requests/selectedTraceId",
   },
   errors: {
     issues: "/admin/errors/issues",

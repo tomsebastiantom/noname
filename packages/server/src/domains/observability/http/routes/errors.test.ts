@@ -8,6 +8,13 @@ vi.mock("../../../analytics/http/read-guards", () => ({
   denyUnlessAnalyticsView: vi.fn(async () => null),
   requireTrustedOrgId: vi.fn(() => "org-1"),
 }));
+vi.mock("../access", () => ({
+  ANALYTICS_VIEW_ONLY: ["analytics:view"],
+  resolveObservabilityAccess: vi.fn(async () => ({
+    orgId: "org-1",
+    access: { analytics: true, replay: true, traces: true },
+  })),
+}));
 
 import * as readGuards from "../../../analytics/http/read-guards";
 
@@ -119,11 +126,16 @@ describe("observability error issue routes", () => {
     const payload = await data(response);
     expect(response.status).toBe(200);
     expect(observabilityErrorsRouteTable.issue.response.safeParse(payload).success).toBe(true);
-    expect(getIssue).toHaveBeenCalledWith("org-1", ISSUE_ID, {
-      from: new Date("2026-12-01T00:00:00.000Z"),
-      to: new Date("2026-12-02T00:00:00.000Z"),
-      limit: 10,
-    });
+    expect(getIssue).toHaveBeenCalledWith(
+      "org-1",
+      ISSUE_ID,
+      {
+        from: new Date("2026-12-01T00:00:00.000Z"),
+        to: new Date("2026-12-02T00:00:00.000Z"),
+        limit: 10,
+      },
+      { replay: true, traces: true },
+    );
     expect(payload).toMatchObject({
       issue: { title: "Payment failed", occurrenceCount: 7, status: "open" },
       occurrences: [{ occurrenceId: OCCURRENCE.occurrenceId, count: 2, release: "r2" }],

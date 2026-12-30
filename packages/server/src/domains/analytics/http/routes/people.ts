@@ -16,7 +16,7 @@ import {
   assertAnalyticsSessionCursorPosition,
   lazyAnalyticsCursorCodec,
 } from "../../pagination";
-import { parseReplayUserFilter } from "../../replay-sessions";
+import { parseReplayUserFilter } from "../../replay-user-filter";
 import { dateRangeFromQuery } from "../query-filters";
 import { denyUnlessAnalyticsView, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";

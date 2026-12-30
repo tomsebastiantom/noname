@@ -14,6 +14,7 @@ import { notFound, ok } from "../../../../kernel/http/respond";
 import { dateRangeFromQuery } from "../../../analytics/http/query-filters";
 import { denyUnlessAnalyticsView, requireTrustedOrgId } from "../../../analytics/http/read-guards";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
+import { ANALYTICS_VIEW_ONLY, resolveObservabilityAccess } from "../access";
 import {
   OBSERVABILITY_ERROR_ISSUES_CURSOR_KIND,
   assertErrorIssueCursorPosition,
@@ -104,10 +105,9 @@ export function registerObservabilityErrorRoutes(
   });
 
   routes.get("/errors/:issueId", async (c) => {
-    const denied = await denyUnlessAnalyticsView(c);
-    if (denied) return denied;
-    const orgId = requireTrustedOrgId(c);
-    if (orgId instanceof Response) return orgId;
+    const resolved = await resolveObservabilityAccess(c, ANALYTICS_VIEW_ONLY);
+    if (resolved instanceof Response) return resolved;
+    const { orgId, access } = resolved;
     const issueId = c.req.param("issueId");
     assertIssueId(issueId);
 
@@ -120,11 +120,16 @@ export function registerObservabilityErrorRoutes(
       );
     }
     const { from, to } = dateRangeFromQuery(c);
-    const detail = await service.getIssue(orgId, issueId, {
-      from,
-      to,
-      limit: parsed.data.limit,
-    });
+    const detail = await service.getIssue(
+      orgId,
+      issueId,
+      {
+        from,
+        to,
+        limit: parsed.data.limit,
+      },
+      { replay: access.replay, traces: access.traces },
+    );
     if (!detail) return notFound(c, "Error issue not found");
     return ok(
       c,

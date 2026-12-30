@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { ACTION_PERMISSIONS, PERMISSIONS } from "@noname/auth";
 import { adminActionSchemas, adminComponentSchemas, validateCatalogElement } from "@noname/catalog";
-import { adminIntegrationsSpec, adminReplaySpec } from "@noname/layout-defaults/specs";
+import {
+  adminIntegrationsSpec,
+  adminRequestsSpec,
+  adminSessionsSpec,
+} from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -32,7 +36,12 @@ function schemaKeys(component: keyof typeof adminComponentSchemas): string[] {
 }
 
 function panelKeys(component: string): string[] {
-  const spec = component === "SessionReplayAdmin" ? adminReplaySpec : adminIntegrationsSpec;
+  const spec =
+    component === "SessionsAdmin"
+      ? adminSessionsSpec
+      : component === "RequestsAdmin"
+        ? adminRequestsSpec
+        : adminIntegrationsSpec;
   return Object.keys(specElement(spec, component)?.props ?? {}).sort();
 }
 
@@ -114,7 +123,8 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
   it("[guard] validates both seeded panels against the catalogue", () => {
     const failures: string[] = [];
     for (const [key, spec] of [
-      ["admin_replay", adminReplaySpec],
+      ["admin_sessions", adminSessionsSpec],
+      ["admin_requests", adminRequestsSpec],
       ["admin_integrations", adminIntegrationsSpec],
     ] as const) {
       for (const element of specElements(spec)) {
@@ -128,7 +138,8 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
   });
 
   it("[guard] keeps the seed props and catalog schema keys equal for both panels", () => {
-    expect(panelKeys("SessionReplayAdmin")).toEqual(schemaKeys("SessionReplayAdmin"));
+    expect(panelKeys("SessionsAdmin")).toEqual(schemaKeys("SessionsAdmin"));
+    expect(panelKeys("RequestsAdmin")).toEqual(schemaKeys("RequestsAdmin"));
     expect(panelKeys("IntegrationsCommsForm")).toEqual(schemaKeys("IntegrationsCommsForm"));
   });
 
@@ -136,7 +147,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     // The privacy copy lives in its own component so the page file stays free of page-level width selectors
     // (page-chrome-ownership). Scan both files: the page renders the trigger, the dialog renders the policy.
     const replaySource = [
-      "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
+      "packages/client/src/admin/components/sessions/SessionsAdmin.tsx",
       "packages/client/src/admin/components/replay/ReplayPrivacy.tsx",
     ]
       .map((file) => fs.readFileSync(path.join(process.cwd(), file), "utf8"))
@@ -148,9 +159,9 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
       ),
       "utf8",
     );
-    const replaySchema = schemaKeys("SessionReplayAdmin");
+    const replaySchema = schemaKeys("SessionsAdmin");
     const commsSchema = schemaKeys("IntegrationsCommsForm");
-    const replayProps = panelKeys("SessionReplayAdmin");
+    const replayProps = panelKeys("SessionsAdmin");
     const commsProps = panelKeys("IntegrationsCommsForm");
 
     for (const key of REPLAY_PRIVACY_KEYS) {
@@ -167,7 +178,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
 
   it("[guard] does not fetch from either catalog component", () => {
     for (const file of [
-      "packages/client/src/admin/components/replay/SessionReplayAdmin.tsx",
+      "packages/client/src/admin/components/sessions/SessionsAdmin.tsx",
       "packages/client/src/admin/components/integrations/IntegrationsCommsForm.tsx",
     ]) {
       const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
@@ -226,7 +237,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
   });
 
   it("[change] declares the actions and uses the existing comms write authority", () => {
-    expect(adminActionSchemas).toHaveProperty("loadReplayPrivacy");
+    expect(adminActionSchemas).toHaveProperty("loadSessionsReplayPrivacy");
     expect(adminActionSchemas).toHaveProperty("sendCommsTestEmail");
     expect(adminActionSchemas.sendCommsTestEmail.params.safeParse({}).success).toBe(false);
     expect(
@@ -249,7 +260,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
       }).success,
     ).toBe(false);
     // A read action needs no mutation capability; the test send reuses integrations:manage.
-    expect(ACTION_PERMISSIONS).not.toHaveProperty("loadReplayPrivacy");
+    expect(ACTION_PERMISSIONS).not.toHaveProperty("loadSessionsReplayPrivacy");
     expect(ACTION_PERMISSIONS.sendCommsTestEmail).toEqual({
       all: [PERMISSIONS.INTEGRATIONS_MANAGE],
     });
@@ -267,7 +278,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     ) as {
       panels: Record<string, Record<string, Record<string, string>>>;
     };
-    const replay = pack.panels["admin_panel.admin_replay"]?.replayAdmin ?? {};
+    const replay = pack.panels["admin_panel.admin_sessions"]?.sessionsAdmin ?? {};
     const comms = pack.panels["admin_panel.admin_integrations"]?.integrationsComms ?? {};
 
     for (const key of REPLAY_PRIVACY_KEYS) {

@@ -70,6 +70,14 @@ export type ErrorIssueCursor = {
   issueId: string;
 };
 
+/** Effective read permissions for occurrence correlation ids on the issue-detail route. */
+export type ErrorOccurrenceAccess = {
+  /** `session:replay` — occurrence `sessionId`. */
+  replay: boolean;
+  /** `traces:view` — occurrence `traceId`, `spanId` and `requestId`. */
+  traces: boolean;
+};
+
 export interface ErrorOccurrenceStore {
   /** Insert unless the same org/issue/occurrence id already exists; true when this call inserted. */
   insert(occurrence: ErrorOccurrenceRecord): Promise<boolean>;
@@ -119,6 +127,7 @@ export interface ObservabilityErrorService {
     orgId: string,
     issueId: string,
     options: { from?: Date; to?: Date; limit: number },
+    access: ErrorOccurrenceAccess,
   ): Promise<ErrorIssueDetail | null>;
   updateStatus(
     orgId: string,

@@ -258,3 +258,149 @@ For a folder-only marketing save, `PUT /api/documents/layout/:id` returned 200 w
 label to `Status: draft` and "Layout saved as draft."; reload showed published again. Owner: client /
 layout; target: set the displayed status from the server response or label the action truthfully.
 **OPEN** — P3, non-blocking. Evidence `walk-a-access.json` (`marketing.uiSave`).
+
+## L165 accepted residuals — 2026-12-30
+
+Found by the L165 dual review @ `69b349cb` (Spec and Standards/Architecture), accepted by the lead
+fix round and recorded here under R1. The coordinator's candidate **D-048** (session-filtered trace
+aggregate undercount) and **D-058** (unknown session returned an empty page instead of 404) were
+fixed in the L165 fix round, so they have no open row. D-048 is already used by the earlier
+2026-12-26 agent-token row; no existing row was edited. The remaining rows keep the candidate
+numbers assigned by the coordinator. Every row below is **OPEN**.
+
+## D-049 — `hasRecording` is window-agnostic and expired replay chunks are still attempted (P2)
+
+**Found:** L165 dual review (Spec) @ `69b349cb`.
+**Seen:** `packages/server/src/domains/observability/read-service.ts` — `hasRecording`/replay
+metadata read any stored replay-chunk row for the session across all time, not the selected
+window; the replay payload lists expired chunks and `ReplayPlayer` still attempts them, reporting
+missing/partial at playback.
+**Class:** Review residual / coverage.
+**Sev:** P2.
+**Owner:** coordinator / analytics + replay.
+**Target:** observability phase 2 follow-up slice (window-accurate recording availability; filter
+or mark expired chunks so playback never requests them).
+**Status:** OPEN — non-blocking.
+
+## D-050 — Outbound HTTP client spans are lost after `HttpInstrumentation` was removed (P2)
+
+**Found:** L165 dual review (Standards) @ `69b349cb`, inherited from L164.
+**Seen:** `packages/server/src/kernel/http/http-tracing.ts` — the Hono boundary owns the SERVER span
+without module-load instrumentation; no HTTP client instrumentation remains, so outgoing
+server/worker HTTP calls produce no client spans in Requests.
+**Class:** Review residual / coverage.
+**Sev:** P2.
+**Owner:** coordinator / tracing.
+**Target:** tracing hardening slice (capture outbound client spans with sanitized attributes and
+propagated W3C context).
+**Status:** OPEN — non-blocking.
+
+## D-051 — Browser action context is lifetime-scoped, not lineage-exact (P2)
+
+**Found:** L165 dual review (Standards) @ `69b349cb`, inherited from L164.
+**Seen:** `packages/browser-sdk/src/modules/trace.ts` — `runAction`/`runBackground` use a scope
+stack (push/pop for the function lifetime), so nested or concurrent work inherits whichever scope
+is current rather than an async-local parent span; fetch/action parentage can be approximate.
+**Class:** Review residual / coverage.
+**Sev:** P2.
+**Owner:** coordinator / browser SDK.
+**Target:** tracing hardening slice (async-context span lineage with explicit parent spans).
+**Status:** OPEN — non-blocking.
+
+## D-052 — SpanStore evicts at 5,000 trace identities and first non-empty `request.id` wins (P2)
+
+**Found:** L165 dual review (Standards) @ `69b349cb`, inherited from L164.
+**Seen:** `packages/server/src/platform/tracing/observability-spans.ts` — `MAX_TRACE_IDENTITIES =
+5000` evicts the oldest trace identity (later spans of an evicted active trace lose propagated
+identity), and `fillMissingIdentity` keeps the first non-empty session/request id for a trace, so a
+later authoritative `request.id` cannot replace it.
+**Class:** Review residual / coverage.
+**Sev:** P2.
+**Owner:** coordinator / tracing.
+**Target:** tracing hardening slice (eviction policy with active-trace protection; explicit
+identity precedence/refresh rules).
+**Status:** OPEN — non-blocking.
+
+## D-053 — Unused editor agent-failure trace labels and schema props remain (P3)
+
+**Found:** L165 dual review (Standards) @ `69b349cb`.
+**Seen:** `packages/catalog/src/editor-components.ts` and
+`packages/layout-defaults/src/labels.ts` still declare `agentFailureTraceLabel` and
+`agentFailureOpenTraceLabel`, but the L165 trace-link removal deleted their only renderer
+(`trace-url.ts` and the diagnostics link); no surviving component reads them.
+**Class:** Review residual / docs.
+**Sev:** P3.
+**Owner:** coordinator / editor.
+**Target:** editor-catalog cleanup slice (remove the dead label props from catalogue schema,
+seeds and the language pack in one change).
+**Status:** OPEN — non-blocking.
+
+## D-054 — Conflicting trace identity drops later spans of the first tenant too (P2)
+
+**Found:** L165 dual review (Standards) @ `69b349cb`, inherited from L164.
+**Seen:** `packages/server/src/platform/tracing/observability-spans.ts` — once
+`identityConflicts` marks a trace `conflicted` (different org or known user for the same
+client-supplied trace id), `applyIdentitySource` ignores all later identity input and `onEnd`
+drops every later span. Fail-closed is deliberate (never cross-tenant attribution), but the
+original tenant loses the rest of its own trace, not only the conflicting claimant's spans.
+**Class:** Review residual / security (fail-closed coverage loss).
+**Sev:** P2.
+**Owner:** coordinator / tracing.
+**Target:** tracing hardening slice (freeze per-span verified identity; reject only the conflicting
+claimant's spans while preserving the first tenant's).
+**Status:** OPEN — non-blocking.
+
+## D-055 — Sessions `q` has no directory display-name search (P2)
+
+**Found:** L165 dual review (Spec) @ `69b349cb`.
+**Seen:** `packages/server/src/domains/observability/read-service.ts` — `q` matches the session
+UUID, verified user id, or an email resolved server-side; it deliberately does not resolve
+directory display names, so searching a person by name finds no sessions.
+**Class:** Review residual / coverage.
+**Sev:** P2.
+**Owner:** coordinator / analytics.
+**Target:** observability phase 2 follow-up slice (documented directory-name search or explicit
+product decision not to support it).
+**Status:** OPEN — non-blocking.
+
+## D-056 — No slow-request policy (duration/outcome filters only) (P2)
+
+**Found:** L165 dual review (Spec) @ `69b349cb`.
+**Seen:** `packages/server/src/domains/observability` Requests filters and
+`packages/client/src/admin/components/requests/RequestsAdmin.tsx` — only duration bounds and
+outcome are offered; no owner threshold exists for a "slow" label or filter, so the UI invents
+none.
+**Class:** Review residual / product decision.
+**Sev:** P2.
+**Owner:** owner / coordinator / analytics.
+**Target:** product decision slice (owner-defined slow threshold, then a server-side policy and
+consistent labelling).
+**Status:** OPEN — non-blocking; current UI stays truthful.
+
+## D-057 — `analytics_events` MergeTree session counts may overcount retried writes (P2)
+
+**Found:** L165 dual review (Spec) @ `69b349cb`.
+**Seen:** `packages/server/src/domains/observability/adapters/clickhouse-read.ts` — timeline
+product events are deduplicated by `event_id`, but session `eventCount`/`pageCount`/`errorCount`
+count stored rows from the MergeTree table (it has no `FINAL`); a retried analytics write could
+inflate those totals even though timeline entries stay deduplicated. Legacy `frontend.error` is
+now excluded from `eventCount`/`pageCount` to match timeline product events.
+**Class:** Review residual / coverage.
+**Sev:** P2.
+**Owner:** coordinator / analytics.
+**Target:** analytics dedup slice (idempotent analytics storage or read-side dedup by event id
+for session counts, with a matching schema/migration and test).
+**Status:** OPEN — non-blocking.
+
+## D-059 — `stripOrgFromPublicJsonBody` leaves bare top-level arrays untouched (P2)
+
+**Found:** L165 dual review (Standards) @ `69b349cb`, inherited from L164.
+**Seen:** `packages/workers/src/routes/strip-public-org.ts` — parsed top-level arrays return the
+original body text unchanged, so a public ingest body shaped as a bare `[...]` array could carry
+client-supplied `orgId`/`userId` through the edge; object bodies have those fields removed.
+**Class:** Review residual / security.
+**Sev:** P2.
+**Owner:** coordinator / edge.
+**Target:** edge sanitizer slice (scrub every array element or reject array envelopes at public
+ingest routes, with tests for both).
+**Status:** OPEN — non-blocking; current public SDK envelopes are objects.

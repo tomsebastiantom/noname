@@ -669,30 +669,107 @@ export const adminActionSchemas = {
     description:
       "Mint the signed preview session for a route locale before opening its visual editor",
   },
-  listReplaySessions: {
-    params: z
-      .object({
-        q: z.string().optional(),
-        userId: z.string().optional(),
-        userEmail: z.string().optional(),
-        /** Inclusive ISO instants bounding the chunk timestamps (the table's date filter). */
-        from: z.string().optional(),
-        to: z.string().optional(),
-        /** Opaque keyset cursor returned as `nextCursor` by a previous page. */
-        cursor: z.string().optional(),
-      })
-      .optional(),
-    description: "List playable session replay recordings for this org (admin only)",
+  loadSessionsAdmin: {
+    params: z.object({
+      from: z.string().min(1),
+      to: z.string().min(1),
+      q: z.string().optional(),
+      cursor: z.string().optional(),
+    }),
+    description: "Load the Sessions list for a concrete window; the URL owns the cursor",
   },
-  loadReplayPrivacy: {
+  loadSessionDetail: {
+    params: z.object({
+      sessionId: z.string().min(1),
+      from: z.string().min(1),
+      to: z.string().min(1),
+    }),
+    description: "Load one session's identity, window, sections and replay metadata when permitted",
+  },
+  loadSessionTimeline: {
+    params: z.object({
+      sessionId: z.string().min(1),
+      from: z.string().min(1),
+      to: z.string().min(1),
+      cursor: z.string().optional(),
+    }),
+    description: "Load the deduplicated event/error/request timeline for one session",
+  },
+  loadSessionErrors: {
+    params: z.object({
+      sessionId: z.string().min(1),
+      from: z.string().min(1),
+      to: z.string().min(1),
+      cursor: z.string().optional(),
+    }),
+    description: "Load sanitized error occurrences attributed to one session",
+  },
+  loadSessionRequests: {
+    params: z.object({
+      sessionId: z.string().min(1),
+      from: z.string().min(1),
+      to: z.string().min(1),
+      cursor: z.string().optional(),
+      outcome: z.enum(["ok", "error", "rejected"]).optional(),
+      route: z.string().optional(),
+      minDurationMs: z.number().int().nonnegative().optional(),
+      maxDurationMs: z.number().int().nonnegative().optional(),
+      traceId: z.string().optional(),
+    }),
+    description: "Load request trace summaries started in one session",
+  },
+  playSessionReplay: {
+    params: z.object({
+      sessionId: z.string().min(1),
+      storageKeys: z.array(z.string().min(1)),
+    }),
+    description: "Load and merge a session's replay chunks for playback",
+  },
+  clearSessionReplay: {
+    description: "Clear the current replay player state",
+  },
+  loadSessionsReplayPrivacy: {
     description:
       "Read the deployment's effective replay sampling and masking policy from the browser SDK configuration",
   },
-  nextReplayPage: {
-    description: "Load the next keyset page of replay sessions",
+  loadSessionReplayRetention: {
+    description: "Read the tenant's replay retention policy and its storage usage",
   },
-  previousReplayPage: {
-    description: "Return to the previously visited replay session page",
+  saveSessionReplayRetention: {
+    params: z
+      .object({
+        retentionDays: z.number().int().min(1).max(3650).optional(),
+        maxBytes: z.number().int().min(52_428_800).max(1_099_511_627_776).optional(),
+      })
+      .refine((value) => value.retentionDays !== undefined || value.maxBytes !== undefined, {
+        message: "set retentionDays, maxBytes, or both",
+      }),
+    description: "Save the tenant's replay retention window and storage cap (tenant:manage)",
+  },
+  applySessionReplayRetention: {
+    description: "Run the replay retention purge now (tenant:manage)",
+  },
+  loadRequestsAdmin: {
+    params: z.object({
+      from: z.string().min(1),
+      to: z.string().min(1),
+      cursor: z.string().optional(),
+      outcome: z.enum(["ok", "error", "rejected"]).optional(),
+      route: z.string().optional(),
+      minDurationMs: z.number().int().nonnegative().optional(),
+      maxDurationMs: z.number().int().nonnegative().optional(),
+      traceId: z.string().optional(),
+      sessionId: z.string().optional(),
+    }),
+    description: "Load the Requests trace-summary list for a concrete window",
+  },
+  loadRequestTrace: {
+    params: z.object({
+      traceId: z.string().regex(/^[0-9a-f]{32}$/, "traceId must be a 32-character trace id"),
+      from: z.string().optional(),
+      to: z.string().optional(),
+    }),
+    description: "Load one request trace with its span waterfall",
   },
   loadAnalyticsAdmin: {
     params: z
@@ -729,9 +806,6 @@ export const adminActionSchemas = {
   },
   previousAnalyticsTimelinePage: {
     description: "Return to the previous page of the selected session's event timeline",
-  },
-  loadTracesAdmin: {
-    description: "Load recent distributed traces for this org",
   },
   loadErrorsAdmin: {
     params: z
@@ -774,39 +848,6 @@ export const adminActionSchemas = {
         message: "snoozedUntil is required when snoozing an issue",
       }),
     description: "Resolve, reopen or snooze an error issue",
-  },
-  loadTraceDetail: {
-    params: z.object({
-      traceId: z.string().min(1),
-    }),
-    description: "Load span waterfall for one trace",
-  },
-  playReplaySession: {
-    params: z.object({
-      sessionId: z.string().min(1),
-      storageKeys: z.array(z.string().min(1)).min(1),
-    }),
-    description: "Load and merge all replay chunks for playback",
-  },
-  clearReplayPlayback: {
-    description: "Deselect the current replay session and clear its player state",
-  },
-  loadReplayRetention: {
-    description: "Read the tenant's replay retention policy and its storage usage",
-  },
-  saveReplayRetention: {
-    params: z
-      .object({
-        retentionDays: z.number().int().min(1).max(3650).optional(),
-        maxBytes: z.number().int().min(52_428_800).max(1_099_511_627_776).optional(),
-      })
-      .refine((value) => value.retentionDays !== undefined || value.maxBytes !== undefined, {
-        message: "set retentionDays, maxBytes, or both",
-      }),
-    description: "Save the tenant's replay retention window and storage cap (tenant:manage)",
-  },
-  applyReplayRetention: {
-    description: "Run the replay retention purge now (tenant:manage)",
   },
   listFlags: {
     description: "List feature flags for this org",

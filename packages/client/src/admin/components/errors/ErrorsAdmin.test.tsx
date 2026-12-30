@@ -14,7 +14,7 @@ const hoisted = vi.hoisted(() => ({
   execute: vi.fn(
     async (_binding: { action?: string; params?: Record<string, unknown> }) => undefined,
   ),
-  permission: "allowed" as "allowed" | "denied",
+  permissions: ["analytics:view", "session:replay", "traces:view"] as string[],
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -28,7 +28,8 @@ vi.mock("../../../auth/admin-access", () => ({
     session: { permissions: ["analytics:view", "session:replay", "traces:view"] },
     retry: () => undefined,
   }),
-  permissionAccessState: () => hoisted.permission,
+  permissionAccessState: (_loading: boolean, _session: unknown, permission: string) =>
+    hoisted.permissions.includes(permission) ? "allowed" : "denied",
 }));
 
 const ISSUE = {
@@ -115,7 +116,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/admin/settings/errors");
   hoisted.state = baseState();
   hoisted.execute.mockClear();
-  hoisted.permission = "allowed";
+  hoisted.permissions = ["analytics:view", "session:replay", "traces:view"];
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -174,16 +175,20 @@ describe("ErrorsAdmin", () => {
 
     expect(container.textContent).toContain("Payment failed");
     expect(container.textContent).toContain("Latest occurrences");
-    expect(container.textContent).toContain("Open replay");
-    expect(container.textContent).toContain("Open trace");
+    expect(container.textContent).toContain("Open session");
+    expect(container.textContent).toContain("Open request");
     const replay = [...container.querySelectorAll("a")].find(
-      (link) => link.textContent === "Open replay",
+      (link) => link.textContent === "Open session",
     );
-    expect(replay?.getAttribute("href")).toBe("/admin/settings/replay?session=sess-1");
+    const replayHref = replay?.getAttribute("href") ?? "";
+    expect(replayHref).toContain("/admin/settings/sessions?");
+    expect(replayHref).toContain("session=sess-1");
     const trace = [...container.querySelectorAll("a")].find(
-      (link) => link.textContent === "Open trace",
+      (link) => link.textContent === "Open request",
     );
-    expect(trace?.getAttribute("href")).toBe("/admin/settings/traces?traceId=trace-1");
+    const traceHref = trace?.getAttribute("href") ?? "";
+    expect(traceHref).toContain("/admin/settings/requests?");
+    expect(traceHref).toContain("trace=trace-1");
   });
 
   it("restores the list from Back/URL and loads the issue in the detail query", async () => {
@@ -202,7 +207,7 @@ describe("ErrorsAdmin", () => {
   });
 
   it("hides replay and trace links when the session lacks those capabilities", async () => {
-    hoisted.permission = "denied";
+    hoisted.permissions = ["analytics:view"];
     window.history.replaceState(null, "", `/admin/settings/errors?issue=${ISSUE_ID}`);
     hoisted.state = baseState({
       [ADMIN_STATE.errors.selectedIssueId]: ISSUE_ID,
@@ -210,10 +215,42 @@ describe("ErrorsAdmin", () => {
     });
     await render();
 
-    expect(container.textContent).not.toContain("Open replay");
-    expect(container.textContent).not.toContain("Open trace");
-    expect(container.textContent).toContain("sess-1");
-    expect(container.textContent).toContain("trace-1");
+    expect(container.textContent).not.toContain("Open session");
+    expect(container.textContent).not.toContain("Open request");
+    expect(container.textContent).not.toContain("sess-1");
+    expect(container.textContent).not.toContain("trace-1");
+    expect(container.textContent).toContain("Session hidden");
+    expect(container.textContent).toContain("Trace hidden");
+  });
+
+  it("renders sanitized message and stack when the server redacts correlation for an analyst", async () => {
+    hoisted.permissions = ["analytics:view"];
+    window.history.replaceState(null, "", `/admin/settings/errors?issue=${ISSUE_ID}`);
+    hoisted.state = baseState({
+      [ADMIN_STATE.errors.selectedIssueId]: ISSUE_ID,
+      [ADMIN_STATE.errors.detail]: {
+        issue: ISSUE,
+        occurrences: [
+          {
+            ...DETAIL.occurrences[0],
+            sessionId: null,
+            traceId: null,
+            spanId: null,
+            requestId: null,
+          },
+        ],
+      },
+    });
+    await render();
+
+    expect(container.textContent).toContain("Payment failed");
+    expect(container.textContent).toContain("Error: failed");
+    expect(container.textContent).toContain("Session hidden");
+    expect(container.textContent).toContain("Trace hidden");
+    expect(container.textContent).not.toContain("Open session");
+    expect(container.textContent).not.toContain("Open request");
+    expect(container.innerHTML).not.toContain("/admin/settings/sessions");
+    expect(container.innerHTML).not.toContain("/admin/settings/requests");
   });
 
   it("mints a fresh time window on Refresh so new errors can appear", async () => {

@@ -101,10 +101,10 @@ function coreSidebarNodes(): NavigationMenuSeedNode[] {
     ]),
     group("observability", "Observability", 40, [
       link("errors", "admin_route.errors", 190, "error"),
+      link("sessions", "admin_route.sessions", 195, "replay"),
       link("analytics", "admin_route.analytics", 200, "analytics"),
       link("ai-usage", "admin_route.ai.usage", 210, "analytics"),
-      link("replay", "admin_route.replay", 220, "replay"),
-      link("traces", "admin_route.traces", 230, "trace"),
+      link("requests", "admin_route.requests", 230, "trace"),
     ]),
     group("settings", "Settings", 50, [
       link("auth", "admin_route.auth", 100, "auth"),

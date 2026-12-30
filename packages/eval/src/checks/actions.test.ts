@@ -78,7 +78,7 @@ async function run(client: EvalClient, includeDrafts = false) {
 describe("M2.actions", () => {
   it("passes when a referenced action is declared", async () => {
     const result = await run(
-      clientWith({ layouts: [{ key: "admin_traces", action: "loadTracesAdmin" }] }),
+      clientWith({ layouts: [{ key: "admin_requests", action: "loadRequestsAdmin" }] }),
     );
 
     expect(result.checks.find((check) => check.id === "M2.actions")).toMatchObject({
