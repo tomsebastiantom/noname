@@ -41,6 +41,16 @@ The first entry point is an error issue or a user session, not a raw span table.
 The owner live-walk checklist for Errors is `docs/2026-12-29/OBSERVABILITY-ERRORS-WALK-LIST.md`;
 the trace checklist is `docs/2026-12-29/OBSERVABILITY-TRACES-WALK-LIST.md`.
 
+**Wave 1 verification (merged head `f0642309`, pushed to `origin/main`):**
+
+- `bun run verify`: exit 0 — 9,597 pass / 163 skip / 0 fail across 1,297 files; contracts
+  463 routes / 441 responders / 370 validated; lint 0 errors and 1 pre-existing warning; format
+  clean; all package typechecks clean.
+- `bun run build`: exit 0 (client, server, browser SDK and CLI; existing bundle-size and
+  browser-SDK `import.meta` warnings only).
+- The coordinator did **not** run a live browser walk; the owner runs the two checklists on a stack
+  restarted from the merged head.
+
 **Still open in later slices:**
 
 - Server/worker error occurrences and one occurrence store for both browser and server errors.

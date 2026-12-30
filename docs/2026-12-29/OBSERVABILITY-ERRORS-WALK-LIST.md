@@ -53,9 +53,8 @@ and `L161 walk payment failure` (one report). Both should be `unhandled`, on the
       a session. If a recording exists, it plays; if not, Replay explains why. The link is hidden
       when the signed-in role lacks `session:replay`.
 - [ ] **Trace link:** `Open trace` links to `/admin/settings/traces?traceId=<id>` for a report with a
-      trace id. After the trace lane is merged, the server span for the same trace is visible; before
-      that, the link is still present but trace detail may be unavailable. Hidden without
-      `traces:view`.
+      trace id. The merged trace foundation shows the server span for the same trace when the report
+      carries a `traceparent`. Hidden without `traces:view`.
 - [ ] **Permission split:** sign in as `analyst@zitadel.localhost` / `NonameAnalyst1!`: Errors/Nav
       appear, but replay/trace links are absent. Sign in as `trace@zitadel.localhost` /
       `NonameTrace1!`: Errors/nav are not in the manifest (requires `analytics:view`).
