@@ -105,7 +105,8 @@ pending (main is not equal to origin/main and other sessions are active).
   reattaches after plugin reload; dispose never kills the service. No OS supervisor for the single-DSH-app setup.
 - Tests this round: `bun test scripts/lead-core.test.mjs --timeout=180000` — 9 pass / 0 fail (adds ensure/maintenance/
   drain and startup-recovery merge/stack tests; requester-status assertion added to the CLI test). `bun fmt` + `bun
-  lint` on lead scripts clean; `bun run test:scripts` and `docs:check` rerun below.
+  lint` on lead scripts clean; full `bun run test:scripts` — **207 pass / 0 fail** across 7 files; `bun run docs:check`
+  exit 0 (60 pages, 0 errors). `docs/progress/COORDINATION-STATUS.md` regenerated with heartbeat/maintenance lines.
 - Remaining for the plugin agent per RFC §3.1/§2.2: supervision timer calling `ensure`, pass the calling session id
   to `status --requester` for `lead_status`, never kill the service on dispose; plugin README kind list.
 
@@ -124,8 +125,7 @@ generated view, exercise one fresh session with the plugin (`lead_status` / `lea
 `lead_wait`), then run the live dev-stack walk through `walk_claim`/`walk_complete`. Add push-right enforcement
 (remote ruleset or scoped credential) and session-cwd routing before full trust.
 
-Service implementation commit: `312e0b48` (docs base `7aa9a0fe`; earlier docs commits `37b9dbe9`, `683020f7`,
-`f45f4984`, `29a45b68`).
+Service implementation commits: `312e0b48`, `55f7dcd4`, `d6516462` (docs base `7aa9a0fe`; earlier docs commits
+`37b9dbe9`, `683020f7`, `f45f4984`, `29a45b68`).
 
-Start from the commit that adds this ledger and the proposal (`git log -1 -- docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`);
-parent base `7aa9a0fe`.
+Start from `d6516462`.
