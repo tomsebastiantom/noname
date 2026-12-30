@@ -1,10 +1,10 @@
 # package-boundaries — current package rules
 
 **State:** merged
-**Branch / SHA:** main; reviewed policy content landed at `7aa9a0fe` (origin/main); this follow-up records the landing correction
+**Branch / SHA:** main; policy content landed at `7aa9a0fe`; landing correction at `d97d8251`; this final ledger-only commit records the verified push
 **Wave:** n/a (docs-only policy update)
 **Owns:** `docs/2026-12-30/PACKAGE-BOUNDARIES.md`, `docs/README-2026-12.md` (policy entry only), `packages/README.md`, `packages/shared/README.md`, `packages/auth/README.md`, `packages/documents/README.md`, `docs/2026-07-31/SHARED-PACKAGES.md`, `docs/AGENT-OPERATING-CONTRACT.md`, `docs/progress/package-boundaries.md`
-**Updated:** 2026-12-30T11:24:00-05:00
+**Updated:** 2026-12-30T11:31:00-05:00
 
 ## Done
 
@@ -33,16 +33,18 @@
   content and all Round-1 fixes are intact there and passed Round-2 content review. Shared
   history was not rewritten; this follow-up records the actual landing, closes the stale
   ledger, and fixes the residual `leaves` wording. Unrelated `L166.md` changes were preserved.
+- **Pushed and verified:** `origin/main` advanced `7aa9a0fe..d97d8251`; after push,
+  `HEAD == origin/main == d97d8251`. This final ledger-only commit records that verification;
+  it changes no policy text.
 
 ## In flight
 
-- Final push verification for this follow-up commit.
+- None — the policy and landing correction are pushed; work is closed.
 
 ## Next
 
-1. `git push origin main`
-2. `git rev-parse HEAD` and `git rev-parse origin/main` — values must match.
-3. `git status --short -- docs/2026-12-30/PACKAGE-BOUNDARIES.md docs/progress/package-boundaries.md` — must be clean.
+No further action. To verify the handoff: `git rev-parse HEAD` and
+`git rev-parse origin/main` must match; the policy paths must have no local edits.
 
 ## Decisions
 
@@ -55,10 +57,12 @@
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| Whitespace (follow-up) | `git diff --check` | 0 | no output |
+| Whitespace (reviewed commit) | `git show --check d97d8251` | 0 | no output |
 | Relative Markdown links | local path resolver over the changed docs | 0 | 15 checked, 0 broken before the race; rerun on follow-up |
 | Review-round 1 | Standards + Spec | — | Standards NOT CLEAN (2 P1, 3 P2); Spec CLEAN (2 P2); all fixed |
 | Review-round 2 | Standards + Spec | — | Content clean; both NOT CLEAN only on the concurrent mixed/pushed landing and stale ledger; fixed in this follow-up |
+| Review-round 3 | Standards + Spec | — | CLEAN on reviewed commit `d97d8251` (two changed docs paths) |
+| Push | `git push origin main` | 0 | `7aa9a0fe..d97d8251`; `HEAD == origin/main == d97d8251` |
 | Code tests/typecheck | not applicable | — | docs-only; no code or package manifest changed |
 | Live browser walk | not applicable | — | docs-only; no runtime surface changed |
 
@@ -73,8 +77,10 @@
 - Round-2 Standards/Spec: policy content and every delta fix verified correct, links resolve,
   whitespace clean; not clean solely because the concurrent commit landed mid-review and the
   ledger still recorded pre-landing state. This follow-up closes those items.
-- Working tree has unrelated agent edits (AGENTS.md, infra docs, code under
-  `packages/server/src/domains/agent/`, and others); none are staged or included by this task.
+- Round-3 Standards/Spec: both CLEAN on the two-file corrective commit `d97d8251`; no content
+  findings. Push carried pre-existing local commits `37b9dbe9` and `e82acba4` too.
+- Working tree has unrelated agent edits (`AGENTS.md`, infra docs, `docs/README-2026-12.md`'s
+  pending VPS entry, and others); none are staged or included by this task.
 
 ## Blockers
 
@@ -82,6 +88,6 @@
 
 ## Resume here
 
-> Work closed. Policy content is on `main` and `origin/main` at `7aa9a0fe`; this follow-up
-> records the landing correction and wording cleanup. Verify with
+> Work closed. Policy content landed at `7aa9a0fe`; the landing correction is at `d97d8251`;
+> this final ledger-only commit records the verified push. Verify with
 > `git rev-parse HEAD` and `git rev-parse origin/main`; no further action is needed.
