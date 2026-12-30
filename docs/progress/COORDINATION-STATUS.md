@@ -4,7 +4,7 @@ Generated from host state by the lead service (`bun run lead serve`) or `bun run
 Do not hand-edit; the service regenerates this view on state changes. Live walks are in
 [LIVE-WALKS.md](LIVE-WALKS.md).
 
-Generated: 2026-12-30T18:24:20.355Z
+Generated: 2026-12-30T18:55:47.509Z
 
 ## Service
 
@@ -15,12 +15,12 @@ Generated: 2026-12-30T18:24:20.355Z
 
 ## Leases
 
-- environment: lead/2026-12-26-admin-ux-rollout · gen 3 · fresh · expires 2026-12-30T18:53:44.263Z
+- environment: lead/2026-12-26-admin-ux-rollout · gen 3 · fresh · expires 2026-12-30T19:25:10.444Z
 - integration: lead/2026-12-26-admin-ux-rollout · gen 3 · fresh · expires 2026-12-30T20:36:08.890Z
 
 ## Stack
 
-- state: running · sha 89c34908 · gen 55 · started 2026-12-30T16:52:42.765Z
+- state: running · sha bea271e9 · gen 56 · started 2026-12-30T18:42:10.029Z
 
 ## Request queue
 

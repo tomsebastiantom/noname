@@ -217,6 +217,14 @@ supervisors (detached stack service).
   `ensure` starts the detached service only if no live pid exists. Service lifecycle supervision is the DSH Host
   plugin's responsibility (RFC §3.1): timer calls `ensure` (auto-start, restart while Host alive, reattach on reload,
   never kill the service on dispose). No OS service is required for the single-DSH-app setup.
+- Gate profiles + merge train: `.lead/service.json` defines `gate.profiles.merge` (contracts, workspace typecheck,
+  lint/format, migration tests, affected tests via `scripts/gate-affected-tests.mjs`) and `gate.profiles.wave` (full
+  `bun run verify` + `bun run build`). A request batch merges ready `merge` requests onto latest `origin/main` in a
+  dedicated service-owned gate checkout (`gate.checkout`, own deps installed once via `gate.setup`), runs the merge
+  profile once per batch, pushes atomically and binary-splits a failing batch; conflicts bounce to their requester
+  before gates run. `wave_gate` runs the wave profile once on `origin/main`; gate evidence is cached by tree SHA +
+  profile + config hash. Merge/wave/stack requests are deferred while a walk window is active, and a gate never runs
+  during a walk; the single service loop is the one heavy-gate slot. Merge requests carry no full `verify`.
 - Not implemented here: the generic DSH plugin itself and its lifecycle supervision/`lead_status` requester pass
   (RFC §2.2/§3.1/§5 handed to the creator-permission agent), push-right enforcement (remote hook / scoped
   credential — until then single-integrator is still protocol-fenced), DSH session-cwd routing. Live dev-stack

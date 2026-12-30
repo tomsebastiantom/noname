@@ -22,6 +22,7 @@ export const KNOWN_KINDS = new Set([
   "walk_request",
   "walk_claim",
   "walk_complete",
+  "wave_gate",
 ]);
 
 export function emptyStore() {
@@ -97,10 +98,11 @@ export function enqueue(store, input) {
   return request;
 }
 
-export function claimNext(store, now = Date.now()) {
+export function claimNext(store, now = Date.now(), predicate = null) {
   for (const id of store.order) {
     const request = store.requests[id];
     if (request?.status !== "queued") continue;
+    if (predicate && !predicate(request)) continue;
     request.status = "running";
     request.phase = "claimed";
     request.attempts = (request.attempts ?? 0) + 1;

@@ -110,6 +110,37 @@ pending (main is not equal to origin/main and other sessions are active).
 - Remaining for the plugin agent per RFC §3.1/§2.2: supervision timer calling `ensure`, pass the calling session id
   to `status --requester` for `lead_status`, never kill the service on dispose; plugin README kind list.
 
+## Gate profiles + merge train round (2026-12-30, follow-up)
+
+- `.lead/service.json` now defines `gate.checkout` (`../noname-gate`, service-owned linked worktree with its own
+  deps via `gate.setup`: `bun install --frozen-lockfile`) and profiles:
+  - `merge`: `check:contracts`, `typecheck`, `lint`, `format:check`, migration tests
+    (`packages/server/src/migration-index-safety.test.ts`, `migration-journal.test.ts`), and
+    `bun scripts/gate-affected-tests.mjs --base ${base} --head ${head}`.
+  - `wave`: full `bun run verify` + `bun run build`, run once per wave/closure via `wave_gate`.
+  - `merge.gates` / per-merge `bun run verify` removed; merge requests never run the full suite.
+- New `scripts/gate-affected.mjs` + `scripts/gate-affected-tests.mjs` (with tests): domain → domain dir, package →
+  package, scripts → scripts; shared/core/contracts/lockfile → full package fallback; docs → nothing.
+- Merge train in `scripts/lead.mjs`: claims up to `merge.maxBatch` (default 5) queued merge requests, merges them in
+  order onto latest `origin/main` in the gate checkout, bounces conflicts before gates, runs the merge profile once
+  per batch, pushes atomically (`git push origin HEAD:main`), and on gate failure binary-splits the batch (only the
+  failing request fails; passing halves push sequentially on the new origin/main). Outcomes per request include
+  `mergedSha`, `base`, `treeSha`, `gates`, `cached`, `batchSize`.
+- `wave_gate` request kind runs the wave profile on origin/main in the gate checkout; passed evidence is cached in
+  `.dsh/control/lead/gate-cache.json` keyed by `profile:treeSha:configHash` (payload of profile + setup), so an
+  unchanged tree/config is not re-verified; cache hit returns `cached: true` with stored results.
+- Walk exclusion: when a walk window is active, `merge`, `wave_gate`, `stack_ensure/refresh/reset` are not claimed
+  from the queue (other requests such as `walk_complete` still run); the single service loop is the one heavy-gate
+  slot. Gate checkout is independent of the primary/stack checkout; stack refresh remains a queued follow-up after a
+  pushed batch.
+- Tests: `bun test scripts/gate-affected.test.mjs scripts/lead-core.test.mjs --timeout=180000` — 17 pass / 0 fail
+  (batch pass/push, failing-batch split, conflict bounce, wave_gate cache reuse, walk-window deferral, plus all prior
+  service/walk/recovery tests). Full `bun run test:scripts` — **215 pass / 0 fail** across 8 files; `bun run
+  docs:check` exit 0 (60 pages, 0 errors); `bun fmt` + `bun lint` clean on all changed scripts.
+- Not implemented / residual: push-right enforcement (ruleset/scoped credential) and break-glass, DSH session-cwd
+  routing, plugin supervision timer/requester pass (other session), live cutover/walk on this host (main ahead of
+  origin/main with active sessions). AGENTS.md old lease line still awaits the other session's uncommitted edits.
+
 ## Not changed
 
 The documentation commits touched only docs; the service implementation commit `312e0b48` touched `.lead/service.json`,

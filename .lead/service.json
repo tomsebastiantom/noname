@@ -9,9 +9,38 @@
     "command": ["bun", "scripts/dev.mjs"]
   },
   "merge": {
-    "gates": [["bun", "run", "verify"]],
     "push": true,
-    "autoStackRefresh": true
+    "autoStackRefresh": true,
+    "maxBatch": 5
+  },
+  "gate": {
+    "checkout": "../noname-gate",
+    "setup": [["bun", "install", "--frozen-lockfile"]],
+    "profiles": {
+      "merge": {
+        "steps": [
+          ["bun", "run", "check:contracts"],
+          ["bun", "run", "typecheck"],
+          ["bun", "run", "lint"],
+          ["bun", "run", "format:check"],
+          [
+            "bun",
+            "--no-env-file",
+            "test",
+            "--timeout=30000",
+            "packages/server/src/migration-index-safety.test.ts",
+            "packages/server/src/migration-journal.test.ts"
+          ],
+          ["bun", "scripts/gate-affected-tests.mjs", "--base", "${base}", "--head", "${head}"]
+        ]
+      },
+      "wave": {
+        "steps": [
+          ["bun", "run", "verify"],
+          ["bun", "run", "build"]
+        ]
+      }
+    }
   },
   "actions": {}
 }

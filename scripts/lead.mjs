@@ -9,6 +9,7 @@
  * the only merge/push path to main.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -67,7 +68,8 @@ function parseConfig() {
     stateDir: ".dsh/control/lead",
     walkWindowMinutes: 30,
     stack: { command: ["bun", "scripts/dev.mjs"] },
-    merge: { gates: [], push: true, autoStackRefresh: true },
+    merge: { push: true, autoStackRefresh: true, maxBatch: 5 },
+    gate: { checkout: "../noname-gate", setup: [], profiles: {} },
     actions: {},
   };
   if (!existsSync(CONFIG_FILE)) return defaults;
@@ -89,6 +91,7 @@ function parseConfig() {
     identity: { ...defaults.identity, ...(parsed.identity ?? {}) },
     stack: { ...defaults.stack, ...(parsed.stack ?? {}) },
     merge: { ...defaults.merge, ...(parsed.merge ?? {}) },
+    gate: { ...defaults.gate, ...(parsed.gate ?? {}) },
     actions: { ...(parsed.actions ?? {}) },
   };
 }
@@ -120,6 +123,7 @@ const WALK_DOC_FILE = join(HOST_ROOT, "docs", "progress", "LIVE-WALKS.md");
 const STATUS_DOC_FILE = join(HOST_ROOT, "docs", "progress", "COORDINATION-STATUS.md");
 const WALK_WINDOW_FILE = join(STATE_DIR, "walk-window.json");
 const SERVICE_STATE_FILE = join(STATE_DIR, "service-state.json");
+const GATE_CACHE_FILE = join(STATE_DIR, "gate-cache.json");
 const IDENTITY = config.identity;
 const ALLOWED_KINDS = new Set([...KNOWN_KINDS, ...Object.keys(config.actions ?? {})]);
 
@@ -449,13 +453,19 @@ function checkpointRequest(request, phase, journalPatch = {}) {
   });
 }
 
-function runCommand(command, args, extraEnv = {}, timeoutMs = config.timeoutMs ?? 0) {
+function runCommand(
+  command,
+  args,
+  extraEnv = {},
+  timeoutMs = config.timeoutMs ?? 0,
+  cwd = HOST_ROOT,
+) {
   if (!Array.isArray(command) || command.length === 0) {
     throw protocolError("service action has no command", 3);
   }
   const executable = command[0] === "bun" ? BUN : command[0];
   const result = spawnSync(executable, [...command.slice(1), ...args], {
-    cwd: HOST_ROOT,
+    cwd,
     encoding: "utf8",
     env: { ...process.env, ...extraEnv },
     maxBuffer: 20 * 1024 * 1024,
@@ -473,6 +483,169 @@ function assertCommand(command, label) {
     throw new Error(`${label} failed (exit ${command.exitCode})${detail ? `: ${detail}` : ""}`);
   }
   return command;
+}
+function readGateCache() {
+  try {
+    const parsed = JSON.parse(readFileSync(GATE_CACHE_FILE, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : { version: 1, entries: {} };
+  } catch {
+    return { version: 1, entries: {} };
+  }
+}
+function writeGateCache(cache) {
+  mkdirSync(STATE_DIR, { recursive: true });
+  const temporary = `${GATE_CACHE_FILE}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(cache, null, 2)}\n`);
+  renameSync(temporary, GATE_CACHE_FILE);
+}
+function expandGateArg(arg, vars) {
+  return arg
+    .replaceAll("${base}", vars.base ?? "")
+    .replaceAll("${head}", vars.head ?? "")
+    .replaceAll("${tree}", vars.tree ?? "")
+    .replaceAll("${profile}", vars.profile ?? "");
+}
+function ensureGateCheckout() {
+  const configured = config.gate?.checkout;
+  if (!configured) {
+    throw new Error(
+      "gate.checkout is not configured; the merge train needs a dedicated clean checkout",
+    );
+  }
+  const gatePath = resolve(HOST_ROOT, configured);
+  const inside = spawnSync("git", ["-C", gatePath, "rev-parse", "--is-inside-work-tree"], {
+    encoding: "utf8",
+  });
+  if (inside.status === 0 && inside.stdout.trim() === "true") {
+    const hostCommon = spawnSync(
+      "git",
+      ["-C", HOST_ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { encoding: "utf8" },
+    );
+    const gateCommon = spawnSync(
+      "git",
+      ["-C", gatePath, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { encoding: "utf8" },
+    );
+    if (
+      hostCommon.status === 0 &&
+      gateCommon.status === 0 &&
+      hostCommon.stdout.trim() !== gateCommon.stdout.trim()
+    ) {
+      throw new Error(`gate checkout ${gatePath} belongs to a different git repository`);
+    }
+    return gatePath;
+  }
+  if (existsSync(gatePath)) {
+    throw new Error(`gate checkout path ${gatePath} exists but is not a git checkout`);
+  }
+  const fetch = spawnSync("git", ["-C", HOST_ROOT, "fetch", "origin"], { encoding: "utf8" });
+  if (fetch.status !== 0) {
+    throw new Error(`cannot fetch origin to create gate checkout: ${tail(fetch.stderr)}`);
+  }
+  const add = spawnSync(
+    "git",
+    ["-C", HOST_ROOT, "worktree", "add", "--detach", gatePath, "origin/main"],
+    { encoding: "utf8" },
+  );
+  if (add.status !== 0) {
+    throw new Error(`cannot create gate checkout ${gatePath}: ${tail(add.stderr)}`);
+  }
+  for (const setup of config.gate?.setup ?? []) {
+    const command = Array.isArray(setup) ? setup : setup?.command;
+    if (!Array.isArray(command) || command.length === 0) continue;
+    assertCommand(
+      runCommand(command, [], {}, config.gate?.setupTimeoutMs ?? 0, gatePath),
+      `gate setup ${command.join(" ")}`,
+    );
+  }
+  return gatePath;
+}
+function prepareGateCheckout(gatePath) {
+  const fetch = spawnSync("git", ["-C", gatePath, "fetch", "origin"], { encoding: "utf8" });
+  if (fetch.status !== 0) throw new Error(`gate checkout fetch failed: ${tail(fetch.stderr)}`);
+  const reset = spawnSync("git", ["-C", gatePath, "reset", "--hard", "origin/main"], {
+    encoding: "utf8",
+  });
+  if (reset.status !== 0) throw new Error(`gate checkout reset failed: ${tail(reset.stderr)}`);
+  spawnSync("git", ["-C", gatePath, "clean", "-fd"], { encoding: "utf8" });
+  const head = spawnSync("git", ["-C", gatePath, "rev-parse", "HEAD"], { encoding: "utf8" });
+  const sha = (head.stdout ?? "").trim();
+  const tree = spawnSync("git", ["-C", gatePath, "rev-parse", `HEAD^{tree}`], {
+    encoding: "utf8",
+  });
+  return { sha, treeSha: (tree.stdout ?? "").trim() };
+}
+function runGateProfile(profileName, gatePath, vars, checkpoint) {
+  const profile = config.gate?.profiles?.[profileName];
+  if (!profile) {
+    throw new Error(`gate profile "${profileName}" is not configured in .lead/service.json`);
+  }
+  const steps = (profile.steps ?? []).map((step) => {
+    const command = Array.isArray(step) ? step : step?.command;
+    if (!Array.isArray(command) || command.length === 0) {
+      throw new Error(`gate profile "${profileName}" has an invalid step`);
+    }
+    const name = Array.isArray(step) ? command.join(" ") : (step.name ?? command.join(" "));
+    return {
+      name,
+      command: command.map((arg) => expandGateArg(String(arg), vars)),
+    };
+  });
+  const configHash = createHash("sha256")
+    .update(JSON.stringify({ profileName, profile, setup: config.gate?.setup ?? [] }))
+    .digest("hex")
+    .slice(0, 16);
+  const cacheKey = `${profileName}:${vars.tree}:${configHash}`;
+  const cache = readGateCache();
+  const cachedEntry = cache.entries?.[cacheKey];
+  if (cachedEntry?.passed) {
+    checkpoint("gates", {
+      profile: profileName,
+      treeSha: vars.tree,
+      gateResults: cachedEntry.results,
+      cached: true,
+    });
+    return {
+      profile: profileName,
+      treeSha: vars.tree,
+      cached: true,
+      results: cachedEntry.results,
+    };
+  }
+  const results = [];
+  for (const step of steps) {
+    checkpoint("gates", { profile: profileName, treeSha: vars.tree, gateResults: results });
+    const result = runCommand(
+      step.command,
+      [],
+      {},
+      config.gate?.stepTimeoutMs ?? config.merge?.gateTimeoutMs ?? 0,
+      gatePath,
+    );
+    results.push({ name: step.name, command: step.command.join(" "), exitCode: result.exitCode });
+    checkpoint("gates", { profile: profileName, treeSha: vars.tree, gateResults: results });
+    if (result.exitCode !== 0) {
+      const error = new Error(
+        `gate profile ${profileName} failed: ${step.name} (exit ${result.exitCode}): ${tail(result.stderr || result.stdout)}`,
+      );
+      error.gateResults = results;
+      throw error;
+    }
+  }
+  const entry = {
+    passed: true,
+    treeSha: vars.tree,
+    profile: profileName,
+    configHash,
+    at: new Date().toISOString(),
+    results,
+  };
+  writeGateCache({
+    version: 1,
+    entries: { ...(cache.entries ?? {}), [cacheKey]: entry },
+  });
+  return { profile: profileName, treeSha: vars.tree, cached: false, results };
 }
 function stackCommand(mode) {
   const base = config.stack?.command ?? ["bun", "scripts/dev.mjs"];
@@ -523,91 +696,171 @@ function handleStack(request, checkpoint) {
   return { ...runStack(mode), main };
 }
 
-function handleMerge(request, checkpoint) {
-  const payload = request.payload ?? {};
-  const target = payload.sha ?? payload.branch;
-  if (!target || typeof target !== "string") {
-    throw protocolError("merge requires payload.sha or payload.branch", 2);
-  }
-  const targetCommit = spawnSync(
-    "git",
-    ["-C", HOST_ROOT, "rev-parse", "--verify", `${target}^{commit}`],
-    {
-      encoding: "utf8",
-    },
-  );
-  if (targetCommit.status !== 0) {
-    throw new Error(`cannot resolve merge target ${target}: ${(targetCommit.stderr ?? "").trim()}`);
-  }
-  const main = refreshMainCheckout(HOST_ROOT);
-  const base = main.sha;
-  checkpoint("merging", {
-    target,
-    targetCommit: targetCommit.stdout.trim(),
-    base,
-  });
-  const merge = spawnSync(
-    "git",
-    ["-C", HOST_ROOT, "merge", "--no-ff", "--no-edit", targetCommit.stdout.trim()],
-    {
-      encoding: "utf8",
-    },
-  );
-  if (merge.status !== 0) {
-    spawnSync("git", ["-C", HOST_ROOT, "merge", "--abort"], { encoding: "utf8" });
-    const error = new Error(`merge conflict or failure for ${target}: ${tail(merge.stderr)}`);
-    error.blocked = true;
-    throw error;
-  }
-  const merged = spawnSync("git", ["-C", HOST_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" });
-  const mergedSha = (merged.stdout ?? "").trim();
-  const gateResults = [];
-  checkpoint("gates", {
-    mergedSha,
-    targetCommit: targetCommit.stdout.trim(),
-    base,
-  });
-  try {
-    for (const gate of config.merge?.gates ?? []) {
-      if (!Array.isArray(gate) || gate.length === 0) continue;
-      const result = runCommand(gate, [], {}, config.merge?.gateTimeoutMs ?? 0);
-      gateResults.push({ command: gate.join(" "), exitCode: result.exitCode });
-      checkpoint("gates", { gateResults });
-      if (result.exitCode !== 0) {
-        throw new Error(
-          `merge gate failed: ${gate.join(" ")} (exit ${result.exitCode}): ${tail(result.stderr || result.stdout)}`,
-        );
-      }
-    }
-    checkpoint("pushing", { gateResults });
-    if (config.merge?.push !== false) {
-      const push = spawnSync("git", ["-C", HOST_ROOT, "push", "origin", "main"], {
-        encoding: "utf8",
-      });
-      if (push.status !== 0) {
-        throw new Error(`push origin main failed: ${tail(push.stderr || push.stdout)}`);
-      }
-    }
-  } catch (error) {
-    const rollback = spawnSync("git", ["-C", HOST_ROOT, "reset", "--keep", base], {
-      encoding: "utf8",
-    });
-    if (rollback.status !== 0) {
-      const blocked = new Error(
-        `${error.message}; rollback to ${base.slice(0, 8)} also failed: ${tail(rollback.stderr)}`,
-      );
-      blocked.blocked = true;
-      throw blocked;
-    }
-    throw error;
-  }
+function gitIn(cwd, args) {
+  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
   return {
-    mergedSha,
-    base,
-    target,
-    gates: gateResults,
-    pushed: config.merge?.push !== false,
+    status: result.status ?? 1,
+    stdout: (result.stdout ?? "").trim(),
+    stderr: (result.stderr ?? "").trim(),
   };
+}
+
+function handleWaveGate(_request, checkpoint) {
+  const gatePath = ensureGateCheckout();
+  const base = prepareGateCheckout(gatePath);
+  checkpoint("gates", {
+    profile: "wave",
+    base: base.sha,
+    mergedSha: base.sha,
+    treeSha: base.treeSha,
+  });
+  const gate = runGateProfile(
+    "wave",
+    gatePath,
+    { base: base.sha, head: base.sha, tree: base.treeSha, profile: "wave" },
+    checkpoint,
+  );
+  return {
+    profile: "wave",
+    base: base.sha,
+    treeSha: base.treeSha,
+    cached: gate.cached,
+    gates: gate.results,
+  };
+}
+
+function handleMergeBatch(requests) {
+  const gatePath = ensureGateCheckout();
+  const outcomes = [];
+  const setOutcome = (request, status, patch) => {
+    outcomes.push({ id: request.id, status, ...patch });
+  };
+  const checkpointSubset = (items, phase, patch) => {
+    for (const item of items) {
+      checkpointRequest(item.request, phase, {
+        ...patch,
+        target: item.target,
+        targetCommit: item.targetCommit,
+      });
+    }
+  };
+  function processGroup(group) {
+    if (group.length === 0) return;
+    prepareGateCheckout(gatePath);
+    const base = gitIn(gatePath, ["rev-parse", "HEAD"]).stdout;
+    const merged = [];
+    for (const request of group) {
+      const payload = request.payload ?? {};
+      const target = payload.sha ?? payload.branch;
+      if (!target || typeof target !== "string") {
+        setOutcome(request, "failed", {
+          error: "merge requires payload.sha or payload.branch",
+        });
+        continue;
+      }
+      const targetCommit = gitIn(gatePath, ["rev-parse", "--verify", `${target}^{commit}`]);
+      if (targetCommit.status !== 0) {
+        setOutcome(request, "failed", {
+          error: `cannot resolve merge target ${target}: ${targetCommit.stderr}`,
+        });
+        continue;
+      }
+      const targetSha = targetCommit.stdout;
+      checkpointRequest(request, "merging", {
+        target,
+        targetCommit: targetSha,
+        base,
+        mergedSha: null,
+        treeSha: null,
+      });
+      const merge = gitIn(gatePath, ["merge", "--no-ff", "--no-edit", targetSha]);
+      if (merge.status !== 0) {
+        gitIn(gatePath, ["merge", "--abort"]);
+        setOutcome(request, "blocked", {
+          error: `merge conflict or failure for ${target}: ${merge.stderr}`,
+        });
+        continue;
+      }
+      merged.push({ request, target, targetCommit: targetSha });
+      checkpointRequest(request, "merging", { target, targetCommit: targetSha, base });
+    }
+    if (merged.length === 0) {
+      gitIn(gatePath, ["reset", "--hard", base]);
+      return;
+    }
+    const candidate = gitIn(gatePath, ["rev-parse", "HEAD"]).stdout;
+    const treeSha = gitIn(gatePath, ["rev-parse", "HEAD^{tree}"]).stdout;
+    checkpointSubset(merged, "gates", { base, mergedSha: candidate, treeSha });
+    let gate;
+    try {
+      gate = runGateProfile(
+        "merge",
+        gatePath,
+        { base, head: candidate, tree: treeSha, profile: "merge" },
+        (phase, patch) => {
+          for (const item of merged) {
+            checkpointRequest(item.request, phase, {
+              ...patch,
+              base,
+              mergedSha: candidate,
+              treeSha,
+              target: item.target,
+              targetCommit: item.targetCommit,
+            });
+          }
+        },
+      );
+    } catch (error) {
+      gitIn(gatePath, ["reset", "--hard", base]);
+      if (merged.length === 1) {
+        setOutcome(merged[0].request, "failed", { error: error.message });
+        return;
+      }
+      const mid = Math.ceil(merged.length / 2);
+      processGroup(merged.slice(0, mid).map((item) => item.request));
+      processGroup(merged.slice(mid).map((item) => item.request));
+      return;
+    }
+    const push =
+      config.merge?.push !== false
+        ? gitIn(gatePath, ["push", "origin", "HEAD:main"])
+        : { status: 0, stdout: "", stderr: "" };
+    if (push.status !== 0) {
+      gitIn(gatePath, ["reset", "--hard", base]);
+      for (const item of merged) {
+        setOutcome(item.request, "failed", {
+          error: `push origin main failed: ${push.stderr || push.stdout}`,
+        });
+      }
+      return;
+    }
+    for (const item of merged) {
+      checkpointRequest(item.request, "pushing", { base, mergedSha: candidate, treeSha });
+      setOutcome(item.request, "done", {
+        result: {
+          mergedSha: candidate,
+          base,
+          treeSha,
+          target: item.target,
+          gates: gate.results,
+          cached: gate.cached,
+          pushed: config.merge?.push !== false,
+          batchSize: merged.length,
+        },
+      });
+    }
+  }
+  processGroup(requests);
+  for (const request of requests) {
+    if (!outcomes.some((outcome) => outcome.id === request.id)) {
+      outcomes.push({
+        id: request.id,
+        status: "failed",
+        error: "merge train produced no outcome",
+      });
+    }
+  }
+  return outcomes;
 }
 
 function handleWalkRequest(request) {
@@ -807,8 +1060,8 @@ function runRequest(request, checkpoint) {
     case "stack_refresh":
     case "stack_reset":
       return handleStack(request, checkpoint);
-    case "merge":
-      return handleMerge(request, checkpoint);
+    case "wave_gate":
+      return handleWaveGate(request, checkpoint);
     case "walk_request":
       return handleWalkRequest(request);
     case "walk_claim":
@@ -820,9 +1073,69 @@ function runRequest(request, checkpoint) {
   }
 }
 
+const WALK_EXCLUSIVE_KINDS = new Set([
+  "merge",
+  "wave_gate",
+  "stack_ensure",
+  "stack_refresh",
+  "stack_reset",
+]);
+
 function processOne() {
-  const request = withStore(REQUESTS_FILE, (store) => claimNext(store));
+  const walkActive = Boolean(readWalkWindow());
+  const eligible = walkActive ? (request) => !WALK_EXCLUSIVE_KINDS.has(request.kind) : null;
+  const request = withStore(REQUESTS_FILE, (store) => claimNext(store, Date.now(), eligible));
   if (!request) return false;
+  if (request.kind === "merge") {
+    const maxBatch = Math.max(1, Number(config.merge?.maxBatch) || 5);
+    const batch = [request];
+    withStore(REQUESTS_FILE, (store) => {
+      while (batch.length < maxBatch) {
+        const next = claimNext(store, Date.now(), (candidate) => candidate.kind === "merge");
+        if (!next) break;
+        batch.push(next);
+      }
+    });
+    let outcomes;
+    try {
+      outcomes = handleMergeBatch(batch);
+    } catch (error) {
+      outcomes = batch.map((item) => ({
+        id: item.id,
+        status: "failed",
+        error: error?.message ?? String(error),
+      }));
+    }
+    let refreshed = false;
+    for (const outcome of outcomes) {
+      const source = batch.find((item) => item.id === outcome.id);
+      withStore(REQUESTS_FILE, (store) =>
+        complete(store, outcome.id, {
+          status: outcome.status,
+          result: outcome.result ?? null,
+          error: outcome.error ?? null,
+          now: Date.now(),
+        }),
+      );
+      appendServiceLog(
+        `[${new Date().toISOString()}] ${outcome.id} ${source?.kind ?? "merge"} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`,
+      );
+      if (outcome.status === "done") refreshed = true;
+    }
+    if (refreshed && config.merge?.autoStackRefresh !== false) {
+      withStore(REQUESTS_FILE, (store) =>
+        enqueue(store, {
+          kind: "stack_refresh",
+          payload: {},
+          owner: IDENTITY.owner,
+          run: IDENTITY.run,
+          requester: "lead-service",
+          allowedKinds: ALLOWED_KINDS,
+        }),
+      );
+    }
+    return true;
+  }
   let outcome = null;
   try {
     const checkpoint = (phase, journalPatch) => checkpointRequest(request, phase, journalPatch);
@@ -835,22 +1148,6 @@ function processOne() {
     };
   }
   withStore(REQUESTS_FILE, (store) => complete(store, request.id, { ...outcome, now: Date.now() }));
-  if (
-    request.kind === "merge" &&
-    outcome.status === "done" &&
-    config.merge?.autoStackRefresh !== false
-  ) {
-    withStore(REQUESTS_FILE, (store) =>
-      enqueue(store, {
-        kind: "stack_refresh",
-        payload: {},
-        owner: IDENTITY.owner,
-        run: IDENTITY.run,
-        requester: "lead-service",
-        allowedKinds: ALLOWED_KINDS,
-      }),
-    );
-  }
   const line = `[${new Date().toISOString()}] ${request.id} ${request.kind} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`;
   appendServiceLog(line);
   return true;

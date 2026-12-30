@@ -80,7 +80,15 @@ function stubConfig(overrides = {}) {
     ttlMinutes: 30,
     stateDir: ".dsh/control/lead",
     stack: { command: ["bun", "scripts/dev.mjs"] },
-    merge: { gates: [], push: true, autoStackRefresh: false },
+    merge: { push: true, autoStackRefresh: false, maxBatch: 5 },
+    gate: {
+      checkout: "../gate",
+      setup: [],
+      profiles: {
+        merge: { steps: [["bun", "-e", "process.exit(0)"]] },
+        wave: { steps: [["bun", "-e", "console.log('wave')"]] },
+      },
+    },
     actions: {
       echo: {
         command: [
@@ -261,7 +269,7 @@ test(
         root,
         stubConfig({
           stack: { command: ["bun", ".dsh/stub-stack.mjs"] },
-          merge: { gates: [["bun", "-e", "process.exit(0)"]], push: true, autoStackRefresh: false },
+          merge: { push: true, autoStackRefresh: false },
         }),
       );
       git(root, ["checkout", "-b", "lane/recover"]);
@@ -486,79 +494,238 @@ test(
   },
 );
 
-test("merge: gates run, origin/main advances, failed gate rolls back", { timeout: 120_000 }, () => {
-  const { dir, origin, root, base } = initWithOrigin();
-  try {
-    writeConfig(
-      root,
-      stubConfig({
-        merge: {
-          gates: [["bun", "-e", "process.exit(0)"]],
-          push: true,
-          autoStackRefresh: false,
-        },
-      }),
-    );
-    git(root, ["checkout", "-b", "lane/feature"]);
-    writeFileSync(join(root, "feature.txt"), "feature\n");
-    git(root, ["add", "feature.txt"]);
-    git(root, ["commit", "-m", "feature"]);
-    const featureSha = git(root, ["rev-parse", "HEAD"]).stdout.trim();
-    git(root, ["checkout", "main"]);
+function branchWithFile(root, branch, file, content, baseBranch = "main") {
+  git(root, ["checkout", "-b", branch, baseBranch]);
+  writeFileSync(join(root, file), content);
+  git(root, ["add", file]);
+  git(root, ["commit", "-m", branch]);
+  const sha = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+  git(root, ["checkout", baseBranch]);
+  return sha;
+}
 
-    const merge = JSON.parse(
-      lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/feature"}', "--json"])
-        .stdout,
-    );
-    assert.equal(lead(root, ["serve", "--once"]).status, 0);
-    const merged = JSON.parse(lead(root, ["wait", merge.request.id, "--json"]).stdout);
-    assert.equal(merged.request.status, "done");
-    assert.equal(merged.request.result.pushed, true);
-    assert.equal(merged.request.result.gates.length, 1);
-    const originHead = git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim();
-    assert.equal(originHead, merged.request.result.mergedSha);
-    spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", featureSha, "refs/heads/main"], {
-      encoding: "utf8",
-    });
-    assert.equal(
-      spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", featureSha, "refs/heads/main"])
-        .status,
-      0,
-    );
+test(
+  "merge train batches ready merges, runs the merge profile once, and pushes atomically",
+  { timeout: 180_000 },
+  () => {
+    const { dir, origin, root } = initWithOrigin();
+    try {
+      writeConfig(
+        root,
+        stubConfig({
+          gate: {
+            checkout: "../gate",
+            setup: [],
+            profiles: { merge: { steps: [["bun", "-e", "process.exit(0)"]] } },
+          },
+        }),
+      );
+      branchWithFile(root, "lane/a", "a.txt", "a\n");
+      branchWithFile(root, "lane/b", "b.txt", "b\n");
+      const first = JSON.parse(
+        lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/a"}', "--json"])
+          .stdout,
+      );
+      const second = JSON.parse(
+        lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/b"}', "--json"])
+          .stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const doneA = JSON.parse(lead(root, ["wait", first.request.id, "--json"]).stdout);
+      const doneB = JSON.parse(lead(root, ["wait", second.request.id, "--json"]).stdout);
+      assert.equal(doneA.request.status, "done");
+      assert.equal(doneB.request.status, "done");
+      assert.equal(doneA.request.result.batchSize, 2);
+      assert.equal(doneA.request.result.mergedSha, doneB.request.result.mergedSha);
+      assert.equal(doneA.request.result.gates.length, 1);
+      assert.equal(
+        git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(),
+        doneA.request.result.mergedSha,
+      );
+      assert.equal(git(origin, ["cat-file", "-e", "refs/heads/main:a.txt"]).status, 0);
+      assert.equal(git(origin, ["cat-file", "-e", "refs/heads/main:b.txt"]).status, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-    // A failing gate must not land; the local main goes back to the pre-merge base.
-    writeConfig(
-      root,
-      stubConfig({
-        merge: {
-          gates: [["bun", "-e", "process.exit(1)"]],
-          push: true,
-          autoStackRefresh: false,
-        },
-      }),
-    );
-    const beforeFailure = git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim();
-    git(root, ["checkout", "-b", "lane/bad"]);
-    writeFileSync(join(root, "bad.txt"), "bad\n");
-    git(root, ["add", "bad.txt"]);
-    git(root, ["commit", "-m", "bad"]);
-    git(root, ["checkout", "main"]);
-    git(root, ["reset", "--hard", beforeFailure]);
-    const bad = JSON.parse(
-      lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/bad"}', "--json"])
-        .stdout,
-    );
-    assert.equal(lead(root, ["serve", "--once"]).status, 0);
-    const failed = JSON.parse(lead(root, ["wait", bad.request.id, "--json"]).stdout);
-    assert.equal(failed.request.status, "failed");
-    assert.match(failed.request.error, /merge gate failed/);
-    assert.equal(git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(), beforeFailure);
-    assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), beforeFailure);
-    assert.notEqual(beforeFailure, base);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+test(
+  "merge train splits a failing batch, lands the good merge and fails the bad one",
+  { timeout: 180_000 },
+  () => {
+    const { dir, origin, root } = initWithOrigin();
+    try {
+      writeConfig(
+        root,
+        stubConfig({
+          gate: {
+            checkout: "../gate",
+            setup: [],
+            profiles: {
+              merge: {
+                steps: [
+                  ["bun", "-e", "process.exit(require('node:fs').existsSync('bad.txt') ? 1 : 0)"],
+                ],
+              },
+            },
+          },
+        }),
+      );
+      branchWithFile(root, "lane/good", "good.txt", "good\n");
+      branchWithFile(root, "lane/bad", "bad.txt", "bad\n");
+      const good = JSON.parse(
+        lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/good"}', "--json"])
+          .stdout,
+      );
+      const bad = JSON.parse(
+        lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/bad"}', "--json"])
+          .stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const doneGood = JSON.parse(lead(root, ["wait", good.request.id, "--json"]).stdout);
+      const doneBad = JSON.parse(lead(root, ["wait", bad.request.id, "--json"]).stdout);
+      assert.equal(doneGood.request.status, "done");
+      assert.equal(doneGood.request.result.batchSize, 1);
+      assert.equal(doneBad.request.status, "failed");
+      assert.match(doneBad.request.error, /gate profile merge failed/);
+      assert.equal(git(origin, ["cat-file", "-e", "refs/heads/main:good.txt"]).status, 0);
+      assert.notEqual(git(origin, ["cat-file", "-e", "refs/heads/main:bad.txt"], true).status, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "merge train bounces a conflicting merge while the independent merge lands",
+  { timeout: 180_000 },
+  () => {
+    const { dir, origin, root } = initWithOrigin();
+    try {
+      writeConfig(root, stubConfig());
+      git(root, ["checkout", "-b", "lane/a"]);
+      writeFileSync(join(root, "shared.txt"), "from a\n");
+      git(root, ["add", "shared.txt"]);
+      git(root, ["commit", "-m", "a"]);
+      git(root, ["checkout", "main"]);
+      git(root, ["checkout", "-b", "lane/b", "lane/a~1"]);
+      writeFileSync(join(root, "shared.txt"), "from b\n");
+      git(root, ["add", "shared.txt"]);
+      git(root, ["commit", "-m", "b"]);
+      git(root, ["checkout", "main"]);
+      const a = JSON.parse(
+        lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/a"}', "--json"])
+          .stdout,
+      );
+      const b = JSON.parse(
+        lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/b"}', "--json"])
+          .stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const doneA = JSON.parse(lead(root, ["wait", a.request.id, "--json"]).stdout);
+      const doneB = JSON.parse(lead(root, ["wait", b.request.id, "--json"]).stdout);
+      assert.equal(doneA.request.status, "done");
+      assert.equal(doneB.request.status, "blocked");
+      assert.match(doneB.request.error, /merge conflict/);
+      assert.equal(git(origin, ["show", "refs/heads/main:shared.txt"]).stdout.trim(), "from a");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "wave_gate runs the wave profile once and reuses cached evidence by tree and config",
+  { timeout: 180_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      const counter = join(dir, "wave-count.txt");
+      writeConfig(
+        root,
+        stubConfig({
+          gate: {
+            checkout: "../gate",
+            setup: [],
+            profiles: {
+              wave: {
+                steps: [
+                  [
+                    "bun",
+                    "-e",
+                    `require('node:fs').appendFileSync(${JSON.stringify(counter)}, 'x')`,
+                  ],
+                ],
+              },
+            },
+          },
+        }),
+      );
+      const first = JSON.parse(lead(root, ["request", "--kind", "wave_gate", "--json"]).stdout);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const done = JSON.parse(lead(root, ["wait", first.request.id, "--json"]).stdout);
+      assert.equal(done.request.status, "done");
+      assert.equal(done.request.result.profile, "wave");
+      assert.equal(done.request.result.cached, false);
+      assert.equal(readFileSync(counter, "utf8"), "x");
+      const second = JSON.parse(lead(root, ["request", "--kind", "wave_gate", "--json"]).stdout);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const cached = JSON.parse(lead(root, ["wait", second.request.id, "--json"]).stdout);
+      assert.equal(cached.request.status, "done");
+      assert.equal(cached.request.result.cached, true);
+      assert.equal(readFileSync(counter, "utf8"), "x");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "merge train defers gate and stack requests while a walk window is active",
+  { timeout: 180_000 },
+  () => {
+    const { dir, origin, root } = initWithOrigin();
+    try {
+      writeConfig(root, stubConfig());
+      branchWithFile(root, "lane/walk-defer", "defer.txt", "defer\n");
+      const merge = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "merge",
+          "--payload",
+          '{"branch":"lane/walk-defer"}',
+          "--json",
+        ]).stdout,
+      );
+      const windowFile = join(root, ".dsh", "control", "lead", "walk-window.json");
+      mkdirSync(join(root, ".dsh", "control", "lead"), { recursive: true });
+      writeFileSync(
+        windowFile,
+        JSON.stringify({
+          session: "WS-ACTIVE",
+          requester: "sess-walker",
+          ids: ["W-1"],
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        }),
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const held = JSON.parse(lead(root, ["status", "--json"]).stdout);
+      assert.equal(held.queue.counts.queued, 1);
+      assert.equal(held.queue.counts.done, 0);
+      const originBefore = git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim();
+      assert.equal(held.stack, null);
+      rmSync(windowFile, { force: true });
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const done = JSON.parse(lead(root, ["wait", merge.request.id, "--json"]).stdout);
+      assert.equal(done.request.status, "done");
+      assert.notEqual(git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(), originBefore);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test(
   "walk window: one active claim, requester-bound completion, expiry releases the window",

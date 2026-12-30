@@ -52,9 +52,9 @@ Every command accepts `--json` (JSON only on stdout; human text on stderr). Requ
     compacted session find its pending request ids without remembering them.
 - `request --kind <kind> --payload <json> --owner <owner> --run <run> --requester <session-id> --json`
   → `{ protocol: 1, request: { id, kind, status: "queued", phase: "queued", createdAt } }`
-  - Known kinds for protocol v1: `merge`, `stack_ensure`, `stack_refresh`, `stack_reset`, `walk_request`,
-    `walk_claim`, `walk_complete`, `cancel`. Kinds are interpreted by the service; the plugin forwards them
-    unchanged.
+  - Known kinds for protocol v1: `merge`, `wave_gate`, `stack_ensure`, `stack_refresh`, `stack_reset`,
+    `walk_request`, `walk_claim`, `walk_complete`, `cancel`. Kinds are interpreted by the service; the plugin
+    forwards them unchanged.
   - `request` is durable: the service may accept it into the queue while the daemon is stopped, so the plugin must
     check `status.service.running` and report "service not running — start it" rather than implying it will run.
 - `wait <request-id> --timeout <seconds> --json`
