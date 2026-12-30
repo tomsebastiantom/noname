@@ -13,6 +13,11 @@ import type { ReplayBlobStorage } from "../replay-storage";
 import type { SpanStore } from "../../../platform/tracing/observability-spans";
 import { createAnalyticsRoutes } from "./api";
 
+const noopSpanStore: SpanStore = {
+  async write() {},
+  async close() {},
+};
+
 function testApp(
   service: AnalyticsService,
   replayStorage: ReplayBlobStorage | null = null,
@@ -27,7 +32,7 @@ function testApp(
       replayStorage,
       async () => [],
       {},
-      spanStore ? { spanStore } : {},
+      { spanStore: spanStore ?? noopSpanStore },
     ),
   );
   return app;
@@ -321,7 +326,13 @@ describe("analytics browser ingest routes", () => {
     app.use("*", orgMiddleware);
     app.route(
       "/api/analytics",
-      createAnalyticsRoutes({ track } as unknown as AnalyticsService, null, async () => []),
+      createAnalyticsRoutes(
+        { track } as unknown as AnalyticsService,
+        null,
+        async () => [],
+        {},
+        { spanStore: noopSpanStore },
+      ),
     );
 
     const res = await app.request("/api/analytics/track", {

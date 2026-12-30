@@ -1,7 +1,7 @@
 import {
   type CursorCodec,
-  cursorCodecFromEnv,
   InvalidCursorError,
+  lazyCursorCodecFromEnv,
   pageCursorFingerprint,
 } from "../../kernel/http/pagination";
 
@@ -169,9 +169,10 @@ export function assertAgentKillSwitchCursorPosition(
 }
 
 /**
- * The deployment codec for agent cursors. Each call returns a fresh env-configured codec; missing
- * or invalid `PAGINATION_CURSOR_KEYS` throws (no hardcoded key); tests inject a fixed-key codec.
+ * The deployment codec for agent cursors. Each call returns a fresh lazily-resolved env codec;
+ * missing or invalid `PAGINATION_CURSOR_KEYS` is reported only when a cursor is actually
+ * encoded/decoded (never for a first/final page with no cursor); tests inject a fixed-key codec.
  */
 export function agentCursorCodec(): CursorCodec {
-  return cursorCodecFromEnv();
+  return lazyCursorCodecFromEnv();
 }

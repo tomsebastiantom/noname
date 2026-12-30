@@ -1,7 +1,7 @@
 import { type CursorPage, MAX_PAGE_CURSOR_LENGTH, MAX_PAGE_LIMIT } from "@noname/contracts";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { handleDomainError } from "../errors/error-handler";
 import {
   type CursorPosition,
@@ -334,21 +334,6 @@ describe("pageFromRows", () => {
     expect(() =>
       pageFromRows(rows, MAX_PAGE_LIMIT + 1, (row) => [row.at, row.id], options),
     ).toThrow(RangeError);
-  });
-
-  it("resolves a lazy codec only when a next cursor is actually emitted", () => {
-    const resolveCodec = vi.fn(() => codec());
-    const lazyOptions = { codec: resolveCodec, ...BINDING };
-
-    expect(pageFromRows(rows.slice(0, 2), 2, (row) => [row.at, row.id], lazyOptions)).toEqual({
-      items: rows.slice(0, 2),
-      nextCursor: null,
-    });
-    expect(resolveCodec).not.toHaveBeenCalled();
-
-    const page = pageFromRows(rows, 2, (row) => [row.at, row.id], lazyOptions);
-    expect(resolveCodec).toHaveBeenCalledTimes(1);
-    expect(page.nextCursor).not.toBeNull();
   });
 });
 

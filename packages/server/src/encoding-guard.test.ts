@@ -1,34 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, openSync, readSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * UTF-8 read as Windows-1252 leaves tell-tale sequences. They are harmless to a computer and wrong to every
  * reader, and they accumulate one copy-paste at a time.
  *
  * The needles are built from code points so this file cannot trip its own guard; a test that genuinely needs the
- * bytes must do the same.
+ * bytes must do the same. The scan reads each tracked text file once and searches it in memory; the previous
+ * version spawned two full `git grep` scans, which timed out under full-suite parallel load.
  */
 const NEEDLES = [
   String.fromCodePoint(0xe2, 0x20ac), // the first two chars of the classic em-dash mojibake
   String.fromCodePoint(0xc3, 0xa2), // the "a-circumflex + cent" pair (0xC3 0xA2)
 ];
-
-function offenders(): string[] {
-  const found: string[] = [];
-  for (const needle of NEEDLES) {
-    try {
-      const output = execFileSync("git", ["grep", "-n", "-F", needle, "--", "packages"], {
-        encoding: "utf8",
-      });
-      found.push(...output.split("\n").filter(Boolean));
-    } catch (cause) {
-      // git grep exits 1 when there is no match — the passing case.
-      if ((cause as { status?: number }).status !== 1) throw cause;
-    }
-  }
-  return found;
-}
+const NEEDLE_BYTES = NEEDLES.map((needle) => Buffer.from(needle, "utf8"));
 
 /**
  * A UTF-8 BOM (`EF BB BF`) at the start of a source file is invisible in most editors, breaks
@@ -39,35 +25,54 @@ function offenders(): string[] {
  */
 const TEXT_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs|json|md|css|sql|html|ya?ml)$/;
 
-function bomOffenders(): string[] {
+function lineNumber(data: Buffer, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) {
+    if (data[i] === 0x0a) line += 1;
+  }
+  return line;
+}
+
+let mojibakeOffenders: string[] = [];
+let bomOffenders: string[] = [];
+
+beforeAll(() => {
   const listed = execFileSync("git", ["ls-files", "-z", "--", "packages"], { encoding: "utf8" });
   const files = listed
     .split("\0")
     .filter(Boolean)
     .filter((file) => TEXT_FILE.test(file));
-  const found: string[] = [];
+  const mojibake: string[] = [];
+  const boms: string[] = [];
   for (const file of files) {
-    let fd: number | undefined;
+    let data: Buffer;
     try {
-      fd = openSync(file, "r");
-      const head = Buffer.alloc(3);
-      const read = readSync(fd, head, 0, 3, 0);
-      if (read === 3 && head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) found.push(file);
+      data = readFileSync(file);
     } catch {
       // An unreadable or concurrently removed path is skipped by this guard.
-    } finally {
-      if (fd !== undefined) closeSync(fd);
+      continue;
+    }
+    if (data.length >= 3 && data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) {
+      boms.push(file);
+    }
+    for (const needle of NEEDLE_BYTES) {
+      const at = data.indexOf(needle);
+      if (at !== -1) {
+        mojibake.push(`${file}:${lineNumber(data, at)}`);
+        break;
+      }
     }
   }
-  return found;
-}
+  mojibakeOffenders = mojibake;
+  bomOffenders = boms;
+});
 
 describe("source encoding", () => {
   it("has no mojibake sequences in packages/", () => {
-    expect(offenders()).toEqual([]);
+    expect(mojibakeOffenders).toEqual([]);
   });
 
   it("has no UTF-8 BOMs in tracked packages/ files", () => {
-    expect(bomOffenders()).toEqual([]);
+    expect(bomOffenders).toEqual([]);
   });
 });

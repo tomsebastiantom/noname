@@ -353,6 +353,9 @@ export async function createApp(): Promise<Hono> {
   void startClickHouseEnsure();
   const replayStorage = createReplayBlobStorage(r2);
   const spanStore = createDefaultSpanStore();
+  registerShutdownTask("analytics-span-store", async () => {
+    await spanStore.close?.();
+  });
   const analytics = await createAnalyticsDomain({
     storage: createClickHouseAnalyticsStorage(),
     replayStorage,

@@ -51,6 +51,11 @@ function declarationFor(name: string): RegExp {
   return new RegExp(`^\\s*(?:export\\s+)?(?:const|let|var|type|interface|enum)\\s+${name}\\b`);
 }
 
+function reexportPatternFor(name: string): RegExp {
+  // Anchored: a real forwarding export is a top-level statement, not text inside a test string.
+  return new RegExp(`^\\s*export\\s*(?:type\\s+)?\\{[^}]*\\b${name}\\b`, "m");
+}
+
 function normalizedLines(source: string): string[] {
   return withoutImports(source)
     .split("\n")
@@ -70,9 +75,7 @@ export function vocabularyHomeViolations(): string[] {
   const ownerAbs = path.join(ROOT, OWNER);
   const violations: string[] = [];
   const declarations = names.map((name) => [name, declarationFor(name)] as const);
-  const reexports = names.map(
-    (name) => [name, new RegExp(`export\\s*(?:type\\s+)?\\{[^}]*\\b${name}\\b`)] as const,
-  );
+  const reexports = names.map((name) => [name, reexportPatternFor(name)] as const);
 
   for (const file of walk(path.join(ROOT, "packages"))) {
     if (file === ownerAbs) continue;
@@ -119,4 +122,9 @@ export function kernelStillCarriesVocabulary(): boolean {
 /** Exposed for the guard's own test: does this source declare the name (imports excluded)? */
 export function declaresNameForTest(source: string, name: string): boolean {
   return declaresName(source, name);
+}
+
+/** Exposed for the guard's own test: catches forwarding re-exports without scanning the tree. */
+export function reExportsVocabularyForTest(source: string): string[] {
+  return exportedNames().filter((name) => reexportPatternFor(name).test(source));
 }

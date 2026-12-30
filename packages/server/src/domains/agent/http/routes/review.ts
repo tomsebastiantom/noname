@@ -754,7 +754,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       limit,
       (item) => [item.entry.cursorRequestedAt, item.entry.request.id] as const,
       {
-        codec: () => deps.cursorCodec ?? agentCursorCodec(),
+        codec: deps.cursorCodec ?? agentCursorCodec(),
         kind: AGENT_REVIEW_QUEUE_CURSOR_KIND,
         fingerprint,
       },

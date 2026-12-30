@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MIGRATIONS_DIR,
   readMigrations,
@@ -122,6 +122,15 @@ describe("ClickHouse span store", () => {
     });
     await store.write([]);
     expect(calls).toBe(0);
+  });
+
+  it("closes the injected ClickHouse client when the store closes", async () => {
+    const close = vi.fn(async () => {});
+    const store = createClickHouseSpanStore({
+      client: { insert: async () => ({}) as never, close },
+    });
+    await store.close();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("maps every field explicitly, never trusting a browser release/environment", () => {

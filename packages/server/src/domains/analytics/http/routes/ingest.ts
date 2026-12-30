@@ -134,13 +134,6 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
       nowMs,
     });
     try {
-      if (!deps.spanStore) {
-        noteSwallowed(
-          "analytics.span-store",
-          new Error("analytics routes were registered without a span store"),
-        );
-        return c.json({ error: "span store unavailable" }, 503);
-      }
       await deps.spanStore.write(records);
     } catch (cause) {
       noteSwallowed("analytics.span-store", cause);
