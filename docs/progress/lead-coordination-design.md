@@ -72,11 +72,16 @@ active).
   DSH session cwd routing; generated status view; live stacking of this service against the running dev stack (the
   shared checkout is ahead of `origin/main` and other sessions are active, so `refreshMainCheckout` correctly refuses;
   no live stack/DB action was taken). Existing session-held lease commands remain until the service is adopted.
+- Protocol conformance fixed after the plugin session reviewed the service: `.lead/service.json` now carries the
+  RFC `command` (`["bun","scripts/lead.mjs"]`) and `wait` returns `{protocol:1, request:{...}}` like the other
+  commands. RFC §2.2/§4 now state that `request` is durable while the daemon is stopped and the plugin must surface
+  `status.service.running=false`.
 
 ## Not changed
 
-No scripts, config, leases, stack, DB or contracts were touched. Reviews were not re-run (documentation only); no
-stack or DB operation was run. Only read-only inspection was used for the evidence in the proposal.
+The documentation commits touched only docs; the service implementation commit `312e0b48` touched `.lead/service.json`,
+`scripts/lead*.mjs`, `package.json` and `scripts/README.md`. No leases, stack, DB or product contract were touched; no
+live stack/DB operation was run. Evidence above comes from read-only inspection and the focused temp-repo tests.
 
 ## Resume
 

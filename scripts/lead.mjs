@@ -671,7 +671,7 @@ async function cmdWait() {
     const request = store.requests[id];
     if (!request) throw protocolError(`unknown request ${id}`, 2);
     if (TERMINAL_STATUSES.has(request.status)) {
-      return { ...request, timedOut: false };
+      return { protocol: PROTOCOL_VERSION, request: { ...request, timedOut: false } };
     }
     if (Date.now() - start >= timeoutMs) {
       const error = protocolError(`wait timed out for ${id} (status ${request.status})`, 1);

@@ -216,9 +216,10 @@ test("CLI protocol: request → serve --once → wait; cancel and unknown kind; 
     const serve = lead(root, ["serve", "--once"]);
     assert.equal(serve.status, 0);
     const waited = JSON.parse(lead(root, ["wait", created.request.id, "--json"]).stdout);
-    assert.equal(waited.status, "done");
-    assert.equal(waited.result.exitCode, 0);
-    assert.match(waited.result.stdout, /echo:1/);
+    assert.equal(waited.protocol, 1);
+    assert.equal(waited.request.status, "done");
+    assert.equal(waited.request.result.exitCode, 0);
+    assert.match(waited.request.result.stdout, /echo:1/);
 
     const status = JSON.parse(lead(root, ["status", "--json"]).stdout);
     assert.equal(status.protocol, 1);
@@ -242,7 +243,7 @@ test("CLI protocol: request → serve --once → wait; cancel and unknown kind; 
     );
     lead(root, ["serve", "--once"]);
     assert.equal(
-      JSON.parse(lead(root, ["wait", queued.request.id, "--json"]).stdout).status,
+      JSON.parse(lead(root, ["wait", queued.request.id, "--json"]).stdout).request.status,
       "done",
     );
 
@@ -285,15 +286,15 @@ test("stack_ensure refreshes main and runs the configured stack command; reset r
     const ensure = JSON.parse(lead(root, ["request", "--kind", "stack_ensure", "--json"]).stdout);
     assert.equal(lead(root, ["serve", "--once"]).status, 0);
     const done = JSON.parse(lead(root, ["wait", ensure.request.id, "--json"]).stdout);
-    assert.equal(done.status, "done");
-    assert.equal(done.result.mode, "ensure");
-    assert.equal(done.result.stack.generation, 7);
+    assert.equal(done.request.status, "done");
+    assert.equal(done.request.result.mode, "ensure");
+    assert.equal(done.request.result.stack.generation, 7);
 
     const reset = JSON.parse(lead(root, ["request", "--kind", "stack_reset", "--json"]).stdout);
     assert.equal(lead(root, ["serve", "--once"]).status, 0);
     const failed = JSON.parse(lead(root, ["wait", reset.request.id, "--json"]).stdout);
-    assert.equal(failed.status, "failed");
-    assert.match(failed.error, /confirm/);
+    assert.equal(failed.request.status, "failed");
+    assert.match(failed.request.error, /confirm/);
 
     const confirmed = JSON.parse(
       lead(root, ["request", "--kind", "stack_reset", "--payload", '{"confirm":true}', "--json"])
@@ -301,8 +302,8 @@ test("stack_ensure refreshes main and runs the configured stack command; reset r
     );
     assert.equal(lead(root, ["serve", "--once"]).status, 0);
     const resetDone = JSON.parse(lead(root, ["wait", confirmed.request.id, "--json"]).stdout);
-    assert.equal(resetDone.status, "done");
-    assert.equal(resetDone.result.mode, "reset");
+    assert.equal(resetDone.request.status, "done");
+    assert.equal(resetDone.request.result.mode, "reset");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -334,11 +335,11 @@ test("merge: gates run, origin/main advances, failed gate rolls back", () => {
     );
     assert.equal(lead(root, ["serve", "--once"]).status, 0);
     const merged = JSON.parse(lead(root, ["wait", merge.request.id, "--json"]).stdout);
-    assert.equal(merged.status, "done");
-    assert.equal(merged.result.pushed, true);
-    assert.equal(merged.result.gates.length, 1);
+    assert.equal(merged.request.status, "done");
+    assert.equal(merged.request.result.pushed, true);
+    assert.equal(merged.request.result.gates.length, 1);
     const originHead = git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim();
-    assert.equal(originHead, merged.result.mergedSha);
+    assert.equal(originHead, merged.request.result.mergedSha);
     spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", featureSha, "refs/heads/main"], {
       encoding: "utf8",
     });
@@ -372,8 +373,8 @@ test("merge: gates run, origin/main advances, failed gate rolls back", () => {
     );
     assert.equal(lead(root, ["serve", "--once"]).status, 0);
     const failed = JSON.parse(lead(root, ["wait", bad.request.id, "--json"]).stdout);
-    assert.equal(failed.status, "failed");
-    assert.match(failed.error, /merge gate failed/);
+    assert.equal(failed.request.status, "failed");
+    assert.match(failed.request.error, /merge gate failed/);
     assert.equal(git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(), beforeFailure);
     assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), beforeFailure);
     assert.notEqual(beforeFailure, base);

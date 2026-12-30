@@ -51,6 +51,8 @@ Every command accepts `--json` (JSON only on stdout; human text on stderr). Requ
   → `{ protocol: 1, request: { id, kind, status: "queued", createdAt } }`
   - Known kinds for protocol v1: `merge`, `stack_ensure`, `stack_refresh`, `stack_reset`, `walk_request`,
     `cancel`. Kinds are interpreted by the service; the plugin forwards them unchanged.
+  - `request` is durable: the service may accept it into the queue while the daemon is stopped, so the plugin must
+    check `status.service.running` and report "service not running — start it" rather than implying it will run.
 - `wait <request-id> --timeout <seconds> --json`
   → `{ protocol: 1, request: { id, kind, status, result?, error?, updatedAt } }`
   - Exits 0 when terminal (`done`, `failed`, `blocked`, `cancelled`), non-zero on timeout/unknown/stdin error.
@@ -87,8 +89,8 @@ unavailable/not-running, `4` on protocol mismatch. No secrets in argv or logs. T
 
 - `lead_request` returns immediately (queued) unless `waitSeconds` requested; a wait is bounded and re-readable via
   `lead_wait` — a session that is compacted can look up its request id later.
-- If the service is not running/unavailable: error says how to start it (from config/`doctor`), never silently
-  retries or acquires anything.
+- If the service is not running/unavailable: the plugin says how to start it (from config/`doctor`), reports that a
+  queued request stays pending until then, and never silently retries or acquires anything.
 - Timeout, unknown request, cancelled, failed and blocked map to clear messages; no swallowed errors.
 - Concurrent calls from many sessions/subagents are safe: request ids are service-generated, durable, and
   serialized; the plugin stores nothing.

@@ -1,5 +1,6 @@
 {
   "protocol": 1,
+  "command": ["bun", "scripts/lead.mjs"],
   "identity": { "owner": "lead-service", "run": "host" },
   "ttlMinutes": 120,
   "stateDir": ".dsh/control/lead",
