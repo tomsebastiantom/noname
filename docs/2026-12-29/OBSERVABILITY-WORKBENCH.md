@@ -1,7 +1,7 @@
 # Target design: user-error to root-cause investigation
 
-Status: owner-approved target design. The first slice is in progress in lane L161; see
-"Implementation status" below.
+Status: owner-approved target design. The first merged wave is L161 + L162; see
+"Implementation status" below for what is live and what is still queued.
 
 ## North star
 
@@ -16,7 +16,7 @@ The first entry point is an error issue or a user session, not a raw span table.
 
 ## Implementation status
 
-**L161 (Errors read model + admin entry point) — implemented on the lane, review pending:**
+**L161 (Errors read model + admin entry point) — merged at `70d7e9fa`; dual review passed:**
 
 - Frontend error reports get a server-owned issue fingerprint at ingest, derived from type,
   normalized route, normalized message and the top application frame.
@@ -28,6 +28,19 @@ The first entry point is an error issue or a user session, not a raw span table.
   cursor pager, issue detail, replay/trace links gated by their own permissions, and a nav/route seed
   (`admin_errors` at `/admin/settings/errors`).
 
+**L162 (server/DB/queue trace foundation) — merged at `ea46fc46`; dual review passed:**
+
+- Explicit HTTP instrumentation under Bun with W3C propagation, one server span per request,
+  matched-route names, tenant/user/request attributes and query/token redaction.
+- Sanitized postgres.js/Drizzle SQL spans and ClickHouse client spans; trace-level redaction
+  removes bind values from attributes, exceptions and status messages across ancestor spans.
+- All 14 BullMQ workers run through one traced factory; producers carry trace context (including
+  `addBulk`), tenant jobs carry `org.id`, delayed/retry jobs start a linked root instead of stretching
+  the producer, and publish plus worker spans exist.
+
+The owner live-walk checklist for Errors is `docs/2026-12-29/OBSERVABILITY-ERRORS-WALK-LIST.md`;
+the trace checklist is `docs/2026-12-29/OBSERVABILITY-TRACES-WALK-LIST.md`.
+
 **Still open in later slices:**
 
 - Server/worker error occurrences and one occurrence store for both browser and server errors.
@@ -38,9 +51,8 @@ The first entry point is an error issue or a user session, not a raw span table.
   tab and stores a cumulative per-report count, so summing that attribute would overcount.
 - The full Sessions workbench (replay + analytics timeline side by side) and a unified
   investigation route.
-- Trace transport reliability, SQL/ClickHouse/queue instrumentation and browser span export
-  (L162 has the server/DB/queue foundation on its own lane, review pending; browser span export
-  remains open).
+- Browser span export/re-export (including a sanitizer for the separate browser provider),
+  ioredis/AWS and Bun-native outbound-fetch spans.
 - Grounded AI explanations.
 
 ## Final information architecture
