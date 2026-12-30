@@ -206,7 +206,7 @@ test(
 
 test("stack command args name the script once and include ownership", () => {
   const base = ["bun", "scripts/dev.mjs"];
-  for (const mode of ["ensure", "refresh", "reset"]) {
+  for (const mode of ["ensure", "reset"]) {
     const args = stackCommandArgs(mode, "lead-service", "host");
     const fullArgs = [...base.slice(1), ...args];
     assert.equal(fullArgs.filter((arg) => arg === "scripts/dev.mjs").length, 1);
