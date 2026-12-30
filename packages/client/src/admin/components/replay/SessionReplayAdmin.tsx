@@ -24,6 +24,7 @@ import type {
   ReplaySessionSummary,
   ReplayStorageStatus,
 } from "../../../data/session-replay";
+import { fillLabelTemplate } from "../../../lib/label-template";
 import { useAppQueryParam } from "../../../platform/app-url-state";
 import { RecordingPrivacyDialog, RecordingPrivacyStatus } from "./ReplayPrivacy";
 import { ReplayPlayer } from "./ReplayPlayer";
@@ -46,12 +47,6 @@ function formatBytes(bytes: number, labels: SessionReplayLabels): string {
     index += 1;
   }
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`;
-}
-
-function fillTemplate(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in values ? String(values[key]) : match,
-  );
 }
 
 function shortSessionId(sessionId: string): string {
@@ -86,15 +81,15 @@ function formatDuration(session: ReplaySessionSummary, labels: SessionReplayLabe
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "";
   const totalSeconds = Math.round((end - start) / 1000);
   if (totalSeconds < 60) {
-    return fillTemplate(labels.durationSecondsTemplate, { seconds: totalSeconds });
+    return fillLabelTemplate(labels.durationSecondsTemplate, { seconds: totalSeconds });
   }
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   if (hours > 0) {
-    return fillTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
+    return fillLabelTemplate(labels.durationHoursMinutesTemplate, { hours, minutes });
   }
-  return fillTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
+  return fillLabelTemplate(labels.durationMinutesSecondsTemplate, { minutes, seconds });
 }
 
 function RetentionControls({
@@ -513,7 +508,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                         </Button>
                       </div>
                       <span className="text-xs text-muted-foreground">
-                        {fillTemplate(labels.pageLabelTemplate, { page: pageNumber })}
+                        {fillLabelTemplate(labels.pageLabelTemplate, { page: pageNumber })}
                       </span>
                       <Button
                         type="button"
@@ -550,7 +545,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                             ) : null}
                             <span className="block text-xs text-muted-foreground">
                               {new Date(sessionItem.lastTimestamp).toLocaleString()}
-                              {duration ? ` Â· ${duration}` : ""}
+                              {duration ? ` · ${duration}` : ""}
                             </span>
                           </button>
                         </li>
@@ -568,9 +563,9 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                   {selectedSession && selectedIdentity ? (
                     <CardDescription>
                       {selectedIdentity.primary}
-                      {" Â· "}
+                      {" · "}
                       {new Date(selectedSession.lastTimestamp).toLocaleString()}
-                      {selectedDuration ? ` Â· ${selectedDuration}` : ""}
+                      {selectedDuration ? ` · ${selectedDuration}` : ""}
                     </CardDescription>
                   ) : null}
                 </div>
@@ -699,7 +694,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                 {retention.policy.state !== "ok" ? (
                   <Alert variant="destructive">
                     <AlertDescription>
-                      {fillTemplate(labels.retentionPolicyInvalidTemplate, {
+                      {fillLabelTemplate(labels.retentionPolicyInvalidTemplate, {
                         state: retention.policy.state,
                       })}
                     </AlertDescription>
@@ -719,20 +714,20 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                 <div className="space-y-1 text-xs text-muted-foreground">
                   <p>
                     {labels.retentionUsageLabel}: {retention.usage.sessions}{" "}
-                    {labels.retentionUsageSessionsLabel} Â· {retention.usage.chunks}{" "}
-                    {labels.retentionUsageChunksLabel} Â·{" "}
+                    {labels.retentionUsageSessionsLabel} · {retention.usage.chunks}{" "}
+                    {labels.retentionUsageChunksLabel} ·{" "}
                     {formatBytes(retention.usage.bytes, labels)}
                     {retention.usage.unknownSizeChunks > 0
-                      ? ` ${fillTemplate(labels.retentionUsageUnknownSizeTemplate, {
+                      ? ` ${fillLabelTemplate(labels.retentionUsageUnknownSizeTemplate, {
                           count: retention.usage.unknownSizeChunks,
                         })}`
                       : null}
                     {retention.usage.expiredSessions > 0
-                      ? ` Â· ${fillTemplate(labels.retentionUsageExpiredTemplate, {
+                      ? ` · ${fillLabelTemplate(labels.retentionUsageExpiredTemplate, {
                           count: retention.usage.expiredSessions,
                         })}`
                       : null}
-                    {retention.usage.overCap ? ` Â· ${labels.retentionOverCapLabel}` : null}
+                    {retention.usage.overCap ? ` · ${labels.retentionOverCapLabel}` : null}
                   </p>
                   <p>
                     {labels.retentionStorageLabel}:{" "}
@@ -741,17 +736,17 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                       : labels.storageNotConfiguredValueLabel}
                   </p>
                   <p>
-                    {fillTemplate(labels.retentionPolicySourceTemplate, {
+                    {fillLabelTemplate(labels.retentionPolicySourceTemplate, {
                       source: retention.policy.source,
                     })}
                     {retention.policy.updatedAt
-                      ? ` Â· ${fillTemplate(labels.retentionPolicyUpdatedTemplate, {
+                      ? ` · ${fillLabelTemplate(labels.retentionPolicyUpdatedTemplate, {
                           when: new Date(retention.policy.updatedAt).toLocaleString(),
                         })}`
                       : ""}
-                    {` Â· ${fillTemplate(labels.retentionPolicyDaysTemplate, {
+                    {` · ${fillLabelTemplate(labels.retentionPolicyDaysTemplate, {
                       days: retention.policy.retentionDays,
-                    })}, ${fillTemplate(labels.retentionPolicyCapTemplate, {
+                    })}, ${fillLabelTemplate(labels.retentionPolicyCapTemplate, {
                       bytes: formatBytes(retention.policy.maxBytes, labels),
                     })}`}
                   </p>
@@ -762,13 +757,13 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                     <p className="font-medium">{labels.retentionAppliedLabel}</p>
                     {retentionApplied.skipped ? (
                       <p className="text-amber-600">
-                        {fillTemplate(labels.retentionAppliedSkippedTemplate, {
+                        {fillLabelTemplate(labels.retentionAppliedSkippedTemplate, {
                           reason: retentionApplied.skipped,
                         })}
                       </p>
                     ) : (
                       <p>
-                        {fillTemplate(labels.retentionAppliedRemovedTemplate, {
+                        {fillLabelTemplate(labels.retentionAppliedRemovedTemplate, {
                           rows: retentionApplied.removedRows,
                           blobs: retentionApplied.removedBlobs,
                           bytes: formatBytes(retentionApplied.removedBytes, labels),
@@ -776,7 +771,7 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
                           evicted: retentionApplied.evictedSessions,
                         })}
                         {retentionApplied.failedBlobs > 0
-                          ? ` ${fillTemplate(labels.retentionAppliedFailedBlobsTemplate, {
+                          ? ` ${fillLabelTemplate(labels.retentionAppliedFailedBlobsTemplate, {
                               count: retentionApplied.failedBlobs,
                             })}`
                           : ""}

@@ -176,7 +176,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     }
   });
 
-  it("[change] pins the SDK replay defaults the privacy card reports to the init source", () => {
+  it("[change] pins the SDK replay defaults the privacy status reports to the init source", () => {
     const sdkIndex = fs.readFileSync(
       path.join(process.cwd(), "packages/browser-sdk/src/index.ts"),
       "utf8",
@@ -219,7 +219,7 @@ describe("trust admin specs (UX-REPLAY-02, UX-INT-03)", () => {
     expect(policy).toContain("zeroSamplingReason");
     expect(policy).toContain("respectDoNotTrack");
     expect(policy).toContain("respectGlobalPrivacyControl");
-    // The client sample predicate the card reports is the exact one init passes.
+    // The client sample predicate the privacy status reports is the exact one init passes.
     expect(clientPolicy).toContain("isLocalDevHost()");
     expect(clientPolicy).toContain('zeroSamplingReason: "local-dev-host-only"');
     expect(clientPolicy).toContain("resolveReplayPrivacyPolicy(");

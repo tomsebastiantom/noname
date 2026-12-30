@@ -20,7 +20,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   PLATFORM_ADMIN_ERROR_CODES,
   type PlatformAdminError,
@@ -42,6 +41,7 @@ import {
   isRegisteredAdminPanelCapability,
 } from "../../../platform/admin-panel-capabilities";
 import { AdminPageActions } from "../shared/AdminPageSlots";
+import { AdminModalDialog } from "../shared/AdminModalDialog";
 
 /**
  * Platform-only manager for admin panels and routes.
@@ -310,9 +310,9 @@ function RevisionText({
 /**
  * Modal destructive-confirmation dialog.
  *
- * Rendered through a portal into `document.body`; every other body child is made inert and
- * aria-hidden while open. Focus moves to Cancel (the least destructive action), Tab is trapped,
- * Escape cancels, and focus returns to the Archive trigger on close.
+ * Rendered through the shared admin modal shell: the rest of the page is inert and hidden from
+ * assistive technology, focus moves to Cancel (the first control, the least destructive action),
+ * Tab is contained, Escape cancels, and focus returns to the Archive trigger on close.
  */
 function ArchiveConfirmDialog({
   props,
@@ -328,91 +328,23 @@ function ArchiveConfirmDialog({
   triggerRef: { current: HTMLButtonElement | null };
 }>) {
   const labelId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const trigger = triggerRef.current;
-    const background = [...document.body.children].filter(
-      (child): child is HTMLElement => child !== dialog && child instanceof HTMLElement,
-    );
-    const restore = background.map((element) => ({
-      element,
-      inert: element.hasAttribute("inert"),
-      ariaHidden: element.getAttribute("aria-hidden"),
-    }));
-    for (const { element } of restore) {
-      element.setAttribute("inert", "");
-      element.setAttribute("aria-hidden", "true");
-    }
-    cancelRef.current?.focus();
-    return () => {
-      for (const { element, inert, ariaHidden } of restore) {
-        if (inert) element.setAttribute("inert", "");
-        else element.removeAttribute("inert");
-        if (ariaHidden === null) element.removeAttribute("aria-hidden");
-        else element.setAttribute("aria-hidden", ariaHidden);
-      }
-      if (trigger?.isConnected) trigger.focus();
-    };
-  }, [triggerRef]);
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const focusable = [...dialog.querySelectorAll<HTMLElement>("button")].filter(
-      (button) => !button.hasAttribute("disabled"),
-    );
-    if (focusable.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    } else if (!dialog.contains(document.activeElement)) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  return createPortal(
-    <div
-      ref={dialogRef}
+  return (
+    <AdminModalDialog
       role="alertdialog"
-      aria-modal="true"
-      aria-labelledby={labelId}
-      onKeyDown={onKeyDown}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      labelledBy={labelId}
+      onClose={onCancel}
+      triggerRef={triggerRef}
     >
-      <div className="w-full max-w-md space-y-3 rounded border border-border bg-background p-4 text-sm text-foreground shadow-lg">
-        <p id={labelId}>{filled(props.archiveConfirmTemplate, { title })}</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <button ref={cancelRef} type="button" className={buttonClass} onClick={onCancel}>
-            {props.cancelLabel}
-          </button>
-          <button type="button" className={dangerButtonClass} onClick={onConfirm}>
-            {props.confirmArchiveLabel}
-          </button>
-        </div>
+      <p id={labelId}>{filled(props.archiveConfirmTemplate, { title })}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={buttonClass} onClick={onCancel}>
+          {props.cancelLabel}
+        </button>
+        <button type="button" className={dangerButtonClass} onClick={onConfirm}>
+          {props.confirmArchiveLabel}
+        </button>
       </div>
-    </div>,
-    document.body,
+    </AdminModalDialog>
   );
 }
 

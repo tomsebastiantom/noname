@@ -4,8 +4,8 @@ import type { BrowserSDKOptions } from "../types";
  * The replay recorder's defaults and masking hooks, in one place.
  *
  * `init()` uses these values to construct the recorder and the admin replay panel reads the
- * resolved policy, so the "Recording & privacy" card can never disagree with the SDK that is
- * actually running. The text/mask classes are rrweb's class hooks, not copy.
+ * resolved policy, so the "Recording & privacy" status and dialog can never disagree with the SDK
+ * that is actually running. The text/mask classes are rrweb's class hooks, not copy.
  */
 export const REPLAY_DEFAULTS = {
   enabled: true,
