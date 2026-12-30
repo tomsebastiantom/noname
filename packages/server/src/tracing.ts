@@ -26,6 +26,7 @@ export function resolveOtlpTracesEndpoint(env: NodeJS.ProcessEnv = process.env):
     parsed.pathname = `${parsed.pathname.replace(/\/+$/, "")}/v1/traces`;
     return parsed.toString();
   } catch {
+    console.warn("[tracing] invalid OTLP endpoint; using fallback", base);
     return `${base}/v1/traces`;
   }
 }

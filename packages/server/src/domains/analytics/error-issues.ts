@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { countSwallowed } from "../../platform/swallowed";
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi;
 const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,6 +52,7 @@ export function errorRouteFromUrl(raw: unknown): string | null {
       .join("/")
       .slice(0, 200);
   } catch {
+    countSwallowed("analytics.error-issues.route");
     return null;
   }
 }
@@ -64,6 +66,7 @@ export function sanitizeErrorUrl(raw: unknown): string | null {
     // Relative errors must stay paths; an absolute URL may keep its host for operator diagnosis.
     return value.startsWith("/") ? parsed.pathname : `${parsed.origin}${parsed.pathname}`;
   } catch {
+    countSwallowed("analytics.error-issues.url");
     return null;
   }
 }

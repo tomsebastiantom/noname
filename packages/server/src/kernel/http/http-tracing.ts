@@ -16,6 +16,7 @@ function routePattern(c: Context): string {
   try {
     return c.req.matchedRoutes.at(-1)?.path ?? "unmatched";
   } catch {
+    console.warn("[tracing] could not inspect matched routes; using unmatched");
     return "unmatched";
   }
 }

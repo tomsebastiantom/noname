@@ -53,6 +53,7 @@ export function stripQueryFromUrl(value: string): string {
     const parsed = new URL(value);
     return `${parsed.origin}${parsed.pathname}`;
   } catch {
+    console.warn("[tracing] invalid URL in span attribute; stripping query manually");
     const cut = value.search(/[?#]/);
     return cut === -1 ? value : value.slice(0, cut);
   }
