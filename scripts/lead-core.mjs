@@ -182,6 +182,16 @@ export function resolveHostRoot(cwd) {
   return match ? match[1] : null;
 }
 
+/**
+ * Arguments appended to the configured stack command (e.g. ["bun", "scripts/dev.mjs"]).
+ * The script path belongs to the base command only; repeating it here made dev.mjs treat the
+ * script path as its subcommand ("unknown command scripts/dev.mjs") and broke stack refresh.
+ */
+export function stackCommandArgs(mode, owner, run) {
+  const modeArgs = mode === "reset" ? ["reset", "--yes"] : [mode];
+  return [...modeArgs, "--owner", owner, "--run", run, "--json"];
+}
+
 export function checkoutState(root) {
   const branch = git(root, ["symbolic-ref", "--short", "HEAD"]);
   const head = git(root, ["rev-parse", "HEAD"]);

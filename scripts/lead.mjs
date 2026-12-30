@@ -46,6 +46,7 @@ import {
   refreshMainCheckout,
   readStore,
   resolveHostRoot,
+  stackCommandArgs,
   summary,
   withStore,
 } from "./lead-core.mjs";
@@ -674,17 +675,7 @@ function runGateProfile(profileName, gatePath, vars, checkpoint) {
   return { profile: profileName, treeSha: vars.tree, cached: false, results };
 }
 function stackCommand(mode) {
-  const base = config.stack?.command ?? ["bun", "scripts/dev.mjs"];
-  const modeArgs = mode === "reset" ? ["reset", "--yes"] : [mode];
-  return [
-    ...base.slice(1),
-    ...modeArgs,
-    "--owner",
-    IDENTITY.owner,
-    "--run",
-    IDENTITY.run,
-    "--json",
-  ];
+  return stackCommandArgs(mode, IDENTITY.owner, IDENTITY.run);
 }
 function runStack(mode) {
   const base = config.stack?.command ?? ["bun", "scripts/dev.mjs"];
