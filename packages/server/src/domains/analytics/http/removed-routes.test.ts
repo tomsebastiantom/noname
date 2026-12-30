@@ -4,7 +4,16 @@ import { createAnalyticsRoutes } from "./api";
 
 describe("removed tenant observability paths", () => {
   const app = new Hono();
-  app.route("/api/analytics", createAnalyticsRoutes({} as never, null, (async () => []) as never));
+  app.route(
+    "/api/analytics",
+    createAnalyticsRoutes(
+      {} as never,
+      null,
+      (async () => []) as never,
+      {},
+      { spanStore: { async write() {}, async close() {} } },
+    ),
+  );
 
   it("no longer serves the standalone replay session list", async () => {
     const response = await app.request("/api/analytics/replay/sessions");
