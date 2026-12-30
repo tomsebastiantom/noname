@@ -164,6 +164,17 @@ describe("AgentAccessForm", () => {
     expect(container.querySelector("#agent-access-folder")).not.toBeNull();
   });
 
+  it("does not wait for the ownership probe once the registry read is complete", () => {
+    hoisted.state[ADMIN_STATE.agents.loading] = true;
+    hoisted.state[ADMIN_STATE.agents.registryLoading] = false;
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.querySelector("#agent-access-folder")).not.toBeNull();
+    expect(container.textContent).not.toContain(LABELS.loadingLabel);
+  });
+
   it("pages the agent picker so owners beyond the first registry page remain reachable", () => {
     hoisted.state[ADMIN_STATE.agents.registryNextCursor] = "agents-2";
     act(() => {

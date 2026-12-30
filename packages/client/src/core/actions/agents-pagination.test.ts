@@ -4,6 +4,7 @@ import { ADMIN_STATE } from "../admin-state";
 const mocks = vi.hoisted(() => ({
   fetchRegisteredAgents: vi.fn(),
   fetchAgentTasks: vi.fn(),
+  registerAgent: vi.fn(),
 }));
 
 vi.mock("../../auth/agents", async (importOriginal) => {
@@ -12,6 +13,7 @@ vi.mock("../../auth/agents", async (importOriginal) => {
     ...actual,
     fetchRegisteredAgents: mocks.fetchRegisteredAgents,
     fetchAgentTasks: mocks.fetchAgentTasks,
+    registerAgent: mocks.registerAgent,
   };
 });
 
@@ -103,5 +105,31 @@ describe("agent registry and run-history pagers", () => {
     expect(state[AGENTS.registryNextCursor]).toBe("registry-2");
     expect(state[AGENTS.registryCursors]).toEqual([null]);
     expect(state[AGENTS.registryError]).toBe("registry down");
+  });
+
+  it("clears an ownership-probe error when a later probe succeeds", async () => {
+    let probes = 0;
+    mocks.fetchRegisteredAgents.mockImplementation(
+      async (_limit?: number, _cursor?: string | null, filters?: { mine?: boolean }) => {
+        if (!filters?.mine) return page([{ id: "r1" }], null);
+        probes += 1;
+        if (probes === 1) throw new Error("probe down");
+        return page([], null);
+      },
+    );
+    mocks.registerAgent.mockResolvedValue({ id: "agent-1" });
+    const { state, setState } = harness();
+
+    await agentActions.registerAgent(
+      { slug: "copy-assistant", agentType: "site_builder" },
+      setState,
+    );
+    expect(state[AGENTS.error]).toBe("probe down");
+
+    await agentActions.registerAgent(
+      { slug: "copy-assistant", agentType: "site_builder" },
+      setState,
+    );
+    expect(state[AGENTS.error]).toBeNull();
   });
 });

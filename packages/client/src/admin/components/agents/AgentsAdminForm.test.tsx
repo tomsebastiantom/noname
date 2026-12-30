@@ -131,4 +131,13 @@ describe("AgentsAdminForm", () => {
     expect(container.textContent).not.toContain("Agent tasks");
     expect(container.textContent).toContain(LABELS.emptyRegistryMessage);
   });
+
+  it("does not present an ownership-probe error as a registry read failure", async () => {
+    hoisted.state[ADMIN_STATE.agents.error] = "probe down";
+    await renderPanel();
+    await settleAll(DRAFTER);
+
+    expect(container.textContent).not.toContain("probe down");
+    expect(container.textContent).toContain(LABELS.emptyRegistryMessage);
+  });
 });
