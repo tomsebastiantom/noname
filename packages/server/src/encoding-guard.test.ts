@@ -38,10 +38,9 @@ let bomOffenders: string[] = [];
 
 beforeAll(() => {
   const listed = execFileSync("git", ["ls-files", "-z", "--", "packages"], { encoding: "utf8" });
-  const files = listed
-    .split("\0")
-    .filter(Boolean)
-    .filter((file) => TEXT_FILE.test(file));
+  // Mojibake is checked in every tracked file under packages/ (the pre-existing `git grep`
+  // scope); the BOM check keeps the text-file extension scope it had before.
+  const files = listed.split("\0").filter(Boolean);
   const mojibake: string[] = [];
   const boms: string[] = [];
   for (const file of files) {
@@ -52,7 +51,13 @@ beforeAll(() => {
       // An unreadable or concurrently removed path is skipped by this guard.
       continue;
     }
-    if (data.length >= 3 && data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf) {
+    if (
+      TEXT_FILE.test(file) &&
+      data.length >= 3 &&
+      data[0] === 0xef &&
+      data[1] === 0xbb &&
+      data[2] === 0xbf
+    ) {
       boms.push(file);
     }
     for (const needle of NEEDLE_BYTES) {

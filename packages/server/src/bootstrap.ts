@@ -6,7 +6,7 @@ import { createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createAgentHooks } from "./composition/agent-hooks";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createBootAuthMail } from "./composition/auth-mail";
-import { createDefaultSpanStore } from "./composition/clickhouse-span-store";
+import { createAnalyticsSpanStore } from "./composition/clickhouse-span-store";
 import { warmBootCaches } from "./composition/boot-warm";
 import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
@@ -352,10 +352,7 @@ export async function createApp(): Promise<Hono> {
   // ClickHouse is a sink: boot must succeed without it, and the schema ensure retries in the background.
   void startClickHouseEnsure();
   const replayStorage = createReplayBlobStorage(r2);
-  const spanStore = createDefaultSpanStore();
-  registerShutdownTask("analytics-span-store", async () => {
-    await spanStore.close?.();
-  });
+  const spanStore = createAnalyticsSpanStore(registerShutdownTask);
   const analytics = await createAnalyticsDomain({
     storage: createClickHouseAnalyticsStorage(),
     replayStorage,

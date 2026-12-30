@@ -49,7 +49,9 @@ parallel load and was reproduced as a performance defect in the guard itself.
   `let defaultSpanStore` cached the lazy store. Replaced by `createDefaultSpanStore()` in
   `composition/clickhouse-span-store.ts`; tracing and server analytics each own their instance.
   The analytics domain receives `spanStore` through explicit deps and bootstrap closes it with
-  `registerShutdownTask("analytics-span-store", …)`. No module-scope `let` remains.
+  `createAnalyticsSpanStore(registerShutdownTask)`, which registers `analytics-span-store` and
+  closes the lazily loaded writer (pinned by `composition/clickhouse-span-store.test.ts`). No
+  module-scope `let` remains.
 - **Worker failure sink** (`kernel/runtime/bullmq-workers.ts`): the composition root registered a
   process-wide late-bound `ErrorObservationSink` through module-level `let`. It is one
   process-wide fact wired before domains construct workers; it is now held in the named const
@@ -167,11 +169,12 @@ parallel load and was reproduced as a performance defect in the guard itself.
   processes (one per mojibake needle) synchronously from a test worker. Under full-suite parallel
   load the scan took longer than the 30s default timeout, failing the "has no mojibake sequences"
   test. A separate BOM test already spawned `git ls-files` and opened every tracked text file.
-- **Fix:** one `git ls-files` call and one in-process read per tracked text file; each file buffer is
-  checked for the UTF-8 BOM and for both mojibake byte sequences with `Buffer.indexOf` (line number
-  computed for failures). Both tests share the one scan via `beforeAll`. Behavior is unchanged
-  (same needles, same tracked text-file scope, unreadable paths skipped), and the isolated run is
-  ~0.9s including imports; no timeout was raised or test weakened.
+- **Fix:** one `git ls-files` call and one in-process read per tracked file under `packages/`; every
+  file buffer is checked for both mojibake byte sequences with `Buffer.indexOf` (same needles and
+  same tracked-file scope as the old `git grep`, including `.env.example`, `.toml`, `.svg` and
+  `.example` files), while the UTF-8 BOM check keeps its pre-existing text-extension scope
+  (`TEXT_FILE`). Both tests share the one scan via `beforeAll`. Unreadable paths are skipped; the
+  isolated run is ~0.9s including imports; no timeout was raised or test weakened.
 - **Alternatives:** raise the test timeout (rejected: masks the external-process cost), keep
   `git grep` but run it once per needle in parallel (still spawns full scans under load), scan in
   memory once (chosen).
@@ -191,13 +194,14 @@ parallel load and was reproduced as a performance defect in the guard itself.
   (`clickhouse-spans.ts → kernel/errors/domain-error`), `silent-catch` "do not grow" (analytics=1).
 - **Vocabulary-homes** is a performance/invariant guard, not a parent-failing behavior test: it
   passes alone on parent and now passes in the full parallel run (~1.8s isolated).
-- On the lane: full suite **9,743 pass / 168 skip / 0 fail**; the 1,317 files include the new
-  synthetic re-export test (one extra test).
+- On the lane: full suite **9,744 pass / 168 skip / 0 fail** (9,912 tests / 1,317 files, ~250s);
+  the delta adds the synthetic re-export, injected-client close and analytics-span-store shutdown
+  tests; the debounce test now polls and the encoding guard reads files once.
 
 ## Verification & precedent summary
 
 - Lane gates: typecheck 0, lint 0 (1 pre-existing warning), check:contracts 0, format:check 0, full
-  suite 9,743 pass / 168 skip / 0 fail.
+  suite 9,744 pass / 168 skip / 0 fail.
 - OSS precedent: cursor signing only when a cursor is returned (Stripe-style `has_more`/next-cursor
   semantics), ClickHouse Node client as injected instance with `close()`, OpenTelemetry stores
   configured/owned by the application, Hono sub-app composition, and repository rails
