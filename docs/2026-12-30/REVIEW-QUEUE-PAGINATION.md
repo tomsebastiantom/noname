@@ -65,3 +65,34 @@ rules. The repo already had the shared pagination contract, encrypted cursor cod
   changing the wire shape. Admin Home's previous draft-row counter (capped at 100 per status with `+`) is
   replaced by the exact actionable review-request count so the landing item matches the top bar and the
   destination queue.
+
+## Evidence (2026-12-30)
+
+- **Fresh reset + seed:** `bun run env reset --yes --owner lead --run 2026-12-26-admin-ux-rollout`
+  completed; stack generation 49 at SHA `212c9495`. Seed output published `admin_agents_review` rev 2,
+  `admin_home` rev 2 and all other panels/routes (fresh DB, so the nested `itemLabels` key `agent_reviews`
+  and the flat queue pager labels were seeded directly). The reset's platform-accounts step logged a
+  non-blocking credential-audit warning (`service-account token exchange failed: 400 invalid assertion`);
+  the demo/admin registry/language seeds completed.
+- **Live walk** (`freshReset: true`, generation 49, SHA `212c9495`, fixture RQ-PAG-55): 55 open review
+  requests (53 needs_my_review + 2 ready_to_apply, all visible to `admin@zitadel.localhost`) were created
+  by `.dsh/scratch/lead-review-queue-fixtures.ts`.
+  - `/admin` landing attention item showed `55 Draft reviews waiting` with no capped marker; top bar
+    `Drafts to review` showed `55`.
+  - `/admin/settings/agents/review` first page showed 50 rows (Queue pagination row 1–50), headings
+    `Needs my review 53`, `Waiting on someone else 0`, `Ready to apply 2`; Previous disabled, Next enabled.
+  - Next loaded 5 rows (row 51–55), same whole-queue headings, Previous enabled, Next disabled; the
+    browser requested `/api/agents/reviews?cursor=…` and got 200.
+  - Previous replayed `/api/agents/reviews` (no cursor) and restored rows 1–50 with Previous disabled,
+    Next enabled. The fixture was removed with `--cleanup`.
+- **Keyset plan:** `EXPLAIN` on the keyset query against a rolled-back 5000-row dataset chose
+  `Index Scan using agent_review_requests_org_status_requested_idx` with `Index Cond` including
+  `(org_id, status, ROW(requested_at, id) < ROW(pos::timestamp AT TIME ZONE 'UTC', id::uuid))`; the
+  predicate compares the raw timestamptz column.
+- **Tests:** focused contract/server/client set 158 pass (including >50 backlog, hidden-row page filling,
+  equal-timestamp tie-break, tampered/other-viewer cursor, terminal-row refill, counts-route exactness);
+  storage integration 10 pass (real DB, including candidate projection and SQL keyset tie-break); full
+  client suite 1823 pass; agent-domain server suite 772 pass / 2 skip; parent-red 64 fail / 70 pass /
+  1 error against parent implementation with the new tests kept; `bun run check:contracts` exit 0
+  (routes 464, responders 442, validated 371, 71 unvalidated baseline); affected-package typecheck exit
+  0; lint/format clean on 26 changed source files.
