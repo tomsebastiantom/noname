@@ -281,6 +281,8 @@ export const ADMIN_STATE = {
     summary: "/admin/analytics/summary",
     aggregations: "/admin/analytics/aggregations",
     loading: "/admin/analytics/loading",
+    /** The Events scope the summary/aggregations/events currently belong to. */
+    eventsScope: "/admin/analytics/eventsScope",
     error: "/admin/analytics/error",
     sessions: "/admin/analytics/sessions",
     sessionsNextCursor: "/admin/analytics/sessionsNextCursor",

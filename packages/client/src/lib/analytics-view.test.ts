@@ -84,6 +84,7 @@ describe("analytics URL state", () => {
       ),
     ).toEqual({
       tab: "events",
+      range: "7d",
       ...bounds,
       eventType: "page_view",
       eventSource: "frontend",

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { analyticsEventsScopeKey, DEFAULT_ANALYTICS_VIEW } from "../../lib/analytics-view";
 import { ADMIN_STATE } from "../admin-state";
 
 const mocks = vi.hoisted(() => ({
@@ -173,21 +174,36 @@ describe("analytics overview loading through one filtered scope", () => {
     expect(writes.get(ADMIN_STATE.analytics.error)).toBe("refresh down");
   });
 
-  it("keeps the summary and top events visible while a same-scope refresh loads and after it fails", async () => {
+  it("keeps the summary and top events while a same-scope refresh loads and after it fails, then clears for a new scope", async () => {
     const REFRESHED_SUMMARY = { ...SUMMARY, totalEvents: 5 };
     let settleSummary!: (value: typeof SUMMARY) => void;
     const pendingSummary = new Promise<typeof SUMMARY>((resolve) => {
       settleSummary = resolve;
     });
+    let settleNextSummary!: (value: typeof SUMMARY) => void;
+    const nextSummary = new Promise<typeof SUMMARY>((resolve) => {
+      settleNextSummary = resolve;
+    });
     mocks.fetchAnalyticsEvents.mockResolvedValue({ items: [event("e1")], nextCursor: null });
-    mocks.fetchAnalyticsSummary.mockResolvedValueOnce(SUMMARY).mockReturnValueOnce(pendingSummary);
+    mocks.fetchAnalyticsSummary
+      .mockResolvedValueOnce(SUMMARY)
+      .mockReturnValueOnce(pendingSummary)
+      .mockReturnValueOnce(nextSummary);
     mocks.fetchAnalyticsAggregations
       .mockResolvedValueOnce([{ key: "page_view", count: 2 }])
-      .mockRejectedValueOnce(new Error("aggregation down"));
+      .mockRejectedValueOnce(new Error("aggregation down"))
+      .mockResolvedValueOnce([{ key: "form_submitted", count: 3 }]);
     const { writes, setState } = collector();
 
     await analyticsActions.loadAnalyticsAdmin({ tab: "events" }, setState);
     expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(SUMMARY);
+    const initialScope = analyticsEventsScopeKey({
+      range: DEFAULT_ANALYTICS_VIEW.range,
+      eventType: DEFAULT_ANALYTICS_VIEW.eventType,
+      pageSize: DEFAULT_ANALYTICS_VIEW.pageSize,
+      includeInternal: DEFAULT_ANALYTICS_VIEW.includeReplayChunks,
+    });
+    expect(writes.get(ADMIN_STATE.analytics.eventsScope)).toBe(initialScope);
 
     const refreshing = analyticsActions.loadAnalyticsAdmin({ tab: "events" }, setState);
     await Promise.resolve();
@@ -204,25 +220,22 @@ describe("analytics overview loading through one filtered scope", () => {
       { key: "page_view", count: 2 },
     ]);
     expect(writes.get(ADMIN_STATE.analytics.error)).toBe("aggregation down");
-  });
+    expect(writes.get(ADMIN_STATE.analytics.eventsScope)).toBe(initialScope);
 
-  it("clears the summary and top events when the Events scope changes", async () => {
-    mocks.fetchAnalyticsEvents.mockResolvedValue({ items: [event("e1")], nextCursor: null });
-    mocks.fetchAnalyticsSummary
-      .mockResolvedValueOnce(SUMMARY)
-      .mockReturnValueOnce(new Promise<typeof SUMMARY>(() => undefined));
-    const { writes, setState } = collector();
-
-    await analyticsActions.loadAnalyticsAdmin({ tab: "events", eventType: "page_view" }, setState);
-    expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(SUMMARY);
-
-    void analyticsActions.loadAnalyticsAdmin(
+    const nextLoad = analyticsActions.loadAnalyticsAdmin(
       { tab: "events", eventType: "form_submitted" },
       setState,
     );
     await Promise.resolve();
     expect(writes.get(ADMIN_STATE.analytics.summary)).toBeNull();
     expect(writes.get(ADMIN_STATE.analytics.aggregations)).toEqual([]);
+    settleNextSummary(REFRESHED_SUMMARY);
+    await nextLoad;
+    expect(writes.get(ADMIN_STATE.analytics.summary)).toEqual(REFRESHED_SUMMARY);
+    expect(writes.get(ADMIN_STATE.analytics.aggregations)).toEqual([
+      { key: "form_submitted", count: 3 },
+    ]);
+    expect(writes.get(ADMIN_STATE.analytics.eventsScope)).not.toBe(initialScope);
   });
 
   it("shows the fallback code when the summary fails without hiding the event stream", async () => {

@@ -98,6 +98,7 @@ export function analyticsRangeWindow(
 
 export interface AnalyticsLoadParams {
   tab: AnalyticsTab;
+  range?: AnalyticsRange;
   from?: string;
   to?: string;
   eventType?: string;
@@ -114,6 +115,7 @@ export function analyticsLoadParams(
 ): AnalyticsLoadParams {
   return {
     tab: view.tab,
+    range: view.range,
     ...(bounds.from ? { from: bounds.from } : {}),
     ...(bounds.to ? { to: bounds.to } : {}),
     ...(view.eventType ? { eventType: view.eventType } : {}),
@@ -123,4 +125,23 @@ export function analyticsLoadParams(
     pageSize: view.pageSize,
     includeInternal: view.includeReplayChunks,
   };
+}
+
+/**
+ * Stable identity of the Events analysis scope. Preset ranges derive their concrete window from the
+ * current time, so the scope is keyed by the user-visible controls instead of those timestamps.
+ */
+export function analyticsEventsScopeKey(
+  scope: Pick<
+    AnalyticsLoadParams,
+    "range" | "eventType" | "eventSource" | "pageSize" | "includeInternal"
+  >,
+): string {
+  return JSON.stringify({
+    range: scope.range ?? "7d",
+    eventType: scope.eventType ?? "",
+    eventSource: scope.eventSource ?? "",
+    pageSize: scope.pageSize ?? 50,
+    includeInternal: scope.includeInternal === true,
+  });
 }

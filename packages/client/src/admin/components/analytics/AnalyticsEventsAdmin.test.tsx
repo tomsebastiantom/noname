@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { analyticsEventsScopeKey, DEFAULT_ANALYTICS_VIEW } from "../../../lib/analytics-view";
 import { AnalyticsEventsAdmin } from "./AnalyticsEventsAdmin";
 
 const hoisted = vi.hoisted(() => ({
@@ -47,6 +48,12 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
 });
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+const DEFAULT_EVENTS_SCOPE = analyticsEventsScopeKey({
+  range: DEFAULT_ANALYTICS_VIEW.range,
+  eventType: DEFAULT_ANALYTICS_VIEW.eventType,
+  pageSize: DEFAULT_ANALYTICS_VIEW.pageSize,
+  includeInternal: DEFAULT_ANALYTICS_VIEW.includeReplayChunks,
+});
 
 function specProps(): Record<string, unknown> {
   const spec = adminAnalyticsSpec as {
@@ -67,6 +74,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   hoisted.state = {
     [ADMIN_STATE.analytics.loading]: false,
+    [ADMIN_STATE.analytics.eventsScope]: DEFAULT_EVENTS_SCOPE,
     [ADMIN_STATE.analytics.events]: [],
     [ADMIN_STATE.analytics.summary]: null,
     [ADMIN_STATE.analytics.aggregations]: [],
@@ -139,7 +147,43 @@ describe("AnalyticsEventsAdmin workspace", () => {
     const notices = (container.textContent ?? "").match(/Loading analytics…/g) ?? [];
     expect(notices).toHaveLength(1);
     expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
     expect(container.textContent).not.toContain("Top events");
+  });
+
+  it("keeps retained events visible while a refresh runs after the overview failed", () => {
+    hoisted.state = {
+      ...hoisted.state,
+      [ADMIN_STATE.analytics.loading]: true,
+      [ADMIN_STATE.analytics.summary]: null,
+      [ADMIN_STATE.analytics.aggregations]: [],
+      [ADMIN_STATE.analytics.events]: [
+        {
+          eventId: "event-1",
+          orgId: "org-1",
+          eventType: "page_view",
+          eventSource: "frontend",
+          timestamp: "2026-12-07T10:00:00.000Z",
+          sessionId: null,
+          schemaId: null,
+          variantId: null,
+          audienceKey: null,
+          audienceDefinitionVersion: null,
+          bindingId: null,
+          bindingVersion: null,
+          decisionId: null,
+          pageKey: null,
+          locale: null,
+          userEmail: null,
+          userDisplayName: null,
+          meta: {},
+        },
+      ],
+    };
+    renderPanel();
+    expect(container.textContent).not.toContain("Loading analytics…");
+    expect(container.textContent).toContain("Top events");
+    expect(container.textContent).toContain("page_view");
   });
 
   it("switches to People & Journeys through the URL and loads the people view", () => {

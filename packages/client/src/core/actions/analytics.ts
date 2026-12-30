@@ -8,7 +8,7 @@ import {
   fetchAnalyticsSummary,
   fetchRecentAnalyticsPeople,
 } from "../../data/analytics";
-import { type AnalyticsLoadParams } from "../../lib/analytics-view";
+import { type AnalyticsLoadParams, analyticsEventsScopeKey } from "../../lib/analytics-view";
 import { CursorPager } from "../../lib/pagination";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
@@ -201,8 +201,16 @@ function normalizeLoadParams(input: unknown): AnalyticsLoadParams {
     record.eventSource === "server" || record.eventSource === "frontend"
       ? record.eventSource
       : undefined;
+  const range =
+    record.range === "all" ||
+    record.range === "24h" ||
+    record.range === "7d" ||
+    record.range === "30d"
+      ? record.range
+      : undefined;
   return {
     tab: record.tab === "people" ? "people" : "events",
+    ...(range ? { range } : {}),
     ...(text("from") ? { from: text("from") } : {}),
     ...(text("to") ? { to: text("to") } : {}),
     ...(text("eventType") ? { eventType: text("eventType") } : {}),
@@ -237,6 +245,7 @@ async function loadEvents(
   };
   // A refresh of the same scope keeps the overview on screen; a new scope starts empty.
   const sameScope = samePagerQuery(pager.getState().query, filters);
+  const scopeKey = analyticsEventsScopeKey(params);
 
   summaryLoading = true;
   aggregationsLoading = true;
@@ -266,6 +275,7 @@ async function loadEvents(
   } else {
     eventsExtraError ??= actionError(aggregationResult.reason, ANALYTICS_ERROR_CODES.load);
   }
+  setState(ADMIN_STATE.analytics.eventsScope, scopeKey);
   mirrorEventsState();
 }
 

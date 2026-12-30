@@ -40,7 +40,7 @@ export function TabList({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="-mb-px flex gap-1 overflow-x-auto border-b border-border"
+      className="flex gap-1 overflow-x-auto border-b border-border"
     >
       {tabs.map((tab) => (
         <button

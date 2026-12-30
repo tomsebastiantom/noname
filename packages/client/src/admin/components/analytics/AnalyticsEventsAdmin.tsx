@@ -33,6 +33,7 @@ import {
   type AnalyticsRange,
   type AnalyticsTab,
   type AnalyticsViewState,
+  analyticsEventsScopeKey,
   analyticsLoadParams,
   analyticsRangeWindow,
   analyticsViewSearch,
@@ -196,6 +197,44 @@ function Properties({ meta, label }: { meta: Record<string, unknown>; label: str
   );
 }
 
+function EventsLoadingSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="space-y-6">
+      <span className="sr-only">{label}</span>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((card) => (
+          <div key={card} className="animate-pulse rounded-lg border bg-card p-6">
+            <div className="h-3 w-20 rounded bg-muted" />
+            <div className="mt-4 h-8 w-24 rounded bg-muted" />
+            <div className="mt-3 h-3 w-32 rounded bg-muted" />
+          </div>
+        ))}
+      </div>
+      <div className="animate-pulse rounded-lg border bg-card p-6">
+        <div className="h-4 w-40 rounded bg-muted" />
+        <div className="mt-3 h-3 w-56 rounded bg-muted" />
+        <div className="mt-6 flex h-36 items-end gap-1">
+          {[52, 78, 64, 88, 70, 58, 82].map((height, index) => (
+            <div
+              key={index}
+              className="flex-1 rounded-t bg-muted"
+              style={{ height: `${height}%` }}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="animate-pulse rounded-lg border bg-card p-6">
+        <div className="h-4 w-32 rounded bg-muted" />
+        <div className="mt-4 space-y-2">
+          {[0, 1, 2, 3].map((row) => (
+            <div key={row} className="h-9 w-full rounded bg-muted" />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsEventsLabels>>) {
   const labels = props;
   const { execute } = useActions();
@@ -237,6 +276,7 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
     (useStateValue(ADMIN_STATE.analytics.aggregations) as AnalyticsAggregationRow[] | undefined) ??
     [];
   const loading = (useStateValue(ADMIN_STATE.analytics.loading) as boolean | undefined) ?? true;
+  const eventsScope = useStateValue(ADMIN_STATE.analytics.eventsScope) as string | undefined;
   const nextCursor = useStateValue(ADMIN_STATE.analytics.nextCursor) as string | null | undefined;
   const eventsPageIndex =
     (useStateValue(ADMIN_STATE.analytics.eventsPageIndex) as number | undefined) ?? 0;
@@ -367,6 +407,8 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
       : view.query || view.session
         ? sessionsLoading || timelineLoading
         : recentPeopleLoading;
+  const eventsScopeReady = eventsScope === analyticsEventsScopeKey(loadParams);
+  const hasEventsData = summary != null || aggregations.length > 0 || events.length > 0;
 
   const activeEventFilters =
     view.eventType !== "" ||
@@ -688,12 +730,8 @@ export function AnalyticsEventsAdmin({ props }: Readonly<ComponentCtx<AnalyticsE
   }
 
   function renderEvents() {
-    if (loading && !summary && aggregations.length === 0) {
-      return (
-        <p role="status" className="text-sm text-muted-foreground">
-          {labels.loadingLabel}
-        </p>
-      );
+    if (!eventsScopeReady || (loading && !hasEventsData)) {
+      return <EventsLoadingSkeleton label={labels.loadingLabel} />;
     }
     return (
       <div className="space-y-6">
