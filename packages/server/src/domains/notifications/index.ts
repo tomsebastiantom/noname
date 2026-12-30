@@ -88,10 +88,10 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
     ) => deps.store.recordBroadcastProgress(id, delta, options),
   };
   const broadcastQueue = getCommsBroadcastQueue();
-  const enqueueBroadcast = async (id: string) => {
+  const enqueueBroadcast = async (id: string, orgId: string) => {
     await broadcastQueue.add(
       "broadcast",
-      { broadcastId: id, ...injectTraceCarrier() },
+      { broadcastId: id, orgId, ...injectTraceCarrier() },
       { jobId: `broadcast_${id}` },
     );
   };

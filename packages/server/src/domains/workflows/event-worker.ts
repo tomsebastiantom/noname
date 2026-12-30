@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { ConflictError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { WorkflowQueueJob } from "./event-queue";
@@ -17,7 +17,7 @@ export function startWorkflowEventWorker(
   service: WorkflowService,
 ): Worker<WorkflowQueueJob> | null {
   if (!workersEnabled()) return null;
-  const worker = new Worker<WorkflowQueueJob>(
+  const worker = createTracedWorker<WorkflowQueueJob>(
     BULLMQ_QUEUES.WORKFLOWS,
     async (job) => {
       if (job.data.kind === "agent-wake") {
@@ -51,6 +51,5 @@ export function startWorkflowEventWorker(
       removeOnFail: { count: 500 },
     },
   );
-  registerBullmqWorker(worker);
   return worker;
 }

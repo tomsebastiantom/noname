@@ -1,6 +1,6 @@
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workersEnabled } from "../../platform/worker-runtime";
 import type { BroadcastJobData } from "./broadcast-queue";
@@ -18,7 +18,7 @@ export function startCommsBroadcastWorker(deps: {
 }): Worker<BroadcastJobData> | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<BroadcastJobData>(
+  const worker = createTracedWorker<BroadcastJobData>(
     BULLMQ_QUEUES.COMMS_BROADCAST,
     async (job) => {
       for (let batch = 0; batch < MAX_BATCHES_PER_JOB; batch += 1) {
@@ -36,6 +36,5 @@ export function startCommsBroadcastWorker(deps: {
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }

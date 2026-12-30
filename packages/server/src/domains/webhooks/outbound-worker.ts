@@ -2,7 +2,7 @@ import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import { webhookDeliveryOutcomes } from "../../kernel/runtime/metrics";
 import { getRedisConnection } from "../../kernel/runtime/redis";
@@ -22,7 +22,7 @@ export function startWebhookOutboundWorker(deps: {
 }): Worker<WebhookOutboundJobData> | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<WebhookOutboundJobData>(
+  const worker = createTracedWorker<WebhookOutboundJobData>(
     BULLMQ_QUEUES.WEBHOOK_OUTBOUND,
     async (job) => {
       const { deliveryId, orgId, subscriptionId, url, eventType, eventId, body } = job.data;
@@ -134,6 +134,5 @@ export function startWebhookOutboundWorker(deps: {
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }

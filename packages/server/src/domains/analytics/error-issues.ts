@@ -52,7 +52,7 @@ export function errorRouteFromUrl(raw: unknown): string | null {
       .join("/")
       .slice(0, 200);
   } catch {
-    countSwallowed("analytics.error-issues#error-route");
+    countSwallowed("analytics.error-issues.route");
     return null;
   }
 }
@@ -66,7 +66,7 @@ export function sanitizeErrorUrl(raw: unknown): string | null {
     // Relative errors must stay paths; an absolute URL may keep its host for operator diagnosis.
     return value.startsWith("/") ? parsed.pathname : `${parsed.origin}${parsed.pathname}`;
   } catch {
-    countSwallowed("analytics.error-issues#sanitize-url");
+    countSwallowed("analytics.error-issues.url");
     return null;
   }
 }

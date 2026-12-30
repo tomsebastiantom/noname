@@ -51,12 +51,14 @@ async function shutdown(signal: string): Promise<void> {
     const { runShutdownTasks } = await import("./kernel/runtime/lifecycle");
     const { closeAllBullmqWorkers } = await import("./kernel/runtime/bullmq-workers");
     const { closeAllBullmqQueues } = await import("./kernel/runtime/bullmq-queue");
+    const { stopTracing } = await import("./tracing");
     // Stop producing first (the transition relay holds an in-flight pass), then let workers drain.
     await runShutdownTasks();
     // Workers first: `close()` lets the job in progress finish. This process exists only to run
     // jobs, so skipping this abandoned every job that happened to be mid-flight at shutdown.
     await closeAllBullmqWorkers();
     await closeAllBullmqQueues();
+    await stopTracing();
   } catch (err) {
     console.warn("[worker] drain failed", err);
   }

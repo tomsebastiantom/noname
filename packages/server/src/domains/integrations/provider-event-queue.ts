@@ -4,6 +4,7 @@ import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import type { ProviderForwardedEvent } from "./provider-events";
 
 export interface ProviderEventJob {
+  orgId: string;
   event: ProviderForwardedEvent;
 }
 

@@ -30,19 +30,18 @@ export interface WorkflowAgentWakeJob extends Record<string, unknown> {
 
 export type WorkflowQueueJob = WorkflowAdvanceJob | WorkflowAgentWakeJob;
 
-/** The job payload: the event plus the trace carrier, so the worker's span continues the caller's trace (SRV-C-09). */
-export function workflowAdvanceJobData(job: WorkflowAdvanceJob): WorkflowAdvanceJob {
-  return { ...job, ...injectTraceCarrier() };
-}
-
 /**
  * Enqueues one event delivery. The producer lives here, beside the queue it writes to, because the trace carrier belongs in the same file as the `add` — a rule the
  * trace-coverage guard enforces (SRV-C-09: eleven of thirteen producers had once forgotten it).
  */
 export async function enqueueWorkflowAdvance(job: WorkflowAdvanceJob): Promise<void> {
-  await getWorkflowAdvanceQueue().add("advance", workflowAdvanceJobData(job), {
-    jobId: workflowAdvanceJobId(job),
-  });
+  await getWorkflowAdvanceQueue().add(
+    "advance",
+    { ...job, ...injectTraceCarrier() },
+    {
+      jobId: workflowAdvanceJobId(job),
+    },
+  );
 }
 
 /**
@@ -61,11 +60,14 @@ export async function enqueueWorkflowAgentWake(job: {
     orgId: job.orgId,
     childRunId: job.childRunId,
     terminalAt: job.terminalAt?.toISOString() ?? null,
-    ...injectTraceCarrier(),
   };
-  await getWorkflowAdvanceQueue().add("agent-wake", data, {
-    jobId: workflowAgentWakeJobId(job),
-  });
+  await getWorkflowAdvanceQueue().add(
+    "agent-wake",
+    { ...data, ...injectTraceCarrier() },
+    {
+      jobId: workflowAgentWakeJobId(job),
+    },
+  );
 }
 
 export function workflowAgentWakeJobId(job: { orgId: string; childRunId: string }): string {

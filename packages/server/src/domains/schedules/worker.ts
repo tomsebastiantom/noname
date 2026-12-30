@@ -1,6 +1,6 @@
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -51,7 +51,7 @@ export async function registerSchedules(schedules: ScheduleService): Promise<voi
 export function startScheduleWorker(schedules: ScheduleService): Worker | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<{ scheduleId: string }>(
+  const worker = createTracedWorker<{ scheduleId: string }>(
     BULLMQ_QUEUES.SCHEDULES,
     async (job) => {
       await schedules.execute(job.data.scheduleId);
@@ -59,6 +59,5 @@ export function startScheduleWorker(schedules: ScheduleService): Worker | null {
     { connection: getRedisConnection(), concurrency: workerConcurrency("SCHEDULE_CONCURRENCY", 2) },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }

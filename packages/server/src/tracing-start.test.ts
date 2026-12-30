@@ -58,4 +58,41 @@ describe("startTracing", () => {
     expect(start).toHaveBeenCalledTimes(1);
     expect(tracing.tracingStarted()).toBe(true);
   }, 60_000);
+
+  it("registers no module-level SIGTERM hook; the entrypoint owns shutdown after drain", async () => {
+    const before = process.listenerCount("SIGTERM");
+    await import("./tracing");
+
+    expect(process.listenerCount("SIGTERM")).toBe(before);
+  });
+
+  it("returns the same in-flight shutdown promise to concurrent stopTracing callers", async () => {
+    let release!: () => void;
+    const shutdown = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    vi.doMock("@opentelemetry/sdk-node", () => ({
+      NodeSDK: class {
+        start = vi.fn();
+        shutdown = shutdown;
+      },
+    }));
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    const tracing = await import("./tracing");
+    tracing.startTracing();
+    const first = tracing.stopTracing();
+    const second = tracing.stopTracing();
+
+    expect(second).toBe(first);
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(tracing.tracingStarted()).toBe(true);
+    release();
+    await first;
+    expect(tracing.tracingStarted()).toBe(false);
+    await expect(tracing.stopTracing()).resolves.toBeUndefined();
+  }, 60_000);
 });
