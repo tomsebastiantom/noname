@@ -2,7 +2,7 @@
 
 Status: implemented on `lane/L165-observability-sessions` (base `8da6056f`, local main with merged
 L163 + L164), then amended in the lead dual-review fix round and the final pre-merge fix, and
-rebased cleanly onto `origin/main` `d7e62f7a`; the final lane SHAs and gate evidence live in
+rebased cleanly onto `origin/main` `7d91c6d4` (L168); the final lane SHAs and gate evidence live in
 [`docs/progress/L165.md`](../progress/L165.md). This is the dated record for the public read
 shapes, permission boundaries and stored-query choices introduced by L165.
 
@@ -129,5 +129,6 @@ D-057 (`analytics_events` MergeTree counts may overcount retried writes), D-059
 aggregate undercount) and D-058 (unknown session returned an empty page) were fixed in this round
 and have no row; D-048 is already used by the earlier 2026-12-26 agent-token entry. The final
 pre-merge review findings — issue-detail occurrence correlation disclosure and timeline marker
-session-less child undercount — were fixed in `a97b7489`; no D-060 was opened and the accepted
-residual list above is unchanged.
+session-less child undercount — were fixed in `604c717e` (pre-rebase `a97b7489`); no D-060 was
+opened and the accepted residual list above is unchanged. After the L168 rebase the
+merge-resolution test update is `fe53fd9b`.
