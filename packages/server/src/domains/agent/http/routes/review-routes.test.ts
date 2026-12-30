@@ -196,7 +196,25 @@ function app(
           note: input.note,
         }),
     ),
-    listReviewQueueCandidates: vi.fn(async () => (options.requests ?? []).map(candidateFor)),
+    listReviewQueueCandidates: vi.fn(
+      async (_org: string, page: { limit: number; position: readonly [string, string] | null }) => {
+        const all = (options.requests ?? []).map(candidateFor).sort((left, right) => {
+          if (left.cursorRequestedAt !== right.cursorRequestedAt) {
+            return left.cursorRequestedAt < right.cursorRequestedAt ? 1 : -1;
+          }
+          return left.request.id < right.request.id ? 1 : -1;
+        });
+        const position = page.position;
+        const after = position
+          ? all.filter(
+              (candidate) =>
+                candidate.cursorRequestedAt < position[0] ||
+                (candidate.cursorRequestedAt === position[0] && candidate.request.id < position[1]),
+            )
+          : all;
+        return after.slice(0, page.limit + 1);
+      },
+    ),
     resolveReviewRequestsForRun: vi.fn(async () => 1),
     ...options.storage,
   };
@@ -380,7 +398,7 @@ describe("AR-AA1 review queue pagination and whole-queue counts", () => {
     expect(firstBody.data.nextCursor).not.toBeNull();
     // Only the page's rows load full task/draft projection; the other backlog rows are classified from
     // the lightweight candidate read.
-    expect(draftService.listAllForTask).toHaveBeenCalledTimes(50);
+    expect(draftService.listAllForTask).toHaveBeenCalledTimes(51);
 
     const counts = await routes.request("/reviews/counts");
     expect(counts.status).toBe(200);
@@ -391,8 +409,8 @@ describe("AR-AA1 review queue pagination and whole-queue counts", () => {
       readyToApply: 0,
       actionable: 55,
     });
-    expect(draftService.listAllForTask).toHaveBeenCalledTimes(50);
-    expect(serviceGet).toHaveBeenCalledTimes(50);
+    expect(draftService.listAllForTask).toHaveBeenCalledTimes(51);
+    expect(serviceGet).toHaveBeenCalledTimes(51);
 
     const second = await routes.request(
       `/reviews?cursor=${encodeURIComponent(firstBody.data.nextCursor ?? "")}`,
@@ -475,6 +493,7 @@ describe("AR-AA1 review queue pagination and whole-queue counts", () => {
     const { routes } = app({ requests, cursorCodec: TEST_CODEC });
     expect((await routes.request("/reviews?offset=10")).status).toBe(400);
     expect((await routes.request("/reviews?limit=0")).status).toBe(400);
+    expect((await routes.request("/reviews?cursor=not-a-cursor")).status).toBe(400);
 
     const first = (await (await routes.request("/reviews?limit=1")).json()) as {
       data: { nextCursor: string | null };
@@ -489,6 +508,90 @@ describe("AR-AA1 review queue pagination and whole-queue counts", () => {
     expect((await replay.json()) as { error: string }).toMatchObject({
       error: expect.stringContaining("cursor"),
     });
+  });
+
+  it("pages equal requestedAt rows by id without skips or duplicates", async () => {
+    const requestedAt = new Date("2026-12-05T05:00:00.000Z");
+    const ids = [
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2",
+      "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3",
+    ];
+    const requests = ids.map((id) => reviewRequest({ id, requestedAt, draftIds: [LAYOUT_DRAFT] }));
+    const { routes } = app({ requests, cursorCodec: TEST_CODEC });
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 4; page += 1) {
+      const url = `/reviews?limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const body = (await (await routes.request(url)).json()) as {
+        data: { items: Array<{ id: string }>; nextCursor: string | null };
+      };
+      seen.push(...body.data.items.map((item) => item.id));
+      cursor = body.data.nextCursor;
+      if (cursor === null) break;
+    }
+    expect(seen).toEqual([...ids].reverse());
+
+    const counts = (await (await routes.request("/reviews/counts")).json()) as {
+      data: Record<string, number>;
+    };
+    expect(counts.data.actionable).toBe(3);
+  });
+
+  it("refills the page when a classified row turns terminal before projection", async () => {
+    const runs = [
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa04",
+    ];
+    const requests = runs.map((runId, index) =>
+      reviewRequest({
+        id: `bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb0${index + 1}`,
+        runId,
+        draftIds: [`draft-${index + 1}`],
+        requestedAt: new Date(Date.UTC(2026, 11, 5, 6, 0, 0) - index * 60_000),
+      }),
+    );
+    const openDrafts = (runId: string, index: number) => [
+      draft({ id: `draft-${index + 1}`, kind: "layout", taskId: runId }),
+    ];
+    const { routes } = app({
+      requests,
+      cursorCodec: TEST_CODEC,
+      tasks: Object.fromEntries(runs.map((runId) => [runId, task({ id: runId })])),
+      draftsByTask: Object.fromEntries(
+        runs.map((runId, index) => [runId, openDrafts(runId, index)]),
+      ),
+      draftService: {
+        listAllForTask: vi.fn(async (_org: string, taskId: string) =>
+          taskId === runs[0]
+            ? [
+                draft({
+                  id: "draft-1",
+                  kind: "layout",
+                  taskId,
+                  status: "applied",
+                  appliedRef: "layout-doc",
+                }),
+              ]
+            : openDrafts(taskId, runs.indexOf(taskId)),
+        ),
+      },
+    });
+    const first = (await (await routes.request("/reviews?limit=1")).json()) as {
+      data: { items: Array<{ id: string }>; nextCursor: string | null };
+    };
+    expect(first.data.items.map((item) => item.id)).toEqual([requests[1]!.id]);
+    expect(first.data.nextCursor).not.toBeNull();
+
+    const second = (await (
+      await routes.request(
+        `/reviews?limit=1&cursor=${encodeURIComponent(first.data.nextCursor ?? "")}`,
+      )
+    ).json()) as { data: { items: Array<{ id: string }>; nextCursor: string | null } };
+    expect(second.data.items.map((item) => item.id)).toEqual([requests[2]!.id]);
+    expect(second.data.nextCursor).not.toBeNull();
   });
 });
 
@@ -1136,7 +1239,10 @@ describe("AR-AA1 review queue sections and provenance", () => {
     });
     expect(body.data.items[0]?.drafts[0]?.createdAt).toBe("2026-12-05T00:00:00.000Z");
     expect(body.data.items[0]?.drafts[0]?.appliedBy).toBeNull();
-    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-1");
+    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-1", {
+      limit: 100,
+      position: null,
+    });
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-1", RUN_ID);
   });
 
@@ -1278,9 +1384,24 @@ describe("AR-AA1 review queue sections and provenance", () => {
         ],
       },
       requests: [
-        reviewRequest({ id: requestA, runId: RUN_A, draftIds: ["a-draft-1"] }),
-        reviewRequest({ id: requestB, runId: RUN_B, draftIds: ["b-content", "b-layout"] }),
-        reviewRequest({ id: requestC, runId: RUN_C, draftIds: ["c-content"] }),
+        reviewRequest({
+          id: requestA,
+          runId: RUN_A,
+          draftIds: ["a-draft-1"],
+          requestedAt: new Date("2026-12-05T01:03:00.000Z"),
+        }),
+        reviewRequest({
+          id: requestB,
+          runId: RUN_B,
+          draftIds: ["b-content", "b-layout"],
+          requestedAt: new Date("2026-12-05T01:02:00.000Z"),
+        }),
+        reviewRequest({
+          id: requestC,
+          runId: RUN_C,
+          draftIds: ["c-content"],
+          requestedAt: new Date("2026-12-05T01:01:00.000Z"),
+        }),
       ],
     });
     const body = (await (await routes.request("/reviews")).json()) as {
@@ -1383,7 +1504,10 @@ describe("AR-AA1 review queue sections and provenance", () => {
     });
     const response = await routes.request("/reviews");
     expect(response.status).toBe(200);
-    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-2");
+    expect(storage.listReviewQueueCandidates).toHaveBeenCalledWith("org-2", {
+      limit: 100,
+      position: null,
+    });
     expect(serviceGet).toHaveBeenCalledWith("org-2", RUN_ID);
     expect(draftService.listAllForTask).toHaveBeenCalledWith("org-2", RUN_ID);
   });

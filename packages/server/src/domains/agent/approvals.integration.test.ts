@@ -279,7 +279,7 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       id: created.id,
       draftIds: ["draft-1", "draft-2"],
     });
-    const open = await storage.listReviewQueueCandidates(ORG);
+    const open = await storage.listReviewQueueCandidates(ORG, { limit: 200, position: null });
     expect(open.map((entry) => entry.request.id)).toContain(created.id);
     expect(await storage.resolveReviewRequestsForRun(ORG, taskId)).toBe(1);
     expect(await storage.findOpenReviewRequest(ORG, taskId)).toBeNull();
@@ -397,9 +397,9 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     expect(second.id).toBe(first.id);
     expect(second.draftIds).toEqual(["draft-1", "draft-2"]);
     expect(second.note).toBe("second");
-    const open = (await storage.listReviewQueueCandidates(ORG)).filter(
-      (entry) => entry.request.runId === taskId,
-    );
+    const open = (
+      await storage.listReviewQueueCandidates(ORG, { limit: 200, position: null })
+    ).filter((entry) => entry.request.runId === taskId);
     expect(open).toHaveLength(1);
   });
 
@@ -471,7 +471,10 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       note: "queue",
       requestedAt: new Date("2026-12-05T01:02:03.456Z"),
     });
-    const candidates = await storage.listReviewQueueCandidates(ORG);
+    const candidates = await storage.listReviewQueueCandidates(ORG, {
+      limit: 200,
+      position: null,
+    });
     const row = candidates.find((candidate) => candidate.request.id === created.id);
     expect(row).toBeDefined();
     expect(row?.request.draftIds).toEqual([draftA, draftB]);
@@ -488,6 +491,38 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
         { id: draftA, kind: "layout", status: "approved" },
         { id: draftB, kind: "content", status: "draft" },
       ]),
+    );
+  });
+
+  it("pages equal requested_at review requests by id through the SQL keyset", async () => {
+    const requestedAt = new Date("2099-01-01T00:00:00.500Z");
+    const created = [];
+    for (let index = 0; index < 3; index += 1) {
+      created.push(
+        await storage.createReviewRequest(ORG, {
+          runId: randomUUID(),
+          draftIds: [],
+          requestedBy: "user-starter",
+          requestedAt,
+        }),
+      );
+    }
+    const sorted = [...created].sort((left, right) => (left.id < right.id ? 1 : -1));
+    const first = await storage.listReviewQueueCandidates(ORG, { limit: 1, position: null });
+    expect(first).toHaveLength(2);
+    expect(first[0]?.request.id).toBe(sorted[0]!.id);
+    const second = await storage.listReviewQueueCandidates(ORG, {
+      limit: 1,
+      position: [first[0]!.cursorRequestedAt, first[0]!.request.id],
+    });
+    expect(second[0]?.request.id).toBe(sorted[1]!.id);
+    const third = await storage.listReviewQueueCandidates(ORG, {
+      limit: 1,
+      position: [second[0]!.cursorRequestedAt, second[0]!.request.id],
+    });
+    expect(third[0]?.request.id).toBe(sorted[2]!.id);
+    expect(new Set([first[0]!.request.id, second[0]!.request.id, third[0]!.request.id]).size).toBe(
+      3,
     );
   });
 });

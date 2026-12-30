@@ -37,6 +37,14 @@ export interface AgentKillSwitchPageQuery {
   position: AgentKillSwitchCursorPosition | null;
 }
 
+/** Review-queue pages order `requestedAt DESC, id DESC`; the timestamp is the exact UTC literal. */
+export type AgentReviewQueueCursorPosition = readonly [requestedAt: string, id: string];
+
+export interface AgentReviewQueuePageQuery {
+  limit: number;
+  position: AgentReviewQueueCursorPosition | null;
+}
+
 export const AGENT_TASKS_CURSOR_KIND = "agents.tasks";
 export const AGENT_DRAFTS_CURSOR_KIND = "agents.drafts";
 export const AGENT_REGISTRY_CURSOR_KIND = "agents.registry";

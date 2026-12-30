@@ -4,7 +4,7 @@ import { ADMIN_STATE } from "../admin-state";
 const mocks = vi.hoisted(() => ({
   apiFetchDataParsed: vi.fn(),
   fetchAgentTasks: vi.fn(),
-  fetchAgentDrafts: vi.fn(),
+  fetchAgentReviewQueueCounts: vi.fn(),
 }));
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -20,7 +20,7 @@ vi.mock("../../auth/agents", async (importOriginal) => {
   return {
     ...actual,
     fetchAgentTasks: mocks.fetchAgentTasks,
-    fetchAgentDrafts: mocks.fetchAgentDrafts,
+    fetchAgentReviewQueueCounts: mocks.fetchAgentReviewQueueCounts,
   };
 });
 
@@ -64,7 +64,12 @@ beforeEach(() => {
     items: [{ id: "task-1", status: "awaiting_approval" }],
     nextCursor: null,
   });
-  mocks.fetchAgentDrafts.mockResolvedValue({ items: [], nextCursor: null });
+  mocks.fetchAgentReviewQueueCounts.mockResolvedValue({
+    needsMyReview: 0,
+    waitingOnSomeoneElse: 0,
+    readyToApply: 0,
+    actionable: 0,
+  });
 });
 
 describe("dashboard overview attention links", () => {
@@ -79,5 +84,28 @@ describe("dashboard overview attention links", () => {
     expect(data.attention.find((item) => item.id === "agents_awaiting")?.href).toBe(
       "/admin/settings/agents/runs?status=awaiting_approval",
     );
+  });
+
+  it("shows the exact actionable review-queue count beyond 50 and never a capped marker", async () => {
+    mocks.fetchAgentReviewQueueCounts.mockResolvedValue({
+      needsMyReview: 53,
+      waitingOnSomeoneElse: 0,
+      readyToApply: 2,
+      actionable: 55,
+    });
+    const { state, setState } = harness();
+
+    await overviewActions.loadAdminOverview({}, setState);
+
+    const data = state[ADMIN_STATE.overview.data] as {
+      attention: Array<{ id: string; count: number; hasMore?: boolean; href: string }>;
+    };
+    expect(data.attention.find((item) => item.id === "agent_reviews")).toEqual({
+      id: "agent_reviews",
+      count: 55,
+      hasMore: false,
+      href: "/admin/settings/agents/review",
+    });
+    expect(mocks.fetchAgentReviewQueueCounts).toHaveBeenCalledTimes(1);
   });
 });

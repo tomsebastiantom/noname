@@ -35,6 +35,25 @@ export async function isRegisteredAgentOwner(
 }
 
 /**
+ * The one review-gate predicate for callers that already have the agent's owner id (the queue's
+ * lightweight candidate read does): `agent:manage`, or the registered agent's owner. The async
+ * registry-backed helpers below resolve the owner and then call this same predicate.
+ */
+export function canReviewAgentWork(input: {
+  permissions: Iterable<PermissionKey>;
+  registeredAgentId: string | null | undefined;
+  agentOwnerUserId: string | null | undefined;
+  userId: string;
+}): boolean {
+  if (isStoreAgentAdmin(input.permissions)) return true;
+  return (
+    input.registeredAgentId !== null &&
+    input.registeredAgentId !== undefined &&
+    input.agentOwnerUserId === input.userId
+  );
+}
+
+/**
  * Who may review one registered agent's work: a store agent admin, or that agent's owner.
  *
  * Shared by task review and draft review — a draft is an agent's output too, and two different answers would be a
@@ -48,7 +67,14 @@ export async function canReviewAgentDraft(
   permissions: PermissionKey[],
 ): Promise<boolean> {
   if (isStoreAgentAdmin(permissions)) return true;
-  return isRegisteredAgentOwner(registry, orgId, registeredAgentId, userId);
+  if (!registeredAgentId) return false;
+  const agent = await registry.findById(orgId, registeredAgentId);
+  return canReviewAgentWork({
+    permissions,
+    registeredAgentId,
+    agentOwnerUserId: agent?.ownerUserId ?? null,
+    userId,
+  });
 }
 
 export async function canReviewAgentTask(

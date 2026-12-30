@@ -2580,9 +2580,9 @@ export const adminOverviewLabels = {
       label: "Runs waiting for approval",
       description: "Runs parked before a guarded action; open the run to inspect it.",
     },
-    agent_drafts: {
-      label: "Draft changes to review",
-      description: "Proposed changes waiting for a person to approve or apply.",
+    agent_reviews: {
+      label: "Draft reviews waiting",
+      description: "Open review requests waiting for a person to review or apply.",
     },
     ...extensionOverviewProbeLabels(),
   },

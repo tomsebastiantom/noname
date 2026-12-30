@@ -76,7 +76,7 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
         : section === "waiting_on_someone_else"
           ? counts.waitingOnSomeoneElse
           : counts.readyToApply
-      : items.length;
+      : null;
     return {
       section,
       label: sectionLabel(section, props),
@@ -125,6 +125,17 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
     fillLabelTemplate(props.requestedByTemplate, {
       actor: agentActorLabel(review.requestedBy, props.unknownUserLabel),
     });
+  const pager =
+    pageCursors.length > 1 || nextCursor ? (
+      <PagerButtons
+        previousLabel={props.previousLabel}
+        nextLabel={props.nextLabel}
+        previousDisabled={loading || pageCursors.length <= 1}
+        nextDisabled={loading || !nextCursor}
+        onPrevious={() => void execute({ action: "previousAgentReviewQueuePage" })}
+        onNext={() => void execute({ action: "nextAgentReviewQueuePage" })}
+      />
+    ) : null;
 
   return (
     <div className="space-y-6">
@@ -171,7 +182,9 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
                 <section key={sectionItem.section} aria-labelledby={headingId} className="min-w-0">
                   <h3 id={headingId} className="flex items-center gap-2 text-sm font-semibold">
                     {sectionItem.label}
-                    <Badge variant="outline">{sectionItem.total}</Badge>
+                    {sectionItem.total !== null ? (
+                      <Badge variant="outline">{sectionItem.total}</Badge>
+                    ) : null}
                   </h3>
                   {sectionItem.total === 0 && sectionItem.items.length === 0 ? (
                     <p className="mt-2 text-xs text-muted-foreground">{props.sectionEmptyLabel}</p>
@@ -221,16 +234,7 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
                 </section>
               );
             })}
-            {pageCursors.length > 1 || nextCursor ? (
-              <PagerButtons
-                previousLabel={props.previousLabel}
-                nextLabel={props.nextLabel}
-                previousDisabled={loading || pageCursors.length <= 1}
-                nextDisabled={loading || !nextCursor}
-                onPrevious={() => void execute({ action: "previousAgentReviewQueuePage" })}
-                onNext={() => void execute({ action: "nextAgentReviewQueuePage" })}
-              />
-            ) : null}
+            {pager}
           </nav>
 
           <section aria-label={props.previewAriaLabel} className="min-w-0">
@@ -431,6 +435,7 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
           </section>
         </div>
       ) : null}
+      {!selected && pager ? <div className="min-w-0">{pager}</div> : null}
     </div>
   );
 }

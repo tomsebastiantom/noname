@@ -877,7 +877,16 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapReviewRequest(row) : null;
     },
 
-    async listReviewQueueCandidates(orgId): Promise<AgentReviewQueueCandidate[]> {
+    async listReviewQueueCandidates(orgId, page): Promise<AgentReviewQueueCandidate[]> {
+      const conditions = [
+        eq(agentReviewRequests.orgId, orgId),
+        eq(agentReviewRequests.status, "open"),
+      ];
+      if (page.position) {
+        conditions.push(
+          sql`(${agentReviewRequests.requestedAt} AT TIME ZONE 'UTC', ${agentReviewRequests.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        );
+      }
       const rows = await db
         .select({
           request: getTableColumns(agentReviewRequests),
@@ -906,8 +915,9 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             eq(registeredAgents.orgId, agentTasks.orgId),
           ),
         )
-        .where(and(eq(agentReviewRequests.orgId, orgId), eq(agentReviewRequests.status, "open")))
-        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id));
+        .where(and(...conditions))
+        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id))
+        .limit(page.limit + 1);
       const runIds = [...new Set(rows.map((row) => row.request.runId))];
       const draftRows =
         runIds.length === 0

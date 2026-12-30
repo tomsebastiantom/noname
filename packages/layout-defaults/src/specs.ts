@@ -615,8 +615,9 @@ export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsWorkspace"],
 });
 
 /**
- * RFC §9.4 — the reviewer queue. One read (`GET /api/agents/reviews`) is already filtered by the viewer's
- * review/apply gates; an admin without a draft-kind permission still sees the request and has apply disabled.
+ * RFC §9.4 — the reviewer queue. The page read (`GET /api/agents/reviews`) and the whole-queue counts read
+ * (`GET /api/agents/reviews/counts`) are already filtered by the viewer's review/apply gates; an admin without
+ * a draft-kind permission still sees the request and has apply disabled.
  */
 export const adminAgentReviewSpec = adminPanelSpec(["loadAgentReviewQueue", "agentReviewQueue"], {
   loadAgentReviewQueue: {
