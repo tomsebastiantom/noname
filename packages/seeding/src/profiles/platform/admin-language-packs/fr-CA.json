@@ -66,7 +66,9 @@
     "traces": "Traces",
     "create": "Créer",
     "reviews": "Brouillons à réviser",
-    "ai-llm": "IA et LLM",
+    "models": "Modèles",
+    "limits": "Limites",
+    "ai-usage": "Utilisation de l'IA",
     "agents": "Agents",
     "platform.home": "Console de la plateforme",
     "platform.admin-routes": "Panneaux et routes d'administration",
@@ -129,7 +131,13 @@
       "title": "Intégrations"
     },
     "admin_route.ai": {
-      "title": "IA et LLM"
+      "title": "Modèles"
+    },
+    "admin_route.ai.limits": {
+      "title": "Limites"
+    },
+    "admin_route.ai.usage": {
+      "title": "Utilisation de l'IA"
     },
     "admin_route.users": {
       "title": "Accès"
@@ -142,9 +150,6 @@
     },
     "admin_route.agents.review": {
       "title": "Brouillons à réviser"
-    },
-    "admin_route.agents.limits": {
-      "title": "Limites d'exécution"
     },
     "admin_route.agents.access": {
       "title": "Accès"
@@ -1033,7 +1038,7 @@
         "credentialProviderLabel": "Fournisseur",
         "credentialApiKeyLabel": "Clé API",
         "credentialApiKeyPlaceholder": "Collez la clé API du fournisseur",
-        "credentialApiKeyHelper": "Stockée dans Vault ; seuls les quatre derniers caractères sont affichés.",
+        "credentialApiKeyHelper": "Stockée en toute sécurité ; seuls les quatre derniers caractères sont affichés.",
         "credentialApiKeyInvalidLabel": "Saisissez la clé API (au moins 8 caractères).",
         "credentialDefaultBadgeLabel": "Clé par défaut",
         "credentialDefaultModelLabel": "Modèle par défaut",
@@ -1317,11 +1322,11 @@
     },
     "admin_panel.admin_ai": {
       "llmSettings": {
-        "title": "IA et LLM",
-        "description": "Fournisseurs, clés API, modèles, limites et utilisation pour les fonctionnalités d'IA. Les clés sont stockées dans Vault et ne sont jamais renvoyées au navigateur.",
-        "tabsAriaLabel": "Sections IA et LLM",
-        "loadingLabel": "Chargement des paramètres IA et LLM…",
-        "errorLabel": "Impossible de charger les paramètres IA et LLM.",
+        "title": "Modèles",
+        "description": "Connectez les modèles d'IA que votre équipe peut utiliser et les clés qui les financent. Les limites et l'utilisation sont sur leurs propres pages.",
+        "tabsAriaLabel": "Sections des modèles",
+        "loadingLabel": "Chargement des paramètres IA…",
+        "errorLabel": "Impossible de charger les paramètres IA.",
         "retryLabel": "Réessayer",
         "refreshLabel": "Actualiser",
         "refreshingLabel": "Actualisation…",
@@ -1329,14 +1334,14 @@
         "noticeProviderUpdated": "Fournisseur mis à jour.",
         "noticeCredentialCreated": "Clé API ajoutée.",
         "noticeCredentialUpdated": "Paramètres de la clé API enregistrés.",
-        "noticeCredentialRotated": "Clé API renouvelée. La nouvelle clé est stockée dans Vault.",
+        "noticeCredentialRotated": "Clé API renouvelée. La nouvelle clé est stockée en toute sécurité et n'est plus jamais affichée.",
         "noticeCredentialDisabled": "Clé API désactivée.",
         "noticeCredentialEnabled": "Clé API activée.",
         "noticeCredentialRevoked": "Clé API révoquée. Elle ne peut plus être utilisée.",
         "noticeModelAdded": "Modèle ajouté au catalogue.",
         "noticeModelsImported": "Modèles importés dans le catalogue.",
         "noticeModelAvailabilityUpdated": "Disponibilité du modèle mise à jour.",
-        "noticePolicySaved": "Politique IA et LLM enregistrée.",
+        "noticePolicySaved": "Limites enregistrées.",
         "noticeMemberPolicySaved": "Politique du membre enregistrée.",
         "noticeModelsRefreshedTemplate": "Modèles actualisés : {fetched} récupérés, {markedUnavailable} marqués indisponibles.",
         "noticeModelsRefreshQueued": "Actualisation des modèles en file. La liste se met à jour lorsqu'elle se termine.",
@@ -1347,17 +1352,17 @@
         "providersTitle": "Fournisseurs",
         "providersDescription": "Les fournisseurs sont les API d'IA en amont. Les fournisseurs de plateforme sont des points de terminaison partagés en lecture seule ; les fournisseurs d'organisation sont vos propres points de terminaison. Les clés API sont dans l'onglet Clés API.",
         "credentialsTitle": "Clés API",
-        "credentialsDescription": "Apportez vos propres clés (BYOK) par fournisseur. Plusieurs clés sont autorisées ; les limites, les listes autorisées et les valeurs par défaut sont appliquées par la plateforme.",
-        "modelsTitle": "Modèles",
-        "modelsDescription": "Modèles offerts par chaque fournisseur — recherchables et paginés. Les catalogues d'organisation peuvent récupérer des modèles avec une clé, ajouter des identifiants manuels et basculer la disponibilité ; les modèles de plateforme sont en lecture seule.",
-        "policyTitle": "Politique de l'organisation",
-        "policyDescription": "Valeurs par défaut, limites, listes autorisées, remplacements par portée et seuils d'alerte pour toute l'organisation.",
-        "memberPolicyTitle": "Politique du membre de l'équipe",
-        "memberPolicyDescription": "Limites, liste autorisée, modèle par défaut et clé par défaut facultatifs par utilisateur, au-dessus de la politique de l'organisation.",
-        "effectiveTitle": "Politique effective",
-        "effectiveDescription": "Ce qui s'applique actuellement, après combinaison des plafonds de plateforme, des remplacements et des politiques d'organisation et de membre.",
-        "usageTitle": "Utilisation",
-        "usageDescription": "Consommation de jetons pour la période en cours, par clé, utilisateur, modèle et source de financement.",
+        "credentialsDescription": "Apportez vos propres clés (BYOK) par fournisseur. Les clés sont stockées en toute sécurité et ne sont plus jamais affichées. Plusieurs clés sont autorisées ; les limites, les listes autorisées et les valeurs par défaut sont appliquées par la plateforme.",
+        "modelsTitle": "Catalogue",
+        "modelsDescription": "Les modèles offerts par chaque fournisseur — recherchables et paginés. Les catalogues d'organisation peuvent récupérer des modèles avec une clé, ajouter des identifiants manuels et basculer la disponibilité ; les modèles de plateforme sont en lecture seule.",
+        "policyTitle": "Organisation",
+        "policyDescription": "Valeurs par défaut, limites, listes de modèles autorisés, seuils d'alerte et remplacements pour toute l'organisation.",
+        "memberPolicyTitle": "Membres",
+        "memberPolicyDescription": "Limites, liste autorisée, modèle par défaut et clé par défaut facultatifs par personne, au-dessus des règles de l'organisation.",
+        "effectiveTitle": "Effectif",
+        "effectiveDescription": "Ce qui s'applique actuellement, après combinaison des plafonds de plateforme, des remplacements et des règles d'organisation et de membre.",
+        "usageTitle": "Consommation de jetons",
+        "usageDescription": "Jetons et exécutions pour la période en cours, par clé, utilisateur, modèle et source de financement.",
         "providerKindOpenaiCompatibleLabel": "Compatible OpenAI",
         "providerKindAnthropicLabel": "Anthropic",
         "providerScopePlatformLabel": "Plateforme",

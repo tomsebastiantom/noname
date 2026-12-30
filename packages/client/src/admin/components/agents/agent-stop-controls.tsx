@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { useAdminSession } from "../../../auth/admin-access";
-import type { AgentKillSwitch } from "../../../auth/agents";
+import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
 import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
@@ -28,6 +28,11 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
   const { execute } = useActions();
   const { submit, pending, error, success } = useCatalogSubmit();
   useMountAction("loadAgentRunControls");
+  const registry = useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined;
+  const registryLoading =
+    (useStateValue(ADMIN_STATE.agents.registryLoading) as boolean | undefined) ?? true;
+  const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
+    string | null | undefined;
   const switches =
     (useStateValue(ADMIN_STATE.agentPolicy.killSwitches) as AgentKillSwitch[] | undefined) ?? [];
   const loading =
@@ -51,6 +56,13 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
     });
   }
 
+  // With nothing registered there is nothing to stop, and Create is blocked on the missing agent
+  // anyway. Until the registry is known (or when the list read failed) the control stays absent
+  // rather than showing an org-wide brake against an unknown inventory.
+  if (registryLoading || registryError || registry === undefined || registry.length === 0) {
+    return null;
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -61,7 +73,7 @@ function AgentStopControls({ labels }: { labels: AgentStopControlLabels }) {
                 {stopped ? labels.stoppedLabel : labels.runningLabel}
               </Badge>
             ) : null}
-            <span>{labels.stopRunsImpactHint}</span>
+            <span>{stopped ? labels.stopRunsImpactHint : labels.stopRunsOpenHint}</span>
           </div>
           {loading ? (
             <p className="text-xs text-muted-foreground">{labels.stopControlsLoadingLabel}</p>

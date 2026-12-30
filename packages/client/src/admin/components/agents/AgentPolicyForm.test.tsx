@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { adminAgentPolicySpec } from "@noname/layout-defaults/specs";
+import { adminAiLimitsSpec } from "@noname/layout-defaults/specs";
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -30,7 +30,7 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
 });
 
 const LABELS = (() => {
-  const spec = adminAgentPolicySpec as
+  const spec = adminAiLimitsSpec as
     { elements?: Record<string, { type?: unknown; props?: Record<string, unknown> }> } | undefined;
   const panel = Object.values(spec?.elements ?? {}).find(
     (element) => element.type === "AgentPolicyForm",

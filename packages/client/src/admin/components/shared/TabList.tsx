@@ -3,7 +3,7 @@ import { useRef } from "react";
 export type TabListItem = { id: string; label: string };
 
 /**
- * The one ARIA tab strip used by admin tabs (Integrations, AI & LLM).
+ * The one ARIA tab strip used by admin tabs (Integrations, Models, AI Limits).
  *
  * WAI-ARIA tabs need a single tab stop in the strip and arrow-key movement, not one tab stop per
  * tab. Roving `tabIndex` keeps the active tab reachable by Tab; `ArrowLeft`/`ArrowRight` wrap and

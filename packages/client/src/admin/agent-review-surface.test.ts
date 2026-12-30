@@ -1,13 +1,18 @@
 import { adminActionSchemas, adminComponentSchemas } from "@noname/catalog";
-import { AGENTS_ROUTE_PATHS, layoutEntry, validateLayoutSpec } from "@noname/layout-defaults";
+import {
+  AGENTS_ROUTE_PATHS,
+  AI_ROUTE_PATHS,
+  layoutEntry,
+  validateLayoutSpec,
+} from "@noname/layout-defaults";
 import {
   adminAgentAccessSpec,
   adminAgentCreateSpec,
-  adminAgentPolicySpec,
   adminAgentReviewSpec,
   adminAgentRunsSpec,
   adminAgentRunSpec,
   adminAgentsSpec,
+  adminAiLimitsSpec,
   adminHomeSpec,
 } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
@@ -33,7 +38,7 @@ function specBlocks(spec: unknown): SpecBlock[] {
 const AGENT_SPECS = {
   home: adminHomeSpec,
   review: adminAgentReviewSpec,
-  limits: adminAgentPolicySpec,
+  limits: adminAiLimitsSpec,
   access: adminAgentAccessSpec,
   runs: adminAgentRunsSpec,
   create: adminAgentCreateSpec,
@@ -84,12 +89,7 @@ describe("the approved agent admin surfaces are spec-driven", () => {
     expect(specBlocks(adminAgentAccessSpec).map((block) => block.type)).toContain(
       "AgentAccessForm",
     );
-    for (const spec of [
-      adminAgentsSpec,
-      adminAgentPolicySpec,
-      adminAgentAccessSpec,
-      adminAgentRunsSpec,
-    ]) {
+    for (const spec of [adminAgentsSpec, adminAgentAccessSpec, adminAgentRunsSpec]) {
       expect(specBlocks(spec).map((block) => block.type)).toContain("AgentsAdmin");
     }
   });
@@ -203,7 +203,7 @@ describe("the approved agent admin surfaces are spec-driven", () => {
     expect(adminActionSchemas).toHaveProperty("loadAgentRunHistory");
   });
 
-  it("keeps stop controls out of Run limits", () => {
+  it("moves the action guard to AI Limits and removes the Agents Limits tab", () => {
     const schema = adminComponentSchemas.AgentPolicyForm.props.shape;
     for (const key of [
       "killStateColumnHeader",
@@ -214,9 +214,17 @@ describe("the approved agent admin surfaces are spec-driven", () => {
     ]) {
       expect(schema, key).not.toHaveProperty(key);
     }
-    const wrapper = specBlocks(adminAgentPolicySpec).find((block) => block.type === "AgentsAdmin");
+    expect(AI_ROUTE_PATHS.limits).toBe("/admin/settings/ai/limits");
+    expect(AGENTS_ROUTE_PATHS).not.toHaveProperty("limits");
+    const limitsBlocks = specBlocks(adminAiLimitsSpec);
+    expect(limitsBlocks.map((block) => block.type)).toContain("AgentPolicyForm");
+    expect(limitsBlocks.map((block) => block.type)).toContain("LlmLimitsTabs");
+    expect(
+      limitsBlocks.find((block) => block.type === "AgentPolicyForm")?.props,
+    ).not.toHaveProperty("stopAllRunsLabel");
+    const wrapper = specBlocks(adminAgentsSpec).find((block) => block.type === "AgentsAdmin");
     expect(wrapper?.props.stopAllRunsLabel).toBe("Stop all runs");
-    expect(wrapper?.props.limitsHref).toBe(AGENTS_ROUTE_PATHS.limits);
+    expect(wrapper?.props).not.toHaveProperty("limitsHref");
   });
 
   it("declares the reviewer queue's sections, provenance and request-changes labels flat on the component", () => {

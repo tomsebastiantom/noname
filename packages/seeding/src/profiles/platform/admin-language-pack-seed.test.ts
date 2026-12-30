@@ -342,7 +342,7 @@ describe("shipped admin language packs", () => {
     expect(panels).not.toHaveProperty("admin_panel.admin_platform_language");
   });
 
-  it("covers every flat AI & LLM label in the captured vocabulary and keeps admin_ai pack parity", () => {
+  it("covers every flat Models (admin_ai) label in the captured vocabulary and keeps admin_ai pack parity", () => {
     const pilot = frCA();
     const panelKey = "admin_panel.admin_ai";
     const vocabulary = adminLanguageVocabularyFromSeeds();

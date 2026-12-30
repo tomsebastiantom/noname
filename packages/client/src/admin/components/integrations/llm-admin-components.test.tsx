@@ -407,6 +407,8 @@ const TENANT_LABELS = (
     (element) => element.type === "LlmSettingsAdmin",
   ) as { props: LlmSettingsAdminLabels }
 ).props;
+const TENANT_TOKENS_LABELS: LlmSettingsAdminLabels = { ...TENANT_LABELS, surface: "tokens" };
+const TENANT_USAGE_LABELS: LlmSettingsAdminLabels = { ...TENANT_LABELS, surface: "usage" };
 const PLATFORM_LABELS = (
   Object.values(adminPlatformLlmSpec.elements ?? {}).find(
     (element) => element.type === "PlatformLlmAdmin",
@@ -850,9 +852,16 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2500): Promise<void
 async function renderTenant(
   overrides: Parameters<typeof seedTenant>[1] = {},
   overrideFetch?: (call: ApiCall) => StubResponse | undefined,
+  surface: LlmSettingsAdminLabels["surface"] = "models",
 ): Promise<ApiCall[]> {
   const calls = installFetch(overrideFetch);
-  await renderElement(<LlmSettingsAdmin props={TENANT_LABELS} emit={() => undefined} />, (target) =>
+  const labels =
+    surface === "tokens"
+      ? TENANT_TOKENS_LABELS
+      : surface === "usage"
+        ? TENANT_USAGE_LABELS
+        : TENANT_LABELS;
+  await renderElement(<LlmSettingsAdmin props={labels} emit={() => undefined} />, (target) =>
     seedTenant(target, overrides),
   );
   return calls;
@@ -889,17 +898,20 @@ async function renderPlatform(
   return calls;
 }
 
-describe("tenant AI & LLM console", () => {
-  it("renders every section and never shows secrets or platform internals", async () => {
+describe("tenant AI console surfaces", () => {
+  it("renders Models (providers, keys, catalogue), Limits (tokens & spend) and AI usage as separate surfaces and never shows secrets", async () => {
     await renderTenant();
 
-    const text = container.textContent ?? "";
+    let text = container.textContent ?? "";
     const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
       (node) => node.textContent?.trim() ?? "",
     );
     expect(headings).not.toContain(TENANT_LABELS.title);
     expect(text).not.toContain(TENANT_LABELS.description ?? "\u0000");
     expect(text).toContain("Providers");
+    expect(text).toContain("API keys");
+    expect(text).toContain("Catalogue");
+    expect(text).not.toContain("Save policy");
     expect(text).toContain("Managed by the platform");
     // Orphan org provider with no base URL gets the dedicated default-endpoint label.
     expect(text).toContain("Provider default endpoint");
@@ -912,12 +924,21 @@ describe("tenant AI & LLM console", () => {
     expect(text).toContain("60000 tokens remaining");
     expect(text).toContain("10000 tokens remaining");
     expect(text).toContain("GPT X");
-    expect(text).toContain("Organization policy");
-    expect(text).toContain("Effective policy");
+
+    await renderTenant({}, undefined, "tokens");
+    text = container.textContent ?? "";
+    expect(text).toContain("Organization");
+    expect(text).toContain("Members");
+    expect(text).toContain("Effective");
     expect(text).toContain("gpt-a · OpenAI");
     expect(text).toContain("gpt-x · Acme gateway");
     expect(text).toContain("Override expires at: 2026-12-31T00:00:00.000Z");
     expect(text).toContain("Trial end: 2026-12-30T00:00:00.000Z");
+    // Admin session: policy writes are not read-only.
+    expect(button("Save policy").closest("fieldset")?.disabled).toBe(false);
+
+    await renderTenant({}, undefined, "usage");
+    text = container.textContent ?? "";
     expect(text).toContain("Period 2026-12");
     expect(text).toContain("40000 tokens across 1 runs (30000 in / 10000 out)");
     // Secrets and platform-private markers never reach the DOM.
@@ -926,21 +947,21 @@ describe("tenant AI & LLM console", () => {
     expect(text).not.toContain("private.proxy.internal");
     expect(text).not.toContain("platform-operator-private");
     expect(text).not.toContain("sk-platform-private");
-    // Admin session: policy writes are not read-only.
-    expect(button("Save policy").closest("fieldset")?.disabled).toBe(false);
   });
 
   it("keeps every key's remaining from the unfiltered org summary when the usage view is filtered/own", async () => {
     await renderTenant();
-    // The view is own/cred-1 (only 40000 shown), yet key 2 remains 100000 - 90000 = 10000.
+    // The usage view is own/cred-1 (only 40000 shown), yet key 2 remains 100000 - 90000 = 10000
+    // on the Models page where the key cards live.
+    const text = container.textContent ?? "";
+    expect(text).toContain("10000 tokens remaining");
+    expect(text).not.toContain("100000 tokens remaining");
+    await renderTenant({}, undefined, "usage");
+    // The standalone usage page keeps the same own/cred-1 filter the payload describes.
     const scope = container.querySelector("#llm-usage-scope") as HTMLSelectElement;
     const credential = container.querySelector("#llm-usage-credential") as HTMLSelectElement;
     expect(scope.value).toBe("own");
     expect(credential.value).toBe("cred-1");
-    const text = container.textContent ?? "";
-    expect(text).toContain("10000 tokens remaining");
-    expect(text).not.toContain("100000 tokens remaining");
-    expect(text).not.toContain("100000 tokens remaining");
   });
 
   it("shows 'unknown' remaining and an explanatory notice when the key summary is unavailable", async () => {
@@ -959,7 +980,7 @@ describe("tenant AI & LLM console", () => {
   });
 
   it("derives the usage filter selects from the loaded page (no stale local state)", async () => {
-    const calls = await renderTenant();
+    const calls = await renderTenant({}, undefined, "usage");
     const scope = container.querySelector("#llm-usage-scope") as HTMLSelectElement;
     const credential = container.querySelector("#llm-usage-credential") as HTMLSelectElement;
     expect(scope.value).toBe("own");
@@ -1032,19 +1053,42 @@ describe("tenant AI & LLM console", () => {
     // the page at once.
     await click("Edit key", 0);
     await click("Edit key", 0);
-    const memberSelect = container.querySelector("#llm-member-user") as HTMLSelectElement;
-    await setSelectValue(memberSelect, "user-1");
-    await waitFor(() => container.querySelector("#llm-member-user-1-monthlyTokens") !== null);
-    const ids = Array.from(container.querySelectorAll("[id]")).map(
+    let ids = Array.from(container.querySelectorAll("[id]")).map(
       (element) => element.getAttribute("id") as string,
     );
-    const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
-    expect(duplicates).toEqual([]);
-    expect(ids).toContain("llm-policy-limits-monthlyTokens");
-    expect(ids).toContain("llm-policy-user-defaults-monthlyTokens");
+    expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
     expect(ids).toContain("llm-credential-create-monthlyTokens");
     expect(ids).toContain(`llm-credential-${ORG_CREDENTIAL.id}-monthlyTokens`);
     expect(ids).toContain(`llm-credential-${ORG_CREDENTIAL_TWO.id}-monthlyTokens`);
+
+    await renderTenant(
+      {
+        loaded: {
+          credentials: [ORG_CREDENTIAL, ORG_CREDENTIAL_TWO],
+          members: [
+            {
+              userId: "user-1",
+              email: "a@example.com",
+              displayName: "A",
+              state: "active",
+              role: "admin",
+              mfaEnrolled: false,
+            },
+          ],
+        },
+      },
+      undefined,
+      "tokens",
+    );
+    const memberSelect = container.querySelector("#llm-member-user") as HTMLSelectElement;
+    await setSelectValue(memberSelect, "user-1");
+    await waitFor(() => container.querySelector("#llm-member-user-1-monthlyTokens") !== null);
+    ids = Array.from(container.querySelectorAll("[id]")).map(
+      (element) => element.getAttribute("id") as string,
+    );
+    expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
+    expect(ids).toContain("llm-policy-limits-monthlyTokens");
+    expect(ids).toContain("llm-policy-user-defaults-monthlyTokens");
     expect(ids).toContain("llm-member-user-1-monthlyTokens");
   });
 
@@ -1071,7 +1115,7 @@ describe("tenant AI & LLM console", () => {
   });
 
   it("refuses malformed override JSON client-side before sending any request", async () => {
-    const calls = await renderTenant();
+    const calls = await renderTenant({}, undefined, "tokens");
     const textarea = container.querySelector("#llm-agent-overrides") as HTMLTextAreaElement;
     await setInputValue(textarea, "[not json");
     const before = calls.filter((call) => call.method === "PATCH").length;
@@ -1089,7 +1133,7 @@ describe("tenant AI & LLM console", () => {
       return undefined;
     });
     await renderElement(
-      <LlmSettingsAdmin props={TENANT_LABELS} emit={() => undefined} />,
+      <LlmSettingsAdmin props={TENANT_TOKENS_LABELS} emit={() => undefined} />,
       (target) => seedTenant(target),
     );
 
@@ -1106,7 +1150,7 @@ describe("tenant AI & LLM console", () => {
       userDefaults: LIMITS,
       alertThresholds: null,
     });
-    await waitFor(() => container.textContent?.includes("AI & LLM policy saved.") ?? false);
+    await waitFor(() => container.textContent?.includes("Limits saved.") ?? false);
 
     policyRejection = fail(400, "VALIDATION_ERROR", "Invalid org policy");
     await click("Save policy");
@@ -1586,16 +1630,20 @@ describe("tenant AI & LLM console", () => {
       available: false,
     };
     const storedRef = { providerId: "prov-org", modelId: "gpt-unavail" };
-    const calls = await renderTenant({
-      loaded: {
-        models: [ORG_MODEL, unavailable, otherUnavailable],
-        policy: {
-          ...ORG_POLICY,
-          defaultModel: storedRef,
-          allowedModels: [storedRef],
+    const calls = await renderTenant(
+      {
+        loaded: {
+          models: [ORG_MODEL, unavailable, otherUnavailable],
+          policy: {
+            ...ORG_POLICY,
+            defaultModel: storedRef,
+            allowedModels: [storedRef],
+          },
         },
       },
-    });
+      undefined,
+      "tokens",
+    );
     const form = button("Save policy").closest("form") as HTMLFormElement;
     const pickerRows = [...form.querySelectorAll("[data-model-picker] label")];
     const texts = pickerRows.map((label) => label.textContent ?? "");
@@ -1634,23 +1682,27 @@ describe("tenant AI & LLM console", () => {
       available: false,
     };
     const storedRef = { providerId: "prov-org", modelId: "gpt-unavail" };
-    const calls = await renderTenant({
-      loaded: { models: [ORG_MODEL, unavailable, otherUnavailable] },
-      memberPolicy: {
-        userId: "user-1",
-        policy: {
-          orgId: "org-1",
+    const calls = await renderTenant(
+      {
+        loaded: { models: [ORG_MODEL, unavailable, otherUnavailable] },
+        memberPolicy: {
           userId: "user-1",
-          limits: LIMITS,
-          allowedModels: [storedRef],
-          defaultModel: storedRef,
-          defaultCredentialId: null,
-          updatedBy: null,
-          updatedAt: null,
+          policy: {
+            orgId: "org-1",
+            userId: "user-1",
+            limits: LIMITS,
+            allowedModels: [storedRef],
+            defaultModel: storedRef,
+            defaultCredentialId: null,
+            updatedBy: null,
+            updatedAt: null,
+          },
+          loadedAt: 1,
         },
-        loadedAt: 1,
       },
-    });
+      undefined,
+      "tokens",
+    );
     const form = button("Save member policy").closest("form") as HTMLFormElement;
     const texts = [...form.querySelectorAll("[data-model-picker] label")].map(
       (label) => label.textContent ?? "",
@@ -1677,13 +1729,17 @@ describe("tenant AI & LLM console", () => {
   });
 
   it("shows the member roster failure and loads a policy through the typed user id fallback", async () => {
-    const calls = await renderTenant({
-      loaded: {
-        members: [],
-        membersError: "FORBIDDEN: roster unavailable",
-        membersTruncated: true,
+    const calls = await renderTenant(
+      {
+        loaded: {
+          members: [],
+          membersError: "FORBIDDEN: roster unavailable",
+          membersTruncated: true,
+        },
       },
-    });
+      undefined,
+      "tokens",
+    );
     const text = container.textContent ?? "";
     expect(text).toContain("The team roster could not be loaded (FORBIDDEN: roster unavailable)");
     expect(text).toContain("Only the first members are listed");
@@ -1698,13 +1754,14 @@ describe("tenant AI & LLM console", () => {
 
   it("renders the policy forms read-only for an integrations-only viewer (L2 write split)", async () => {
     hoisted.session = { permissions: ["integrations:manage"] };
-    await renderTenant();
+    await renderTenant({}, undefined, "tokens");
     const text = container.textContent ?? "";
     expect(text).toContain(
       "You can view this policy, but changing it requires an agent or auth manager permission.",
     );
     expect(button("Save policy").closest("fieldset")?.disabled).toBe(true);
     // Credential writes remain available (integrations:manage owns keys).
+    await renderTenant();
     expect(button("Test").closest("fieldset")?.disabled).not.toBe(true);
   });
 

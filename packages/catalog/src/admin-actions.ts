@@ -966,7 +966,7 @@ export const adminActionSchemas = {
     params: z.object({ audienceKey: z.string().min(1) }),
     description: "Load optional aggregate-only audience outcome metrics",
   },
-  // Tenant `AI & LLM` console (`/admin/settings/ai`, LLM RFC §6.4/§8/§10).
+  // Tenant AI console (`/admin/settings/ai`, LLM RFC §6.4/§8/§10).
   // `clear` names top-level nullable fields that must be sent as explicit `null` (json-render maps a
   // top-level `null` action param to `undefined`, which JSON.stringify drops); nested `null`s inside
   // `patch` — limits dimensions, per-provider/scoped entries — pass through and clear as usual.

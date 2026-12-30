@@ -85,6 +85,8 @@ const NON_TRANSLATABLE_PROP_KEYS = new Set([
   "segment",
   "slugSuffix",
   "statePath",
+  // AI console surface selector (`models` / `tokens` / `usage`): a structural view choice, not copy.
+  "surface",
   "target",
   // Platform onboarding's tenant-Languages deep link template (L2): a route target, not copy.
   "tenantLanguagesHrefTemplate",

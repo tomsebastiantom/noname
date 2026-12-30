@@ -25,7 +25,6 @@ export function AgentsAdmin({ props, children }: ComponentCtx<AgentsAdminProps>)
   const availableRoutes = manifest.manifest?.routes ?? null;
   const tabs: Array<{ id: AgentsTabId; label: string; href: string }> = [
     { id: "agents", label: props.agentsTabLabel, href: props.agentsHref },
-    { id: "limits", label: props.limitsTabLabel, href: props.limitsHref },
     { id: "access", label: props.accessTabLabel, href: props.accessHref },
     { id: "runs", label: props.runsTabLabel, href: props.runsHref },
   ];

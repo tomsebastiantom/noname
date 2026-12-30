@@ -122,14 +122,15 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   CommsInboxAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   WebhookSubscriptionsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   /**
-   * Tenant `AI & LLM` console (LLM RFC §6.4/§8/§10). One coherent gate with its route/nav
-   * (`integrations:manage`): the only tenant role holding it is admin, which also holds the L2
-   * policy-write permissions (`agent:manage`/`auth:manage`), so every write the panel shows is
-   * allowed. Policy reads/writes remain wider on the API for direct clients; the panel gates the
-   * policy forms on `agent:manage`/`auth:manage` (`policyReadOnlyLabel`) if a future route ever
-   * admits a non-admin reader.
+   * Tenant AI console (LLM RFC §6.4/§8/§10). Models, Limits and AI usage all read the same console
+   * payload (providers, keys, models, policy, usage), which the server opens to `integrations:manage`
+   * (the only tenant role holding it is admin, which also holds the narrower writes). The console's
+   * in-page affordances still gate limit edits on their own permissions; a future wider reader would
+   * see those forms read-only.
    */
   LlmSettingsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  LlmLimitsTabs: {},
+  LlmLimitTab: {},
   IntegrationsOAuthForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
 
   // agents
@@ -208,8 +209,16 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
   login: { all: [PERMISSIONS.AUTH_MANAGE] },
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
-  /** Tenant AI settings surface (`/admin/settings/ai`); same capability as the former AI section in Integrations. */
+  /** Tenant Models surface (`/admin/settings/ai`); the AI console payload needs `integrations:manage`. */
   ai: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  /** Nav node id for Models (the route id is `ai`); same capability as the route. */
+  models: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  /** AI → Limits (`/admin/settings/ai/limits`); edits stay gated on the narrower permissions in-page. */
+  "ai.limits": { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  limits: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  /** Observability → AI usage (`/admin/settings/ai-usage`); reads the org usage management payload. */
+  "ai.usage": { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  "ai-usage": { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   access: MANAGE_SCOPE_OR_AUTH,
   users: MANAGE_SCOPE_OR_AUTH,
   scope: MANAGE_SCOPE_OR_AUTH,
@@ -334,7 +343,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   /** Platform fallback language write: platform-only, never self-service. */
   savePlatformAdminLanguage: MANAGE_PLATFORM_LANGUAGE,
 
-  // tenant AI & LLM console (LLM RFC §6.4/§8/§10): keys/providers/models need integrations:manage;
+  // tenant AI console (LLM RFC §6.4/§8/§10): keys/providers/models need integrations:manage;
   // policy/member policy writes need an agent-policy permission.
   sendCommsTestEmail: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   createLlmProvider: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },

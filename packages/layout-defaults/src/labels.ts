@@ -760,14 +760,14 @@ export const integrationsCommsLabels = {
   lastVerifiedResultQueuedLabel: "Queued",
 };
 
-/** Copy for the tenant `AI & LLM` console (`LlmSettingsAdmin`, LLM RFC §6.4/§8/§10). */
+/** Copy for the tenant `Models` console (`LlmSettingsAdmin`, LLM RFC §6.4/§8/§10). */
 export const llmSettingsLabels = {
-  title: "AI & LLM",
+  title: "Models",
   description:
-    "Providers, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.",
-  tabsAriaLabel: "AI & LLM sections",
-  loadingLabel: "Loading AI & LLM settings…",
-  errorLabel: "Could not load AI & LLM settings.",
+    "Connect the AI models your team can use and the keys that pay for them. Limits and usage live in their own pages.",
+  tabsAriaLabel: "Models sections",
+  loadingLabel: "Loading AI settings…",
+  errorLabel: "Could not load AI settings.",
   retryLabel: "Try again",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
@@ -775,14 +775,14 @@ export const llmSettingsLabels = {
   noticeProviderUpdated: "Provider updated.",
   noticeCredentialCreated: "API key added.",
   noticeCredentialUpdated: "API key settings saved.",
-  noticeCredentialRotated: "API key rotated. The new key is stored in Vault.",
+  noticeCredentialRotated: "API key rotated. The new key is stored securely and never shown again.",
   noticeCredentialDisabled: "API key disabled.",
   noticeCredentialEnabled: "API key enabled.",
   noticeCredentialRevoked: "API key revoked. It can no longer be used.",
   noticeModelAdded: "Model added to the catalogue.",
   noticeModelsImported: "Models imported into the catalogue.",
   noticeModelAvailabilityUpdated: "Model availability updated.",
-  noticePolicySaved: "AI & LLM policy saved.",
+  noticePolicySaved: "Limits saved.",
   noticeMemberPolicySaved: "Team member policy saved.",
   noticeModelsRefreshedTemplate:
     "Models refreshed: {fetched} fetched, {markedUnavailable} marked unavailable.",
@@ -798,21 +798,22 @@ export const llmSettingsLabels = {
     "Providers are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.",
   credentialsTitle: "API keys",
   credentialsDescription:
-    "Bring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.",
-  modelsTitle: "Models",
+    "Bring your own keys (BYOK) per provider. Keys are stored securely and never shown again. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.",
+  modelsTitle: "Catalogue",
   modelsDescription:
-    "Models each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.",
-  policyTitle: "Organization policy",
+    "The models each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.",
+  policyTitle: "Organization",
   policyDescription:
-    "Defaults, limits, allowlists, scoped overrides and alert thresholds for everyone in this organization.",
-  memberPolicyTitle: "Team member policy",
+    "Defaults, limits, model allowlists, alert thresholds and overrides for everyone in this organization.",
+  memberPolicyTitle: "Members",
   memberPolicyDescription:
-    "Optional per-user limits, allowlist, default model and default key over the organization policy.",
-  effectiveTitle: "Effective policy",
+    "Optional per-person limits, allowlist, default model and default key over the organization rules.",
+  effectiveTitle: "Effective",
   effectiveDescription:
-    "What applies right now, after platform caps, overrides, organization and member policy are combined.",
-  usageTitle: "Usage",
-  usageDescription: "Token usage for the current period, by key, user, model and funding source.",
+    "What applies right now, after platform caps, overrides, organization and member rules are combined.",
+  usageTitle: "Token usage",
+  usageDescription:
+    "Tokens and runs for the current period, by key, user, model and funding source.",
   providerKindOpenaiCompatibleLabel: "OpenAI-compatible",
   providerKindAnthropicLabel: "Anthropic",
   providerScopePlatformLabel: "Platform",
@@ -903,7 +904,7 @@ export const llmSettingsLabels = {
   credentialProviderPlaceholder: "Choose a provider",
   credentialApiKeyLabel: "API key",
   credentialApiKeyPlaceholder: "Paste the provider API key",
-  credentialApiKeyHelper: "Stored in Vault; only the last four characters are ever shown.",
+  credentialApiKeyHelper: "Stored securely; only the last four characters are ever shown.",
   credentialApiKeyInvalidLabel: "Enter the API key (at least 8 characters).",
   credentialDefaultBadgeLabel: "Default key",
   credentialDefaultModelLabel: "Default model",
@@ -1052,6 +1053,29 @@ export const llmSettingsLabels = {
   usageFundingColumnLabel: "Funding",
   usageTokensColumnLabel: "Tokens",
   usageEmptyLabel: "No usage recorded for this period.",
+};
+
+/**
+ * The AI → Limits page chrome and its two distinct limit families: tool-call actions per run
+ * (agent runtime guard) and token/rate concurrency caps (cost and capacity guard).
+ */
+export const llmLimitsAdminLabels = {
+  title: "Limits",
+  description:
+    "What AI each person may use and how much. Tool-call actions per run and token/spend caps live here.",
+  tabsAriaLabel: "Limits sections",
+  actionsTabLabel: "Actions per run",
+  actionsTabDescription:
+    "Maximum tool calls one run may make — stops runaway loops, independent of token spend.",
+  tokensTabLabel: "Tokens & spend",
+  tokensTabDescription:
+    "Token, rate and concurrency limits, model allowlists, default model and key, alert thresholds and per-member overrides.",
+};
+
+/** Page chrome for the standalone AI usage report under Observability. */
+export const llmAiUsageAdminLabels = {
+  title: "AI usage",
+  description: "Tokens and runs for the current period, by key, user, model and funding source.",
 };
 
 /** Copy for the platform-only `Platform LLM` console (`PlatformLlmAdmin`, LLM RFC §10). */
@@ -2758,10 +2782,10 @@ const agentRunStatusLabels = {
 };
 
 const agentStopStateLabels = {
-  stoppedLabel: "Stopped",
-  runningLabel: "Running",
+  stoppedLabel: "Runs paused",
+  runningLabel: "Runs allowed",
   stopEnabledMessage:
-    "Runs are stopped. New runs are refused and running runs stop at their next step.",
+    "Runs are paused. New runs are refused and running runs stop at their next step.",
   stopClearedMessage: "Runs are allowed again.",
 };
 
@@ -2777,6 +2801,8 @@ export const agentStopControlLabels = {
     "Stop every agent run in this organization? New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
   stopRunsImpactHint:
     "New runs are refused and running runs stop at their next step. Agent configuration and run history are kept.",
+  stopRunsOpenHint:
+    "Agents can start runs. Stop all runs to refuse new runs and stop active ones at their next step.",
   stopReasonLabel: "Reason",
   ...agentStopStateLabels,
 };
@@ -2798,7 +2824,7 @@ export const agentsAdminLabels = {
   forbiddenLabel: "Agents require content draft access.",
   registrySectionTitle: "Registered agents",
   registrySectionDescription:
-    "These are the workers that can draft on your behalf. You can only start agents you own.",
+    "Each agent belongs to the person who added it. Admins can manage all agents; only the owner can start one.",
   addAgentButtonLabel: "Add agent",
   cancelAddAgentLabel: "Cancel",
   slugLabel: "Agent ID (slug)",
@@ -2822,7 +2848,8 @@ export const agentsAdminLabels = {
   mintSuccessMessage: "Copy this token now — it won't be shown again.",
   tokenExpiresLabel: "Expires",
   dismissLabel: "Dismiss",
-  emptyRegistryMessage: "No agents yet. Add one to let it draft for you.",
+  emptyRegistryMessage:
+    "No agents yet. Add one for a purpose so Create can start runs for pages, content, audiences and templates.",
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
   unknownUserLabel: "Unknown user",
@@ -2882,7 +2909,6 @@ export const agentAccessLabels = {
 export const agentsWorkspaceLabels = {
   tabsAriaLabel: "Agents sections",
   agentsTabLabel: "Agents",
-  limitsTabLabel: "Run limits",
   accessTabLabel: "Access",
   runsTabLabel: "Run history",
 };
@@ -3495,7 +3521,7 @@ export const agentCreateLabels = {
   ...agentStartBlockLabels,
   title: "Create",
   description:
-    "Build a landing page from your description. The agent proposes drafts; you review, apply and publish them.",
+    "Start a drafting run for a page, content, audience, template or translation. The agent proposes drafts; you review, apply and publish them.",
   loadingLabel: "Checking your authority…",
   errorLabel: "Could not load this composer.",
   retryLabel: "Try again",
@@ -3504,10 +3530,14 @@ export const agentCreateLabels = {
   backToDashboardLabel: "← Dashboard",
   reviewQueueLabel: "Drafts to review",
   agentsSettingsLabel: "Agents",
-  promptLabel: "What should the agent build?",
-  promptPlaceholder: "Describe the page or change you want…",
+  promptLabel: "What do you want to create?",
+  promptPlaceholder: "Describe what you want to make…",
   promptHint:
     "This prompt is the request. The agent can only propose drafts within your authority.",
+  chooserTitle: "What do you want to create?",
+  chooserDescription: "Choose a purpose. You'll review and publish the drafts yourself.",
+  chooserNote:
+    "Your access is checked when you open a purpose; if you can't start one, the reason is shown there.",
   pageAddressLabel: "Page address",
   pageAddressPlaceholder: "/community-pottery-studio",
   pageAddressHint:
@@ -3690,14 +3720,14 @@ export const agentReviewQueueLabels = {
 
 /** F4 G5/G7 action-limit panel (`AgentPolicyForm`) — all copy carried by the layout spec. */
 export const agentPolicyAdminLabels = {
-  title: "Run limits",
+  title: "Actions per run",
   description:
-    "The per-run action limit for each agent type. Token, rate, concurrency and model limits live in AI & LLM.",
-  loadingLabel: "Loading run limits…",
-  forbiddenLabel: "Run limits require auth or agent management access.",
-  policySectionTitle: "Action limit by agent type",
+    "The per-run tool-call limit for each agent type. Token, rate, concurrency and model limits live in Limits → Tokens & spend.",
+  loadingLabel: "Loading actions per run…",
+  forbiddenLabel: "Actions per run require auth or agent management access.",
+  policySectionTitle: "Action limit by purpose",
   policySectionDescription:
-    "A blank field inherits the shipped default (24 tool calls per run). An override applies to every agent of that type.",
+    "A blank field inherits the shipped default (24 tool calls per run). An override applies to every agent of that purpose.",
   agentColumnHeader: "Agent type",
   typeColumnHeader: "Type key",
   draftKindsColumnHeader: "May propose",
@@ -3714,10 +3744,10 @@ export const agentPolicyAdminLabels = {
   clearOverrideLabel: "Clear override",
   invalidPolicyNumberLabel: "Each filled cap must be a positive whole number; nothing was saved.",
   policySavedMessage:
-    "Action ceiling saved. The effective value above is what the executor now enforces.",
-  overrideClearedMessage: "Override cleared; this agent type falls back to the shipped default.",
+    "Action limit saved. The effective value above is what the executor now enforces.",
+  overrideClearedMessage: "Override cleared; this purpose falls back to the shipped default.",
   policyForbiddenLabel:
-    "Editing run limits requires auth management access; the numbers are read-only here.",
+    "Editing actions per run requires auth management access; the numbers are read-only here.",
 };
 
 export const accountCommunicationPrefsLabels = {

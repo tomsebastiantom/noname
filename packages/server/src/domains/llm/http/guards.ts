@@ -22,7 +22,7 @@ import {
  *   - policy/limits (write): the existing agent-policy administration permissions, which the old
  *     `AgentPolicyForm` capability granted as `any: [AUTH_MANAGE, AGENT_MANAGE]`; the old settings
  *     write route required `AUTH_MANAGE` and the budget surface is `AGENT_MANAGE`;
- *   - policy/effective/org-usage reads: any of those three management keys (the AI & LLM panel is
+ *   - policy/effective/org-usage reads: any of those three management keys (the AI console is
  *     an integrations-manage surface and shows effective policy/usage);
  *   - composer eligibility: anyone who may create/run an agent (`content:draft_write`, the agent
  *     task-create guard) or a manager previewing another member; the payload is actor-scoped and

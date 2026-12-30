@@ -238,7 +238,7 @@ beforeEach(() => {
   );
 });
 
-describe("tenant AI & LLM actions", () => {
+describe("tenant AI console actions", () => {
   it("loads the console with one unfiltered org usage page used for both the view and key remaining", async () => {
     const { state, setState } = harness();
     await llmActions.loadLlmSettings({}, setState);

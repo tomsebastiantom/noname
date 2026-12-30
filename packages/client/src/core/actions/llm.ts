@@ -44,7 +44,7 @@ import { runModelRefresh } from "./llm-refresh";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 /**
- * Tenant AI & LLM console actions (`/admin/settings/ai`).
+ * Tenant AI console actions (`/admin/settings/ai`).
  *
  * Components never fetch: every request is an action here, written to `$state` under
  * `ADMIN_STATE.integrations.llm`. Successes are stored as a structured `notice` (the component maps

@@ -23,7 +23,7 @@ import {
 } from "./llm-admin-model";
 
 /**
- * Shared primitives for the tenant AI & LLM console and the platform LLM console.
+ * Shared primitives for the tenant AI console and the platform LLM console.
  *
  * Both components carry the same flat label keys for these widgets (the schema-derived label types
  * make that structural match compile-checked); keeping the markup here stops the two consoles from

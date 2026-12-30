@@ -598,9 +598,15 @@ describe("platform navigation_menu seed", () => {
       const node = sidebar.nodes.find((candidate) => candidate.id === id);
       return node?.kind === "group" ? node.children.map((child) => child.id) : [];
     };
-    expect(childIds("ai")).toEqual(["create", "reviews", "agents", "ai-llm"]);
+    expect(childIds("ai")).toEqual(["create", "reviews", "agents", "models", "limits"]);
     expect(childIds("targeting")).toEqual(["audiences", "flags"]);
-    expect(childIds("observability")).toEqual(["errors", "analytics", "replay", "traces"]);
+    expect(childIds("observability")).toEqual([
+      "errors",
+      "analytics",
+      "ai-usage",
+      "replay",
+      "traces",
+    ]);
     expect(childIds("settings")).toEqual(["auth", "languages", "domain", "integrations", "access"]);
     // The platform group is surface-filtered for a tenant caller.
     expect(sidebar.nodes.map((node) => node.id)).not.toContain("platform");
@@ -989,7 +995,7 @@ describe("platform navigation_menu seed", () => {
     ).toThrow(/unknown group 'missing'/);
   });
 
-  it("maps every canonical sidebar/profile link to a seeded route exactly once (26 sidebar + 2 profile = 28)", () => {
+  it("maps every canonical sidebar/profile link to a seeded route exactly once (28 sidebar + 2 profile = 30)", () => {
     const materialized = materializeAdminNavigationMenus(ORG);
     const seedKeyByRouteId = new Map(
       ADMIN_ROUTE_SEEDS.map((route) => [adminSeedUuid(ORG, route.seedKey), route.seedKey]),
@@ -1014,6 +1020,8 @@ describe("platform navigation_menu seed", () => {
     // route seed key above and the exact target sets below pin the Phase-1 IA.
     const expectedSidebar = [
       "admin_route.ai",
+      "admin_route.ai.limits",
+      "admin_route.ai.usage",
       "admin_route.access",
       "admin_route.agents",
       "admin_route.agents.create",
@@ -1059,8 +1067,8 @@ describe("platform navigation_menu seed", () => {
     }
     expect(new Set(sidebarLinks).size).toBe(sidebarLinks.length);
     expect(new Set(profileLinks).size).toBe(profileLinks.length);
-    expect(sidebarLinks).toHaveLength(26);
+    expect(sidebarLinks).toHaveLength(28);
     expect(profileLinks).toHaveLength(2);
-    expect(sidebarLinks.length + profileLinks.length).toBe(28);
+    expect(sidebarLinks.length + profileLinks.length).toBe(30);
   });
 });

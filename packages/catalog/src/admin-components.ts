@@ -206,6 +206,7 @@ const agentStopControlLabelProps = {
   resumeAllRunsLabel: z.string(),
   stopAllRunsConfirmMessage: z.string(),
   stopRunsImpactHint: z.string(),
+  stopRunsOpenHint: z.string(),
   stopReasonLabel: z.string(),
   ...agentStopStateLabelProps,
 };
@@ -483,13 +484,15 @@ export const adminComponentSchemas = {
     description: "Outbound webhook subscriptions and delivery log",
   },
   /**
-   * Tenant `AI & LLM` console (LLM RFC §6.4/§8/§10): providers, BYOK credentials, models, org and
-   * member policy, effective policy and usage. All copy is flat props from the layout seed; the
-   * component calls catalog actions only (no fetch).
+   * Tenant AI console (LLM RFC §6.4/§8/§10). The `surface` prop selects the page the spec places it
+   * on: `models` (providers, BYOK credentials, catalogue), `tokens` (org/member/effective limits)
+   * or `usage` (the standalone AI usage report under Observability). All copy is flat props from
+   * the layout seed; the component calls catalog actions only (no fetch).
    */
   LlmSettingsAdmin: {
     props: z.object({
       ...panelLabels,
+      surface: z.enum(["models", "tokens", "usage"]),
       loadingLabel: z.string(),
       errorLabel: z.string(),
       retryLabel: z.string(),
@@ -751,7 +754,25 @@ export const adminComponentSchemas = {
       usageEmptyLabel: z.string(),
     }),
     description:
-      "AI & LLM console: providers, BYOK credentials, models, org/member policy, effective policy and usage",
+      "AI console: providers, BYOK credentials, catalogue, token/spend limits and usage by surface",
+  },
+  /** Titled local tab bar for the two distinct limit families on AI → Limits. */
+  LlmLimitsTabs: {
+    props: z.object({
+      ...panelLabels,
+      tabsAriaLabel: z.string(),
+      actionsTabLabel: z.string(),
+      actionsTabDescription: z.string(),
+      tokensTabLabel: z.string(),
+      tokensTabDescription: z.string(),
+    }),
+    slots: ["default"],
+    description: "Titled local tab bar for AI Limits: actions per run and tokens/spend",
+  },
+  LlmLimitTab: {
+    props: z.object({ tab: z.enum(["actions", "tokens"]) }),
+    slots: ["default"],
+    description: "Structural gate for one AI Limits tab; the enum keeps tab ids and panels paired",
   },
   /**
    * Platform-only admin fallback language setting (`/admin/platform/language-fallback`). Selects
@@ -1326,8 +1347,6 @@ export const adminComponentSchemas = {
       tabsAriaLabel: z.string(),
       agentsTabLabel: z.string(),
       agentsHref: z.string(),
-      limitsTabLabel: z.string(),
-      limitsHref: z.string(),
       accessTabLabel: z.string(),
       accessHref: z.string(),
       runsTabLabel: z.string(),
@@ -1456,6 +1475,9 @@ export const adminComponentSchemas = {
       promptLabel: z.string(),
       promptPlaceholder: z.string(),
       promptHint: z.string(),
+      chooserTitle: z.string(),
+      chooserDescription: z.string(),
+      chooserNote: z.string(),
       pageAddressLabel: z.string(),
       pageAddressPlaceholder: z.string(),
       pageAddressHint: z.string(),
@@ -1626,7 +1648,7 @@ export const adminComponentSchemas = {
     description:
       "Reviewer queue filtered by the viewer's review/apply gates, with grouped draft review",
   },
-  /** F4 G5 — action limit (`actionsPerRun`) per agent type. Token, rate and model limits live in AI & LLM. */
+  /** F4 G5 — action limit (`actionsPerRun`) per agent type. Token, rate and model limits live in Limits. */
   AgentPolicyForm: {
     props: z.object({
       ...panelLabels,

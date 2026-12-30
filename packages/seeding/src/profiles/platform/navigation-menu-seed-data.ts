@@ -88,11 +88,12 @@ function coreSidebarNodes(): NavigationMenuSeedNode[] {
     ]),
     group("ai", "AI", 20, [
       // The group id `ai` and the route key `ai` are different identities; the link node id is
-      // `ai-llm` so node ids remain unique across the platform org's menus (label-pack keys).
+      // `models` so node ids remain unique across the platform org's menus (label-pack keys).
       link("create", "admin_route.agents.create", 160, "ai"),
       link("reviews", "admin_route.agents.review", 165, "check"),
       link("agents", "admin_route.agents", 170, "agent"),
-      link("ai-llm", "admin_route.ai", 180, "ai"),
+      link("models", "admin_route.ai", 180, "ai"),
+      link("limits", "admin_route.ai.limits", 185, "ai"),
     ]),
     group("targeting", "Targeting", 30, [
       link("audiences", "admin_route.audiences", 160, "audience"),
@@ -101,6 +102,7 @@ function coreSidebarNodes(): NavigationMenuSeedNode[] {
     group("observability", "Observability", 40, [
       link("errors", "admin_route.errors", 190, "error"),
       link("analytics", "admin_route.analytics", 200, "analytics"),
+      link("ai-usage", "admin_route.ai.usage", 210, "analytics"),
       link("replay", "admin_route.replay", 220, "replay"),
       link("traces", "admin_route.traces", 230, "trace"),
     ]),

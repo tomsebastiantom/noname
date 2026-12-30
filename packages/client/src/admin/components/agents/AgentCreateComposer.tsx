@@ -1,5 +1,6 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import {
+  AGENT_CATALOGUE,
   type AgentAuthoritySummaryDto,
   agentOptionLabel,
   type LlmComposerEligibilityDto,
@@ -26,7 +27,7 @@ import { isReservedPageAddress, resolvePageAddress } from "../../../data/page-ad
 import { formatRouteLocaleOption, normalizeRoutePathInput } from "../../../data/routing-entries";
 import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { ADMIN_AGENT_REVIEW_PATH, useAdminManifest } from "../../../platform/admin-manifest";
-import { navigateApp, useAppLocation } from "../../../platform/app-navigation";
+import { navigateApp, useAppLocation, useAppPathname } from "../../../platform/app-navigation";
 import { appQueryValue } from "../../../platform/app-url-state";
 import { fillTemplate, modelKey } from "../integrations/llm-admin-model";
 import type { AgentCreateComposerLabels } from "./agent-create-labels";
@@ -56,13 +57,13 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   const manifest = useAdminManifest();
 
   const location = useAppLocation();
-  const agentType = useMemo(
-    () => appQueryValue(location, "agentType")?.trim() || "site_builder",
-    [location],
-  );
+  const pathname = useAppPathname();
+  const purposeParam = appQueryValue(location, "agentType")?.trim() ?? "";
+  const hasPurpose = purposeParam.length > 0;
+  const agentType = useMemo(() => (hasPurpose ? purposeParam : ""), [hasPurpose, purposeParam]);
   const promptQuery = appQueryValue(location, "prompt");
   const initialPrompt = useMemo(() => (promptQuery?.trim() ? promptQuery : ""), [promptQuery]);
-  const loadParams = useMemo(() => ({ agentType }), [agentType]);
+  const loadParams = useMemo(() => (hasPurpose ? { agentType } : null), [hasPurpose, agentType]);
   useMountAction("loadAgentCreate", loadParams);
 
   const authority =
@@ -271,6 +272,65 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
     routes === null ? false : routes.some((route) => route.path === "/admin/settings/agents");
 
   const cannot = (authority?.cannot ?? []).filter((entry) => entry.kind !== "start");
+  if (!hasPurpose) {
+    // The composer used to default to the site builder, which made Create look landing-page-only.
+    // Show every real purpose instead; the selected composer still shows the server's authority
+    // line and blocks a start the actor cannot make.
+    const purposes = [...AGENT_CATALOGUE].sort((left, right) => {
+      if (left.type === "site_builder") return -1;
+      if (right.type === "site_builder") return 1;
+      return 0;
+    });
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-end">
+          <Button asChild variant="ghost" size="sm">
+            <a
+              href={props.dashboardHref}
+              onClick={(event) => {
+                event.preventDefault();
+                navigateApp(props.dashboardHref);
+              }}
+            >
+              {props.backToDashboardLabel}
+            </a>
+          </Button>
+        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{props.chooserTitle}</CardTitle>
+            <CardDescription>{props.chooserDescription}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {purposes.map((entry) => {
+                const href = `${pathname}?agentType=${encodeURIComponent(entry.type)}`;
+                return (
+                  <a
+                    key={entry.type}
+                    href={href}
+                    data-purpose={entry.type}
+                    className="block rounded-lg border p-4 transition-colors hover:border-primary"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      navigateApp(href);
+                    }}
+                  >
+                    <span className="block font-medium">{entry.label}</span>
+                    <span className="mt-1 block text-sm text-muted-foreground">
+                      {entry.summary}
+                    </span>
+                  </a>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">{props.chooserNote}</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   const start = () => {
     if (!agent || !selectedModel) return;
     if (
@@ -300,7 +360,11 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
     });
   };
   const retry = () => {
-    void execute({ action: "loadAgentCreate", params: loadParams });
+    void execute(
+      loadParams
+        ? { action: "loadAgentCreate", params: loadParams }
+        : { action: "loadAgentCreate" },
+    );
   };
 
   return (

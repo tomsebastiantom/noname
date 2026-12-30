@@ -60,7 +60,7 @@ export function activeAccessTab(pathname: string): AccessTabId {
   return "people";
 }
 
-export type AgentsTabId = "agents" | "limits" | "access" | "runs";
+export type AgentsTabId = "agents" | "access" | "runs";
 
 /**
  * The Agents workspace URL table. The default Agents route is the sidebar target; the other tab URLs are
@@ -69,7 +69,6 @@ export type AgentsTabId = "agents" | "limits" | "access" | "runs";
  */
 export const AGENTS_ROUTE_PATHS = {
   agents: "/admin/settings/agents",
-  limits: "/admin/settings/agents/limits",
   access: "/admin/settings/agents/access",
   runs: "/admin/settings/agents/runs",
   review: "/admin/settings/agents/review",
@@ -80,11 +79,22 @@ export const AGENTS_ROUTE_PATHS = {
 /** Which Agents tab a route URL opens; unknown paths fall back to the default Agents tab. */
 export function activeAgentsTab(pathname: string): AgentsTabId {
   const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === AGENTS_ROUTE_PATHS.limits) return "limits";
   if (path === AGENTS_ROUTE_PATHS.access) return "access";
   if (path === AGENTS_ROUTE_PATHS.runs) return "runs";
   return "agents";
 }
+
+/**
+ * The AI surfaces: Models is the model supply console, Limits holds the two distinct guards
+ * (tool-call actions per run and token/spend caps), and AI usage is the reporting page under
+ * Observability. Models keeps the historical `/admin/settings/ai` URL so existing deep links still
+ * land on the AI configuration page.
+ */
+export const AI_ROUTE_PATHS = {
+  models: "/admin/settings/ai",
+  limits: "/admin/settings/ai/limits",
+  usage: "/admin/settings/ai-usage",
+} as const satisfies Record<string, string>;
 
 /** Storefront account page ids — personal user settings, not org admin. */
 export type AccountRouteId = "preferences" | "notifications" | "security";

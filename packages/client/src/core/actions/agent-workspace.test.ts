@@ -426,6 +426,20 @@ describe("agent composer and start", () => {
     expect(state[ADMIN_STATE.agentCreate.eligibilityError]).toBeNull();
   });
 
+  it("leaves the composer in the chooser state when no purpose is selected", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.loadAgentCreate({}, setState);
+
+    expect(state[ADMIN_STATE.agentCreate.agentType]).toBe("");
+    expect(state[ADMIN_STATE.agentCreate.authority]).toBeNull();
+    expect(state[ADMIN_STATE.agentCreate.agent]).toBeNull();
+    expect(state[ADMIN_STATE.agentCreate.blockCode]).toBeNull();
+    expect(state[ADMIN_STATE.agentCreate.loading]).toBe(false);
+    expect(state[ADMIN_STATE.agentCreate.error]).toBeNull();
+    expect(mocks.fetchAgentAuthority).not.toHaveBeenCalled();
+    expect(mocks.fetchLlmComposerEligibility).not.toHaveBeenCalled();
+  });
+
   it("reports an eligibility read failure without hiding the authority answer", async () => {
     mocks.fetchLlmComposerEligibility.mockRejectedValue(new Error("llm unavailable"));
     const { state, setState } = harness();

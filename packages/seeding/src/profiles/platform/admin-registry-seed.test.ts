@@ -181,8 +181,9 @@ describe("admin registry seed", () => {
       "/admin/settings/scope",
       "/admin/settings/agents",
       "/admin/settings/ai",
+      "/admin/settings/ai/limits",
+      "/admin/settings/ai-usage",
       "/admin/settings/agents/review",
-      "/admin/settings/agents/limits",
       "/admin/settings/agents/access",
       "/admin/settings/agents/runs",
       "/admin/agents/create",
@@ -227,15 +228,33 @@ describe("admin registry seed", () => {
     expect([...(detail?.data.requiredPermissions ?? [])]).toEqual([]);
     const orders = routes.find((route) => route.data.path === "/admin/orders");
     expect(orders?.data.requiredExtension).toBe("commerce");
-    // The AI sidebar group owns the LLM console + Agents; Integrations keeps a titled tab strip and
-    // no longer borrows the first AI group's title for its page chrome.
+    // The AI sidebar group owns Models, Limits, the Create/Review/Agents work surfaces; AI usage sits
+    // under Observability. Integrations keeps a titled tab strip and no longer borrows the AI title.
     const aiRoute = routes.find((route) => route.data.path === "/admin/settings/ai");
     expect(aiRoute?.data).toMatchObject({
-      title: "AI & LLM",
+      title: "Models",
       surface: "tenant",
       requiredPermissions: [PERMISSIONS.INTEGRATIONS_MANAGE],
     });
     expect(aiRoute?.data.panelRef).toBe(adminSeedUuid(ORG, "admin_panel.admin_ai"));
+    const limitsRoute = routes.find((route) => route.data.path === "/admin/settings/ai/limits");
+    expect(limitsRoute?.data).toMatchObject({
+      title: "Limits",
+      surface: "tenant",
+      requiredPermissions: [PERMISSIONS.INTEGRATIONS_MANAGE],
+    });
+    expect(limitsRoute?.data.panelRef).toBe(adminSeedUuid(ORG, "admin_panel.admin_ai_limits"));
+    const aiUsageRoute = routes.find((route) => route.data.path === "/admin/settings/ai-usage");
+    expect(aiUsageRoute?.data).toMatchObject({
+      title: "AI usage",
+      surface: "tenant",
+      requiredPermissions: [PERMISSIONS.INTEGRATIONS_MANAGE],
+    });
+    expect(aiUsageRoute?.data.panelRef).toBe(adminSeedUuid(ORG, "admin_panel.admin_ai_usage"));
+    expect(routes.some((route) => route.data.path === "/admin/settings/agents/limits")).toBe(false);
+    expect(
+      panels.some((panel) => panel.id === adminSeedUuid(ORG, "admin_panel.admin_agents_policy")),
+    ).toBe(false);
     const agentsRoute = routes.find((route) => route.data.path === "/admin/settings/agents");
     expect(agentsRoute?.data.title).toBe("Agents");
     const integrationsPanel = panels.find(

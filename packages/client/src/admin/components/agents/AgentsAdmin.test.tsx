@@ -42,7 +42,6 @@ const PROPS = (() => {
 
 const ALL_ROUTES = [
   "/admin/settings/agents",
-  "/admin/settings/agents/limits",
   "/admin/settings/agents/access",
   "/admin/settings/agents/runs",
 ].map((path) => ({ path }));
@@ -66,8 +65,8 @@ afterEach(() => {
 });
 
 describe("AgentsAdmin tabs", () => {
-  it("renders the four URL-backed tabs and marks the active destination", () => {
-    hoisted.pathname = "/admin/settings/agents/limits";
+  it("renders the three URL-backed tabs without the old Limits tab and marks the active destination", () => {
+    hoisted.pathname = "/admin/settings/agents/access";
     act(() => {
       root.render(
         <AgentsAdmin props={PROPS} emit={() => {}}>
@@ -80,23 +79,21 @@ describe("AgentsAdmin tabs", () => {
     const links = Array.from(container.querySelectorAll("nav a"));
     expect(links.map((link) => link.textContent)).toEqual([
       PROPS.agentsTabLabel,
-      PROPS.limitsTabLabel,
       PROPS.accessTabLabel,
       PROPS.runsTabLabel,
     ]);
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       PROPS.agentsHref,
-      PROPS.limitsHref,
       PROPS.accessHref,
       PROPS.runsHref,
     ]);
     const active = links.find((link) => link.getAttribute("aria-current") === "page");
-    expect(active?.textContent).toBe(PROPS.limitsTabLabel);
+    expect(active?.textContent).toBe(PROPS.accessTabLabel);
 
     act(() => {
       (links[2] as HTMLAnchorElement).click();
     });
-    expect(hoisted.navigate).toHaveBeenCalledWith(PROPS.accessHref);
+    expect(hoisted.navigate).toHaveBeenCalledWith(PROPS.runsHref);
   });
 
   it("hides tabs whose routes are absent from the caller's projected manifest", () => {
@@ -111,6 +108,6 @@ describe("AgentsAdmin tabs", () => {
 
     const links = Array.from(container.querySelectorAll("nav a"));
     expect(links.map((link) => link.textContent)).toEqual([PROPS.agentsTabLabel]);
-    expect(container.textContent).not.toContain(PROPS.limitsTabLabel);
+    expect(container.textContent).not.toContain("Run limits");
   });
 });

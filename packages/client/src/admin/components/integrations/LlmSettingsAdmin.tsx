@@ -79,18 +79,18 @@ import {
 } from "./llm-admin-widgets";
 
 /**
- * Tenant `AI → AI & LLM` console (LLM RFC §6.4/§8/§10).
+ * Tenant AI console (LLM RFC §6.4/§8/§10), placed on three spec pages by its `surface` prop:
+ *
+ * - `models` (AI → Models): providers, BYOK credentials and the model catalogue as tabs. Inactive
+ *   panels stay mounted (hidden) so a loaded list and an in-progress edit survive a tab switch.
+ * - `tokens` (AI → Limits → Tokens & spend): organization, member and effective token/spend policy.
+ * - `usage` (Observability → AI usage): the standalone usage report.
  *
  * Spec-driven: the component carries no copy and calls no API — every string is a flat label prop
- * from the layout seed (the label type is derived from the catalog schema) and every request goes
- * through catalog actions in `core/actions/llm.ts`. `:orgId` on the LLM routes is the store slug
- * (`requireStoreSlug()` inside the data layer).
- *
- * Tabs: providers, BYOK credentials, models, policy (org + member + effective) and usage. Inactive
- * panels stay mounted (hidden) so a loaded list and an in-progress edit survive a tab switch.
- * Editable drafts are keyed by `loaded.loadedAt`, so a mutation reload
- * re-seeds every form from the server's answer. Key remaining comes from an unfiltered org-scope
- * summary, never from the filtered usage page.
+ * from the layout seed and every request goes through catalog actions in `core/actions/llm.ts`.
+ * Editable drafts are keyed by `loaded.loadedAt`, so a mutation reload re-seeds every form from
+ * the server's answer. Key remaining comes from an unfiltered org-scope summary, never from the
+ * filtered usage page.
  */
 
 /** Flat label props, derived from the catalog schema (one source of truth for the prop names/types). */
@@ -2298,15 +2298,12 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
   const keySummary = useStateValue(STATE.keySummary) as LlmKeySummaryView | null | undefined;
   const keySummaryError = useStateValue(STATE.keySummaryError) as string | null | undefined;
   const loadingRefreshing = useStateValue(STATE.loading) as boolean | undefined;
-  const [tab, setTab] = useState<"providers" | "credentials" | "models" | "policy" | "usage">(
-    "providers",
-  );
+  const surface = labels.surface;
+  const [tab, setTab] = useState<"providers" | "credentials" | "models">("providers");
   const tabs = [
     { id: "providers", label: labels.providersTitle },
     { id: "credentials", label: labels.credentialsTitle },
     { id: "models", label: labels.modelsTitle },
-    { id: "policy", label: labels.policyTitle },
-    { id: "usage", label: labels.usageTitle },
   ] as const;
   const refresh = () => {
     // Re-issue the current usage filter so Refresh does not silently reset the page to org/all.
@@ -2362,66 +2359,65 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
                 {loadingRefreshing ? labels.refreshingLabel : labels.refreshLabel}
               </Button>
             </div>
-            <TabList
-              idPrefix="llm"
-              ariaLabel={labels.tabsAriaLabel}
-              tabs={tabs.map(({ id, label }) => ({ id, label }))}
-              active={tab}
-              onChange={(id) => {
-                const next = tabs.find((entry) => entry.id === id);
-                if (next) setTab(next.id);
-              }}
-            />
-            <div
-              role="tabpanel"
-              id="llm-panel-providers"
-              aria-labelledby="llm-tab-providers"
-              hidden={tab !== "providers"}
-            >
-              <ProvidersSection
-                labels={labels}
-                providers={loaded.providers}
-                credentials={loaded.credentials}
-                effective={loaded.effective}
-                loadedAt={loaded.loadedAt}
-              />
-            </div>
-            <div
-              role="tabpanel"
-              id="llm-panel-credentials"
-              aria-labelledby="llm-tab-credentials"
-              hidden={tab !== "credentials"}
-            >
-              <CredentialsSection
-                labels={labels}
-                providers={loaded.providers}
-                credentials={loaded.credentials}
-                models={loaded.models}
-                policy={loaded.policy}
-                keySummary={keySummary}
-                keySummaryError={keySummaryError}
-                loadedAt={loaded.loadedAt}
-              />
-            </div>
-            <div
-              role="tabpanel"
-              id="llm-panel-models"
-              aria-labelledby="llm-tab-models"
-              hidden={tab !== "models"}
-            >
-              <ModelsSection
-                labels={labels}
-                providers={loaded.providers}
-                models={loaded.models}
-                loadedAt={loaded.loadedAt}
-              />
-            </div>
-            <div
-              role="tabpanel"
-              id="llm-panel-policy"
-              aria-labelledby="llm-tab-policy"
-              hidden={tab !== "policy"}
-            >
+            {surface === "models" ? (
+              <>
+                <TabList
+                  idPrefix="llm"
+                  ariaLabel={labels.tabsAriaLabel}
+                  tabs={tabs.map(({ id, label }) => ({ id, label }))}
+                  active={tab}
+                  onChange={(id) => {
+                    const next = tabs.find((entry) => entry.id === id);
+                    if (next) setTab(next.id);
+                  }}
+                />
+                <div
+                  role="tabpanel"
+                  id="llm-panel-providers"
+                  aria-labelledby="llm-tab-providers"
+                  hidden={tab !== "providers"}
+                >
+                  <ProvidersSection
+                    labels={labels}
+                    providers={loaded.providers}
+                    credentials={loaded.credentials}
+                    effective={loaded.effective}
+                    loadedAt={loaded.loadedAt}
+                  />
+                </div>
+                <div
+                  role="tabpanel"
+                  id="llm-panel-credentials"
+                  aria-labelledby="llm-tab-credentials"
+                  hidden={tab !== "credentials"}
+                >
+                  <CredentialsSection
+                    labels={labels}
+                    providers={loaded.providers}
+                    credentials={loaded.credentials}
+                    models={loaded.models}
+                    policy={loaded.policy}
+                    keySummary={keySummary}
+                    keySummaryError={keySummaryError}
+                    loadedAt={loaded.loadedAt}
+                  />
+                </div>
+                <div
+                  role="tabpanel"
+                  id="llm-panel-models"
+                  aria-labelledby="llm-tab-models"
+                  hidden={tab !== "models"}
+                >
+                  <ModelsSection
+                    labels={labels}
+                    providers={loaded.providers}
+                    models={loaded.models}
+                    loadedAt={loaded.loadedAt}
+                  />
+                </div>
+              </>
+            ) : null}
+            {surface === "tokens" ? (
               <div className="space-y-6">
                 <PolicySection
                   labels={labels}
@@ -2448,20 +2444,15 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
                   providers={loaded.providers}
                 />
               </div>
-            </div>
-            <div
-              role="tabpanel"
-              id="llm-panel-usage"
-              aria-labelledby="llm-tab-usage"
-              hidden={tab !== "usage"}
-            >
+            ) : null}
+            {surface === "usage" ? (
               <UsageSection
                 labels={labels}
                 usage={usage}
                 credentials={loaded.credentials}
                 providers={loaded.providers}
               />
-            </div>
+            ) : null}
           </>
         ) : null}
       </CardContent>

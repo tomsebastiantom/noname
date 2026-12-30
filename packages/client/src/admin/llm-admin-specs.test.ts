@@ -16,7 +16,9 @@ import {
 import { adminActionSchemas, adminComponentSchemas, validateCatalogElement } from "@noname/catalog";
 import {
   adminAgentCreateSpec,
+  adminAiLimitsSpec,
   adminAiSpec,
+  adminAiUsageSpec,
   adminIntegrationsSpec,
   adminPlatformLlmSpec,
 } from "@noname/layout-defaults/specs";
@@ -104,6 +106,16 @@ const PARITY: Array<{
     ],
   },
   {
+    name: "LlmLimitsTabs",
+    component: "LlmLimitsTabs",
+    spec: adminAiLimitsSpec,
+    pageChrome: true,
+    files: [
+      "packages/client/src/admin/components/integrations/LlmLimitsTabs.tsx",
+      "packages/client/src/admin/components/shared/TabList.tsx",
+    ],
+  },
+  {
     name: "PlatformLlmAdmin",
     component: "PlatformLlmAdmin",
     spec: adminPlatformLlmSpec,
@@ -131,11 +143,13 @@ function sourceOf(files: string[]): string {
 }
 
 describe("LLM admin specs", () => {
-  it("validates the AI & LLM, Platform LLM and composer panels against the catalogue", () => {
+  it("validates the Models, Limits, AI usage, Platform LLM and composer panels against the catalogue", () => {
     const failures: string[] = [];
     for (const [key, spec] of [
       ["admin_integrations", adminIntegrationsSpec],
       ["admin_ai", adminAiSpec],
+      ["admin_ai_limits", adminAiLimitsSpec],
+      ["admin_ai_usage", adminAiUsageSpec],
       ["admin_platform_llm", adminPlatformLlmSpec],
       ["admin_agents_create", adminAgentCreateSpec],
     ] as const) {
@@ -348,7 +362,7 @@ describe("LLM admin specs", () => {
       (element) => element.type === "IntegrationsTabs",
     );
     // The first titled element owns the page chrome, so the Integrations header no longer says
-    // "AI & LLM" (the old first collapsible section's title). Tab copy is flat string props so the
+    // the old AI section title. Tab copy is flat string props so the
     // admin language-pack vocabulary can translate it.
     expect(tabs?.props?.title).toBe("Integrations");
     expect(tabs?.props).toMatchObject({
@@ -366,12 +380,43 @@ describe("LLM admin specs", () => {
     const aiElement = specElements(adminAiSpec).find(
       (element) => element.type === "LlmSettingsAdmin",
     );
-    expect(aiElement?.props?.title).toBe("AI & LLM");
+    expect(aiElement?.props?.title).toBe("Models");
+    expect(aiElement?.props?.surface).toBe("models");
+    expect(aiElement?.props?.modelsTitle).toBe("Catalogue");
+    expect(aiElement?.props?.tabsAriaLabel).toBe("Models sections");
     expect(
       specElements(adminAiSpec).find((element) => element.id === "loadLlmSettings")?.props,
     ).toMatchObject({
       action: "loadLlmSettings",
     });
+
+    const limits = specElements(adminAiLimitsSpec);
+    const limitsTabs = limits.find((element) => element.type === "LlmLimitsTabs");
+    expect(limitsTabs?.props?.title).toBe("Limits");
+    expect(limitsTabs?.props).toMatchObject({
+      actionsTabLabel: "Actions per run",
+      tokensTabLabel: "Tokens & spend",
+    });
+    expect(
+      limits
+        .filter((element) => element.type === "LlmLimitTab")
+        .map((element) => element.props?.tab),
+    ).toEqual(["actions", "tokens"]);
+    expect(limits.map((element) => element.type)).toContain("AgentPolicyForm");
+    const tokens = limits.find(
+      (element) => element.type === "LlmSettingsAdmin" && element.props?.surface === "tokens",
+    );
+    expect(tokens?.props?.surface).toBe("tokens");
+    expect(limits.map((element) => element.id)).toContain("loadAgentPolicy");
+
+    const usage = specElements(adminAiUsageSpec);
+    const usageElement = usage.find((element) => element.type === "LlmSettingsAdmin");
+    expect(usageElement?.props).toMatchObject({
+      title: "AI usage",
+      surface: "usage",
+    });
+    expect(usageElement?.props?.description).toContain("Tokens and runs");
+    expect(usage.map((element) => element.id)).toContain("loadLlmSettings");
 
     const platform = specElements(adminPlatformLlmSpec);
     expect(platform.map((element) => element.type)).toContain("PlatformLlmAdmin");
@@ -511,6 +556,13 @@ describe("LLM admin specs", () => {
       all: [PERMISSIONS.INTEGRATIONS_MANAGE],
     });
     expect(ADMIN_ROUTE_PERMISSIONS.ai).toEqual(COMPONENT_PERMISSIONS.LlmSettingsAdmin);
+    for (const id of ["ai.limits", "ai.usage", "models", "limits", "ai-usage"] as const) {
+      expect(ADMIN_ROUTE_PERMISSIONS[id], id).toEqual({
+        all: [PERMISSIONS.INTEGRATIONS_MANAGE],
+      });
+    }
+    expect(COMPONENT_PERMISSIONS.LlmLimitsTabs).toEqual({});
+    expect(COMPONENT_PERMISSIONS.LlmLimitTab).toEqual({});
 
     // The reads L2 allows are wider than the console mount, but no standard tenant role holds
     // agent:manage/auth:manage without integrations:manage: admin is the only tenant role with any
@@ -521,7 +573,7 @@ describe("LLM admin specs", () => {
     for (const role of Object.keys(ROLE_PERMISSIONS) as Array<keyof typeof ROLE_PERMISSIONS>) {
       const permissions = new Set<string>(expandPermissions([role]));
       const open = canOpen(permissions);
-      expect(open, `${role} opens AI & LLM`).toBe(role === "admin");
+      expect(open, `${role} opens the AI console`).toBe(role === "admin");
       if (!open) continue;
       for (const action of WRITE_LLM_ACTIONS) {
         expect(

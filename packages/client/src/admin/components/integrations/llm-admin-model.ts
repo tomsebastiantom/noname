@@ -12,7 +12,7 @@ import {
 } from "@noname/contracts";
 
 /**
- * Pure form model for the tenant AI & LLM console and the platform LLM console.
+ * Pure form model for the tenant AI console and the platform LLM console.
  *
  * No fetch, no copy: the components render labels from their flat props; this module only translates
  * between the wire shapes and the string state of form inputs. `null` on the wire means "no cap";

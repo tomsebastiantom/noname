@@ -441,6 +441,31 @@ describe("deep-link agent composer", () => {
     };
   }
 
+  it("shows every purpose instead of defaulting to the site builder when the URL has no agentType", () => {
+    window.history.replaceState({}, "", "/admin/agents/create");
+    composerState({ [ADMIN_STATE.agentCreate.agentType]: "" });
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain(String(CREATE_PROPS.chooserTitle));
+    const purposes = Array.from(container.querySelectorAll("a[data-purpose]"));
+    expect(purposes).toHaveLength(8);
+    expect(purposes[0]?.getAttribute("data-purpose")).toBe("site_builder");
+    expect(purposes[0]?.getAttribute("href")).toBe("/admin/agents/create?agentType=site_builder");
+    expect(purposes.map((link) => link.getAttribute("data-purpose"))).toEqual(
+      expect.arrayContaining([
+        "automation",
+        "audience",
+        "migration",
+        "localization",
+        "ops",
+        "analyst",
+        "inbox_reply",
+      ]),
+    );
+    expect(container.querySelector("#agent-create-prompt")).toBeNull();
+    expect(container.textContent).toContain(String(CREATE_PROPS.chooserNote));
+  });
+
   it("prefills the editable prompt from the deep link and has no per-tool checkboxes", async () => {
     window.history.replaceState(
       {},

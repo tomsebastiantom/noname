@@ -22,6 +22,7 @@ import { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
 import { ErrorsAdmin } from "./components/errors/ErrorsAdmin";
 import { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
 import { IntegrationsOAuthForm } from "./components/integrations/IntegrationsOAuthForm";
+import { LlmLimitTab, LlmLimitsTabs } from "./components/integrations/LlmLimitsTabs";
 import { LlmSettingsAdmin } from "./components/integrations/LlmSettingsAdmin";
 import { WebhookSubscriptionsAdmin } from "./components/integrations/WebhookSubscriptionsAdmin";
 import { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
@@ -72,6 +73,7 @@ export { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
 export { ErrorsAdmin } from "./components/errors/ErrorsAdmin";
 export { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
 export { IntegrationsOAuthForm } from "./components/integrations/IntegrationsOAuthForm";
+export { LlmLimitTab, LlmLimitsTabs } from "./components/integrations/LlmLimitsTabs";
 export { LlmSettingsAdmin } from "./components/integrations/LlmSettingsAdmin";
 export { WebhookSubscriptionsAdmin } from "./components/integrations/WebhookSubscriptionsAdmin";
 export { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
@@ -110,6 +112,8 @@ export const adminComponents = {
   CommsContactsAdmin,
   CommsInboxAdmin,
   WebhookSubscriptionsAdmin,
+  LlmLimitsTabs,
+  LlmLimitTab,
   LlmSettingsAdmin,
   IntegrationsOAuthForm,
   LoginBrandingForm,

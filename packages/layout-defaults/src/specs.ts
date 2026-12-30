@@ -35,6 +35,8 @@ import {
   integrationsTabsLabels,
   integrationsWebhooksLabels,
   layoutAdminLabels,
+  llmAiUsageAdminLabels,
+  llmLimitsAdminLabels,
   llmSettingsLabels,
   loginBrandingLabels,
   loginViewLabels,
@@ -366,10 +368,88 @@ export const adminAiSpec = adminPanelSpec(["loadLlmSettings", "llmSettings"], {
   llmSettings: {
     type: "LlmSettingsAdmin",
     props: panelProps(
-      {},
+      { surface: "models" },
       llmSettingsLabels.title,
       llmSettingsLabels.description,
       llmSettingsLabels,
+    ),
+  },
+});
+
+/**
+ * AI → Limits. One page with the two distinct guards as tabs: the agent-runtime tool-call cap per
+ * purpose (Actions per run) and the token/spend/rate policy (Tokens & spend). Both stay enforced in
+ * their owning domains; the spec only gives the operator one place to see and edit them.
+ */
+export const adminAiLimitsSpec = adminPanelSpec(
+  ["loadLlmSettings", "loadAgentPolicy", "limitsTabs"],
+  {
+    loadLlmSettings: {
+      type: "MountAction",
+      props: specProps({ action: "loadLlmSettings" }, {}),
+    },
+    loadAgentPolicy: {
+      type: "MountAction",
+      props: specProps({ action: "loadAgentPolicy" }, {}),
+    },
+    limitsTabs: {
+      type: "LlmLimitsTabs",
+      props: panelProps(
+        {},
+        llmLimitsAdminLabels.title,
+        llmLimitsAdminLabels.description,
+        llmLimitsAdminLabels,
+      ),
+      children: ["limitTabActions", "limitTabTokens"],
+    },
+    limitTabActions: {
+      type: "LlmLimitTab",
+      props: specProps({ tab: "actions" }, {}),
+      children: ["agentPolicyForm"],
+    },
+    agentPolicyForm: {
+      type: "AgentPolicyForm",
+      props: panelProps(
+        {},
+        agentPolicyAdminLabels.title,
+        agentPolicyAdminLabels.description,
+        agentPolicyAdminLabels,
+      ),
+    },
+    limitTabTokens: {
+      type: "LlmLimitTab",
+      props: specProps({ tab: "tokens" }, {}),
+      children: ["llmTokens"],
+    },
+    llmTokens: {
+      type: "LlmSettingsAdmin",
+      props: panelProps(
+        { surface: "tokens" },
+        llmSettingsLabels.title,
+        llmSettingsLabels.description,
+        llmSettingsLabels,
+      ),
+    },
+  },
+);
+
+/** Observability → AI usage. The reporting surface moved out of AI configuration. */
+export const adminAiUsageSpec = adminPanelSpec(["loadLlmSettings", "llmUsage"], {
+  loadLlmSettings: {
+    type: "MountAction",
+    props: specProps({ action: "loadLlmSettings" }, {}),
+  },
+  llmUsage: {
+    type: "LlmSettingsAdmin",
+    props: panelProps(
+      { surface: "usage" },
+      llmAiUsageAdminLabels.title,
+      llmAiUsageAdminLabels.description,
+      {
+        ...llmSettingsLabels,
+        title: llmAiUsageAdminLabels.title,
+        description: llmAiUsageAdminLabels.description,
+      },
     ),
   },
 });
@@ -580,14 +660,13 @@ export const adminAccountSpec = adminPanelSpec(
 
 const AGENTS_WORKSPACE_HREF_PROPS = {
   agentsHref: AGENTS_ROUTE_PATHS.agents,
-  limitsHref: AGENTS_ROUTE_PATHS.limits,
   accessHref: AGENTS_ROUTE_PATHS.access,
   runsHref: AGENTS_ROUTE_PATHS.runs,
 };
 const AGENTS_WORKSPACE_LABELS = { ...agentStopControlLabels, ...agentsWorkspaceLabels };
 const AGENTS_PAGE_TITLE = "Agents";
 const AGENTS_PAGE_DESCRIPTION =
-  "Manage the agents that can draft for your organization: their job, folder access, run limits and run history. Model and spend limits live in AI & LLM.";
+  "Set up the agents that can draft for your organization: their purpose, folder access and run history. Tool-call and spend limits live in Limits.";
 
 function agentsWorkspaceElement(children: string[]): Record<string, unknown> {
   return {
@@ -663,19 +742,6 @@ export const adminAgentRunSpec = adminPanelSpec(["agentRunWorkspace"], {
       agentRunWorkspaceLabels.description,
       agentRunWorkspaceLabels,
     ),
-  },
-});
-
-/** F4 D6 — the per-agent-type action-limit tab, spec-driven like every other admin surface. */
-export const adminAgentPolicySpec = adminPanelSpec(["loadAgentPolicy", "agentsWorkspace"], {
-  loadAgentPolicy: {
-    type: "MountAction",
-    props: specProps({ action: "loadAgentPolicy" }, {}),
-  },
-  agentsWorkspace: agentsWorkspaceElement(["agentPolicyForm"]),
-  agentPolicyForm: {
-    type: "AgentPolicyForm",
-    props: panelProps({}, "Run limits", agentPolicyAdminLabels.description, agentPolicyAdminLabels),
   },
 });
 

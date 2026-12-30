@@ -431,13 +431,23 @@ export const agentWorkspaceActions = {
 
   loadAgentCreate: (async (params, setState) => {
     const { agentType } = (params ?? {}) as { agentType?: string };
-    const resolvedType = agentType?.trim() || "site_builder";
+    const resolvedType = agentType?.trim() ?? "";
     setState(ADMIN_STATE.agentCreate.loading, true);
     setState(ADMIN_STATE.agentCreate.error, null);
     setState(ADMIN_STATE.agentCreate.agentType, resolvedType);
     setState(ADMIN_STATE.agentCreate.startedRunId, null);
     setState(ADMIN_STATE.agentCreate.eligibility, null);
     setState(ADMIN_STATE.agentCreate.eligibilityError, null);
+    // No purpose selected yet: the Create page shows its purpose chooser. Do not silently fall back
+    // to the site builder (the old behaviour made Create look landing-page-only).
+    if (!resolvedType) {
+      setState(ADMIN_STATE.agentCreate.authority, null);
+      setState(ADMIN_STATE.agentCreate.agent, null);
+      setState(ADMIN_STATE.agentCreate.blockCode, null);
+      setState(ADMIN_STATE.agentCreate.serverReason, null);
+      setState(ADMIN_STATE.agentCreate.loading, false);
+      return;
+    }
     try {
       // Composer eligibility is actor-scoped and narrowed to the caller's own run scope: the same
       // `worker` channel and resolved agent type the run creation will use, never a wider view.
