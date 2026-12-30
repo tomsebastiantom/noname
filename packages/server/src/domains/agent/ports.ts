@@ -9,7 +9,7 @@ import type {
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 import type { TraceContext } from "../traces";
 import type { CanonicalMessage } from "./native/types";
-import type { AgentListPageQuery } from "./pagination";
+import type { AgentListPageQuery, AgentReviewQueuePageQuery } from "./pagination";
 
 export interface TaskAuditRecord {
   actorType: ActorType;
@@ -387,10 +387,14 @@ export interface AgentTaskStorage {
   /** A run's open review request, if any. */
   findOpenReviewRequest(orgId: string, runId: string): Promise<AgentReviewRequestDTO | null>;
   /**
-   * All open review requests for the org, newest first, with the lightweight run/draft facts the
-   * viewer-scoped queue classification needs. No full task/draft projections, no diffs, no cap.
+   * At most `page.limit + 1` open review requests for the org in `requestedAt DESC, id DESC` order,
+   * keyset after `page.position`, with the lightweight run/draft facts the viewer-scoped queue
+   * classification needs. No full task/draft projections and no diffs.
    */
-  listReviewQueueCandidates(orgId: string): Promise<AgentReviewQueueCandidate[]>;
+  listReviewQueueCandidates(
+    orgId: string,
+    page: AgentReviewQueuePageQuery,
+  ): Promise<AgentReviewQueueCandidate[]>;
   /** Create an open review request for a run/draft set. */
   createReviewRequest(
     orgId: string,

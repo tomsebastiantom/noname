@@ -1,7 +1,7 @@
 import { adminOverviewPath, adminOverviewSchema, capabilityPath } from "@noname/contracts";
 import { extensionOverviewProbes } from "@noname/extensions/admin-panels";
 import { z } from "zod";
-import { fetchAgentDrafts, fetchAgentTasks } from "../../auth/agents";
+import { fetchAgentReviewQueueCounts, fetchAgentTasks } from "../../auth/agents";
 import { ApiFailureError, apiFetchDataParsed } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
@@ -41,7 +41,6 @@ const capabilityPageSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-const REVIEW_DRAFT_STATUSES = ["draft", "approved"] as const;
 const PROBE_PAGE = 100;
 
 export const overviewActions = {
@@ -50,14 +49,10 @@ export const overviewActions = {
     setState(STATE.error, null);
     try {
       const probes = extensionOverviewProbes();
-      const [overview, awaitingTasks, reviewDrafts, probeResults] = await Promise.all([
+      const [overview, awaitingTasks, reviewCounts, probeResults] = await Promise.all([
         apiFetchDataParsed(adminOverviewPath, adminOverviewSchema),
         settle(() => fetchAgentTasks("awaiting_approval", PROBE_PAGE)),
-        Promise.all(
-          REVIEW_DRAFT_STATUSES.map((draftStatus) =>
-            settle(() => fetchAgentDrafts({ status: draftStatus, limit: PROBE_PAGE })),
-          ),
-        ),
+        settle(() => fetchAgentReviewQueueCounts()),
         Promise.all(
           probes.map((probe) =>
             settle(() =>
@@ -93,25 +88,16 @@ export const overviewActions = {
         extras.push({ state: awaitingTasks.state, items: [] });
       }
 
-      const draftOk = reviewDrafts.some((entry) => entry.state === "ok");
-      const draftError = reviewDrafts.some((entry) => entry.state === "error");
-      const draftCount = reviewDrafts.reduce(
-        (sum, entry) => sum + (entry.state === "ok" ? entry.value.items.length : 0),
-        0,
-      );
-      const draftsCapped = reviewDrafts.some(
-        (entry) => entry.state === "ok" && entry.value.nextCursor !== null,
-      );
       extras.push({
-        state: draftOk ? "ok" : draftError ? "error" : "unavailable",
+        state: reviewCounts.state,
         items:
-          draftCount > 0
+          reviewCounts.state === "ok" && reviewCounts.value.actionable > 0
             ? [
                 {
-                  id: "agent_drafts",
-                  count: draftCount,
+                  id: "agent_reviews",
+                  count: reviewCounts.value.actionable,
                   href: "/admin/settings/agents/review",
-                  hasMore: draftsCapped,
+                  hasMore: false,
                 },
               ]
             : [],

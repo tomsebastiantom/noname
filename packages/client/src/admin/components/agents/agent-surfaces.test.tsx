@@ -1623,4 +1623,44 @@ describe("reviewer queue", () => {
     await click("Previous");
     expect(hoisted.execute).toHaveBeenCalledWith({ action: "previousAgentReviewQueuePage" });
   });
+
+  it("never substitutes page-local rows for missing whole-queue section counts", () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({ drafts: [draft({ title: "One visible row" })] }),
+      ],
+      [ADMIN_STATE.agentReview.counts]: undefined,
+      [ADMIN_STATE.agentReview.nextCursor]: null,
+      [ADMIN_STATE.agentReview.pageCursors]: [null],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    const heading = container.querySelector("nav h3");
+    expect(heading?.textContent).toContain("Needs my review");
+    expect(heading?.textContent).not.toMatch(/\d/);
+  });
+
+  it("keeps Previous available when a later page has no rows left", async () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [],
+      [ADMIN_STATE.agentReview.counts]: {
+        needsMyReview: 0,
+        waitingOnSomeoneElse: 0,
+        readyToApply: 0,
+        actionable: 0,
+      },
+      [ADMIN_STATE.agentReview.nextCursor]: null,
+      [ADMIN_STATE.agentReview.pageCursors]: [null, "cursor-1"],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(button("Previous").disabled).toBe(false);
+    expect(button("Next").disabled).toBe(true);
+    await click("Previous");
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "previousAgentReviewQueuePage" });
+  });
 });
