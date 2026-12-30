@@ -79,15 +79,14 @@ export function waterfallBar(
   const total = Math.max(1, totalDurationMs);
   const rawLeft = Math.max(0, Math.min(100, (span.startOffsetMs / total) * 100));
   const rawWidth = (span.durationMs / total) * 100;
-  const widthPercent = Math.max(
-    WATERFALL_MIN_BAR_PERCENT,
-    Math.min(100 - rawLeft, rawWidth),
-  );
+  const widthPercent = Math.max(WATERFALL_MIN_BAR_PERCENT, Math.min(100 - rawLeft, rawWidth));
   const leftPercent = Math.min(rawLeft, 100 - widthPercent);
   return { leftPercent, widthPercent };
 }
 
 /** Longest end offset among spans, the natural axis width for the waterfall bars. */
-export function traceDisplayDuration(spans: readonly Pick<RequestSpan, "startOffsetMs" | "durationMs">[]): number {
+export function traceDisplayDuration(
+  spans: readonly Pick<RequestSpan, "startOffsetMs" | "durationMs">[],
+): number {
   return Math.max(1, ...spans.map((span) => span.startOffsetMs + span.durationMs));
 }

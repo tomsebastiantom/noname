@@ -58,9 +58,7 @@ export function SessionErrorsPanel({
     {
       key: "status",
       header: labels.errorStatusColumnHeader,
-      cell: (row) => (
-        <span className="text-xs tabular-nums">{row.httpStatus ?? row.source}</span>
-      ),
+      cell: (row) => <span className="text-xs tabular-nums">{row.httpStatus ?? row.source}</span>,
     },
     {
       key: "issue",
@@ -80,25 +78,25 @@ export function SessionErrorsPanel({
         <p className="text-xs text-muted-foreground">{labels.sessionErrorsHint}</p>
       </div>
       <AdminListState
-      loading={loading}
-      error={error}
-      itemCount={items.length}
-      loadingLabel={labels.sessionErrorsLoadingLabel}
-      retryLabel={labels.retryLabel}
-      onRetry={onRetry}
-      emptyMessage={labels.sessionErrorsEmptyLabel}
-      pagination={
-        <PagerButtons
-          previousLabel={labels.previousPageLabel}
-          nextLabel={labels.nextPageLabel}
-          previousDisabled={loading || !hasPrevious}
-          nextDisabled={loading || !hasNext}
-          onPrevious={onPrevious}
-          onNext={onNext}
-        />
-      }
-    >
-      <DataTable columns={columns} rows={items} rowKey={(row) => row.occurrenceId} />
+        loading={loading}
+        error={error}
+        itemCount={items.length}
+        loadingLabel={labels.sessionErrorsLoadingLabel}
+        retryLabel={labels.retryLabel}
+        onRetry={onRetry}
+        emptyMessage={labels.sessionErrorsEmptyLabel}
+        pagination={
+          <PagerButtons
+            previousLabel={labels.previousPageLabel}
+            nextLabel={labels.nextPageLabel}
+            previousDisabled={loading || !hasPrevious}
+            nextDisabled={loading || !hasNext}
+            onPrevious={onPrevious}
+            onNext={onNext}
+          />
+        }
+      >
+        <DataTable columns={columns} rows={items} rowKey={(row) => row.occurrenceId} />
       </AdminListState>
     </div>
   );

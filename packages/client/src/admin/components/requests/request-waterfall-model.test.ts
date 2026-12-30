@@ -1,15 +1,8 @@
 import type { RequestSpan } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  criticalPathSpanIds,
-  traceDisplayDuration,
-  waterfallBar,
-} from "./request-waterfall-model";
+import { criticalPathSpanIds, traceDisplayDuration, waterfallBar } from "./request-waterfall-model";
 
-function span(
-  spanId: string,
-  overrides: Partial<RequestSpan> = {},
-): RequestSpan {
+function span(spanId: string, overrides: Partial<RequestSpan> = {}): RequestSpan {
   return {
     spanId: spanId.padEnd(16, "0"),
     parentSpanId: null,

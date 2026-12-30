@@ -113,9 +113,10 @@ describe("sessions URL state", () => {
       to: "2026-12-10T12:00:00.000Z",
     });
     expect(sessionRangeWindow("30d", now).from).toBe("2026-11-10T12:00:00.000Z");
-    expect(
-      sessionsViewWindow({ range: "1h", from: FROM, to: TO }, now),
-    ).toEqual({ from: FROM, to: TO });
+    expect(sessionsViewWindow({ range: "1h", from: FROM, to: TO }, now)).toEqual({
+      from: FROM,
+      to: TO,
+    });
     expect(sessionsViewWindow({ range: "7d", from: null, to: null }, now).from).toBe(
       "2026-12-03T12:00:00.000Z",
     );
