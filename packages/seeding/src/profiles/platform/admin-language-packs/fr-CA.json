@@ -253,18 +253,23 @@
         "privacyTitle": "Enregistrement et confidentialité",
         "privacyDescription": "Ce que la relecture enregistre, ce qui est masqué et où cela se configure dans ce déploiement.",
         "privacyLoadingLabel": "Chargement de la politique d'enregistrement…",
+        "privacyInfoLabel": "À propos de l'enregistrement et de la confidentialité",
         "privacyStatusOnLabel": "Enregistrement activé",
         "privacyStatusOffLabel": "Enregistrement désactivé",
         "privacySampleTemplate": "{percent} % des sessions de navigateur admissibles sont échantillonnées pour la relecture.",
+        "privacySampleShortTemplate": "{percent} % échantillonnées",
         "privacyDisabledMessage": "La relecture est désactivée dans ce déploiement.",
         "privacyZeroSamplingLocalDevOnlyLabel": "Ce déploiement n'échantillonne la relecture que sur les hôtes de développement locaux ; aucune nouvelle session n'est donc capturée ici.",
         "privacyZeroSamplingSampleRateLabel": "Le taux d'échantillonnage de la relecture du déploiement est de 0 %, donc aucune nouvelle session n'est capturée.",
         "privacyMaskingTitle": "Masquage",
         "privacyMaskAllInputsOnLabel": "Le masquage des champs est activé pour ce déploiement.",
         "privacyMaskAllInputsOffLabel": "Le masquage des champs est désactivé pour ce déploiement ; seuls les champs de mot de passe sont masqués.",
+        "privacyMaskAllInputsOnShortLabel": "Champs masqués",
+        "privacyMaskAllInputsOffShortLabel": "Seuls les mots de passe sont masqués",
         "privacyPasswordAlwaysLabel": "Les champs de mot de passe sont toujours masqués.",
         "privacyMaskedInputTypesTemplate": "Types de champs masqués : {types}.",
         "privacyUnmaskedInputsNote": "Les types de champs non listés ci-dessus et l'état des cases à cocher et des boutons radio sont enregistrés tels quels.",
+        "privacyTechnicalDetailsLabel": "Détails techniques",
         "privacyTextMaskingTemplate": "Le texte de la page est capturé par défaut. {maskTextClass} masque le texte et {blockClass} bloque l'élément. {ignoreClass} ne supprime que les événements de saisie ; le texte et les modifications du DOM à l'intérieur sont toujours enregistrés.",
         "privacyCaptureTitle": "Ce qui est capturé",
         "privacyCaptureDescription": "La structure de la page (instantanés du DOM), l'URL de la page y compris sa chaîne de requête, et les événements d'interaction — clics, saisies, défilement, mouvement de la souris et navigation — enregistrés avec rrweb. Les valeurs des champs sont masquées comme indiqué ci-dessus ; le texte de la page est enregistré sauf si un élément est marqué pour le masquage.",
@@ -276,7 +281,8 @@
         "privacyGpcNotRespectedLabel": "Global Privacy Control n'est pas respecté par ce déploiement.",
         "privacyBotsExcludedLabel": "Les navigateurs automatisés sont ignorés.",
         "privacyBotsNotExcludedLabel": "Les navigateurs automatisés ne sont pas ignorés par ce déploiement.",
-        "privacyRetentionLinkLabel": "Voir la politique de conservation"
+        "privacyRetentionLinkLabel": "Paramètres de conservation",
+        "privacyDialogCloseLabel": "Fermer"
       }
     },
     "admin_panel.admin_home": {
