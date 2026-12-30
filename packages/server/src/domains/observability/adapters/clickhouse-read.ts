@@ -55,13 +55,6 @@ function createClient(): ClickHouseClient {
   });
 }
 
-let sharedClient: ClickHouseClient | null = null;
-
-function ensureClient(): ClickHouseClient {
-  if (!sharedClient) sharedClient = createClient();
-  return sharedClient;
-}
-
 function toClickHouseTimestamp(value: Date): string {
   return value.toISOString().replace("T", " ").replace("Z", "");
 }
@@ -336,7 +329,14 @@ function mapRequestSummaryRow(row: Record<string, unknown>): RequestSummaryRow {
 export function createClickHouseObservabilityReadStore(
   injected?: ClickHouseClient,
 ): ObservabilityReadStore {
-  const db = (): Queryable => injected ?? ensureClient();
+  // The client belongs to this store instance, not to module scope: every composition gets its
+  // own lazy client and there is no process-global mutable singleton.
+  let client: ClickHouseClient | null = injected ?? null;
+  const ensureClient = (): ClickHouseClient => {
+    if (!client) client = createClient();
+    return client;
+  };
+  const db = (): Queryable => ensureClient();
 
   async function queryRequestSummaries(params: {
     orgId: string;
