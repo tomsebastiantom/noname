@@ -1394,6 +1394,7 @@ export const adminComponentSchemas = {
       foldersLoadFailedMessage: z.string(),
       foldersEmptyMessage: z.string(),
       grantFolderLabel: z.string(),
+      grantOwnerOnlyLabel: z.string(),
       grantFolderSuccessMessage: z.string(),
       accessDescription: z.string(),
       emptyRegistryMessage: z.string(),

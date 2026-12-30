@@ -1,13 +1,10 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { agentDisplayName } from "@noname/contracts";
 import { useEffect, useMemo, useState } from "react";
-import {
-  type AdminAccessState,
-  routeAccessState,
-  useAdminSession,
-} from "../../../auth/admin-access";
+import { routeAccessState, useAdminSession } from "../../../auth/admin-access";
 import type { RegisteredAgent } from "../../../auth/agents";
 import type { ScopeCatalogEntry } from "../../../auth/document-scope";
+import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -27,10 +24,15 @@ import { AdminWriteScope } from "../shared/AdminWriteScope";
 import type { AgentAccessLabels } from "./agent-access-labels";
 
 type AgentAccessFormBodyProps = ComponentCtx<AgentAccessLabels> & {
-  writeState: AdminAccessState;
+  canManageAnyAgent: boolean;
+  currentUserId: string | null;
 };
 
-function AgentAccessFormBody({ props }: AgentAccessFormBodyProps) {
+function AgentAccessFormBody({
+  props,
+  canManageAnyAgent,
+  currentUserId,
+}: AgentAccessFormBodyProps) {
   const labels = props;
   const { execute } = useActions();
   const catalog = useCatalogSubmit();
@@ -47,10 +49,9 @@ function AgentAccessFormBody({ props }: AgentAccessFormBodyProps) {
     string | null | undefined;
   const registryCursors = (useStateValue(ADMIN_STATE.agents.registryCursors) as
     Array<string | null> | undefined) ?? [null];
-  const agentsError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
   const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
     string | null | undefined;
-  const readError = agentsError ?? registryError;
+  const readError = registryError;
   const folders = useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined;
   const scopeLoading = (useStateValue(ADMIN_STATE.scope.loading) as boolean | undefined) ?? false;
   const scopeError = useStateValue(ADMIN_STATE.scope.error) as string | null | undefined;
@@ -70,6 +71,12 @@ function AgentAccessFormBody({ props }: AgentAccessFormBodyProps) {
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [folderSlug, setFolderSlug] = useState("");
   const agentsBusy = loading || registryLoading;
+  const selectedAgent = registry.find((agent) => agent.id === selectedAgentId) ?? null;
+  const canGrantSelectedAgent =
+    canManageAnyAgent ||
+    (selectedAgent !== null &&
+      currentUserId !== null &&
+      selectedAgent.ownerUserId === currentUserId);
 
   useEffect(() => {
     if (registry.length === 0) {
@@ -209,10 +216,18 @@ function AgentAccessFormBody({ props }: AgentAccessFormBodyProps) {
                 </AlertDescription>
               </Alert>
             ) : null}
+            {selectedAgent && !canGrantSelectedAgent ? (
+              <p className="text-xs text-muted-foreground">{labels.grantOwnerOnlyLabel}</p>
+            ) : null}
             <Button
               type="button"
               disabled={
-                pending || !selectedAgentId || !folderSlug || scopeLoading || Boolean(scopeError)
+                pending ||
+                !selectedAgentId ||
+                !folderSlug ||
+                !canGrantSelectedAgent ||
+                scopeLoading ||
+                Boolean(scopeError)
               }
               onClick={() => {
                 reset();
@@ -239,10 +254,16 @@ function AgentAccessFormBody({ props }: AgentAccessFormBodyProps) {
  */
 export function AgentAccessForm(props: ComponentCtx<AgentAccessLabels>) {
   const { loading, session, retry } = useAdminSession();
-  const writeState = routeAccessState("agents", loading, session);
+  const writeState = routeAccessState("agents_access", loading, session);
+  const canManageAnyAgent = sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE);
+  const currentUserId = session?.userId ?? null;
   return (
     <AdminWriteScope state={writeState} onRetry={retry}>
-      <AgentAccessFormBody {...props} writeState={writeState} />
+      <AgentAccessFormBody
+        {...props}
+        canManageAnyAgent={canManageAnyAgent}
+        currentUserId={currentUserId}
+      />
     </AdminWriteScope>
   );
 }

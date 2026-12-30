@@ -139,4 +139,16 @@ describe("AgentRunHistory", () => {
     expect(container.textContent).toContain(LABELS.loadingLabel);
     expect(container.textContent).not.toContain(LABELS.tasksForbiddenLabel);
   });
+
+  it("does not let a registry-list failure block a successful ownership probe", () => {
+    hoisted.sessionPermissions = ["content:draft_write"];
+    hoisted.state[ADMIN_STATE.agents.hasOwnedAgents] = true;
+    hoisted.state[ADMIN_STATE.agents.registryError] = "registry list down";
+    act(() => {
+      root.render(<AgentRunHistory props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).not.toContain("registry list down");
+    expect(container.textContent).toContain(LABELS.emptyTasksMessage);
+  });
 });

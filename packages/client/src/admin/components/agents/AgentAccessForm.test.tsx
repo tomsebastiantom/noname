@@ -11,7 +11,10 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   mounted: [] as unknown[][],
   execute: vi.fn(async () => undefined),
-  session: { permissions: ["content:draft_write"] } as { permissions: string[] } | null,
+  session: {
+    userId: "user-1",
+    permissions: ["content:draft_write", "scope:manage"],
+  } as { userId: string; permissions: string[] } | null,
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -53,7 +56,10 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   hoisted.mounted = [];
   hoisted.execute.mockClear();
-  hoisted.session = { permissions: ["content:draft_write"] };
+  hoisted.session = {
+    userId: "user-1",
+    permissions: ["content:draft_write", "scope:manage"],
+  };
   hoisted.state = {
     [ADMIN_STATE.agents.registry]: [
       {
@@ -61,6 +67,7 @@ beforeEach(() => {
         slug: "org-1:site-builder",
         label: "Site Builder",
         agentType: "site_builder",
+        ownerUserId: "user-1",
       },
     ],
     [ADMIN_STATE.agents.loading]: false,
@@ -146,6 +153,16 @@ describe("AgentAccessForm", () => {
     expect(folder.disabled).toBe(true);
   });
 
+  it("does not let an ownership-probe failure hide a successful registry and folder read", () => {
+    hoisted.state[ADMIN_STATE.agents.error] = "probe down";
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).not.toContain("probe down");
+    expect(container.querySelector("#agent-access-folder")).not.toBeNull();
+  });
+
   it("pages the agent picker so owners beyond the first registry page remain reachable", () => {
     hoisted.state[ADMIN_STATE.agents.registryNextCursor] = "agents-2";
     act(() => {
@@ -158,5 +175,30 @@ describe("AgentAccessForm", () => {
     expect(next.disabled).toBe(false);
     act(() => next.click());
     expect(hoisted.execute).toHaveBeenCalledWith({ action: "nextAgentRegistryPage" });
+  });
+
+  it("keeps grants disabled for a scope manager who does not own the selected agent", () => {
+    hoisted.state[ADMIN_STATE.agents.registry] = [
+      {
+        id: "agent-1",
+        slug: "org-1:site-builder",
+        label: "Site Builder",
+        agentType: "site_builder",
+        ownerUserId: "owner-other",
+      },
+    ];
+    hoisted.session = {
+      userId: "scope-manager",
+      permissions: ["content:draft_write", "scope:manage"],
+    };
+    act(() => {
+      root.render(<AgentAccessForm props={LABELS} emit={() => {}} />);
+    });
+
+    expect(container.textContent).toContain(LABELS.grantOwnerOnlyLabel);
+    const grant = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === LABELS.grantFolderLabel,
+    ) as HTMLButtonElement;
+    expect(grant.disabled).toBe(true);
   });
 });

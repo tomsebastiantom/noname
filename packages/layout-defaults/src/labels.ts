@@ -2873,6 +2873,7 @@ export const agentAccessLabels = {
   foldersEmptyMessage: "No folders yet. Create one in Access → Folder access.",
   grantFolderLabel: "Grant folder editor access",
   grantFolderSuccessMessage: "Folder access granted.",
+  grantOwnerOnlyLabel: "Only this agent's owner or an organization admin can grant folder access.",
   accessDescription:
     "An agent can propose drafts in the folders you grant here. It can never publish changes.",
   emptyRegistryMessage: "Add an agent before granting folder access.",

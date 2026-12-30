@@ -45,11 +45,9 @@ export function AgentRunHistory({ props }: ComponentCtx<AgentRunHistoryLabels>) 
     (useStateValue(ADMIN_STATE.agents.hasOwnedAgents) as boolean | undefined) ?? false;
   const agentsLoading = (useStateValue(ADMIN_STATE.agents.loading) as boolean | undefined) ?? true;
   const agentsError = useStateValue(ADMIN_STATE.agents.error) as string | null | undefined;
-  const registryError = useStateValue(ADMIN_STATE.agents.registryError) as
-    string | null | undefined;
   const canManageAllTasks = sessionHasPermission(session, PERMISSIONS.AGENT_MANAGE);
   const probePending = !canManageAllTasks && agentsLoading;
-  const probeError = !canManageAllTasks ? (agentsError ?? registryError) : null;
+  const probeError = !canManageAllTasks ? agentsError : null;
   const canSeeTasks = canManageAllTasks || hasOwnedAgents;
   const columns = taskColumns(labels);
 
