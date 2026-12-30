@@ -12,6 +12,7 @@ deploy manifest, or in a current doc is a one-off and belongs in git history, no
 | Script        | Command                                                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dev.mjs`     | `bun run dev:stack` / `bun run env <command>`                  | Dev environment control: foreground stack, detached `start`/`ensure`/`restart`, `status` (JSON), `stop`, explicit `reset --yes`, integration/environment leases in `.dsh/control/leases.json`, the 3-slot worktree reservation pool, and the shared live-walk queue (`env walk ...`, generated `docs/progress/LIVE-WALKS.md`). `dev:stack` remains the foreground launcher; `env status` is the read-only one-liner. |
+| `lead.mjs`    | `bun run lead <command>`                                       | Lead service protocol v1 (`docs/2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md`): `status`/`request`/`wait`/`cancel` for sessions, `serve`/`start`/`stop` for the singleton service that owns both leases; stack `ensure`/`refresh`/`reset` run only from a verified clean `origin/main`, `merge` runs gates on the merged tree and pushes `main`, `walk_request` forwards to the walk queue. Config: `.lead/service.json`. |
 | `rancher.mjs` | `bun run rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward                                                                                                                                                                    |
 
 `bun run env ...` and `bun run dev:stack` mutating commands require explicit `--owner`/`--run` (or
@@ -22,6 +23,12 @@ Wrangler's dev registry and log file are kept under `.dsh/run/wrangler/{registry
 user-profile config directory (`%APPDATA%\xdg.config\.wrangler` on Windows), where this host intermittently returned
 `EPERM` on stack start/restart. Set `WRANGLER_REGISTRY_PATH` / `WRANGLER_LOG_PATH` only when deliberately overriding
 those paths.
+
+The lead service (`bun run lead serve`, or `bun run lead start` detached) replaces session-held leases once it is
+started: `serve` owns both leases with its fixed `.lead/service.json` identity, processes one queued request at a
+time and releases the leases on exit. Sessions call `lead request --kind merge|stack_ensure|stack_refresh|stack_reset|walk_request`
+and `lead wait <id>`; they never start/stop/reset the stack or push `main` themselves. `stack_reset` requires
+`--payload '{"confirm":true}'`. `serve --once` processes at most one queued request and exits (used by tests).
 
 The local overlay deletes all NetworkPolicies: Rancher Desktop's k3s v1.37.2 enforces them, and its rules have no
 peer for the Windows host, so host→NodePort traffic is reset while they exist. Staging/prod keep the base policies.

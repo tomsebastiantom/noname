@@ -1,7 +1,8 @@
 # Lead — coordination design: stack keeper + integration coordinator (2026-12-30)
 
-**Status:** proposal, review policy, residual/duplication register and status-document ownership documented; the
-generic plugin implementation is delegated via RFC. Implementation of the lead service starts next.
+**Status:** docs complete; lead service protocol v1 implemented and focused tests pass; generic plugin delegated
+via RFC; live adoption/stack verification still pending (main is not equal to origin/main and other sessions are
+active).
 
 **Base:** `7aa9a0fe` (HEAD when this ledger was written; the repo is also being modified by other active lanes).
 
@@ -47,6 +48,28 @@ generic plugin implementation is delegated via RFC. Implementation of the lead s
 | C8 | Residuals: `docs/progress/discoveries.md` is the only register; every accepted review P2/P3 gets a D-row before close (owner skip recorded); duplication introduced by a change is fixed in the lane, pre-existing platform-wide duplication is registered with owner/target and promoted at wave boundaries; grouped theme view derived from the same rows; ratchet after unification | Leave accepted P2/P3 in review/coordinator prose; force lanes to refactor platform-wide; second ledger | Residuals were being lost, date-ordered and unowned; duplication stays "away from original work" unless scheduled |
 | C9 | Status-doc ownership: machine state authoritative; generated shared views (`LIVE-WALKS.md`, coordination status) never hand-edited; one lane ledger on its branch; `coordinator.md`/`discoveries.md` coordinator-owned; only coordinator writes `main`; plugin requests/wait replace status commits | Hand-written status docs per session/lead; shared main editing | Sessions sharing main produce noisy commits/races/stale duplicates; status belongs to the service state |
 | C10 | Generic DSH plugin is a thin protocol-v1 client over a repo-local `.lead/service.json` command; authority stays in the service; implementation delegated via RFC to a creator-permission agent | Per-repo plugin, plugin-owned leases, hardcoded Noname paths | One plugin must work across repos; plugin memory is not durable authority |
+| C11 | Implement the service as `scripts/lead-core.mjs` + `scripts/lead.mjs` with `.lead/service.json`: durable FIFO queue, singleton pid, both leases held by `lead-service`/`host`, stack actions only from a clean main equal to `origin/main` (fetch+ff or refuse), merge with gates on the merged tree + rollback + push, walk forwarding, `serve --once` for tests | Implement merge/push in a plugin or a per-session lease; keep stack from primary working tree | Authority must be a durable host process; the plugin is a thin client; origin/main and the merged tree need verification before serving/pushing |
+
+## Implementation (2026-12-30)
+
+- Files: `.lead/service.json`, `scripts/lead-core.mjs`, `scripts/lead.mjs`, `scripts/lead-core.test.mjs`;
+  `package.json` gains `bun run lead`; `scripts/README.md` documents the service.
+- Commands: `bun run lead status|request|wait|cancel|serve|start|stop|doctor`; protocol v1 matches
+  [RFC-GENERIC-DSH-LEAD-PLUGIN](../2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md).
+- Behaviour: `serve` acquires both leases with the configured identity, owns a singleton pid, processes one queued
+  request at a time, renews leases, releases on exit. Stack `ensure`/`refresh`/`reset` call
+  `refreshMainCheckout` first (fetch, branch main, no source changes outside docs/.dsh/.lead, fast-forward or refuse
+  if ahead/diverged); `stack_reset` needs `{"confirm":true}`. `merge` resolves the target commit, refreshes main,
+  merges with `--no-ff`, runs configured gates, pushes `origin main`, and resets `--keep` to the base on gate/push
+  failure; a successful merge enqueues `stack_refresh`. `walk_request` forwards to `dev.mjs walk request`.
+- Tests run: `bun test scripts/lead-core.test.mjs --timeout=120000` — 6 pass / 0 fail (queue lifecycle, durable
+  withStore, refreshMainCheckout fast-forward + dirty/ahead/branch refusals, CLI request→serve→wait/cancel/unknown
+  kind/protocol mismatch, stack ensure + reset confirm, merge gates + origin advance + failed-gate rollback).
+  Default repo script timeout is 30 s; the slowest test is ~15 s here.
+- Not implemented / residual: generic plugin code (RFC delegated); push-right enforcement (remote hook/credential);
+  DSH session cwd routing; generated status view; live stacking of this service against the running dev stack (the
+  shared checkout is ahead of `origin/main` and other sessions are active, so `refreshMainCheckout` correctly refuses;
+  no live stack/DB action was taken). Existing session-held lease commands remain until the service is adopted.
 
 ## Not changed
 
@@ -55,10 +78,10 @@ stack or DB operation was run. Only read-only inspection was used for the eviden
 
 ## Resume
 
-Next action: implement the lead service (`scripts/lead.mjs` + core/tests) serving protocol v1: queue, stack keeper
-(origin/main verification, reset/seed only through the service), integration coordinator (single `main` writer with
-gated merge/push), then wire Noname's config and docs. Plugin code stays with the creator-permission agent per the
-RFC.
+Next action: hand [RFC-GENERIC-DSH-LEAD-PLUGIN](../2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md) to the
+creator-permission agent; then adopt the service (start it when `main == origin/main` and no other holder owns the
+leases, remove session-held lease acquisition from the workflow, add push-right enforcement and the generated status
+view), and run the live dev-stack verification. No plugin code in this repo.
 
 Start from the commit that adds this ledger and the proposal (`git log -1 -- docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`);
 parent base `7aa9a0fe`.

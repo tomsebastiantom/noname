@@ -1,0 +1,15 @@
+{
+  "protocol": 1,
+  "identity": { "owner": "lead-service", "run": "host" },
+  "ttlMinutes": 120,
+  "stateDir": ".dsh/control/lead",
+  "stack": {
+    "command": ["bun", "scripts/dev.mjs"]
+  },
+  "merge": {
+    "gates": [["bun", "run", "verify"]],
+    "push": true,
+    "autoStackRefresh": true
+  },
+  "actions": {}
+}

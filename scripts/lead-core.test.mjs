@@ -1,0 +1,383 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import {
+  cancel,
+  claimNext,
+  complete,
+  emptyStore,
+  enqueue,
+  readStore,
+  refreshMainCheckout,
+  summary,
+  withStore,
+} from "./lead-core.mjs";
+
+const LEAD = resolve("scripts/lead.mjs");
+const BUN = process.versions.bun ? process.execPath : "bun";
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+
+function git(cwd, args, allowFail = false) {
+  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: GIT_ENV });
+  if (!allowFail && result.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr || result.stdout}`);
+  }
+  return result;
+}
+
+function lead(cwd, args, allowFail = false) {
+  const result = spawnSync(BUN, [LEAD, ...args], { cwd, encoding: "utf8", env: process.env });
+  if (!allowFail && result.status !== 0) {
+    throw new Error(
+      `lead ${args.join(" ")} failed (${result.status}): ${result.stderr || result.stdout}`,
+    );
+  }
+  return result;
+}
+
+function tempDir(prefix) {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+/** Origin bare repo + working clone with one committed base file. */
+function initWithOrigin() {
+  const dir = tempDir("noname-lead-");
+  const origin = join(dir, "origin.git");
+  const root = join(dir, "repo");
+  mkdirSync(origin);
+  mkdirSync(root);
+  git(origin, ["init", "--bare", "-b", "main"]);
+  git(root, ["init", "-b", "main"]);
+  git(root, ["config", "user.email", "test@example.com"]);
+  git(root, ["config", "user.name", "Test"]);
+  writeFileSync(join(root, "README.md"), "base\n");
+  git(root, ["add", "README.md"]);
+  git(root, ["commit", "-m", "base"]);
+  git(root, ["remote", "add", "origin", origin]);
+  git(root, ["push", "-u", "origin", "main"]);
+  return { dir, origin, root, base: git(root, ["rev-parse", "HEAD"]).stdout.trim() };
+}
+
+function writeConfig(root, config) {
+  mkdirSync(join(root, ".lead"), { recursive: true });
+  writeFileSync(join(root, ".lead", "service.json"), `${JSON.stringify(config, null, 2)}\n`);
+}
+
+function stubConfig(overrides = {}) {
+  return {
+    protocol: 1,
+    identity: { owner: "svc", run: "host-run" },
+    ttlMinutes: 30,
+    stateDir: ".dsh/control/lead",
+    stack: { command: ["bun", "scripts/dev.mjs"] },
+    merge: { gates: [], push: true, autoStackRefresh: false },
+    actions: {
+      echo: {
+        command: [
+          "bun",
+          "-e",
+          "console.log(process.env.LEAD_KIND + ':' + JSON.parse(process.env.LEAD_PAYLOAD).x)",
+        ],
+      },
+    },
+    ...overrides,
+  };
+}
+
+test("queue lifecycle: enqueue, FIFO claim, complete, cancel, summary", () => {
+  const store = emptyStore();
+  const first = enqueue(store, {
+    kind: "merge",
+    payload: { branch: "lane/1" },
+    owner: "a",
+    run: "r",
+  });
+  const second = enqueue(store, { kind: "stack_ensure", payload: {}, owner: "b", run: "r" });
+  assert.equal(first.status, "queued");
+  assert.throws(() => enqueue(store, { kind: "nope" }), /unknown request kind/);
+  assert.equal(summary(store).counts.queued, 2);
+
+  const claimed = claimNext(store, 1000);
+  assert.equal(claimed.id, first.id);
+  assert.equal(claimed.status, "running");
+  assert.equal(claimed.attempts, 1);
+  assert.throws(() => cancel(store, first.id, "a/r"), /only a queued request/);
+  assert.equal(cancel(store, second.id, "b/r").status, "cancelled");
+
+  complete(store, first.id, { status: "done", result: { mergedSha: "abc" }, now: 2000 });
+  assert.equal(store.requests[first.id].status, "done");
+  assert.equal(store.requests[first.id].result.mergedSha, "abc");
+  assert.equal(claimNext(store), null);
+  assert.deepEqual(summary(store).counts, {
+    queued: 0,
+    running: 0,
+    done: 1,
+    failed: 0,
+    blocked: 0,
+    cancelled: 1,
+  });
+});
+
+test("withStore serializes durable read-modify-write", () => {
+  const dir = tempDir("noname-lead-store-");
+  try {
+    const file = join(dir, "requests.json");
+    const first = withStore(file, (store) =>
+      enqueue(store, { kind: "merge", payload: {}, owner: "a", run: "r" }),
+    );
+    const second = withStore(file, (store) =>
+      enqueue(store, { kind: "merge", payload: {}, owner: "b", run: "r" }),
+    );
+    const loaded = readStore(file);
+    assert.deepEqual(loaded.order, [first.id, second.id]);
+    assert.equal(loaded.requests[second.id].status, "queued");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("refreshMainCheckout fast-forwards to origin/main and refuses dirty/ahead/branch states", () => {
+  const { dir, origin, root, base } = initWithOrigin();
+  try {
+    // A second clone pushes one commit to origin/main.
+    const writer = join(dir, "writer");
+    mkdirSync(writer);
+    git(writer, ["clone", origin, "."]);
+    git(writer, ["config", "user.email", "test@example.com"]);
+    git(writer, ["config", "user.name", "Test"]);
+    writeFileSync(join(writer, "next.txt"), "next\n");
+    git(writer, ["add", "next.txt"]);
+    git(writer, ["commit", "-m", "next"]);
+    git(writer, ["push", "origin", "main"]);
+    const originSha = git(writer, ["rev-parse", "HEAD"]).stdout.trim();
+    assert.notEqual(originSha, base);
+
+    const moved = refreshMainCheckout(root);
+    assert.equal(moved.moved, true);
+    assert.equal(moved.sha, originSha);
+    assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), originSha);
+    assert.equal(refreshMainCheckout(root).moved, false);
+
+    // Source changes outside docs/.dsh are refused.
+    writeFileSync(join(root, "README.md"), "modified\n");
+    assert.throws(() => refreshMainCheckout(root), /changes outside docs\/.dsh/);
+    git(root, ["checkout", "--", "README.md"]);
+
+    // A local ahead commit is refused (must be pushed or reset).
+    git(root, ["config", "user.email", "test@example.com"]);
+    git(root, ["config", "user.name", "Test"]);
+    git(root, ["config", "credential.helper", ""]);
+    writeFileSync(join(root, "local.txt"), "local\n");
+    git(root, ["add", "local.txt"]);
+    git(root, ["commit", "-m", "local"]);
+    assert.throws(() => refreshMainCheckout(root), /ahead of or diverged/);
+    git(root, ["reset", "--hard", "HEAD~1"]);
+
+    // Non-main branch is refused.
+    git(root, ["checkout", "-b", "lane/feature"]);
+    assert.throws(() => refreshMainCheckout(root), /must be on main/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI protocol: request → serve --once → wait; cancel and unknown kind; protocol check", () => {
+  const { dir, root } = initWithOrigin();
+  try {
+    writeConfig(root, stubConfig());
+    const request = lead(root, [
+      "request",
+      "--kind",
+      "echo",
+      "--payload",
+      '{"x":1}',
+      "--owner",
+      "agent-a",
+      "--run",
+      "run-1",
+      "--requester",
+      "sess-1",
+      "--json",
+    ]);
+    const created = JSON.parse(request.stdout);
+    assert.equal(created.protocol, 1);
+    assert.equal(created.request.status, "queued");
+    assert.equal(created.request.requester, "sess-1");
+
+    const serve = lead(root, ["serve", "--once"]);
+    assert.equal(serve.status, 0);
+    const waited = JSON.parse(lead(root, ["wait", created.request.id, "--json"]).stdout);
+    assert.equal(waited.status, "done");
+    assert.equal(waited.result.exitCode, 0);
+    assert.match(waited.result.stdout, /echo:1/);
+
+    const status = JSON.parse(lead(root, ["status", "--json"]).stdout);
+    assert.equal(status.protocol, 1);
+    assert.equal(status.queue.counts.done, 1);
+    assert.equal(status.service.running, false);
+
+    const unknown = lead(root, ["request", "--kind", "nope", "--json"], true);
+    assert.equal(unknown.status, 2);
+    assert.match(JSON.parse(unknown.stdout).error, /unknown request kind/);
+
+    // Cancelled queued request is skipped by the service.
+    const cancelled = JSON.parse(
+      lead(root, ["request", "--kind", "echo", "--payload", '{"x":2}', "--json"]).stdout,
+    );
+    const cancelResult = JSON.parse(lead(root, ["cancel", cancelled.request.id, "--json"]).stdout);
+    assert.equal(cancelResult.request.status, "cancelled");
+    lead(root, ["serve", "--once"]);
+
+    const queued = JSON.parse(
+      lead(root, ["request", "--kind", "echo", "--payload", '{"x":3}', "--json"]).stdout,
+    );
+    lead(root, ["serve", "--once"]);
+    assert.equal(
+      JSON.parse(lead(root, ["wait", queued.request.id, "--json"]).stdout).status,
+      "done",
+    );
+
+    const waiting = JSON.parse(
+      lead(root, ["request", "--kind", "echo", "--payload", '{"x":4}', "--json"]).stdout,
+    );
+    const timeout = lead(
+      root,
+      ["wait", waiting.request.id, "--timeout", "0.3", "--poll", "50", "--json"],
+      true,
+    );
+    assert.equal(timeout.status, 1);
+    assert.match(JSON.parse(timeout.stdout).error, /wait timed out/);
+
+    // Protocol mismatch is rejected before any request is handled.
+    writeConfig(root, { ...stubConfig(), protocol: 2 });
+    const mismatch = lead(root, ["status", "--json"], true);
+    assert.equal(mismatch.status, 4);
+    assert.match(JSON.parse(mismatch.stdout).error, /unsupported service protocol/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("stack_ensure refreshes main and runs the configured stack command; reset requires confirm", () => {
+  const { dir, root } = initWithOrigin();
+  try {
+    writeConfig(
+      root,
+      stubConfig({
+        stack: {
+          command: [
+            "bun",
+            "-e",
+            "console.log(JSON.stringify({ stack: { state: 'running', sha: 'stub', generation: 7 } }))",
+          ],
+        },
+      }),
+    );
+    const ensure = JSON.parse(lead(root, ["request", "--kind", "stack_ensure", "--json"]).stdout);
+    assert.equal(lead(root, ["serve", "--once"]).status, 0);
+    const done = JSON.parse(lead(root, ["wait", ensure.request.id, "--json"]).stdout);
+    assert.equal(done.status, "done");
+    assert.equal(done.result.mode, "ensure");
+    assert.equal(done.result.stack.generation, 7);
+
+    const reset = JSON.parse(lead(root, ["request", "--kind", "stack_reset", "--json"]).stdout);
+    assert.equal(lead(root, ["serve", "--once"]).status, 0);
+    const failed = JSON.parse(lead(root, ["wait", reset.request.id, "--json"]).stdout);
+    assert.equal(failed.status, "failed");
+    assert.match(failed.error, /confirm/);
+
+    const confirmed = JSON.parse(
+      lead(root, ["request", "--kind", "stack_reset", "--payload", '{"confirm":true}', "--json"])
+        .stdout,
+    );
+    assert.equal(lead(root, ["serve", "--once"]).status, 0);
+    const resetDone = JSON.parse(lead(root, ["wait", confirmed.request.id, "--json"]).stdout);
+    assert.equal(resetDone.status, "done");
+    assert.equal(resetDone.result.mode, "reset");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("merge: gates run, origin/main advances, failed gate rolls back", () => {
+  const { dir, origin, root, base } = initWithOrigin();
+  try {
+    writeConfig(
+      root,
+      stubConfig({
+        merge: {
+          gates: [["bun", "-e", "process.exit(0)"]],
+          push: true,
+          autoStackRefresh: false,
+        },
+      }),
+    );
+    git(root, ["checkout", "-b", "lane/feature"]);
+    writeFileSync(join(root, "feature.txt"), "feature\n");
+    git(root, ["add", "feature.txt"]);
+    git(root, ["commit", "-m", "feature"]);
+    const featureSha = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+    git(root, ["checkout", "main"]);
+
+    const merge = JSON.parse(
+      lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/feature"}', "--json"])
+        .stdout,
+    );
+    assert.equal(lead(root, ["serve", "--once"]).status, 0);
+    const merged = JSON.parse(lead(root, ["wait", merge.request.id, "--json"]).stdout);
+    assert.equal(merged.status, "done");
+    assert.equal(merged.result.pushed, true);
+    assert.equal(merged.result.gates.length, 1);
+    const originHead = git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim();
+    assert.equal(originHead, merged.result.mergedSha);
+    spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", featureSha, "refs/heads/main"], {
+      encoding: "utf8",
+    });
+    assert.equal(
+      spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", featureSha, "refs/heads/main"])
+        .status,
+      0,
+    );
+
+    // A failing gate must not land; the local main goes back to the pre-merge base.
+    writeConfig(
+      root,
+      stubConfig({
+        merge: {
+          gates: [["bun", "-e", "process.exit(1)"]],
+          push: true,
+          autoStackRefresh: false,
+        },
+      }),
+    );
+    const beforeFailure = git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim();
+    git(root, ["checkout", "-b", "lane/bad"]);
+    writeFileSync(join(root, "bad.txt"), "bad\n");
+    git(root, ["add", "bad.txt"]);
+    git(root, ["commit", "-m", "bad"]);
+    git(root, ["checkout", "main"]);
+    git(root, ["reset", "--hard", beforeFailure]);
+    const bad = JSON.parse(
+      lead(root, ["request", "--kind", "merge", "--payload", '{"branch":"lane/bad"}', "--json"])
+        .stdout,
+    );
+    assert.equal(lead(root, ["serve", "--once"]).status, 0);
+    const failed = JSON.parse(lead(root, ["wait", bad.request.id, "--json"]).stdout);
+    assert.equal(failed.status, "failed");
+    assert.match(failed.error, /merge gate failed/);
+    assert.equal(git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(), beforeFailure);
+    assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), beforeFailure);
+    assert.notEqual(beforeFailure, base);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

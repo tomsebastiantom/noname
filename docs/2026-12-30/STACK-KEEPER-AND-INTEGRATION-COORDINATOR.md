@@ -184,3 +184,17 @@ supervisors (detached stack service).
   a lead progress ledger. No code, config, script, contract, lease, stack or DB was modified by the documentation
   rounds. Evidence above comes from read-only inspection
   (`git status`, `git rev-parse`, `bun run env status --json`) and source reading on 2026-12-30.
+
+## 9. Implementation status (2026-12-30)
+
+- Implemented: `scripts/lead-core.mjs` (durable FIFO request store, terminal states, origin/main checkout checks),
+  `scripts/lead.mjs` (protocol v1 CLI: `status`, `request`, `wait`, `cancel`, `serve`, `start`, `stop`, `doctor`),
+  `.lead/service.json` (identity `lead-service`/`host`, `bun scripts/dev.mjs` stack command, `bun run verify` merge
+  gate, auto stack refresh after merge), `bun run lead` entry, tests in `scripts/lead-core.test.mjs`.
+- The service owns both leases while running, serves only a clean `main` equal to `origin/main` (fetch + fast-forward
+  or refuse), resets/seeds only through that verified checkout with an explicit `{"confirm":true}`, merges a request
+  target with a gate on the merged tree and rolls back on gate/push failure, then enqueues a stack refresh.
+- Not implemented here: the generic DSH plugin (RFC handed to the creator-permission agent), push-right enforcement
+  (remote hook / scoped credential — until then single-integrator is still protocol-fenced), DSH session-cwd
+  routing, and the generated coordination status view. Live dev-stack verification on this host was not run
+  (starting the service requires `main == origin/main`; the shared checkout is ahead and other sessions are active).
