@@ -200,6 +200,9 @@ export const CONTRACTED_DOMAINS = [
   // Every JSON responder in the domain validates: traces, trace detail, the audience-performance aggregate, replay sessions, the
   // four query routes and the four ingest acknowledgements.
   "packages/server/src/domains/analytics/http",
+  // L163 observability errors: list, detail and status PATCH all parse through
+  // `observabilityErrorsRouteTable`; the browser ingest ack parses through the analytics ingest table.
+  "packages/server/src/domains/observability/http",
   "packages/server/src/domains/schedules/http",
   "packages/server/src/domains/release/http",
   "packages/server/src/domains/runtime/http",

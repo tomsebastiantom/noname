@@ -72,7 +72,7 @@ export function signTokenWithTamperedSignature(payload: Record<string, unknown>)
 }
 
 /** The module's process-wide mutable state, in one named object rather than a loose binding. */
-const moduleState: { installed: boolean } = { installed: false };
+const realFetch = globalThis.fetch;
 
 /**
  * Point origin verification at a local JWKS backed by the test key.
@@ -83,10 +83,9 @@ export function installTestJwks(): void {
   vi.stubEnv("ZITADEL_ISSUER", TEST_ISSUER);
   vi.stubEnv("ZITADEL_CLIENT_ID", TEST_AUDIENCE);
   resetZitadelJwksCache();
-  if (moduleState.installed) return;
-  moduleState.installed = true;
-
-  const originalFetch = globalThis.fetch;
+  // Always re-stub: another test file's `vi.unstubAllGlobals()` restores the real fetch between
+  // files while this module stays cached, so an "installed once" flag would leave later tests
+  // hitting the network. The real fetch is captured once at module load.
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/.well-known/openid-configuration")) {
@@ -95,6 +94,6 @@ export function installTestJwks(): void {
     if (url === `${TEST_ISSUER}/jwks`) {
       return Response.json({ keys: [publicJwk] });
     }
-    return originalFetch(input, init);
+    return realFetch(input, init);
   });
 }

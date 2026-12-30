@@ -10,6 +10,7 @@ import { warmBootCaches } from "./composition/boot-warm";
 import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { mountExternalConnections } from "./composition/external-connections";
+import { mountObservabilityErrorHandling } from "./composition/observability-errors";
 import { createFormContactPort } from "./composition/form-contact";
 import { createLlmComposition } from "./composition/llm";
 import { mountPreviewRoutes } from "./composition/preview";
@@ -109,8 +110,7 @@ import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./kernel/auth/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./kernel/auth/agent-registry-resolver";
 import { ServiceUnavailableError } from "./kernel/errors/domain-error";
-import { handleDomainError } from "./kernel/errors/error-handler";
-import { installHttpTracing, recordHttpError } from "./kernel/http/http-tracing";
+import { installHttpTracing } from "./kernel/http/http-tracing";
 import { eventBus } from "./kernel/runtime/event-bus";
 import { registerShutdownTask } from "./kernel/runtime/lifecycle";
 import { observeHttpRequest } from "./kernel/runtime/metrics";
@@ -192,18 +192,9 @@ export async function createApp(): Promise<Hono> {
     });
   });
 
-  app.onError((err, c) => {
-    recordHttpError(err);
-    const handled = handleDomainError(err, c);
-    if (handled) return handled;
-    console.error(err);
-    return c.json({ error: "Internal server error" }, 500);
-  });
-
   /** Readiness/metrics state: the probe is assigned once the pool exists, below. Until then the replica is correctly reported unready. */
   const startedAt = Date.now();
   const databaseProbe = createDatabaseProbe();
-  mountHealthRoutes(app, { probe: databaseProbe, startedAt });
 
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -230,6 +221,8 @@ export async function createApp(): Promise<Hono> {
       "[readiness] startup database probe failed; /ready will report unready until it recovers",
     );
   }
+  const observabilityErrors = mountObservabilityErrorHandling(app, db);
+  mountHealthRoutes(app, { probe: databaseProbe, startedAt });
   const storage = createPostgresDocumentStorage(db);
   // A3: the scoped workflow token. The documents row (no migration) is the revocation authority; the HMAC envelope
   // only makes the id unforgeable, and every verify is followed by a row read (fail-closed when the store is absent).
@@ -364,6 +357,8 @@ export async function createApp(): Promise<Hono> {
     getAudiencePerformance: (filters) => audiences.service.getExperiencePerformance(filters),
   });
   app.route("/api/analytics", analytics.routes);
+  app.route("/api/analytics", observabilityErrors.ingestRoutes);
+  app.route("/api/observability", observabilityErrors.routes);
 
   const commerceStatic = createCommerceStaticManifest();
   const { evidence, commerceOrderProjector, auditSubjectPermissions } = mountEvidenceRoutes(app, {

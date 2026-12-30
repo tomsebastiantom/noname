@@ -5,12 +5,7 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created } from "../../../../kernel/http/respond";
 import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import {
-  enrichEventMeta,
-  parseErrorIngest,
-  parseTrackIngest,
-  sanitizeFrontendEvent,
-} from "../../browser-ingest";
+import { enrichEventMeta, parseTrackIngest, sanitizeFrontendEvent } from "../../browser-ingest";
 import { recordBrowserSpans } from "../../browser-span-export";
 import { parseSpanIngest } from "../../browser-span-ingest";
 import { isGzipBuffer, parseReplayIngestBody } from "../../replay-ingest";
@@ -45,30 +40,6 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
         analyticsIngestRouteTable.events.response,
         { accepted: results.length },
         "analytics event ingest",
-      ),
-    );
-  });
-
-  routes.post("/error", async (c) => {
-    const body = await c.req.json();
-    const { reports } = parseErrorIngest(body);
-    const orgId = requireHeaderOrgId(c);
-    if (orgId instanceof Response) return orgId;
-    const headerUserId = getUserId(c);
-    for (const report of reports) {
-      const sessionId = typeof report.sessionId === "string" ? report.sessionId : "";
-      await service.track(orgId, {
-        eventType: "frontend.error",
-        sessionId,
-        meta: enrichEventMeta(headerUserId, report),
-      });
-    }
-    return created(
-      c,
-      parseWire(
-        analyticsIngestRouteTable.reports.response,
-        { accepted: reports.length },
-        "analytics report ingest",
       ),
     );
   });

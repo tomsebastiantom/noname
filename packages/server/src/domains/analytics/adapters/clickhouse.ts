@@ -9,15 +9,12 @@ import type {
   AnalyticsPersonSummary,
   AnalyticsSessionSummary,
   AnalyticsStorage,
-  ErrorIssue,
-  ErrorIssueFilters,
   EventQueryFilters,
   ReplaySessionIdentity,
   ReplayUserFilter,
   SegmentEventsInput,
   SegmentEventsResult,
 } from "../ports";
-import { errorIssueTitle } from "../error-issues";
 import { MIGRATIONS_DIR, readMigrations } from "./clickhouse-migrations";
 
 function aggregateGroupColumn(groupBy: AnalyticsGroupBy | undefined): string {
@@ -328,10 +325,6 @@ function eventFilterConditions(filters: EventConditionFilters): {
   if (filters.traceId) {
     conditions.push("JSONExtractString(meta, 'traceId') = {traceId:String}");
     params.traceId = filters.traceId;
-  }
-  if (filters.issueFingerprint) {
-    conditions.push("JSONExtractString(meta, 'issueFingerprint') = {issueFingerprint:String}");
-    params.issueFingerprint = filters.issueFingerprint;
   }
   if (filters.schemaId) {
     conditions.push("schema_id = {schemaId:String}");
@@ -713,107 +706,6 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
         lastSeen: fromClickHouseTimestamp(String(row.lastSeen)),
         sessionCount: Number(row.sessionCount),
         eventCount: Number(row.eventCount),
-      }));
-    },
-
-    async listErrorIssues(
-      filters: ErrorIssueFilters,
-      page: { limit: number; position: { lastSeen: string; issueId: string } | null },
-    ) {
-      const conditions = [
-        "org_id = {orgId:String}",
-        "event_type = 'frontend.error'",
-        "JSONExtractString(meta, 'issueFingerprint') != ''",
-      ];
-      const params: Record<string, unknown> = {
-        orgId: filters.orgId,
-        nilSessionId: NIL_SESSION_ID,
-      };
-      if (filters.from) {
-        conditions.push("timestamp >= {from:DateTime64(3)}");
-        params.from = toClickHouseTimestamp(filters.from);
-      }
-      if (filters.to) {
-        conditions.push("timestamp <= {to:DateTime64(3)}");
-        params.to = toClickHouseTimestamp(filters.to);
-      }
-      if (filters.type) {
-        conditions.push("JSONExtractString(meta, 'type') = {errorType:String}");
-        params.errorType = filters.type;
-      }
-      if (filters.route) {
-        conditions.push("JSONExtractString(meta, 'errorRoute') = {route:String}");
-        params.route = filters.route;
-      }
-      if (filters.issueFingerprint) {
-        conditions.push("JSONExtractString(meta, 'issueFingerprint') = {issueId:String}");
-        params.issueId = filters.issueFingerprint;
-      }
-
-      const having: string[] = [];
-      if (filters.q) {
-        having.push(
-          `(positionCaseInsensitive(argMax(JSONExtractString(meta, 'message'), timestamp), {q:String}) > 0
-            OR positionCaseInsensitive(argMax(JSONExtractString(meta, 'errorRoute'), timestamp), {q:String}) > 0
-            OR positionCaseInsensitive(argMax(JSONExtractString(meta, 'type'), timestamp), {q:String}) > 0)`,
-        );
-        params.q = filters.q;
-      }
-      if (page.position) {
-        having.push(
-          `(max(timestamp) < toDateTime64({cursorAt:String}, 3)
-            OR (max(timestamp) = toDateTime64({cursorAt:String}, 3)
-              AND JSONExtractString(meta, 'issueFingerprint') > {cursorIssueId:String}))`,
-        );
-        params.cursorAt = toClickHouseTimestamp(new Date(page.position.lastSeen));
-        params.cursorIssueId = page.position.issueId;
-      }
-      params.limit = page.limit;
-      const havingClause = having.length > 0 ? `HAVING ${having.join(" AND ")}` : "";
-
-      const rs = await state.client!.query({
-        query: `
-          SELECT
-            JSONExtractString(meta, 'issueFingerprint') AS issueId,
-            argMax(JSONExtractString(meta, 'type'), timestamp) AS issueType,
-            argMax(JSONExtractString(meta, 'message'), timestamp) AS message,
-            argMax(JSONExtractString(meta, 'errorRoute'), timestamp) AS route,
-            min(timestamp) AS firstSeen,
-            max(timestamp) AS lastSeen,
-            count() AS reportCount,
-            uniqExactIf(toString(session_id), session_id != {nilSessionId:String}) AS sessionCount
-          FROM analytics_events
-          WHERE ${conditions.join(" AND ")}
-          GROUP BY issueId
-          ${havingClause}
-          ORDER BY lastSeen DESC, issueId ASC
-          LIMIT {limit:UInt32}
-        `,
-        format: "JSONEachRow",
-        query_params: params,
-      });
-      const rows = await rs.json<{
-        issueId: string;
-        issueType: string | null;
-        message: string | null;
-        route: string | null;
-        firstSeen: string;
-        lastSeen: string;
-        reportCount: string | number;
-        sessionCount: string | number;
-      }>();
-      return rows.map<ErrorIssue>((row) => ({
-        issueId: String(row.issueId),
-        type: String(row.issueType || "error"),
-        title: errorIssueTitle({
-          message: row.message ?? "",
-          errorRoute: row.route ?? "",
-        }),
-        route: row.route ? String(row.route) : null,
-        firstSeen: fromClickHouseTimestamp(String(row.firstSeen)),
-        lastSeen: fromClickHouseTimestamp(String(row.lastSeen)),
-        reportCount: Number(row.reportCount),
-        sessionCount: Number(row.sessionCount),
       }));
     },
 

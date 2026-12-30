@@ -108,27 +108,6 @@ describe("analytics browser ingest routes", () => {
     });
   });
 
-  it("POST /error stores frontend.error events", async () => {
-    const track = vi.fn(async () => ({ eventId: "e1", accepted: true }));
-    const app = testApp({ track } as unknown as AnalyticsService);
-
-    const res = await app.request("/api/analytics/error", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
-      body: JSON.stringify({
-        orgId: "org-1",
-        report: { sessionId: "s1", message: "test error" },
-      }),
-    });
-
-    expect(res.status).toBe(201);
-    expect(track).toHaveBeenCalledWith("org-1", {
-      eventType: "frontend.error",
-      sessionId: "s1",
-      meta: { sessionId: "s1", message: "test error" },
-    });
-  });
-
   it("POST /replay stores chunk summary", async () => {
     const track = vi.fn(async () => ({ eventId: "e1", accepted: true }));
     const app = testApp({ track } as unknown as AnalyticsService);

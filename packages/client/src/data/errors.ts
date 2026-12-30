@@ -1,9 +1,12 @@
 import {
-  analyticsErrorsRoutes,
+  observabilityErrorsRoutes,
   type CursorPage,
   type ErrorIssue,
   type ErrorIssueDetail,
+  type ErrorIssueStatus,
+  type ErrorIssueStatusUpdate,
   errorIssueDetailSchema,
+  errorIssueSchema,
   errorIssuesSchema,
 } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
@@ -17,6 +20,10 @@ export type ErrorIssueFilters = {
   to?: string;
   q?: string;
   type?: string;
+  route?: string;
+  status?: ErrorIssueStatus;
+  release?: string;
+  service?: string;
 };
 
 export const ERROR_ISSUE_PAGE_SIZE = 25;
@@ -27,7 +34,7 @@ export async function fetchErrorIssues(
 ): Promise<CursorPage<ErrorIssue>> {
   return apiFetchDataParsed(
     buildPageUrl(
-      analyticsErrorsRoutes.issues,
+      observabilityErrorsRoutes.issues,
       {
         limit: request.limit ?? ERROR_ISSUE_PAGE_SIZE,
         ...(request.cursor ? { cursor: request.cursor } : {}),
@@ -46,13 +53,30 @@ export async function fetchErrorIssue(
 ): Promise<ErrorIssueDetail> {
   return apiFetchDataParsed(
     buildPageUrl(
-      analyticsErrorsRoutes.issue(issueId),
+      observabilityErrorsRoutes.issue(issueId),
       {
         ...(request.limit !== undefined ? { limit: request.limit } : {}),
       },
-      filters,
+      {
+        ...(filters.from ? { from: filters.from } : {}),
+        ...(filters.to ? { to: filters.to } : {}),
+      },
     ),
     errorIssueDetailSchema,
     request.signal ? { signal: request.signal } : {},
   );
+}
+
+/** Operator lifecycle transition (resolve/reopen/snooze) using the analytics:view permission. */
+export async function updateErrorIssueStatus(
+  issueId: string,
+  update: ErrorIssueStatusUpdate,
+  request: { signal?: AbortSignal } = {},
+): Promise<ErrorIssue> {
+  return apiFetchDataParsed(observabilityErrorsRoutes.issue(issueId), errorIssueSchema, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+    ...(request.signal ? { signal: request.signal } : {}),
+  });
 }

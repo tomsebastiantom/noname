@@ -112,20 +112,25 @@ export {
 } from "./analytics-query";
 export {
   ERROR_ISSUE_FINGERPRINT_RE,
-  analyticsErrorsRoutes,
-  analyticsErrorsRouteTable,
+  ERROR_ISSUE_STATUSES,
   type ErrorIssue,
   type ErrorIssueDetail,
   type ErrorIssueDetailQuery,
+  type ErrorIssueStatus,
+  type ErrorIssueStatusUpdate,
   type ErrorIssuesQuery,
   type ErrorOccurrence,
   errorIssueDetailQuerySchema,
   errorIssueDetailSchema,
   errorIssueSchema,
+  errorIssueStatusSchema,
+  errorIssueStatusUpdateSchema,
   errorIssuesQuerySchema,
   errorIssuesSchema,
   errorOccurrenceSchema,
-} from "./analytics-errors";
+  observabilityErrorsRoutes,
+  observabilityErrorsRouteTable,
+} from "./observability-errors";
 export {
   analyticsReplayRouteTable,
   type ReplaySessionSummary,

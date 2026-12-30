@@ -436,7 +436,7 @@ export const adminErrorsSpec = adminPanelSpec(["errorsAdmin"], {
     props: panelProps(
       { replayPath: "/admin/settings/replay", tracePath: "/admin/settings/traces" },
       "Errors",
-      "Grouped frontend errors, affected sessions and the requests behind them.",
+      "Unified browser, server and worker error issues, lifecycle status and occurrences.",
       errorsAdminLabels,
     ),
   },

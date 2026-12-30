@@ -36,9 +36,14 @@ const ISSUE = {
   type: "unhandled",
   title: "Payment failed",
   route: "/checkout",
+  status: "open",
+  snoozedUntil: null,
+  service: "web",
   firstSeen: "2026-12-01T10:00:00.000Z",
   lastSeen: "2026-12-01T11:00:00.000Z",
-  reportCount: 3,
+  firstRelease: "r1",
+  lastRelease: "r2",
+  occurrenceCount: 3,
   sessionCount: 2,
 };
 
@@ -46,17 +51,27 @@ const DETAIL = {
   issue: ISSUE,
   occurrences: [
     {
-      eventId: "evt-1",
+      occurrenceId: "evt-1",
+      issueId: ISSUE_ID,
       timestamp: "2026-12-01T11:00:00.000Z",
       sessionId: "sess-1",
+      userId: "",
       traceId: "trace-1",
       spanId: "span-1",
+      requestId: null,
+      service: "web",
+      source: "browser",
       type: "unhandled",
+      httpStatus: null,
       message: "Payment failed",
       stack: "Error: failed\n at submit (/main.js:1:1)",
       url: "https://shop.example/checkout",
       userAgent: "Chrome",
+      breadcrumbs: [],
+      tags: {},
       route: "/checkout",
+      release: "r2",
+      environment: "test",
       count: 2,
     },
   ],
@@ -83,6 +98,8 @@ function baseState(overrides: Record<string, unknown> = {}): Record<string, unkn
     [ADMIN_STATE.errors.detail]: null,
     [ADMIN_STATE.errors.detailLoading]: false,
     [ADMIN_STATE.errors.detailError]: null,
+    [ADMIN_STATE.errors.statusLoading]: false,
+    [ADMIN_STATE.errors.statusError]: null,
     ...overrides,
   };
 }
@@ -156,7 +173,7 @@ describe("ErrorsAdmin", () => {
     await render();
 
     expect(container.textContent).toContain("Payment failed");
-    expect(container.textContent).toContain("Latest reports");
+    expect(container.textContent).toContain("Latest occurrences");
     expect(container.textContent).toContain("Open replay");
     expect(container.textContent).toContain("Open trace");
     const replay = [...container.querySelectorAll("a")].find(
@@ -254,4 +271,104 @@ describe("ErrorsAdmin", () => {
     expect(lastLoad?.[0].params).not.toHaveProperty("q");
     expect(lastLoad?.[0].params).not.toHaveProperty("type");
   });
+
+  it("displays issue status, service and release, and restores those filters from the URL", async () => {
+    window.history.replaceState(null, "", "/admin/settings/errors");
+    hoisted.state = baseState();
+    await render();
+    expect(container.textContent).toContain("r2");
+    expect(container.textContent).toContain("web");
+    expect(container.textContent).toContain("Open");
+    expect(container.textContent).toContain("Occurrences");
+
+    act(() => root.unmount());
+    act(() => root.unmount());
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/settings/errors?status=resolved&release=r2&service=api",
+    );
+    hoisted.execute.mockClear();
+    hoisted.state = baseState();
+    await render();
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "loadErrorsAdmin",
+      params: expect.objectContaining({
+        status: "resolved",
+        release: "r2",
+        service: "api",
+      }),
+    });
+    const setters = container.querySelectorAll("form select");
+    expect(setters).toHaveLength(3);
+    expect(container.querySelector<HTMLInputElement>('input[name="release"]')?.value).toBe("r2");
+    expect(container.querySelector<HTMLInputElement>('input[name="service"]')?.value).toBe("api");
+  });
+
+  it("executes resolve, reopen and snooze controls with the selected issue", async () => {
+    prepareIssueDetail(ISSUE);
+    await render();
+    const resolve = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Resolve",
+    );
+    await act(async () => resolve?.click());
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "setErrorIssueStatus",
+      params: { issueId: ISSUE_ID, status: "resolved" },
+    });
+
+    act(() => root.unmount());
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    prepareIssueDetail({ ...ISSUE, status: "resolved" });
+    await render();
+    const reopen = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Reopen",
+    );
+    await act(async () => reopen?.click());
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "setErrorIssueStatus",
+      params: { issueId: ISSUE_ID, status: "open" },
+    });
+
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T12:00:00.000Z"));
+    try {
+      prepareIssueDetail(ISSUE);
+      await render();
+      const snooze = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Snooze issue",
+      );
+      await act(async () => snooze?.click());
+      expect(hoisted.execute).toHaveBeenCalledWith({
+        action: "setErrorIssueStatus",
+        params: {
+          issueId: ISSUE_ID,
+          status: "snoozed",
+          snoozedUntil: "2026-12-02T12:00:00.000Z",
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
+function prepareIssueDetail(issue: typeof ISSUE): void {
+  window.history.replaceState(null, "", `/admin/settings/errors?issue=${ISSUE_ID}`);
+  hoisted.execute.mockClear();
+  hoisted.state = baseState({
+    [ADMIN_STATE.errors.selectedIssueId]: ISSUE_ID,
+    [ADMIN_STATE.errors.detail]: { issue, occurrences: DETAIL.occurrences },
+  });
+}

@@ -14,13 +14,23 @@ describe("errors URL state", () => {
   it("parses allowed filters and ignores malformed values", () => {
     const view = parseErrorsView(
       appLocationFromHref(
-        `/admin/settings/errors?range=7d&q=${encodeURIComponent(" pay ")}&type=console&issue=${ISSUE_ID}`,
+        `/admin/settings/errors?range=7d&q=${encodeURIComponent(" pay ")}&type=console&status=snoozed&release=r2&service=api&issue=${ISSUE_ID}`,
       ),
     );
-    expect(view).toEqual({ range: "7d", q: "pay", type: "console", issue: ISSUE_ID });
+    expect(view).toEqual({
+      range: "7d",
+      q: "pay",
+      type: "console",
+      status: "snoozed",
+      release: "r2",
+      service: "api",
+      issue: ISSUE_ID,
+    });
     expect(
       parseErrorsView(
-        appLocationFromHref("/admin/settings/errors?range=all&q=&type=other&issue=nope"),
+        appLocationFromHref(
+          "/admin/settings/errors?range=all&q=&type=other&status=muted&issue=nope",
+        ),
       ),
     ).toEqual(EMPTY_ERRORS_VIEW);
   });
@@ -30,8 +40,21 @@ describe("errors URL state", () => {
       `/admin/settings/errors?range=7d&q=pay&issue=${ISSUE_ID}&walk=1&cursor=abc`,
     );
     expect(
-      errorsViewHref({ ...EMPTY_ERRORS_VIEW, range: "7d", q: "pay", issue: ISSUE_ID }, base),
-    ).toBe(`/admin/settings/errors?range=7d&q=pay&issue=${ISSUE_ID}&walk=1`);
+      errorsViewHref(
+        {
+          ...EMPTY_ERRORS_VIEW,
+          range: "7d",
+          q: "pay",
+          status: "resolved",
+          release: "r2",
+          service: "web",
+          issue: ISSUE_ID,
+        },
+        base,
+      ),
+    ).toBe(
+      `/admin/settings/errors?range=7d&q=pay&issue=${ISSUE_ID}&walk=1&status=resolved&release=r2&service=web`,
+    );
     expect(errorsViewHref({ ...EMPTY_ERRORS_VIEW, range: "7d", q: "pay", issue: null }, base)).toBe(
       "/admin/settings/errors?range=7d&q=pay&walk=1",
     );
@@ -43,11 +66,26 @@ describe("errors URL state", () => {
       from: "2026-11-30T12:00:00.000Z",
       to: "2026-12-01T12:00:00.000Z",
     });
-    expect(errorsPagerQuery({ range: "7d", q: " pay ", type: "console" }, now)).toEqual({
+    expect(
+      errorsPagerQuery(
+        {
+          range: "7d",
+          q: " pay ",
+          type: "console",
+          status: "open",
+          release: " r2 ",
+          service: " api ",
+        },
+        now,
+      ),
+    ).toEqual({
       from: "2026-11-24T12:00:00.000Z",
       to: "2026-12-01T12:00:00.000Z",
       q: "pay",
       type: "console",
+      status: "open",
+      release: "r2",
+      service: "api",
     });
   });
 });

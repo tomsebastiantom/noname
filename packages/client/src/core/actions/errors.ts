@@ -1,5 +1,15 @@
-import type { ErrorIssue, ErrorIssueDetail } from "@noname/contracts";
-import { fetchErrorIssue, fetchErrorIssues, type ErrorIssueFilters } from "../../data/errors";
+import type {
+  ErrorIssue,
+  ErrorIssueDetail,
+  ErrorIssueStatus,
+  ErrorIssueStatusUpdate,
+} from "@noname/contracts";
+import {
+  fetchErrorIssue,
+  fetchErrorIssues,
+  type ErrorIssueFilters,
+  updateErrorIssueStatus,
+} from "../../data/errors";
 import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
@@ -8,6 +18,7 @@ import {
   nextPagerPage,
   pageCursors,
   previousPagerPage,
+  reloadOrFirst,
 } from "./action-pager";
 import type { CatalogActionHandler } from "./types";
 
@@ -16,6 +27,7 @@ export const ERROR_ERROR_CODES = {
   load: "errors.loadFailed",
   detail: "errors.detailLoadFailed",
   notFound: "errors.notFound",
+  status: "errors.statusFailed",
 } as const;
 
 const STATE = ADMIN_STATE.errors;
@@ -28,11 +40,22 @@ function queryFromParams(params: unknown): ErrorIssueFilters {
   const record = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
   const q = filterText(record.q);
   const type = filterText(record.type);
+  const route = filterText(record.route);
+  const release = filterText(record.release);
+  const service = filterText(record.service);
+  const status =
+    record.status === "open" || record.status === "resolved" || record.status === "snoozed"
+      ? record.status
+      : undefined;
   return {
     ...(filterText(record.from) ? { from: filterText(record.from) } : {}),
     ...(filterText(record.to) ? { to: filterText(record.to) } : {}),
     ...(q ? { q } : {}),
     ...(type ? { type } : {}),
+    ...(route ? { route } : {}),
+    ...(status ? { status } : {}),
+    ...(release ? { release } : {}),
+    ...(service ? { service } : {}),
   };
 }
 
@@ -104,6 +127,7 @@ export const errorsActions = {
     setState(STATE.selectedIssueId, issueId);
     setState(STATE.detail, null);
     setState(STATE.detailError, null);
+    setState(STATE.statusError, null);
     setState(STATE.detailLoading, true);
     try {
       const detail: ErrorIssueDetail = await fetchErrorIssue(issueId, filters);
@@ -119,6 +143,47 @@ export const errorsActions = {
       );
     } finally {
       if (token === detailRequestToken) setState(STATE.detailLoading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  setErrorIssueStatus: (async (params, setState, currentState) => {
+    const record = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+    const issueId = filterText(record.issueId);
+    const status = record.status;
+    if (!issueId || (status !== "open" && status !== "resolved" && status !== "snoozed")) {
+      return;
+    }
+    const snoozedUntil = filterText(record.snoozedUntil);
+    if (status === "snoozed" && !snoozedUntil) return;
+    const update: ErrorIssueStatusUpdate = {
+      status: status as ErrorIssueStatus,
+      ...(status === "snoozed" ? { snoozedUntil: snoozedUntil as string } : {}),
+    };
+    setState(STATE.statusError, null);
+    setState(STATE.statusLoading, true);
+    try {
+      const issue = await updateErrorIssueStatus(issueId, update);
+      const state = currentState ?? {};
+      const detail = state[STATE.detail] as ErrorIssueDetail | null | undefined;
+      if (detail && detail.issue.issueId === issueId) {
+        setState(STATE.detail, {
+          issue,
+          occurrences: detail.occurrences,
+        } satisfies ErrorIssueDetail);
+      }
+      const issues = state[STATE.issues] as ErrorIssue[] | undefined;
+      if (Array.isArray(issues)) {
+        setState(
+          STATE.issues,
+          issues.map((item) => (item.issueId === issueId ? issue : item)),
+        );
+      }
+      const query = errorsPager.current?.getState().query;
+      if (query) await reloadOrFirst(errorsPager, setState, query);
+    } catch {
+      setState(STATE.statusError, ERROR_ERROR_CODES.status);
+    } finally {
+      setState(STATE.statusLoading, false);
     }
   }) satisfies CatalogActionHandler,
 };

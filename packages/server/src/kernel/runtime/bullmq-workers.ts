@@ -8,6 +8,9 @@ import {
   type Tracer,
 } from "@opentelemetry/api";
 import { DelayedError, type Job, Worker, type WorkerOptions } from "bullmq";
+import { noteSwallowed } from "../../platform/swallowed";
+import type { ErrorObservationSink } from "../errors/error-observation";
+import { ERROR_SERVICE_WORKER } from "../errors/error-identity";
 import { logRaw } from "../../platform/logger";
 import { extractTraceCarrier } from "./bullmq-trace";
 /**
@@ -39,6 +42,17 @@ export type ClosableWorker = { close(): Promise<void> };
 
 const workers = new Set<ClosableWorker>();
 
+/**
+ * The process's worker-failure sink. The composition root registers it before any domain starts
+ * its workers, so every `createTracedWorker` gets the same final-failure boundary without each
+ * domain remembering to wire it.
+ */
+let workerErrorSink: ErrorObservationSink | null = null;
+
+export function registerWorkerErrorObservationSink(sink: ErrorObservationSink | null): void {
+  workerErrorSink = sink;
+}
+
 export function registerBullmqWorker(worker: ClosableWorker): void {
   workers.add(worker);
 }
@@ -60,8 +74,67 @@ export function jobOrgId(data: unknown): string | undefined {
 
 type DeferrableJob<T> = Pick<Job<T>, "id" | "name" | "attemptsMade" | "data"> & {
   delay?: number;
-  opts?: { delay?: number; repeat?: unknown };
+  opts?: { delay?: number; repeat?: unknown; attempts?: number };
 };
+
+function isFinalAttempt<T>(job: DeferrableJob<T>): boolean {
+  const attempts = job.opts?.attempts ?? 1;
+  return attempts <= 1 || job.attemptsMade + 1 >= attempts;
+}
+
+function workerFailureInput<T>(queueName: string, job: DeferrableJob<T>, error: unknown) {
+  const orgId = jobOrgId(job.data) ?? "";
+  const record =
+    job.data && typeof job.data === "object" ? (job.data as Record<string, unknown>) : {};
+  const userId = typeof record.userId === "string" ? record.userId : "";
+  const rawSessionId = typeof record.sessionId === "string" ? record.sessionId : "";
+  const sessionId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    rawSessionId,
+  )
+    ? rawSessionId
+    : "";
+  const spanContext = trace.getActiveSpan()?.spanContext();
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  return {
+    source: "worker" as const,
+    orgId,
+    userId,
+    sessionId,
+    traceId: spanContext?.traceId ?? "",
+    spanId: spanContext?.spanId ?? "",
+    requestId: job.id == null ? "" : String(job.id),
+    service: ERROR_SERVICE_WORKER,
+    route: `job:${queueName}/${job.name}`,
+    type: typeof code === "string" && code ? code : error instanceof Error ? error.name : "Error",
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? (error.stack ?? "") : "",
+    tags: {
+      queue: queueName,
+      job: job.name,
+      attempt: job.attemptsMade + 1,
+    },
+    count: 1,
+  };
+}
+
+function recordWorkerFailure<T>(
+  queueName: string,
+  job: DeferrableJob<T>,
+  error: unknown,
+  sink: ErrorObservationSink | null = workerErrorSink,
+): void {
+  if (!sink) return;
+  try {
+    sink.recordInBackground(workerFailureInput(queueName, job, error));
+  } catch (cause) {
+    // A bug in an observability sink must not turn a failed job into a different failure. It is
+    // counted/logged through the swallowed-failure record, never silently discarded.
+    noteSwallowed("observability.worker-boundary", cause);
+  }
+}
 
 /**
  * A retry or delayed/scheduled execution is a new attempt, not a continuation of the original
@@ -86,6 +159,11 @@ export async function runTracedJob<T>(
   job: DeferrableJob<T>,
   processor: () => unknown | Promise<unknown>,
   tracer: Tracer = trace.getTracer("noname-server.bullmq-worker"),
+  onFinalFailure: ((queueName: string, job: DeferrableJob<T>, error: unknown) => void) | null = (
+    queueName,
+    failedJob,
+    error,
+  ) => recordWorkerFailure(queueName, failedJob, error),
 ): Promise<unknown> {
   const attributes: Attributes = {
     "messaging.system": "bullmq",
@@ -122,6 +200,11 @@ export async function runTracedJob<T>(
             span.setAttribute("error.type", errorType(error));
             span.recordException(error instanceof Error ? error : new Error(String(error)));
             span.setStatus({ code: SpanStatusCode.ERROR });
+            // Only the attempt that exhausts the retry budget is an occurrence. Intermediate
+            // failures that later succeed are not issues; DelayedError is never a failure.
+            if (isFinalAttempt(job)) {
+              onFinalFailure?.(queueName, job, error);
+            }
           }
           throw error;
         } finally {

@@ -597,9 +597,6 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
       async listAnalyticsPeople() {
         return unsupported("analytics.listAnalyticsPeople");
       },
-      async listErrorIssues() {
-        return unsupported("analytics.listErrorIssues");
-      },
       async conversionRates() {
         return unsupported("analytics.conversionRates");
       },
