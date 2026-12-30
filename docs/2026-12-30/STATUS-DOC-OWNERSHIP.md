@@ -49,18 +49,17 @@ session and to know whether another session is analysing a change — without sh
 - **What ends:** per-session status commits to `main`; per-lead parallel status ledgers; hand-edited generated
   views; sessions writing `coordinator.md`, `discoveries.md` rows (they may propose), or `LIVE-WALKS.md`.
 
-## 5. Adoption and removal
+## 5. Current shape
 
-- While the current session-held leases still exist, sessions keep using them only until the lead service replaces
-  them. Once the keeper/coordinator service is live and holding both leases, session-side `lease acquire`/`release`
-  and direct `reset`/`start` are removed from the workflow (the CLI commands are deleted or refused when the
-  service owns the lease); worktree reservation remains for lane slots.
-- Existing `lead-*.md` and coordinator history stays as historical evidence; it is not rewritten. New sessions do
-  not create more.
-- The generated coordination status view is added with the service implementation; until then the rule is: do not
-  hand-edit `LIVE-WALKS.md` or the coordinator ledger from a lane.
+- The lead service owns the stack, database and `main`; sessions operate it only by requests and read-only status.
+  Worktree reservation stays a lane-owned slot.
+- `docs/progress/COORDINATION-STATUS.md` is generated from host state by the lead service (on state changes and by
+  `bun run lead status --write-doc`) and lists service, leases, stack SHA/generation, request queue, walk window and
+  active lane worktrees. `docs/progress/LIVE-WALKS.md` is generated from the walk queue. Neither is hand-edited.
+- A lane writes only its own `docs/progress/<lane>.md` on its branch; `coordinator.md` and `discoveries.md` are
+  integrator-owned. Existing `lead-*.md` files are archived history; new sessions do not create more.
 
 ## 6. Status
 
-Written 2026-12-30. No code, stack, DB or lease changed. This decision is the ownership rule the lead service and
-the generic DSH plugin (see [RFC-GENERIC-DSH-LEAD-PLUGIN](RFC-GENERIC-DSH-LEAD-PLUGIN.md)) implement.
+Written 2026-12-30. This decision is the ownership rule the lead service and the generic DSH plugin (see
+[RFC-GENERIC-DSH-LEAD-PLUGIN](RFC-GENERIC-DSH-LEAD-PLUGIN.md)) implement.

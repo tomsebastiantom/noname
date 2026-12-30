@@ -12,15 +12,14 @@
  * Usage:
  *   bun run dev:stack                       foreground: free ports, start, wait, stay attached
  *   bun run env start|ensure                detached manager: returns when ready, leaves the stack running
- *   bun run env status [--json]             leases, stack generation/SHA, pids and readiness
- *   bun run env stop|restart                stop or replace the stack (environment lease required)
- *   bun run env reset --yes [--dry-run]     drop the app schemas, migrate and seed (environment lease required)
- *   bun run env lease status|acquire|renew|release
+ *   bun run env status [--json]             service-owned stack state, generation/SHA, pids and readiness
+ *   bun run env stop|restart                stop or replace the stack (service-held environment lease)
+ *   bun run env reset --yes [--dry-run]     drop the app schemas, migrate and seed (service-held lease)
  *   bun run env worktree status|acquire|release
  *
- * Multiple leads share this host through two leases in `.dsh/control/leases.json`: one integration
- * holder and one environment holder. Only the environment holder may start/stop/restart/reset the
- * stack. Run-scoped coordinator state remains evidence, not a lock.
+ * The lead service (`bun run lead ...`) owns the host leases and every shared mutation: stack lifecycle,
+ * reset/seed, walks and the gated merge/push path. This process only executes a stack operation the
+ * service already owns, and exposes read-only status, worktree reservations and walk request/list.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -42,14 +41,12 @@ import { config as loadEnvFile } from "dotenv";
 import {
   DEFAULT_LEASE_TTL_MS,
   LEASE_RESOURCES,
-  acquireLease,
   acquireWorktree,
   databaseName,
   databaseTarget,
   claimWalks,
   completeWalks,
   leaseIsActive,
-  leaseIsFresh,
   leaseView,
   parseMainWorktree,
   parseWorktreePaths,
@@ -57,7 +54,6 @@ import {
   readRegistry,
   renderWalkDoc,
   requestWalk,
-  releaseLease,
   releaseWorktree,
   renewLease,
   resetDatabaseSchemas,
@@ -149,7 +145,6 @@ const KNOWN_COMMANDS = new Set([
   "stop",
   "restart",
   "reset",
-  "lease",
   "worktree",
   "walk",
   "__supervise",
@@ -188,14 +183,8 @@ if (flag("--help") || flag("-h")) {
   stop [--json]            stop the stack (environment lease required)
   restart [--json]         stop then start (environment lease required)
   reset [--yes] [--dry-run] drop public+drizzle schemas, migrate, seed (environment lease required)
-  lease status [--json]    show integration + environment leases
-  lease check [environment|integration|both] [--owner X] [--run R] [--generation N]
-  lease check exit 0 only when the named lease is held by the caller
-  lease acquire [environment|integration|both] [--owner X] [--run R] [--ttl minutes] [--force]
-  lease renew [environment|integration|both] [--owner X] [--run R] [--ttl minutes]
-  lease release [environment|integration|both] [--owner X] [--run R]
   worktree status [--json] show the 3-slot pool and active lane reservations
-  worktree acquire <lane> --path <dir> --branch <branch> [--owner X] [--run R] [--force]
+  worktree acquire <lane> --path <dir> --branch <branch> [--owner X] [--run R]
   worktree release <lane> [--owner X] [--run R]
   walk request --row R --what T --surface S --needs N [--fresh-reset] [--requester-session D] --owner X --run R
   walk list [--json] | walk status <id> [--json] | walk session <session-id> [--json]
@@ -203,8 +192,8 @@ if (flag("--help") || flag("-h")) {
   walk complete <id>[,<id>] --result passed|failed|blocked --evidence <path> --session WS [--fresh-reset-actual] --owner X --run R
   walk doc                 regenerate docs/progress/LIVE-WALKS.md
 
-start options: --only <api,edge,client> --parallel --timeout <sec> --no-kill --foreground --force --ttl <min>
-   --foreground keeps logs attached; --force takes the environment lease explicitly.
+start options: --only <api,edge,client> --parallel --timeout <sec> --no-kill --foreground --ttl <min>
+   --foreground keeps logs attached; stack mutations require the lead-service environment lease.
 Mutating commands require --owner and --run (or NONAME_OWNER and NONAME_RUN_ID); no implicit shared identity.
 The lease generation fences stale stack supervisors; pass --generation when the command should be pinned.
 
@@ -223,7 +212,6 @@ const ALLOWED_OPTIONS = new Set([
   "--timeout",
   "--no-kill",
   "--foreground",
-  "--force",
   "--owner",
   "--run",
   "--ttl",
@@ -701,7 +689,7 @@ function requireEnvironmentLease() {
   if (!leaseIsActive(lease) || lease.owner !== owner || lease.run !== run) {
     const held = leaseIsActive(lease) ? `held by ${lease.owner} (run ${lease.run})` : "not held";
     throw new Error(
-      `environment lease is ${held}; run \`bun run env lease acquire environment --owner ${owner} --run ${run}\` first`,
+      `environment lease is ${held}; the lead service owns it — start it with \`bun run lead start\` and request stack operations through \`bun run lead request\``,
     );
   }
   if (expectedGeneration !== null && lease.generation !== expectedGeneration) {
@@ -727,26 +715,6 @@ function assertPeerLeaseOwnership(registry, resource, owner, run, allowPeerMisma
   }
 }
 
-function ensureEnvironmentLease(options = {}) {
-  const { owner, run } = options.actor ?? actor();
-  const ttlMs = options.ttlMs ?? leaseTtlMs();
-  const force = options.force ?? false;
-  const expectedGeneration = options.expectedGeneration ?? expectedLeaseGeneration();
-  return withRegistryLock(CONTROL_FILE, () => {
-    const registry = readRegistry(CONTROL_FILE);
-    assertPeerLeaseOwnership(registry, "environment", owner, run);
-    const existing = registry.leases.environment;
-    if (expectedGeneration !== null && (!existing || existing.generation !== expectedGeneration)) {
-      throw new Error(
-        `environment lease generation is ${existing?.generation ?? "absent"}, expected ${expectedGeneration}; the lease was handed off`,
-      );
-    }
-    const lease = acquireLease(registry, "environment", { owner, run, ttlMs, force });
-    writeRegistry(CONTROL_FILE, registry);
-    return lease;
-  });
-}
-
 function renewEnvironmentLease(owner, run, generation, ttlMs) {
   return withRegistryLock(CONTROL_FILE, () => {
     const registry = readRegistry(CONTROL_FILE);
@@ -758,23 +726,6 @@ function renewEnvironmentLease(owner, run, generation, ttlMs) {
     }
     return false;
   });
-}
-
-function releaseEnvironmentLeaseIfOwned(owner, run, generation) {
-  try {
-    return withRegistryLock(CONTROL_FILE, () => {
-      const registry = readRegistry(CONTROL_FILE);
-      const lease = registry.leases.environment;
-      if (!lease || lease.owner !== owner || lease.run !== run || lease.generation !== generation) {
-        return false;
-      }
-      releaseLease(registry, "environment", { owner, run });
-      writeRegistry(CONTROL_FILE, registry);
-      return true;
-    });
-  } catch {
-    return false;
-  }
 }
 
 function startOptions() {
@@ -814,14 +765,7 @@ function migrateClickHouse() {
 const CLIENT_COMPILED_RE = /compiled successfully|compiled with \d+ warning/i;
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
-async function startForeground(
-  options,
-  leaseOwner,
-  leaseRun,
-  leaseGeneration,
-  leaseTtlMs,
-  autoAcquired,
-) {
+async function startForeground(options, leaseOwner, leaseRun, leaseGeneration, leaseTtlMs) {
   const { only, parallel, noKill, timeoutSec } = options;
   const existingState = readStackState();
   const previous = noKill ? null : previousRun();
@@ -875,9 +819,6 @@ async function startForeground(
   function shutdown(code, error) {
     ready = false;
     clearInterval(heartbeat);
-    if (code !== 0 && autoAcquired) {
-      releaseEnvironmentLeaseIfOwned(leaseOwner, leaseRun, leaseGeneration);
-    }
     for (const child of children) {
       if (child.exitCode === null && child.signalCode === null) {
         try {
@@ -1116,25 +1057,14 @@ async function startDetached(
 async function startStack(options, control = {}) {
   const quiet = control.quiet ?? false;
   const { owner, run } = actor();
-  const autoAcquired = !readRegistry(CONTROL_FILE).leases.environment;
-  const lease = ensureEnvironmentLease({
-    actor: { owner, run },
-    ttlMs: leaseTtlMs(),
-    force: flag("--force"),
-  });
+  const { lease } = requireEnvironmentLease();
   const leaseTtl = lease.ttlMs ?? leaseTtlMs();
   const foreground = options.foreground || command === "__supervise";
   if (foreground) {
-    await startForeground(options, owner, run, lease.generation, leaseTtl, autoAcquired);
+    await startForeground(options, owner, run, lease.generation, leaseTtl);
     return 0;
   }
-  let state;
-  try {
-    state = await startDetached(options, owner, run, lease.generation, leaseTtl, quiet);
-  } catch (error) {
-    if (autoAcquired) releaseEnvironmentLeaseIfOwned(owner, run, lease.generation);
-    throw error;
-  }
+  const state = await startDetached(options, owner, run, lease.generation, leaseTtl, quiet);
   const status = await collectStatus();
   if (quiet) {
     return 0;
@@ -1167,7 +1097,7 @@ async function cmdStop() {
         ? `stopped stack (launcher ${result.launcherPid})`
         : "stack was not running",
     );
-    console.log("  lease remains held; release it with `bun run env lease release` when done");
+    console.log("  the lead service keeps the lease; stop the service with `bun run lead stop`");
   }
   return 0;
 }
@@ -1319,133 +1249,6 @@ async function cmdReset() {
   return 0;
 }
 
-async function cmdLease() {
-  const action = argv[0] && !argv[0].startsWith("-") ? argv[0] : "status";
-  if (!["status", "check", "acquire", "renew", "release"].includes(action)) {
-    throw new Error(
-      `unknown lease action "${action}" — expected status, check, acquire, renew or release`,
-    );
-  }
-  const resourcePositional = argv[1] && !argv[1].startsWith("-") ? argv[1] : null;
-  if (resourcePositional && !LEASE_RESOURCES.concat("both").includes(resourcePositional)) {
-    throw new Error(
-      `unknown lease resource "${resourcePositional}" — expected ${LEASE_RESOURCES.join(", ")} or both`,
-    );
-  }
-  const resourceArg = resourcePositional ?? "both";
-  const resources = resourceArg === "both" ? LEASE_RESOURCES : [resourceArg];
-  if (action === "status") {
-    const now = Date.now();
-    const registry = readRegistry(CONTROL_FILE);
-    const leases = {};
-    for (const resource of resources) leases[resource] = leaseView(registry.leases[resource], now);
-    if (jsonOutput) stdoutJson({ file: CONTROL_FILE, leases });
-    else {
-      console.log(`leases: ${CONTROL_FILE}`);
-      for (const resource of resources) {
-        const lease = leases[resource];
-        console.log(
-          lease
-            ? `  ${resource}: ${lease.owner} / ${lease.run} · gen ${lease.generation} · ${lease.fresh ? "ACTIVE" : "ACTIVE (stale)"} · expires ${lease.expiresAt}`
-            : `  ${resource}: none`,
-        );
-      }
-    }
-    return 0;
-  }
-  const { owner, run } = actor();
-  if (action === "check") {
-    const expectedGeneration = expectedLeaseGeneration();
-    const registry = readRegistry(CONTROL_FILE);
-    const results = {};
-    let ok = true;
-    for (const resource of resources) {
-      const lease = registry.leases[resource];
-      const owned = Boolean(lease && lease.owner === owner && lease.run === run);
-      const generationOk =
-        expectedGeneration === null || (owned && lease.generation === expectedGeneration);
-      results[resource] = {
-        held: Boolean(lease),
-        owned,
-        generationOk,
-        generation: lease?.generation ?? null,
-        owner: lease?.owner ?? null,
-        run: lease?.run ?? null,
-        fresh: lease ? leaseIsFresh(lease) : false,
-      };
-      if (!owned || !generationOk) ok = false;
-    }
-    if (jsonOutput) stdoutJson({ file: CONTROL_FILE, owner, run, ok, leases: results });
-    else {
-      console.log(`lease check: ${owner}/${run} — ${ok ? "OK" : "NOT HELD"}`);
-      for (const resource of resources) {
-        const result = results[resource];
-        console.log(
-          result.owned && result.generationOk
-            ? `  ${resource}: gen ${result.generation} held by caller`
-            : `  ${resource}: not held by caller (owner=${result.owner ?? "none"}, run=${result.run ?? "none"}, gen=${result.generation ?? "none"})`,
-        );
-      }
-    }
-    return ok ? 0 : 1;
-  }
-  const ttlMs = leaseTtlMs();
-  const force = flag("--force");
-  const expectedGeneration = expectedLeaseGeneration();
-  if (expectedGeneration !== null && resources.length > 1) {
-    throw new Error("--generation requires a single lease resource");
-  }
-  const result = withRegistryLock(CONTROL_FILE, () => {
-    const registry = readRegistry(CONTROL_FILE);
-    const leases = {};
-    const allowPeerMismatch = force && resources.length > 1;
-    for (const resource of resources) {
-      if (expectedGeneration !== null) {
-        const existing = registry.leases[resource];
-        if (!existing || existing.generation !== expectedGeneration) {
-          throw new Error(
-            `${resource} lease generation is ${existing?.generation ?? "absent"}, expected ${expectedGeneration}`,
-          );
-        }
-      }
-      if (action === "acquire") {
-        assertPeerLeaseOwnership(registry, resource, owner, run, allowPeerMismatch);
-        leases[resource] = acquireLease(registry, resource, { owner, run, ttlMs, force });
-      } else if (action === "renew") {
-        leases[resource] = renewLease(registry, resource, { owner, run, ttlMs });
-      } else {
-        const existing = registry.leases[resource];
-        if (existing) {
-          if (existing.owner !== owner || existing.run !== run) {
-            throw new Error(
-              `[control] ${resource} lease is held by ${existing.owner} (run ${existing.run})`,
-            );
-          }
-          releaseLease(registry, resource, { owner, run });
-          leases[resource] = existing;
-        }
-      }
-    }
-    writeRegistry(CONTROL_FILE, registry);
-    return leases;
-  });
-  if (jsonOutput) stdoutJson({ file: CONTROL_FILE, action, leases: result });
-  else {
-    console.log(
-      `lease ${action}: ${Object.keys(result).join(", ") || "(none)"} for ${owner}/${run}`,
-    );
-    for (const resource of resources) {
-      const lease = result[resource];
-      if (lease) {
-        console.log(
-          `  ${resource}: ${lease.owner} / ${lease.run} · gen ${lease.generation} · expires ${lease.expiresAt}`,
-        );
-      }
-    }
-  }
-  return 0;
-}
-
 async function cmdWorktree() {
   const action = argv[0] && !argv[0].startsWith("-") ? argv[0] : "status";
   if (!["status", "acquire", "release"].includes(action)) {
@@ -1526,7 +1329,6 @@ async function cmdWorktree() {
         owner,
         run,
         now: Date.now(),
-        force: flag("--force"),
       });
       writeRegistry(CONTROL_FILE, registry);
       return lease;
@@ -1752,7 +1554,6 @@ async function main() {
   if (command === "stop") return cmdStop();
   if (command === "restart") return cmdRestart();
   if (command === "reset") return cmdReset();
-  if (command === "lease") return cmdLease();
   if (command === "worktree") return cmdWorktree();
   if (command === "walk") return cmdWalk();
   if (

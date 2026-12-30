@@ -59,7 +59,11 @@ kubectl -n noname port-forward svc/s3 30900:9000
 
 # Noname Dev Skill — Restart + Verify
 
-> **Coordinated multi-agent runs:** the **environment lease holder** alone starts, restarts or stops the API/edge/client stack, runs migrations/reset/seed, starts browser sessions, or runs full tests. Others check `bun run env status --json`; if another owner holds the environment lease, stay off the stack and state. Lanes must not start their own stack. The API port is `.env PORT` (currently **3300**, not the legacy 3100 in older notes); API routes, workers and scheduler share one Node process with `RUN_WORKERS=true`. Follow the master plan's §3.1 heavy-work budget.
+> **Coordinated multi-agent runs:** the **lead service** alone starts, restarts or stops the API/edge/client stack,
+> runs migrations/reset/seed, starts browser sessions, or runs full tests. Sessions ask via `bun run lead request`
+> and read `bun run lead status --write-doc`; lanes must not start their own stack. The API port is `.env PORT`
+> (currently **3300**, not the legacy 3100 in older notes); API routes, workers and scheduler share one Node process
+> with `RUN_WORKERS=true`. Follow the master plan's §3.1 heavy-work budget.
 
 ## Step 0 — local Rancher fallback (explicit request only)
 
@@ -108,22 +112,20 @@ One command — it frees the ports **by port** (so a stale listener cannot fake 
 API first, then edge and client, and prints exactly one ready line:
 
 ```powershell
-# set once per session (or pass --owner/--run on every mutating command):
-$env:NONAME_OWNER="<agent-id>"; $env:NONAME_RUN_ID="<run-id>"
-bun run env start                  # detached; returns when ready, stack keeps running
-bun run env ensure                 # start only if not already healthy
-bun run env status [--json]        # lease, generation, SHA, pids, readiness
-bun run env restart                # stop + start (environment lease required)
-bun run env stop                   # stop the launcher tree (environment lease required)
-bun run env start --only api       # one service
-bun run env start --only client    # compile check only: with no edge running the first /api call kills the dev server
-bun run env start --no-kill        # refuse to touch an existing listener instead of replacing it
-bun run dev:stack                  # foreground launcher with attached logs (same readiness logic)
+bun run lead start                 # lead service owns stack/DB/main
+bun run lead status --write-doc    # generated COORDINATION-STATUS.md; service, stack, queue, walk window
+bun run lead request --kind stack_ensure --json
+bun run lead wait <request-id> --json
+bun run lead request --kind stack_reset --payload '{"confirm":true}' --json
+bun run lead stop                  # release host ownership at closure
+bun run lead doctor --json
 ```
 
-The controller checks `.dsh/control/leases.json`; acquire the host with
-`bun run env lease acquire both --owner <agent-id> --run <run-id>` and release it at closure. Stack logs are in
-`.dsh/run/dev-stack.log`; state is `.dsh/run/stack.json`.
+The lead service owns the stack: start/stop it with `bun run lead start|stop`, request
+stack work with `bun run lead request --kind stack_ensure|stack_refresh|stack_reset` and
+`bun run lead wait <id>`, and read `bun run lead status --write-doc` (the generated
+`docs/progress/COORDINATION-STATUS.md`). Stack logs are in `.dsh/run/dev-stack.log`; state is
+`.dsh/run/stack.json`. Handoff is `bun run lead start --takeover`.
 
 Measured on this machine (4 cores / 16 GB, 2026-11-27): **API ~24–30 s**, **client ~16 s**, **edge ~29 s**;
 staggered total **44 s**, parallel **64 s**. The API goes first because it is the long pole and CPU contention

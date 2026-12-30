@@ -11,11 +11,11 @@ deploy manifest, or in a current doc is a one-off and belongs in git history, no
 
 | Script        | Command                                                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev.mjs`     | `bun run dev:stack` / `bun run env <command>`                  | Dev environment control: foreground stack, detached `start`/`ensure`/`restart`, `status` (JSON), `stop`, explicit `reset --yes`, integration/environment leases in `.dsh/control/leases.json`, the 3-slot worktree reservation pool, and the shared live-walk queue (`env walk ...`, generated `docs/progress/LIVE-WALKS.md`). `dev:stack` remains the foreground launcher; `env status` is the read-only one-liner. |
-| `lead.mjs`    | `bun run lead <command>`                                       | Lead service protocol v1 (`docs/2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md`): `status`/`request`/`wait`/`cancel` for sessions, `serve`/`start`/`stop` for the singleton service that owns both leases; stack `ensure`/`refresh`/`reset` run only from a verified clean `origin/main`, `merge` runs gates on the merged tree and pushes `main`, `walk_request` forwards to the walk queue. Config: `.lead/service.json`. |
+| `dev.mjs`     | `bun run dev:stack` / `bun run env <command>`                  | Stack process control: foreground stack, detached `start`/`ensure`/`restart`, `status` (JSON), `stop`, explicit `reset --yes`, the 3-slot worktree reservation pool, and the shared live-walk queue (`env walk request/list/...`, generated `docs/progress/LIVE-WALKS.md`). The lead service owns host ownership and all shared mutations; `env status` is the read-only host view. |
+| `lead.mjs`    | `bun run lead <command>`                                       | Lead service protocol v1 (`docs/2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md`): `status`/`request`/`wait`/`cancel` for sessions, `serve`/`start`/`stop` for the singleton service that owns both leases; stack `ensure`/`refresh`/`reset` run only from a verified clean `origin/main`, `merge` runs gates on the merged tree and pushes `main`, `walk_request` queues a walk, `walk_claim`/`walk_complete` open/close the single service-mediated walk window, and `status --write-doc` regenerates `docs/progress/COORDINATION-STATUS.md`. Config: `.lead/service.json`. |
 | `rancher.mjs` | `bun run rancher up \| status \| env \| forwards \| autoscale` | Rancher Desktop infra: apply the local overlay (deleting one-shot Jobs first, so immutable Job templates cannot abort the apply), park autoscalers, scale in-cluster apps to 0, wait for Postgres, migrate; probe NodePorts + the ZITADEL forward                                                                                                                                                                    |
 
-`bun run env ...` and `bun run dev:stack` mutating commands require explicit `--owner`/`--run` (or
+`bun run env ...` and `bun run dev:stack` mutating commands require the lead service's explicit `--owner`/`--run` (or
 `NONAME_OWNER`/`NONAME_RUN_ID`); the host lease registry and stack state always live under the primary checkout, so
 a lane worktree sees the same host fences. `status` is read-only and safe from any checkout.
 
@@ -24,11 +24,15 @@ user-profile config directory (`%APPDATA%\xdg.config\.wrangler` on Windows), whe
 `EPERM` on stack start/restart. Set `WRANGLER_REGISTRY_PATH` / `WRANGLER_LOG_PATH` only when deliberately overriding
 those paths.
 
-The lead service (`bun run lead serve`, or `bun run lead start` detached) replaces session-held leases once it is
-started: `serve` owns both leases with its fixed `.lead/service.json` identity, processes one queued request at a
-time and releases the leases on exit. Sessions call `lead request --kind merge|stack_ensure|stack_refresh|stack_reset|walk_request`
-and `lead wait <id>`; they never start/stop/reset the stack or push `main` themselves. `stack_reset` requires
-`--payload '{"confirm":true}'`. `serve --once` processes at most one queued request and exits (used by tests).
+The lead service (`bun run lead serve`, or `bun run lead start` detached) owns both leases once started: `serve`
+holds the `lead-service/host` identity from `.lead/service.json`, processes one queued request at a time and releases
+the leases on exit. It is the only mutation path: sessions call
+`lead request --kind merge|stack_ensure|stack_refresh|stack_reset|walk_request|walk_claim|walk_complete` and
+`lead wait <id>`; they never acquire leases, start/stop/reset the stack, claim walks directly or push `main`.
+`stack_reset` requires `--payload '{"confirm":true}'`. Walk claim opens one active window (requester-bound, expiry
+`walkWindowMinutes`, default 30) and `walk_complete` closes it with the evidence; expiry releases claimed walks back
+to `requested`. The service generates `docs/progress/COORDINATION-STATUS.md` (queue, stack, leases, active lanes,
+walk window) on state changes; `serve --once` processes at most one queued request and exits (used by tests).
 
 The local overlay deletes all NetworkPolicies: Rancher Desktop's k3s v1.37.2 enforces them, and its rules have no
 peer for the Windows host, so host→NodePort traffic is reset while they exist. Staging/prod keep the base policies.
@@ -94,13 +98,13 @@ Record the date, the outcome and the next action here. A script is not kept mere
 ## Local commands
 
 ```powershell
-$env:NONAME_OWNER="lead"; $env:NONAME_RUN_ID="<run-id>"
-bun run env lease acquire both --owner $env:NONAME_OWNER --run $env:NONAME_RUN_ID
-bun run env status         # leases, stack generation/SHA, readiness (read-only)
-bun run rancher status     # infra reachability; exit 0 only when every port answers
-bun run rancher up         # converge infra, then run Postgres migrations
-bun run dev:stack          # API + edge + client, ready lines printed
-bun run seed:demo          # demo store/users/layouts (needs API + ZITADEL)
+$env:NONAME_OWNER="lead-service"; $env:NONAME_RUN_ID="host"
+bun run lead status --write-doc  # service, leases, stack, queue, lanes; writes COORDINATION-STATUS.md
+bun run env status               # read-only host state (leases, stack generation/SHA, readiness)
+bun run rancher status           # infra reachability; exit 0 only when every port answers
+bun run rancher up               # converge infra, then run Postgres migrations
+bun run lead request --kind stack_ensure --json  # ask the service to start the stack
+bun run seed:demo                # demo store/users/layouts (needs API + ZITADEL; service-held DB)
 ```
 
 The API port is `PORT` in the root `.env` (default `3100`). On Windows check

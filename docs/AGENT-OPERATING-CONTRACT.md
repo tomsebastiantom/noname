@@ -121,11 +121,15 @@ Every round, in this order:
    message. A claim absent from the evidence is not claimed.
 
    **Live walk queue.** Any lead or worker may request a walk with
-   `bun run env walk request --row <id> --what <claim> --surface <area> --needs <env> [--fresh-reset] --owner <agent> --run <run>`.
+   `bun run env walk request --row <id> --what <claim> --surface <area> --needs <env> [--fresh-reset] --owner <agent> --run <run>`
+   (or `lead request --kind walk_request`).
    The queue is host state; [`docs/progress/LIVE-WALKS.md`](progress/LIVE-WALKS.md) is the generated shared document and
    notification surface (shared date, requester session, walk session, stack SHA/generation, freshReset, result,
-   evidence). Only the environment lease holder may `walk claim`/`walk complete`, from a healthy stack at merged
-   `main` SHA; one walk session may claim/complete several IDs for a combined browser pass. The live walk is not
+   evidence). The lead service holds the environment lease; a session claims a walk only through the service
+   (`lead request --kind walk_claim` with the ids/browser tab), drives the browser inside the returned requester-bound
+   window, then `lead request --kind walk_complete` with the result and evidence from a healthy stack at merged
+   `main` SHA. One window is active at a time and expires (`walkWindowMinutes`), releasing claimed walks back to
+   `requested`; one walk session may claim/complete several IDs for a combined browser pass. The live walk is not
    passed without its evidence path; a failed/blocked walk reopens the row/fix task.
 
 The coordinator owns the stack, the full suite, the browser and the live gate
@@ -185,42 +189,42 @@ Rules:
 
 ## 7. Coordination
 
-The operational model and command reference are in
-[COORDINATION-AND-ENVIRONMENT-CONTROL](2026-12-28/COORDINATION-AND-ENVIRONMENT-CONTROL.md).
+The operational model is in
+[STACK-KEEPER-AND-INTEGRATION-COORDINATOR](2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md) and
+[STATUS-DOC-OWNERSHIP](2026-12-30/STATUS-DOC-OWNERSHIP.md).
 
-- **One active environment lease and one active integration lease per host.** They live in
-  `.dsh/control/leases.json`; acquire both with
-  `bun run env lease acquire both --owner <agent> --run <run-id>` and check with `bun run env status`.
-  Mutating commands require explicit `--owner`/`--run` (or `NONAME_OWNER`/`NONAME_RUN_ID`); there is no shared
-  implicit identity. The CLI machine-fences stack lifecycle and reset against the environment lease, stores its
-  generation in `stack.json`, and enforces the worktree cap through its reservation registry; the integration
-  lease, full gates, browser walks and `main` merges/pushes are protocol-fenced and checked with
-  `bun run env lease check integration --owner <agent> --run <run>` before acting. The integration lease owns
-  `main`, merges, pushes, hot
-  files and merge order; the environment lease owns
-  the dev stack, DB reset/migrate/seed, the browser, full gates and live walks. The same lead holds both; a
-  single-resource takeover is refused. Leases remain held until explicit release or a recorded `--force` handoff;
-  expiry is a freshness marker, not automatic authority.
-- **A second lead is not a second coordinator.** Until a recorded handoff it may only run analysis-only work,
-  own its own lane worktree/branch, or send a `GATE REQUEST`; it must not start/stop/restart the stack, reset
-  the database, run a live walk, or push/main-merge.
+- **One host lead service owns the stack, database and `main`.** The long-lived service (`bun run lead start`,
+  identity from `.lead/service.json`) holds the host ownership in `.dsh/control/leases.json`. Sessions never become
+  the owner: the only handoff is an explicit `bun run lead start --takeover` (recorded in the coordinator ledger).
+  `bun run lead status|doctor` is the read-only view. Stack lifecycle and `reset` run only through the service's
+  owned stack.
+- **Sessions request, the service acts.** Use `bun run lead request --kind merge|stack_ensure|stack_refresh|stack_reset|walk_request|walk_claim|walk_complete`
+  and `bun run lead wait <id>` (or the plugin's `lead_*` tools). Stack/DB mutations, migrations, resets and seeds run
+  only through the service from a verified clean `origin/main`; merges go through the service's gated merge path.
+  Walk claims open one requester-bound window (`walk_claim`), completed only with evidence by the same requester
+  (`walk_complete`); expiry releases claimed walks back to `requested` and refreshes `LIVE-WALKS.md`.
+- **A second lead is not a second coordinator.** It may only run analysis-only work, own its own lane
+  worktree/branch, or send a `GATE REQUEST`; it must not start/stop/restart the stack, reset the database, claim or
+  complete a walk directly, or push/main-merge. Full gates and browser walks belong to the service/its delegate.
 - **Modes are explicit.** Analysis-only = read-only, no lease needed. Solo run = one active agent executing a
-  coherent slice sequentially, no lane workers, same leases/gates/evidence; **reviews stay mandatory and have
-  no cap** — spawn as many review agents as the change needs. Single-lead + lanes = one lease holder with fresh
-  lane workers. Multi-lead = several leads may prepare/analyse/build branches, but only the lease holder writes
-  shared resources.
+  coherent slice sequentially, no lane workers, same service/gates/evidence; **reviews stay mandatory and have
+  no cap** — spawn as many review agents as the change needs. Single-lead + lanes = one coordinator operating the
+  lead service with fresh lane workers. Multi-lead = several leads may prepare/analyse/build branches, but only the
+  lead service (requested by the coordinator) writes shared stack/DB/`main` resources.
 - **Worktree cap is 3, enforced by reservation.** Git has no hard limit; this repository does. Use
   `bun run env worktree acquire <lane> --path <dir> --branch <branch> --owner <agent> --run <run>` and release on
-  merge/abandon. The lane's owner reserves/releases its own slot; the environment lease is not required. One
+  merge/abandon. The lane's owner reserves/releases its own slot; service ownership is not required. One
   worktree = one active lane/branch; never share a worktree between concurrent agents; never delete an active
   or unmerged lane. Retarget only a merged/released slot. Reservations do not expire silently.
-- The coordinator role is **portable**: run-scoped state in `.dsh/runs/<run-id>/state.json` is evidence; the
-  live fences are the two leases plus the handoff in `docs/progress/coordinator.md`. A successor takes over by
-  explicit release/acquire (or a recorded `--force` handoff), never by copying a snapshot or assuming a stale
-  heartbeat.
+- The coordinator role is **portable**: run-scoped state in `.dsh/runs/<run-id>/state.json` is evidence; the live
+  fences are the service-held leases plus the handoff in `docs/progress/coordinator.md`. A successor takes over by
+  stopping/restarting the service with `bun run lead start --takeover`, never by copying a snapshot or assuming a
+  stale heartbeat. Shared status views (`docs/progress/COORDINATION-STATUS.md`, `docs/progress/LIVE-WALKS.md`) are
+  generated, never hand-edited.
 - Lanes own disjoint paths; they never start a shared resource, never push, never merge.
 - If another writer is active on `main`, reconcile before dispatching: no two integrators, no commit that sweeps
-  another agent's worktree. Stage explicit paths, never `git add -A`; the lease holder is the only merger.
+  another agent's worktree. Stage explicit paths, never `git add -A`; the coordinator through the lead service is the
+  only merger.
 - Every round ends with the progress ledger, the run state, the leases and the commit consistent with each other.
 
 ## 8. Definition of done for any round

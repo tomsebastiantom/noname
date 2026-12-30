@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -145,171 +145,190 @@ test("withStore serializes durable read-modify-write", () => {
   }
 });
 
-test("refreshMainCheckout fast-forwards to origin/main and refuses dirty/ahead/branch states", () => {
-  const { dir, origin, root, base } = initWithOrigin();
-  try {
-    // A second clone pushes one commit to origin/main.
-    const writer = join(dir, "writer");
-    mkdirSync(writer);
-    git(writer, ["clone", origin, "."]);
-    git(writer, ["config", "user.email", "test@example.com"]);
-    git(writer, ["config", "user.name", "Test"]);
-    writeFileSync(join(writer, "next.txt"), "next\n");
-    git(writer, ["add", "next.txt"]);
-    git(writer, ["commit", "-m", "next"]);
-    git(writer, ["push", "origin", "main"]);
-    const originSha = git(writer, ["rev-parse", "HEAD"]).stdout.trim();
-    assert.notEqual(originSha, base);
+test(
+  "refreshMainCheckout fast-forwards to origin/main and refuses dirty/ahead/branch states",
+  { timeout: 120_000 },
+  () => {
+    const { dir, origin, root, base } = initWithOrigin();
+    try {
+      // A second clone pushes one commit to origin/main.
+      const writer = join(dir, "writer");
+      mkdirSync(writer);
+      git(writer, ["clone", origin, "."]);
+      git(writer, ["config", "user.email", "test@example.com"]);
+      git(writer, ["config", "user.name", "Test"]);
+      writeFileSync(join(writer, "next.txt"), "next\n");
+      git(writer, ["add", "next.txt"]);
+      git(writer, ["commit", "-m", "next"]);
+      git(writer, ["push", "origin", "main"]);
+      const originSha = git(writer, ["rev-parse", "HEAD"]).stdout.trim();
+      assert.notEqual(originSha, base);
 
-    const moved = refreshMainCheckout(root);
-    assert.equal(moved.moved, true);
-    assert.equal(moved.sha, originSha);
-    assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), originSha);
-    assert.equal(refreshMainCheckout(root).moved, false);
+      const moved = refreshMainCheckout(root);
+      assert.equal(moved.moved, true);
+      assert.equal(moved.sha, originSha);
+      assert.equal(git(root, ["rev-parse", "HEAD"]).stdout.trim(), originSha);
+      assert.equal(refreshMainCheckout(root).moved, false);
 
-    // Source changes outside docs/.dsh are refused.
-    writeFileSync(join(root, "README.md"), "modified\n");
-    assert.throws(() => refreshMainCheckout(root), /changes outside docs\/.dsh/);
-    git(root, ["checkout", "--", "README.md"]);
+      // Source changes outside docs/.dsh are refused.
+      writeFileSync(join(root, "README.md"), "modified\n");
+      assert.throws(() => refreshMainCheckout(root), /changes outside docs\/.dsh/);
+      git(root, ["checkout", "--", "README.md"]);
 
-    // A local ahead commit is refused (must be pushed or reset).
-    git(root, ["config", "user.email", "test@example.com"]);
-    git(root, ["config", "user.name", "Test"]);
-    git(root, ["config", "credential.helper", ""]);
-    writeFileSync(join(root, "local.txt"), "local\n");
-    git(root, ["add", "local.txt"]);
-    git(root, ["commit", "-m", "local"]);
-    assert.throws(() => refreshMainCheckout(root), /ahead of or diverged/);
-    git(root, ["reset", "--hard", "HEAD~1"]);
+      // A local ahead commit is refused (must be pushed or reset).
+      git(root, ["config", "user.email", "test@example.com"]);
+      git(root, ["config", "user.name", "Test"]);
+      git(root, ["config", "credential.helper", ""]);
+      writeFileSync(join(root, "local.txt"), "local\n");
+      git(root, ["add", "local.txt"]);
+      git(root, ["commit", "-m", "local"]);
+      assert.throws(() => refreshMainCheckout(root), /ahead of or diverged/);
+      git(root, ["reset", "--hard", "HEAD~1"]);
 
-    // Non-main branch is refused.
-    git(root, ["checkout", "-b", "lane/feature"]);
-    assert.throws(() => refreshMainCheckout(root), /must be on main/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+      // Non-main branch is refused.
+      git(root, ["checkout", "-b", "lane/feature"]);
+      assert.throws(() => refreshMainCheckout(root), /must be on main/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-test("CLI protocol: request → serve --once → wait; cancel and unknown kind; protocol check", () => {
-  const { dir, root } = initWithOrigin();
-  try {
-    writeConfig(root, stubConfig());
-    const request = lead(root, [
-      "request",
-      "--kind",
-      "echo",
-      "--payload",
-      '{"x":1}',
-      "--owner",
-      "agent-a",
-      "--run",
-      "run-1",
-      "--requester",
-      "sess-1",
-      "--json",
-    ]);
-    const created = JSON.parse(request.stdout);
-    assert.equal(created.protocol, 1);
-    assert.equal(created.request.status, "queued");
-    assert.equal(created.request.requester, "sess-1");
+test(
+  "CLI protocol: request → serve --once → wait; cancel and unknown kind; protocol check",
+  { timeout: 120_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      writeConfig(root, stubConfig());
+      const request = lead(root, [
+        "request",
+        "--kind",
+        "echo",
+        "--payload",
+        '{"x":1}',
+        "--owner",
+        "agent-a",
+        "--run",
+        "run-1",
+        "--requester",
+        "sess-1",
+        "--json",
+      ]);
+      const created = JSON.parse(request.stdout);
+      assert.equal(created.protocol, 1);
+      assert.equal(created.request.status, "queued");
+      assert.equal(created.request.requester, "sess-1");
 
-    const serve = lead(root, ["serve", "--once"]);
-    assert.equal(serve.status, 0);
-    const waited = JSON.parse(lead(root, ["wait", created.request.id, "--json"]).stdout);
-    assert.equal(waited.protocol, 1);
-    assert.equal(waited.request.status, "done");
-    assert.equal(waited.request.result.exitCode, 0);
-    assert.match(waited.request.result.stdout, /echo:1/);
+      const serve = lead(root, ["serve", "--once"]);
+      assert.equal(serve.status, 0);
+      const waited = JSON.parse(lead(root, ["wait", created.request.id, "--json"]).stdout);
+      assert.equal(waited.protocol, 1);
+      assert.equal(waited.request.status, "done");
+      assert.equal(waited.request.result.exitCode, 0);
+      assert.match(waited.request.result.stdout, /echo:1/);
 
-    const status = JSON.parse(lead(root, ["status", "--json"]).stdout);
-    assert.equal(status.protocol, 1);
-    assert.equal(status.queue.counts.done, 1);
-    assert.equal(status.service.running, false);
+      const status = JSON.parse(lead(root, ["status", "--json"]).stdout);
+      assert.equal(status.protocol, 1);
+      assert.equal(status.queue.counts.done, 1);
+      assert.equal(status.service.running, false);
+      const written = JSON.parse(lead(root, ["status", "--write-doc", "--json"]).stdout);
+      assert.match(written.statusDoc, /COORDINATION-STATUS\.md$/);
+      const doc = readFileSync(written.statusDoc, "utf8");
+      assert.match(doc, /Generated from host state by the lead service/);
+      assert.match(doc, /## Request queue/);
 
-    const unknown = lead(root, ["request", "--kind", "nope", "--json"], true);
-    assert.equal(unknown.status, 2);
-    assert.match(JSON.parse(unknown.stdout).error, /unknown request kind/);
+      const unknown = lead(root, ["request", "--kind", "nope", "--json"], true);
+      assert.equal(unknown.status, 2);
+      assert.match(JSON.parse(unknown.stdout).error, /unknown request kind/);
 
-    // Cancelled queued request is skipped by the service.
-    const cancelled = JSON.parse(
-      lead(root, ["request", "--kind", "echo", "--payload", '{"x":2}', "--json"]).stdout,
-    );
-    const cancelResult = JSON.parse(lead(root, ["cancel", cancelled.request.id, "--json"]).stdout);
-    assert.equal(cancelResult.request.status, "cancelled");
-    lead(root, ["serve", "--once"]);
+      // Cancelled queued request is skipped by the service.
+      const cancelled = JSON.parse(
+        lead(root, ["request", "--kind", "echo", "--payload", '{"x":2}', "--json"]).stdout,
+      );
+      const cancelResult = JSON.parse(
+        lead(root, ["cancel", cancelled.request.id, "--json"]).stdout,
+      );
+      assert.equal(cancelResult.request.status, "cancelled");
+      lead(root, ["serve", "--once"]);
 
-    const queued = JSON.parse(
-      lead(root, ["request", "--kind", "echo", "--payload", '{"x":3}', "--json"]).stdout,
-    );
-    lead(root, ["serve", "--once"]);
-    assert.equal(
-      JSON.parse(lead(root, ["wait", queued.request.id, "--json"]).stdout).request.status,
-      "done",
-    );
+      const queued = JSON.parse(
+        lead(root, ["request", "--kind", "echo", "--payload", '{"x":3}', "--json"]).stdout,
+      );
+      lead(root, ["serve", "--once"]);
+      assert.equal(
+        JSON.parse(lead(root, ["wait", queued.request.id, "--json"]).stdout).request.status,
+        "done",
+      );
 
-    const waiting = JSON.parse(
-      lead(root, ["request", "--kind", "echo", "--payload", '{"x":4}', "--json"]).stdout,
-    );
-    const timeout = lead(
-      root,
-      ["wait", waiting.request.id, "--timeout", "0.3", "--poll", "50", "--json"],
-      true,
-    );
-    assert.equal(timeout.status, 1);
-    assert.match(JSON.parse(timeout.stdout).error, /wait timed out/);
+      const waiting = JSON.parse(
+        lead(root, ["request", "--kind", "echo", "--payload", '{"x":4}', "--json"]).stdout,
+      );
+      const timeout = lead(
+        root,
+        ["wait", waiting.request.id, "--timeout", "0.3", "--poll", "50", "--json"],
+        true,
+      );
+      assert.equal(timeout.status, 1);
+      assert.match(JSON.parse(timeout.stdout).error, /wait timed out/);
 
-    // Protocol mismatch is rejected before any request is handled.
-    writeConfig(root, { ...stubConfig(), protocol: 2 });
-    const mismatch = lead(root, ["status", "--json"], true);
-    assert.equal(mismatch.status, 4);
-    assert.match(JSON.parse(mismatch.stdout).error, /unsupported service protocol/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+      // Protocol mismatch is rejected before any request is handled.
+      writeConfig(root, { ...stubConfig(), protocol: 2 });
+      const mismatch = lead(root, ["status", "--json"], true);
+      assert.equal(mismatch.status, 4);
+      assert.match(JSON.parse(mismatch.stdout).error, /unsupported service protocol/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-test("stack_ensure refreshes main and runs the configured stack command; reset requires confirm", () => {
-  const { dir, root } = initWithOrigin();
-  try {
-    writeConfig(
-      root,
-      stubConfig({
-        stack: {
-          command: [
-            "bun",
-            "-e",
-            "console.log(JSON.stringify({ stack: { state: 'running', sha: 'stub', generation: 7 } }))",
-          ],
-        },
-      }),
-    );
-    const ensure = JSON.parse(lead(root, ["request", "--kind", "stack_ensure", "--json"]).stdout);
-    assert.equal(lead(root, ["serve", "--once"]).status, 0);
-    const done = JSON.parse(lead(root, ["wait", ensure.request.id, "--json"]).stdout);
-    assert.equal(done.request.status, "done");
-    assert.equal(done.request.result.mode, "ensure");
-    assert.equal(done.request.result.stack.generation, 7);
+test(
+  "stack_ensure refreshes main and runs the configured stack command; reset requires confirm",
+  { timeout: 120_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      writeConfig(
+        root,
+        stubConfig({
+          stack: {
+            command: [
+              "bun",
+              "-e",
+              "console.log(JSON.stringify({ stack: { state: 'running', sha: 'stub', generation: 7 } }))",
+            ],
+          },
+        }),
+      );
+      const ensure = JSON.parse(lead(root, ["request", "--kind", "stack_ensure", "--json"]).stdout);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const done = JSON.parse(lead(root, ["wait", ensure.request.id, "--json"]).stdout);
+      assert.equal(done.request.status, "done");
+      assert.equal(done.request.result.mode, "ensure");
+      assert.equal(done.request.result.stack.generation, 7);
 
-    const reset = JSON.parse(lead(root, ["request", "--kind", "stack_reset", "--json"]).stdout);
-    assert.equal(lead(root, ["serve", "--once"]).status, 0);
-    const failed = JSON.parse(lead(root, ["wait", reset.request.id, "--json"]).stdout);
-    assert.equal(failed.request.status, "failed");
-    assert.match(failed.request.error, /confirm/);
+      const reset = JSON.parse(lead(root, ["request", "--kind", "stack_reset", "--json"]).stdout);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const failed = JSON.parse(lead(root, ["wait", reset.request.id, "--json"]).stdout);
+      assert.equal(failed.request.status, "failed");
+      assert.match(failed.request.error, /confirm/);
 
-    const confirmed = JSON.parse(
-      lead(root, ["request", "--kind", "stack_reset", "--payload", '{"confirm":true}', "--json"])
-        .stdout,
-    );
-    assert.equal(lead(root, ["serve", "--once"]).status, 0);
-    const resetDone = JSON.parse(lead(root, ["wait", confirmed.request.id, "--json"]).stdout);
-    assert.equal(resetDone.request.status, "done");
-    assert.equal(resetDone.request.result.mode, "reset");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+      const confirmed = JSON.parse(
+        lead(root, ["request", "--kind", "stack_reset", "--payload", '{"confirm":true}', "--json"])
+          .stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const resetDone = JSON.parse(lead(root, ["wait", confirmed.request.id, "--json"]).stdout);
+      assert.equal(resetDone.request.status, "done");
+      assert.equal(resetDone.request.result.mode, "reset");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-test("merge: gates run, origin/main advances, failed gate rolls back", () => {
+test("merge: gates run, origin/main advances, failed gate rolls back", { timeout: 120_000 }, () => {
   const { dir, origin, root, base } = initWithOrigin();
   try {
     writeConfig(
@@ -382,3 +401,162 @@ test("merge: gates run, origin/main advances, failed gate rolls back", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test(
+  "walk window: one active claim, requester-bound completion, expiry releases the window",
+  { timeout: 180_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      writeConfig(
+        root,
+        stubConfig({
+          walkWindowMinutes: 30,
+          stack: { command: ["bun", ".dsh/stub-stack.mjs"] },
+        }),
+      );
+      mkdirSync(join(root, ".dsh"), { recursive: true });
+      writeFileSync(
+        join(root, ".dsh", "stub-stack.mjs"),
+        [
+          "const args = process.argv.slice(2);",
+          "const at = (name) => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : null; };",
+          'if (args[0] === "walk" && args[1] === "claim") {',
+          '  const ids = args[2].split(",");',
+          '  console.log(JSON.stringify({ file: "walks.json", session: { id: "WS-TEST-001", executor: { owner: at("--owner"), run: at("--run") }, dshSessionId: at("--executor-session"), browserTabId: at("--browser-tab"), stackSha: "abc123", stackGeneration: 3, status: "claimed" }, walks: ids.map((id) => ({ id, status: "claimed" })) }));',
+          '} else if (args[0] === "walk" && args[1] === "complete") {',
+          '  const ids = args[2].split(",");',
+          '  console.log(JSON.stringify({ file: "walks.json", session: { id: at("--session"), status: "completed" }, walks: ids.map((id) => ({ id, status: at("--result") })) }));',
+          "} else {",
+          '  console.log(JSON.stringify({ stack: { state: "running", sha: "abc123", generation: 3 } }));',
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const claim = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "walk_claim",
+          "--payload",
+          '{"ids":["W-20261230-001"],"browserTab":"tab-7"}',
+          "--requester",
+          "sess-1",
+          "--owner",
+          "agent-a",
+          "--run",
+          "run-1",
+          "--json",
+        ]).stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const claimed = JSON.parse(lead(root, ["wait", claim.request.id, "--json"]).stdout);
+      assert.equal(claimed.request.status, "done");
+      assert.equal(claimed.request.result.walkWindow.session, "WS-TEST-001");
+      assert.equal(claimed.request.result.walkWindow.requester, "sess-1");
+      assert.equal(claimed.request.result.walkWindow.stackSha, "abc123");
+
+      const second = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "walk_claim",
+          "--payload",
+          '{"ids":["W-20261230-002"]}',
+          "--requester",
+          "sess-2",
+          "--json",
+        ]).stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const blocked = JSON.parse(lead(root, ["wait", second.request.id, "--json"]).stdout);
+      assert.equal(blocked.request.status, "blocked");
+      assert.match(blocked.request.error, /walk window is active/);
+
+      const wrong = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "walk_complete",
+          "--payload",
+          '{"result":"passed","evidence":"evidence/w1.md"}',
+          "--requester",
+          "sess-2",
+          "--json",
+        ]).stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const wrongResult = JSON.parse(lead(root, ["wait", wrong.request.id, "--json"]).stdout);
+      assert.equal(wrongResult.request.status, "blocked");
+      assert.match(wrongResult.request.error, /belongs to requester sess-1/);
+
+      const complete = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "walk_complete",
+          "--payload",
+          '{"result":"passed","evidence":"evidence/w1.md"}',
+          "--requester",
+          "sess-1",
+          "--json",
+        ]).stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const completed = JSON.parse(lead(root, ["wait", complete.request.id, "--json"]).stdout);
+      assert.equal(completed.request.status, "done");
+      assert.equal(completed.request.result.walkWindowClosed, true);
+      assert.equal(JSON.parse(lead(root, ["status", "--json"]).stdout).walkWindow, null);
+
+      // A short window expires; a late completion is refused and a fresh claim works.
+      writeConfig(
+        root,
+        stubConfig({
+          walkWindowMinutes: 0.002,
+          stack: { command: ["bun", ".dsh/stub-stack.mjs"] },
+        }),
+      );
+      const expiring = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "walk_claim",
+          "--payload",
+          '{"ids":["W-20261230-003"]}',
+          "--requester",
+          "sess-3",
+          "--json",
+        ]).stdout,
+      );
+      lead(root, ["serve", "--once"]);
+      assert.equal(
+        JSON.parse(lead(root, ["wait", expiring.request.id, "--json"]).stdout).request.status,
+        "done",
+      );
+      // wait for the 120 ms window to expire before completing
+      spawnSync(BUN, ["-e", "await new Promise((resolve) => setTimeout(resolve, 200))"], {
+        stdio: "ignore",
+      });
+      const late = JSON.parse(
+        lead(root, [
+          "request",
+          "--kind",
+          "walk_complete",
+          "--payload",
+          '{"result":"passed","evidence":"evidence/w3.md"}',
+          "--requester",
+          "sess-3",
+          "--json",
+        ]).stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const lateResult = JSON.parse(lead(root, ["wait", late.request.id, "--json"]).stdout);
+      assert.notEqual(lateResult.request.status, "done");
+      assert.match(lateResult.request.error, /no active walk window/);
+      assert.equal(JSON.parse(lead(root, ["status", "--json"]).stdout).walkWindow, null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

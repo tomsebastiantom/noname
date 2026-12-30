@@ -194,7 +194,20 @@ supervisors (detached stack service).
 - The service owns both leases while running, serves only a clean `main` equal to `origin/main` (fetch + fast-forward
   or refuse), resets/seeds only through that verified checkout with an explicit `{"confirm":true}`, merges a request
   target with a gate on the merged tree and rolls back on gate/push failure, then enqueues a stack refresh.
+- Walk flow: `walk_claim` opens one requester-bound window for a set of walk ids (browser tab, fresh-reset flag,
+  executor session), calls the existing walk queue under the service identity and pins the stack SHA/generation;
+  `walk_complete` is accepted only from the same requester for exactly those ids, records result/evidence and clears
+  the window. Expiry (`walkWindowMinutes`, default 30) releases still-claimed entries back to `requested`, marks the
+  session expired and regenerates `LIVE-WALKS.md`. `walk_request` queues a requested walk as before.
+- Dev CLI shape: `dev.mjs` exposes stack process control (`start`/`ensure`/`restart`/`stop`/`reset`), read-only
+  `status`, the worktree reservation pool and `walk request/list/doc`; stack mutations require the environment
+  ownership already held by the lead service. Host ownership, reset authority, walk claims and the gated merge/push
+  path live only in `bun run lead`.
+- Generated co-ordination view: `docs/progress/COORDINATION-STATUS.md` is written by the service (startup, after
+  each handled request, on walk-window expiry, on stop) and by `bun run lead status --write-doc`; it reports service,
+  host ownership, stack, request queue, walk window and active lane worktrees. `LIVE-WALKS.md` stays generated from
+  the walk queue.
 - Not implemented here: the generic DSH plugin (RFC handed to the creator-permission agent), push-right enforcement
   (remote hook / scoped credential — until then single-integrator is still protocol-fenced), DSH session-cwd
-  routing, and the generated coordination status view. Live dev-stack verification on this host was not run
-  (starting the service requires `main == origin/main`; the shared checkout is ahead and other sessions are active).
+  routing. Live dev-stack verification on this host was not run (starting the service requires
+  `main == origin/main`; the shared checkout is ahead and other sessions are active).

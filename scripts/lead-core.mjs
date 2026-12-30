@@ -20,6 +20,8 @@ export const KNOWN_KINDS = new Set([
   "stack_refresh",
   "stack_reset",
   "walk_request",
+  "walk_claim",
+  "walk_complete",
 ]);
 
 export function emptyStore() {

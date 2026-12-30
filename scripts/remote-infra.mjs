@@ -344,7 +344,7 @@ function startDevStack() {
   if (!owner || !run) {
     throw new Error(
       "infra wait cannot start the stack without an explicit owner/run; set NONAME_OWNER and NONAME_RUN_ID " +
-        "and acquire the host leases first (bun run env lease acquire both --owner ... --run ...)",
+        "and start the lead service first (bun run lead start; the service owns both host leases), then request stack work via bun run lead request",
     );
   }
   const bun = process.versions.bun ? process.execPath : "bun";

@@ -3,6 +3,7 @@
   "command": ["bun", "scripts/lead.mjs"],
   "identity": { "owner": "lead-service", "run": "host" },
   "ttlMinutes": 120,
+  "walkWindowMinutes": 30,
   "stateDir": ".dsh/control/lead",
   "stack": {
     "command": ["bun", "scripts/dev.mjs"]

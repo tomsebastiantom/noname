@@ -15,17 +15,22 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  WORKTREE_CAP,
   acquireLease,
+  readWalks,
+  renderWalkDoc,
   leaseView,
   readRegistry,
   releaseLease,
   renewLease,
+  writeWalks,
   writeRegistry,
   withRegistryLock,
 } from "./dev-control.mjs";
@@ -60,6 +65,7 @@ function parseConfig() {
     identity: { owner: "lead-service", run: "host" },
     ttlMinutes: 120,
     stateDir: ".dsh/control/lead",
+    walkWindowMinutes: 30,
     stack: { command: ["bun", "scripts/dev.mjs"] },
     merge: { gates: [], push: true, autoStackRefresh: true },
     actions: {},
@@ -109,6 +115,10 @@ const PID_FILE = join(STATE_DIR, "service.pid");
 const LOG_FILE = join(STATE_DIR, "service.log");
 const CONTROL_FILE = join(HOST_ROOT, ".dsh", "control", "leases.json");
 const STACK_FILE = join(HOST_ROOT, ".dsh", "run", "stack.json");
+const WALKS_FILE = join(HOST_ROOT, ".dsh", "control", "walks.json");
+const WALK_DOC_FILE = join(HOST_ROOT, "docs", "progress", "LIVE-WALKS.md");
+const STATUS_DOC_FILE = join(HOST_ROOT, "docs", "progress", "COORDINATION-STATUS.md");
+const WALK_WINDOW_FILE = join(STATE_DIR, "walk-window.json");
 const IDENTITY = config.identity;
 const ALLOWED_KINDS = new Set([...KNOWN_KINDS, ...Object.keys(config.actions ?? {})]);
 
@@ -233,6 +243,11 @@ function leasesView() {
   }
   return out;
 }
+function walkWindowView() {
+  const window = readWalkWindow();
+  if (!window) return null;
+  return { ...window, expired: Date.parse(window.expiresAt) <= Date.now() };
+}
 
 const ttlMs = Math.max(1, Number(config.ttlMinutes) || 120) * 60_000;
 
@@ -285,6 +300,97 @@ function releaseServiceLeases() {
   } catch (error) {
     log(`lead: could not release leases: ${error.message}`);
   }
+}
+
+function readWalkWindow() {
+  try {
+    const parsed = JSON.parse(readFileSync(WALK_WINDOW_FILE, "utf8"));
+    if (!parsed || typeof parsed.session !== "string" || !Array.isArray(parsed.ids)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeWalkWindow(window) {
+  mkdirSync(STATE_DIR, { recursive: true });
+  const temporary = `${WALK_WINDOW_FILE}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(window, null, 2)}\n`);
+  renameSync(temporary, WALK_WINDOW_FILE);
+}
+
+function clearWalkWindow() {
+  try {
+    unlinkSync(WALK_WINDOW_FILE);
+  } catch {
+    /* already gone */
+  }
+}
+
+function writeGeneratedWalkDoc(walks, now = Date.now()) {
+  mkdirSync(dirname(WALK_DOC_FILE), { recursive: true });
+  const temporary = `${WALK_DOC_FILE}.${process.pid}.tmp`;
+  writeFileSync(temporary, renderWalkDoc(walks, { now }));
+  renameSync(temporary, WALK_DOC_FILE);
+}
+
+/**
+ * Expire a walk window whose session never completed it: release only the walk
+ * entries still claimed by that session back to `requested`, mark the walk
+ * session expired, regenerate LIVE-WALKS.md and drop the window.
+ */
+function expireWalkWindowIfStale(now = Date.now()) {
+  const window = readWalkWindow();
+  if (!window) return null;
+  if (Date.parse(window.expiresAt) > now) return window;
+  withRegistryLock(WALKS_FILE, () => {
+    const walks = readWalks(WALKS_FILE);
+    let changed = false;
+    for (const id of window.ids) {
+      const entry = walks.walks?.[id];
+      if (entry?.status === "claimed" && entry.sessionId === window.session) {
+        entry.status = "requested";
+        delete entry.claimedBy;
+        delete entry.sessionId;
+        delete entry.claimedAt;
+        delete entry.stackSha;
+        delete entry.stackGeneration;
+        changed = true;
+      }
+    }
+    const session = walks.sessions?.[window.session];
+    if (session?.status === "claimed") {
+      session.status = "expired";
+      session.completedAt = new Date(now).toISOString();
+      session.result = "blocked";
+      session.evidence = "lead-service: walk window expired";
+      changed = true;
+    }
+    if (changed) {
+      writeWalks(WALKS_FILE, walks);
+      writeGeneratedWalkDoc(walks, now);
+    }
+  });
+  clearWalkWindow();
+  log(
+    `[${new Date(now).toISOString()}] walk window ${window.session} expired (requester ${window.requester ?? "unknown"}); claimed walks released`,
+  );
+  return null;
+}
+
+function normalizeWalkIds(raw) {
+  const values = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+  const ids = values
+    .filter((value) => typeof value === "string")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (ids.length === 0) {
+    throw protocolError(
+      "walk ids are required (payload.ids array or comma-separated payload.id)",
+      2,
+    );
+  }
+  return [...new Set(ids)];
 }
 
 function runCommand(command, args, extraEnv = {}, timeoutMs = config.timeoutMs ?? 0) {
@@ -472,6 +578,132 @@ function handleWalkRequest(request) {
   return { walk: parsed, exitCode: result.exitCode };
 }
 
+function handleWalkClaim(request) {
+  const payload = request.payload ?? {};
+  const ids = normalizeWalkIds(payload.ids ?? payload.id);
+  const requester = String(payload.executorSession ?? request.requester ?? "").trim();
+  if (!requester) {
+    throw protocolError(
+      "walk_claim requires a caller session id (--requester or payload.executorSession)",
+      2,
+    );
+  }
+  expireWalkWindowIfStale();
+  const active = readWalkWindow();
+  if (active) {
+    const error = new Error(
+      `walk window is active for session ${active.session} (requester ${active.requester}); ` +
+        `expires ${active.expiresAt}; complete it before claiming another walk`,
+    );
+    error.blocked = true;
+    throw error;
+  }
+  refreshMainCheckout(HOST_ROOT);
+  const base = config.stack?.command ?? ["bun", "scripts/dev.mjs"];
+  const args = [
+    "walk",
+    "claim",
+    ids.join(","),
+    "--owner",
+    IDENTITY.owner,
+    "--run",
+    IDENTITY.run,
+    "--executor-session",
+    requester,
+    "--json",
+  ];
+  if (payload.session) args.push("--session", String(payload.session));
+  if (payload.browserTab) args.push("--browser-tab", String(payload.browserTab));
+  if (payload.freshResetActual === true) args.push("--fresh-reset-actual");
+  const result = assertCommand(runCommand(base, args), "walk claim");
+  let parsed;
+  try {
+    parsed = result.stdout ? JSON.parse(result.stdout) : null;
+  } catch {
+    throw new Error("walk claim returned non-JSON output");
+  }
+  const sessionId = parsed?.session?.id;
+  if (!sessionId) throw new Error("walk claim response omitted session.id");
+  const now = Date.now();
+  const minutes = Number(config.walkWindowMinutes);
+  const ttlMs = (Number.isFinite(minutes) && minutes > 0 ? minutes : 30) * 60_000;
+  const window = {
+    session: sessionId,
+    requester,
+    ids,
+    owner: IDENTITY.owner,
+    run: IDENTITY.run,
+    stackSha: parsed.session.stackSha ?? null,
+    stackGeneration: parsed.session.stackGeneration ?? null,
+    openedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + ttlMs).toISOString(),
+  };
+  writeWalkWindow(window);
+  return { walkWindow: window, claim: parsed };
+}
+
+function handleWalkComplete(request) {
+  const payload = request.payload ?? {};
+  const outcome = payload.result;
+  if (!["passed", "failed", "blocked"].includes(outcome)) {
+    throw protocolError("walk_complete requires payload.result passed|failed|blocked", 2);
+  }
+  const evidence = typeof payload.evidence === "string" ? payload.evidence.trim() : "";
+  if (!evidence) throw protocolError("walk_complete requires payload.evidence", 2);
+  const window = expireWalkWindowIfStale();
+  if (!window) throw new Error("no active walk window; claim a walk first with walk_claim");
+  if (request.requester !== window.requester) {
+    const error = new Error(
+      `walk window ${window.session} belongs to requester ${window.requester}; ` +
+        `it cannot be completed by ${request.requester ?? "an unidentified caller"}`,
+    );
+    error.blocked = true;
+    throw error;
+  }
+  if (payload.session && payload.session !== window.session) {
+    throw protocolError(
+      `walk_complete session ${payload.session} does not match the active window ${window.session}`,
+      2,
+    );
+  }
+  const ids = payload.ids === undefined ? window.ids : normalizeWalkIds(payload.ids);
+  const expectedIds = [...window.ids].sort().join(",");
+  const actualIds = [...ids].sort().join(",");
+  if (expectedIds !== actualIds) {
+    throw protocolError(
+      `walk_complete must complete exactly the window's walks (${window.ids.join(", ")})`,
+      2,
+    );
+  }
+  const base = config.stack?.command ?? ["bun", "scripts/dev.mjs"];
+  const args = [
+    "walk",
+    "complete",
+    ids.join(","),
+    "--owner",
+    IDENTITY.owner,
+    "--run",
+    IDENTITY.run,
+    "--session",
+    window.session,
+    "--result",
+    outcome,
+    "--evidence",
+    evidence,
+    "--json",
+  ];
+  if (payload.freshResetActual === true) args.push("--fresh-reset-actual");
+  const command = assertCommand(runCommand(base, args), "walk complete");
+  let parsed;
+  try {
+    parsed = command.stdout ? JSON.parse(command.stdout) : null;
+  } catch {
+    throw new Error("walk complete returned non-JSON output");
+  }
+  clearWalkWindow();
+  return { walkWindowClosed: true, complete: parsed };
+}
+
 function handleAction(request) {
   const action = config.actions?.[request.kind];
   if (!action) throw protocolError(`no handler configured for request kind "${request.kind}"`, 2);
@@ -509,6 +741,10 @@ function runRequest(request) {
       return handleMerge(request);
     case "walk_request":
       return handleWalkRequest(request);
+    case "walk_claim":
+      return handleWalkClaim(request);
+    case "walk_complete":
+      return handleWalkComplete(request);
     default:
       return handleAction(request);
   }
@@ -572,7 +808,11 @@ async function cmdServe() {
   let lastRenew = Date.now();
   const renewEvery = Math.max(1000, Math.min(ttlMs / 3, 10 * 60_000));
   try {
+    safeWriteCoordinationStatusDoc();
     while (!stopping) {
+      const hadWindow = Boolean(readWalkWindow());
+      expireWalkWindowIfStale();
+      if (hadWindow && !readWalkWindow()) safeWriteCoordinationStatusDoc();
       if (Date.now() - lastRenew >= renewEvery) {
         try {
           renewServiceLeases();
@@ -583,12 +823,14 @@ async function cmdServe() {
         }
       }
       const handled = processOne();
+      if (handled) safeWriteCoordinationStatusDoc();
       if (once) break;
       if (!handled) await sleep(pollMs);
     }
   } finally {
     removeOwnPidFile();
     releaseServiceLeases();
+    safeWriteCoordinationStatusDoc();
   }
   if (fatal) throw fatal;
   return 0;
@@ -682,14 +924,12 @@ async function cmdWait() {
   }
 }
 
-function cmdStatus() {
-  rejectUnknownOptions(new Set(["--request"]));
-  const id = value("--request", null) ?? firstPositional();
+function statusSnapshot(requestId = null) {
   const store = readStore(REQUESTS_FILE);
   let request = null;
-  if (id) {
-    request = store.requests[id];
-    if (!request) throw protocolError(`unknown request ${id}`, 2);
+  if (requestId) {
+    request = store.requests[requestId];
+    if (!request) throw protocolError(`unknown request ${requestId}`, 2);
   }
   const pid = servicePid();
   return {
@@ -698,8 +938,108 @@ function cmdStatus() {
     queue: summary(store),
     leases: leasesView(),
     stack: stackView(),
+    walkWindow: walkWindowView(),
     ...(request ? { request } : {}),
   };
+}
+
+function renderCoordinationStatus(status, now = Date.now()) {
+  const leases = status.leases ?? {};
+  const leaseLines = ["environment", "integration"].map((resource) => {
+    const lease = leases[resource];
+    return lease
+      ? `- ${resource}: ${lease.owner}/${lease.run} · gen ${lease.generation} · ${lease.fresh ? "fresh" : "stale"} · expires ${lease.expiresAt}`
+      : `- ${resource}: none`;
+  });
+  const registry = readRegistry(CONTROL_FILE);
+  const lanes = Object.entries(registry.worktrees ?? {}).filter(
+    ([, entry]) => entry?.active !== false,
+  );
+  const store = readStore(REQUESTS_FILE);
+  const pending = (status.queue?.pending ?? [])
+    .map((id) => store.requests[id])
+    .filter(Boolean)
+    .map(
+      (request) =>
+        `- ${request.id} · ${request.kind} · ${request.status} · requester ${request.requester ?? "unknown"} · owner ${request.owner ?? "unknown"}/${request.run ?? "unknown"} · created ${request.createdAt}`,
+    );
+  const stack = status.stack;
+  const walkWindow = status.walkWindow;
+  const lines = [
+    "# Coordination status",
+    "",
+    "Generated from host state by the lead service (`bun run lead serve`) or `bun run lead status --write-doc`.",
+    "Do not hand-edit; the service regenerates this view on state changes. Live walks are in",
+    "[LIVE-WALKS.md](LIVE-WALKS.md).",
+    "",
+    `Generated: ${new Date(now).toISOString()}`,
+    "",
+    "## Service",
+    "",
+    `- running: ${status.service.running ? "yes" : "no"}${status.service.pid ? ` · pid ${status.service.pid}` : ""}`,
+    `- identity: ${status.service.owner}/${status.service.run}`,
+    "",
+    "## Leases",
+    "",
+    ...leaseLines,
+    "",
+    "## Stack",
+    "",
+    stack
+      ? `- state: ${stack.state ?? "unknown"}${stack.sha ? ` · sha ${stack.sha}` : ""}${stack.generation != null ? ` · gen ${stack.generation}` : ""}${stack.startedAt ? ` · started ${stack.startedAt}` : ""}${stack.error ? ` · error ${stack.error}` : ""}`
+      : "- no stack state recorded",
+    "",
+    "## Request queue",
+    "",
+    `- total ${status.queue.total} · queued ${status.queue.counts.queued} · running ${status.queue.counts.running} · done ${status.queue.counts.done} · failed ${status.queue.counts.failed} · blocked ${status.queue.counts.blocked} · cancelled ${status.queue.counts.cancelled}`,
+    ...(pending.length > 0 ? pending : ["- pending: none"]),
+    "",
+    "## Walk window",
+    "",
+    walkWindow
+      ? `- session ${walkWindow.session} · requester ${walkWindow.requester ?? "unknown"} · walks ${walkWindow.ids.join(", ")} · expires ${walkWindow.expiresAt}${walkWindow.expired ? " · EXPIRED" : ""}${walkWindow.stackSha ? ` · stack ${walkWindow.stackSha}${walkWindow.stackGeneration != null ? ` gen ${walkWindow.stackGeneration}` : ""}` : ""}`
+      : "- none",
+    "",
+    `## Active lane worktrees (${lanes.length}/${WORKTREE_CAP})`,
+    "",
+    ...(lanes.length > 0
+      ? lanes.map(
+          ([lane, entry]) =>
+            `- ${entry.lane ?? lane}: ${entry.path} (${entry.branch}) · owner ${entry.owner}/${entry.run}`,
+        )
+      : ["- none"]),
+    "",
+  ];
+  return lines.join("\n");
+}
+
+function writeCoordinationStatusDoc(now = Date.now()) {
+  const status = statusSnapshot();
+  const content = renderCoordinationStatus(status, now);
+  mkdirSync(dirname(STATUS_DOC_FILE), { recursive: true });
+  const temporary = `${STATUS_DOC_FILE}.${process.pid}.tmp`;
+  writeFileSync(temporary, content);
+  renameSync(temporary, STATUS_DOC_FILE);
+  return STATUS_DOC_FILE;
+}
+
+function safeWriteCoordinationStatusDoc() {
+  try {
+    writeCoordinationStatusDoc();
+  } catch (error) {
+    log(`lead: could not generate coordination status: ${error.message}`);
+  }
+}
+
+function cmdStatus() {
+  rejectUnknownOptions(new Set(["--request", "--write-doc"]));
+  const id = value("--request", null) ?? firstPositional();
+  const status = statusSnapshot(id);
+  if (flag("--write-doc")) {
+    writeCoordinationStatusDoc();
+    status.statusDoc = STATUS_DOC_FILE;
+  }
+  return status;
 }
 
 function cmdRequest() {
@@ -763,6 +1103,7 @@ function cmdDoctor() {
     service: { running: Boolean(pid), pid },
     leases: leasesView(),
     stack: stackView(),
+    walkWindow: walkWindowView(),
     queue: summary(readStore(REQUESTS_FILE)),
     kinds: [...ALLOWED_KINDS],
   };
@@ -798,7 +1139,8 @@ async function main() {
   if (!command || command === "--help" || command === "-h") {
     console.log(`usage: bun scripts/lead.mjs <command> [options]
 
-  status [requestId] [--request id] [--json]  service/queue/stack/lease status (read-only)
+  status [requestId] [--request id] [--write-doc] [--json]  service/queue/stack/lease status
+                             --write-doc regenerates docs/progress/COORDINATION-STATUS.md
   request --kind K [--payload JSON] [--requester id] [--owner O] [--run R] [--json]
   wait <id> [--timeout seconds] [--json]      wait for a terminal request state
   cancel <id> [--json]                        cancel a queued request

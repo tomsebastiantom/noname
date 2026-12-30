@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { acquireLease, emptyRegistry, readRegistry, writeRegistry } from "./dev-control.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BUN = process.versions.bun ? process.execPath : "bun";
@@ -37,98 +38,40 @@ async function withTempHost(fn) {
 }
 
 test(
-  "CLI requires explicit identity for mutations and honours the host lease",
+  "CLI status reports service-owned host state and rejects unknown options",
   { timeout: 30_000 },
   async () => {
-    await withTempHost(({ run }) => {
-      const missing = run(["lease", "acquire", "both"]);
-      assert.equal(missing.status, 1);
-      assert.match(missing.stderr, /--owner|--run|identity/);
+    await withTempHost(({ run, env }) => {
+      const controlFile = join(env.NONAME_CONTROL_DIR, "leases.json");
+      const registry = emptyRegistry();
+      acquireLease(registry, "environment", {
+        owner: "lead-service",
+        run: "host",
+        ttlMs: 300_000,
+      });
+      acquireLease(registry, "integration", {
+        owner: "lead-service",
+        run: "host",
+        ttlMs: 300_000,
+      });
+      writeRegistry(controlFile, registry);
+      assert.equal(readRegistry(controlFile).leases.environment.owner, "lead-service");
 
-      const acquired = run([
-        "lease",
-        "acquire",
-        "both",
-        "--owner",
-        "lead",
-        "--run",
-        "run-a",
-        "--ttl",
-        "5",
-        "--json",
-      ]);
-      assert.equal(acquired.status, 0, acquired.stderr);
-      const payload = JSON.parse(acquired.stdout);
-      assert.equal(payload.leases.environment.generation, 1);
-      assert.equal(payload.leases.integration.generation, 1);
-
-      const wrongGeneration = run([
-        "lease",
-        "acquire",
-        "environment",
-        "--owner",
-        "lead",
-        "--run",
-        "run-a",
-        "--generation",
-        "9",
-        "--json",
-      ]);
-      assert.equal(wrongGeneration.status, 1);
-      assert.match(wrongGeneration.stderr, /generation/);
-
-      const refused = run([
-        "lease",
-        "acquire",
-        "both",
-        "--owner",
-        "other",
-        "--run",
-        "run-b",
-        "--json",
-      ]);
-      assert.equal(refused.status, 1);
-      assert.match(refused.stderr, /held by lead/);
-
-      const checked = run([
-        "lease",
-        "check",
-        "both",
-        "--owner",
-        "lead",
-        "--run",
-        "run-a",
-        "--json",
-      ]);
-      assert.equal(checked.status, 0, checked.stderr);
-      assert.equal(JSON.parse(checked.stdout).ok, true);
-
-      const wrongOwner = run([
-        "lease",
-        "check",
-        "both",
-        "--owner",
-        "other",
-        "--run",
-        "run-b",
-        "--json",
-      ]);
-      assert.equal(wrongOwner.status, 1);
-      assert.equal(JSON.parse(wrongOwner.stdout).ok, false);
+      const status = run(["status", "--json"]);
+      assert.equal(status.status, 0, status.stderr);
+      const payload = JSON.parse(status.stdout);
+      assert.equal(payload.leases.environment.owner, "lead-service");
+      assert.equal(payload.leases.integration.owner, "lead-service");
     });
   },
 );
 
 test(
-  "CLI rejects unknown resources and options instead of falling back to both",
+  "CLI rejects unknown options and the primary checkout as a lane",
   { timeout: 30_000 },
   async () => {
     await withTempHost(({ run }) => {
-      const badResource = run(["lease", "acquire", "typo", "--owner", "lead", "--run", "run-a"]);
-      assert.equal(badResource.status, 1);
-      assert.match(badResource.stderr, /unknown lease resource/);
-
-      const badOption = run(["lease", "status", "--owen", "lead"]);
+      const badOption = run(["status", "--owen", "lead"]);
       assert.equal(badOption.status, 1);
       assert.match(badOption.stderr, /unknown option/);
 
@@ -152,7 +95,7 @@ test(
 );
 
 test(
-  "CLI refuses stop/reset when the caller does not hold the environment lease",
+  "CLI refuses stop/reset when the caller does not own the stack",
   { timeout: 30_000 },
   async () => {
     await withTempHost(({ run }) => {
@@ -184,6 +127,14 @@ test(
       await withTempHost(({ run, env }) => {
         const runDir = env.NONAME_RUN_DIR;
         mkdirSync(runDir, { recursive: true });
+        const controlFile = join(env.NONAME_CONTROL_DIR, "leases.json");
+        const registry = emptyRegistry();
+        acquireLease(registry, "environment", {
+          owner: "lead",
+          run: "run-a",
+          ttlMs: 300_000,
+        });
+        writeRegistry(controlFile, registry);
         const stack = '{\n  "state": "running",\n  "generation": 9\n}\n';
         writeFileSync(join(runDir, "stack.json"), stack);
         writeFileSync(join(runDir, "dev-stack.pid"), "12345");
