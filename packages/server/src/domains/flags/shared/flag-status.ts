@@ -10,17 +10,13 @@ export function isOnStatus(status: FlagStatus): boolean {
   return status === "active";
 }
 
-export function isArchivedStatus(status: FlagStatus): boolean {
-  return status === "archived";
-}
+/** The statuses the serving roster loads; one list reused by the in-memory and SQL filters. */
+export const SERVING_STATUSES: readonly FlagStatus[] = ["active", "inactive"];
 
 /** A flag is served (evaluated, with its off value while Off) until it is archived. */
 export function isServingStatus(status: FlagStatus): boolean {
-  return !isArchivedStatus(status);
+  return SERVING_STATUSES.includes(status);
 }
-
-/** The statuses the serving roster loads; one list reused by the in-memory and SQL filters. */
-export const SERVING_STATUSES: readonly FlagStatus[] = ["active", "inactive"];
 
 export function assertFlagArchivable(status: FlagStatus, flagId?: string): void {
   if (status === "active") {
@@ -47,5 +43,8 @@ export function assertFlagStatusUpdate(status: string | undefined): void {
       "status",
       "Archiving is a separate action; turn the flag off and then archive it",
     );
+  }
+  if (status !== undefined && status !== "active" && status !== "inactive") {
+    throw new ValidationError("status", "Flag status must be active or inactive");
   }
 }

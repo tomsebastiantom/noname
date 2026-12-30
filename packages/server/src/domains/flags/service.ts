@@ -6,7 +6,7 @@ import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
 import { normalizeFlagFilters } from "./filtering";
 import { requireFlag } from "./flag-guards";
-import { normalizeTargeting, validateFlagDefaultValue, validateFlagKey } from "./flag-validation";
+import { normalizeTargeting, validateFlagKey } from "./flag-validation";
 import {
   FLAG_EVALUATIONS_CURSOR_KIND,
   FLAG_LIST_CURSOR_KIND,
@@ -72,7 +72,6 @@ export function createFlagService(
   return {
     async create(orgId, input, actor) {
       validateFlagKey(input.key);
-      validateFlagDefaultValue(input.type, input.defaultValue);
       normalizeTargeting(input.targeting);
 
       const existing = await storage.findByKey(orgId, input.key);
@@ -129,9 +128,6 @@ export function createFlagService(
 
     async update(orgId, id, input, actor) {
       const existing = await requireFlag(storage, orgId, id);
-      if (input.defaultValue !== undefined) {
-        validateFlagDefaultValue(existing.type, input.defaultValue);
-      }
       if (input.targeting) normalizeTargeting(input.targeting);
 
       const entity = FeatureFlag.fromDTO(existing);

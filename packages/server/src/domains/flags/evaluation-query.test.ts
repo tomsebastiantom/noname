@@ -102,7 +102,7 @@ describe("flag evaluation reads and writes", () => {
     expect(recordEvaluations).not.toHaveBeenCalled();
   });
 
-  it("loads the active set once for a batch and records every context/flag evaluation", async () => {
+  it("loads the serving set once for a batch and records every context/flag evaluation", async () => {
     const storage = createInMemoryFlagStorage();
     for (const key of ["alpha", "beta", "gamma"]) await seedFlag(storage, key);
     const listServing = vi.spyOn(storage, "listServing");
@@ -149,7 +149,7 @@ describe("flag evaluation reads and writes", () => {
     expect(recordEvaluations.mock.calls[0]?.[0]).toHaveLength(6);
   });
 
-  it("invalidates the cached active set after a flag update", async () => {
+  it("invalidates the cached serving set after a flag update", async () => {
     const storage = createInMemoryFlagStorage();
     const flag = await seedFlag(storage, "alpha", false);
     const listServing = vi.spyOn(storage, "listServing");

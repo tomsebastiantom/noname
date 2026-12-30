@@ -39,7 +39,7 @@ The owner asked for the LaunchDarkly-style model: one serving switch on every fl
 
 ## Consequences
 
-- One evaluation semantics change: previously `inactive` flags were omitted from evaluation; now they are evaluated and return `offValue`. Dev data is disposable: ship migration `0038_short_molly_hayes.sql` (add column nullable, populate boolean/percentage as false and multivariate as defaultValue, then NOT NULL — no DB default), reset/recreate the dev database and re-seed.
+- One evaluation semantics change: previously `inactive` flags were omitted from evaluation; now they are evaluated and return `offValue`. Dev data is disposable: ship migration `0038_short_molly_hayes.sql` (`ADD COLUMN off_value jsonb NOT NULL`; no DB default and no data-conversion statement), reset/recreate the dev database and re-seed per the operating contract's no-backfill rule.
 - Wire change: `flagDtoSchema` gains `offValue`; evaluation reason `flag_inactive` becomes `flag_off`. No compatibility layer.
 - UI: the list row has a switch on every non-archived flag; boolean/percentage Off is always false; multivariate admins must choose an off value (defaults to defaultValue).
 

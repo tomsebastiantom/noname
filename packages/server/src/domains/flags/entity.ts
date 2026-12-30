@@ -1,6 +1,10 @@
 import { AggregateRoot } from "../../platform/aggregate-root";
 import { FlagEvents } from "./events";
-import { createFlagOffValue, validateFlagOffValue } from "./flag-validation";
+import {
+  createFlagOffValue,
+  validateFlagDefaultValue,
+  validateFlagOffValue,
+} from "./flag-validation";
 import type { FlagDTO, FlagMutableStatus, FlagStatus, FlagType, TargetingRule } from "./ports";
 import {
   assertFlagArchivable,
@@ -38,6 +42,7 @@ export class FeatureFlag extends AggregateRoot {
     schemaId: string | null,
     variantId: string | null,
   ): FeatureFlag {
+    validateFlagDefaultValue(type, defaultValue);
     if (requestedOffValue !== undefined) validateFlagOffValue(type, requestedOffValue);
     const offValue = createFlagOffValue(type, defaultValue, requestedOffValue);
     const flag = new FeatureFlag(
@@ -92,7 +97,10 @@ export class FeatureFlag extends AggregateRoot {
     variantId?: string | null,
   ): void {
     if (description !== undefined) this.description = description;
-    if (defaultValue !== undefined) this.defaultValue = defaultValue;
+    if (defaultValue !== undefined) {
+      validateFlagDefaultValue(this.type, defaultValue);
+      this.defaultValue = defaultValue;
+    }
     if (offValue !== undefined) {
       validateFlagOffValue(this.type, offValue);
       this.offValue = offValue;

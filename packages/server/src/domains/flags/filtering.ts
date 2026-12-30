@@ -1,5 +1,5 @@
 import type { FlagDTO, FlagFilters } from "./ports";
-import { isArchivedStatus } from "./shared/flag-status";
+import { SERVING_STATUSES } from "./shared/flag-status";
 
 /**
  * Normalize the one filter vocabulary shared by wire mapping, list, count, cursor fingerprints,
@@ -21,7 +21,7 @@ export function normalizeFlagFilters(filters: FlagFilters = {}): FlagFilters {
 export function flagMatchesFilters(flag: FlagDTO, filters: FlagFilters): boolean {
   const normalized = normalizeFlagFilters(filters);
   if (normalized.status === "serving") {
-    if (isArchivedStatus(flag.status)) return false;
+    if (!SERVING_STATUSES.includes(flag.status)) return false;
   } else if (normalized.status && flag.status !== normalized.status) return false;
   if (normalized.type && flag.type !== normalized.type) return false;
   if (normalized.schemaId !== undefined && flag.schemaId !== normalized.schemaId) return false;

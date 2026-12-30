@@ -274,6 +274,12 @@ describe("the aggregate owns the lifecycle and off-value invariants", () => {
     expect(() =>
       onEntity.update(undefined, undefined, undefined, undefined, "archived" as never),
     ).toThrow(ValidationError);
+    expect(() =>
+      onEntity.update(undefined, undefined, undefined, undefined, "bogus" as never),
+    ).toThrow(ValidationError);
+    await expect(
+      service.update("org-1", created.id, { status: "bogus" as never }, ALICE),
+    ).rejects.toBeInstanceOf(ValidationError);
 
     const off = await service.update("org-1", created.id, { status: "inactive" }, ALICE);
     const offEntity = FeatureFlag.fromDTO(off);
