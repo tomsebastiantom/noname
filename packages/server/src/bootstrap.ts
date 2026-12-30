@@ -110,7 +110,7 @@ import { setAgentGrantResolver } from "./kernel/auth/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./kernel/auth/agent-registry-resolver";
 import { ServiceUnavailableError } from "./kernel/errors/domain-error";
 import { handleDomainError } from "./kernel/errors/error-handler";
-import { requestIdMiddleware } from "./kernel/http/request-id";
+import { installHttpTracing, recordHttpError } from "./kernel/http/http-tracing";
 import { eventBus } from "./kernel/runtime/event-bus";
 import { registerShutdownTask } from "./kernel/runtime/lifecycle";
 import { observeHttpRequest } from "./kernel/runtime/metrics";
@@ -119,8 +119,6 @@ import { redisCounter } from "./kernel/runtime/redis-counter";
 import { zitadelIssuer } from "./kernel/runtime/zitadel-issuer";
 import { assertEnvContract } from "./platform/env-contract";
 import { createLateBoundHandler } from "./platform/late-bound";
-import { orgMiddleware } from "./platform/org";
-import { orgTracingMiddleware } from "./platform/org-tracing";
 import { assertProductionSecrets } from "./platform/production-secrets";
 import { noteSwallowed } from "./platform/swallowed";
 import { mountAdminOverviewRoute } from "./routes/admin-overview";
@@ -174,11 +172,8 @@ export async function createApp(): Promise<Hono> {
 
   const app = new Hono();
 
-  // Must come before any `app.route(...)` below — Hono matches middleware/handlers in
-  // registration order, so middleware registered after a route won't apply to it.
-  app.use("*", requestIdMiddleware);
-  app.use("*", orgMiddleware);
-  app.use("*", orgTracingMiddleware);
+  // Must come before any `app.route(...)` below — Hono matches middleware/handlers in registration order.
+  installHttpTracing(app);
 
   /**
    * Request metrics. Labelled by the matched **route pattern** (`c.req.routePath`), never the raw URL:
@@ -198,6 +193,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   app.onError((err, c) => {
+    recordHttpError(err);
     const handled = handleDomainError(err, c);
     if (handled) return handled;
     console.error(err);
