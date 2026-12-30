@@ -82,6 +82,8 @@ Every non-trivial choice follows the same shape:
 
 A decision without a recorded alternative analysis is not a decision; it is a preference.
 
+Package creation, merging, and moves follow [Package boundaries — current rules](2026-12-30/PACKAGE-BOUNDARIES.md).
+
 ## 5. Autonomy
 
 - **Full authority.** You may read, write, run, install, migrate, restart, delete dead code and change docs

@@ -1,5 +1,9 @@
 # Shared packages — when, why, and current map
 
+> **Historical snapshot (2026-07-31; the package map predates later splits).** General package-creation
+> rules are superseded by [Package boundaries — current rules](../2026-12-30/PACKAGE-BOUNDARIES.md).
+> Retained as the record of this date's design, not current policy.
+
 > **Date:** 2026-07-31 (updated after `@noname/documents` extraction)  
 > **Related:** [`ARCHITECTURE-AUDIT.md`](./ARCHITECTURE-AUDIT.md) · [`packages/shared/README.md`](../../packages/shared/README.md) · [`packages/auth/README.md`](../../packages/auth/README.md) · [`packages/documents/README.md`](../../packages/documents/README.md)
 

@@ -4,7 +4,7 @@ Cross-runtime CMS **wire types** and **pure helpers** for `@noname/client` and `
 
 Not a junk drawer — only document ref parsing, schema shapes, and label/locale rules that must stay in sync across runtimes.
 
-Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-PACKAGES.md).
+Repo-wide policy: [Package boundaries — current rules](../../docs/2026-12-30/PACKAGE-BOUNDARIES.md).
 
 ---
 

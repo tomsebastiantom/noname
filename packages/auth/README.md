@@ -4,7 +4,7 @@ Cross-runtime **auth wire contract** — permissions, JWT/OIDC helpers, edit-mod
 
 Not a junk drawer. No ZITADEL SDK wiring, no Hono routes, no React session storage.
 
-Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-PACKAGES.md).
+Repo-wide policy: [Package boundaries — current rules](../../docs/2026-12-30/PACKAGE-BOUNDARIES.md).
 
 ---
 
@@ -14,7 +14,6 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 - Edit-mode URL check (`?edit=true`)
 - Pure JWT decode / claim extraction (no signature verify — callers gate trust)
 - OIDC userinfo fetch + role resolution from access tokens
-- Shared HTTP timeout helper for outbound `fetch` (OIDC userinfo, edge proxy, client bootstrap)
 
 ## Never add
 
@@ -24,6 +23,7 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 | ZITADEL management API, route handlers    | `@noname/server` `domains/auth/`                 |
 | CMS types, ref/label helpers              | `@noname/documents`                              |
 | Generic slug/string helpers               | `@noname/shared`                                 |
+| HTTP / `fetch` wrappers and timeout budgets | `@noname/http`                                  |
 | DB, Redis, env-specific config            | Server domain or `packages/server/src/platform/` |
 
 ---
@@ -38,11 +38,11 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 | `jwt/claims.ts`                | `orgIdFromTokenPayload`                                                                                                                              |
 | `jwt/roles.ts`                 | `rolesFromTokenPayload`, `zitadelProjectRolesClaimKey`                                                                                               |
 | `http/request-token.ts`        | `accessTokenFromRequest`                                                                                                                             |
-| `fetch-with-timeout.ts`        | `fetchWithTimeout`, `DEFAULT_FETCH_TIMEOUT_MS`                                                                                                       |
 | `oidc/userinfo.ts`             | `fetchUserinfo`, `rolesFromUserinfo`                                                                                                                 |
 | `oidc/resolve-auth-context.ts` | `resolveAuthContextFromVerifiedPayload`, `permissionsFromJwt`, `teamRoleFromJwt`, …                                                                  |
 
-Import everything from `@noname/auth` (single `"."` export).
+Import the browser-safe surface from `@noname/auth`. The Node-only service-account exchange uses the
+explicit `@noname/auth/service-account` subpath; client and workers must not import it.
 
 ---
 
@@ -58,12 +58,13 @@ Import everything from `@noname/auth` (single `"."` export).
 
 ## Dependencies
 
-- **Zero runtime dependencies** — only `typescript` devDependency
-- Uses Web `fetch` / `AbortController` (workers + Node 18+)
+- **Workspace runtime dependencies** — `@noname/http` owns outbound fetch deadlines and budgets;
+  `@noname/signing` owns the Ed25519 primitives used to verify assertions. No external runtime packages.
+- Uses Web `fetch` / `AbortController` through `@noname/http` (workers + Node 18+).
 
 ## Tests
 
-Colocated `*.test.ts` (`permissions.test.ts`, `jwt/decode.test.ts`, …). Run via root `pnpm test`.
+Colocated `*.test.ts` (`permissions.test.ts`, `jwt/decode.test.ts`, …). Run via root `bun run test`.
 
 ---
 
@@ -72,5 +73,7 @@ Colocated `*.test.ts` (`permissions.test.ts`, `jwt/decode.test.ts`, …). Run vi
 | Package             | Role                                |
 | ------------------- | ----------------------------------- |
 | `@noname/auth`      | Permissions + JWT/OIDC pure helpers |
+| `@noname/http`      | Outbound fetch deadlines and budgets |
+| `@noname/signing`   | Runtime-neutral signing primitives  |
 | `@noname/documents` | CMS wire types + ref/label helpers  |
 | `@noname/shared`    | Domain-agnostic pure helpers        |
