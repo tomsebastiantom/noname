@@ -14,6 +14,7 @@ import {
   type TenantRuntimeLimiter,
 } from "../../../kernel/runtime/redis-limiter";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { clickHouseTracer } from "../../../platform/tracing/clickhouse";
 import { createWorkflowService } from "../service";
 import { createWorkflowPostgresStore } from "../store";
 import { startByName } from "./author";
@@ -587,6 +588,7 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
       password: process.env.CLICKHOUSE_PASSWORD || "noname_dev",
       database: process.env.CLICKHOUSE_DB || "app",
       request_timeout: 10_000,
+      tracer: clickHouseTracer(),
     });
     let clickhouseOk = false;
     try {

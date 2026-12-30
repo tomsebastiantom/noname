@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { createClient } from "@clickhouse/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const clickhouseClient = vi.hoisted(() => ({
@@ -45,6 +46,9 @@ describe("ClickHouse analytics dimensions", () => {
 
     await ensureClickHouseTable();
 
+    expect(createClient).toHaveBeenCalledWith(
+      expect.objectContaining({ tracer: expect.anything() }),
+    );
     // No `command` call means no DDL left this process: ClickHouse has no transactional DDL, so a booting replica must never alter the schema.
     expect(clickhouseClient.command).not.toHaveBeenCalled();
     expect(clickhouseClient.query).toHaveBeenCalled();

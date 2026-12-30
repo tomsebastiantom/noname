@@ -3,6 +3,7 @@ import { createClient } from "@clickhouse/client";
 import { coerceScalarString } from "@noname/shared";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { clickHouseTracer } from "../../../platform/tracing/clickhouse";
 import type {
   AnalyticsEventDTO,
   AnalyticsGroupBy,
@@ -73,6 +74,7 @@ function getClickHouseClient(): ClickHouseClient {
     password,
     database: process.env.CLICKHOUSE_DB || "app",
     request_timeout: 10_000,
+    tracer: clickHouseTracer(),
   });
 }
 
