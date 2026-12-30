@@ -19,7 +19,7 @@ export interface BroadcastDeps {
   notify: (orgId: string, input: NotifyInput) => Promise<SendEmailResult>;
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
   broadcasts?: BroadcastStore;
-  enqueueBroadcast?: (id: string) => Promise<void>;
+  enqueueBroadcast?: (id: string, orgId: string) => Promise<void>;
 }
 
 export function createBroadcastModule(deps: BroadcastDeps) {
@@ -99,7 +99,7 @@ export function createBroadcastModule(deps: BroadcastDeps) {
         variables: input.variables ?? {},
         recipients: userIds,
       });
-      await deps.enqueueBroadcast(row.id);
+      await deps.enqueueBroadcast(row.id, orgId);
       return {
         broadcastId: row.id,
         recipients: userIds.length,

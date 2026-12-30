@@ -1,7 +1,7 @@
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { AnalyticsStorage } from "./ports";
@@ -46,7 +46,7 @@ export async function processAnalyticsJob(
 export function startAnalyticsWorker(storage: AnalyticsStorage): Worker<AnalyticsJobData> | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<AnalyticsJobData>(
+  const worker = createTracedWorker<AnalyticsJobData>(
     BULLMQ_QUEUES.ANALYTICS,
     async (job) => {
       // Ingest inside the job and await it.
@@ -67,8 +67,6 @@ export function startAnalyticsWorker(storage: AnalyticsStorage): Worker<Analytic
       removeOnFail: { count: 100 },
     },
   );
-
-  registerBullmqWorker(worker);
 
   return worker;
 }

@@ -1,6 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { createClient } from "@clickhouse/client";
 import { type DomainError, ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import { createTracedClickHouseClient } from "../../../platform/tracing/clickhouse";
 import {
   type NormalizedTokenUsage,
   TOKEN_USAGE_FIELDS,
@@ -46,7 +46,7 @@ function getClickHouseCredentials(): { username: string; password: string } {
 function createTraceClickHouseClient(): ClickHouseClient {
   const url = process.env.CLICKHOUSE_URL || "http://localhost:8123";
   const { username, password } = getClickHouseCredentials();
-  return createClient({
+  return createTracedClickHouseClient({
     url,
     username,
     password,

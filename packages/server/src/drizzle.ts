@@ -29,11 +29,12 @@ import * as tenantRegistrySchema from "./domains/tenant-registry/schema";
 import * as tenantSignupSchema from "./domains/tenant-registry/signup/schema";
 import * as webhooksSchema from "./domains/webhooks/schema";
 import * as workflowsSchema from "./domains/workflows/schema";
+import { tracePostgresClient } from "./platform/tracing/sql";
 
 export type Database = ReturnType<typeof createDatabase>;
 
 export function createDatabase(connectionString: string, maxConnections = 10) {
-  const client = postgres(connectionString, { max: maxConnections });
+  const client = tracePostgresClient(postgres(connectionString, { max: maxConnections }));
   return drizzle(client, {
     schema: {
       ...documentSchema,

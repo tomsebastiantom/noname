@@ -1,8 +1,8 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { createClient } from "@clickhouse/client";
 import { coerceScalarString } from "@noname/shared";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { createTracedClickHouseClient } from "../../../platform/tracing/clickhouse";
 import type {
   AnalyticsEventDTO,
   AnalyticsGroupBy,
@@ -67,7 +67,7 @@ function getClickHouseCredentials(): { username: string; password: string } {
 function getClickHouseClient(): ClickHouseClient {
   const url = process.env.CLICKHOUSE_URL || "http://localhost:8123";
   const { username, password } = getClickHouseCredentials();
-  return createClient({
+  return createTracedClickHouseClient({
     url,
     username,
     password,

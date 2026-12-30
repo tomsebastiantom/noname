@@ -5,7 +5,7 @@ import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/do
 import { getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
-import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
@@ -158,7 +158,7 @@ export function registerExtensionDispatcher(deps: {
 /** Worker: signed POST per delivery; throw on 5xx/timeout for BullMQ retry. */
 export function startExtensionDeliveryWorker(): Worker<ExtensionDeliveryJob> | null {
   if (!workersEnabled()) return null;
-  const worker = new Worker<ExtensionDeliveryJob>(
+  const worker = createTracedWorker<ExtensionDeliveryJob>(
     BULLMQ_QUEUES.EXTENSION_DELIVERY,
     async (job) => {
       const { orgId, extension, url, event, payload } = job.data;
@@ -192,6 +192,5 @@ export function startExtensionDeliveryWorker(): Worker<ExtensionDeliveryJob> | n
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }

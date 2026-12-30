@@ -93,8 +93,11 @@ describe("analytics ingest batching", () => {
     expect(queue.add).not.toHaveBeenCalled();
     expect(queue.addBulk).toHaveBeenCalledTimes(1);
 
-    const jobs = queue.addBulk.mock.calls[0]?.[0] as unknown as { data: { events: unknown[] } }[];
+    const jobs = queue.addBulk.mock.calls[0]?.[0] as unknown as {
+      data: { orgId: string; events: unknown[] };
+    }[];
     expect(jobs).toHaveLength(3);
+    expect(jobs.every((job) => job.data.orgId === "org-1")).toBe(true);
     expect(jobs.map((job) => job.data.events.length)).toEqual([500, 500, 200]);
     // Every event must survive chunking exactly once.
     const total = jobs.reduce((sum, job) => sum + job.data.events.length, 0);
@@ -114,7 +117,10 @@ describe("analytics ingest batching", () => {
   it("performs exactly one insert for a batch job", async () => {
     const storage = { ingestBatch: vi.fn(async () => {}) } as unknown as AnalyticsStorage;
 
-    await processAnalyticsJob(storage, { events: [event(1), event(2), event(3)] });
+    await processAnalyticsJob(storage, {
+      orgId: "org-1",
+      events: [event(1), event(2), event(3)],
+    });
 
     // The whole point: three events, one call. Previously this was three jobs and three calls.
     expect(storage.ingestBatch).toHaveBeenCalledTimes(1);
@@ -126,7 +132,7 @@ describe("analytics ingest batching", () => {
   it("does not touch storage for an empty or absent job payload", async () => {
     const storage = { ingestBatch: vi.fn(async () => {}) } as unknown as AnalyticsStorage;
 
-    await processAnalyticsJob(storage, { events: [] });
+    await processAnalyticsJob(storage, { orgId: "org-1", events: [] });
     await processAnalyticsJob(storage, undefined);
 
     expect(storage.ingestBatch).not.toHaveBeenCalled();

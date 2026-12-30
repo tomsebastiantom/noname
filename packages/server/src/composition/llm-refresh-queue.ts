@@ -19,7 +19,7 @@ import type { LlmService } from "../domains/llm/service";
 import { getBullmqQueue } from "../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../kernel/runtime/bullmq-trace";
-import { registerBullmqWorker } from "../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../kernel/runtime/redis";
 import {
   createRedisMutex,
@@ -276,7 +276,7 @@ export function createBullmqLlmRefreshQueue(): LlmModelRefreshQueuePort {
   const queue = getLlmRefreshQueue();
   const port: LlmRefreshQueuePort = {
     getJob: (jobId) => queue.getJob(jobId),
-    add: (name, data, options) => queue.add(name, data, options),
+    add: (name, data, options) => queue.add(name, { ...data, ...injectTraceCarrier() }, options),
   };
   const lock = createLlmRefreshEnqueueLock();
   return {
@@ -291,7 +291,7 @@ export function startLlmRefreshWorker(
 ): Worker | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<LlmModelRefreshJobInput>(
+  const worker = createTracedWorker<LlmModelRefreshJobInput>(
     BULLMQ_QUEUES.LLM_REFRESH,
     async (job) => processLlmRefreshJob(service, audit, job.data, logRaw),
     {
@@ -300,6 +300,5 @@ export function startLlmRefreshWorker(
     },
   );
 
-  registerBullmqWorker(worker);
   return worker;
 }

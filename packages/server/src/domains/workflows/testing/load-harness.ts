@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { createClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { createDatabase, type Database } from "../../../drizzle";
 import { DomainError, ValidationError } from "../../../kernel/errors/domain-error";
@@ -14,6 +13,7 @@ import {
   type TenantRuntimeLimiter,
 } from "../../../kernel/runtime/redis-limiter";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { createTracedClickHouseClient } from "../../../platform/tracing/clickhouse";
 import { createWorkflowService } from "../service";
 import { createWorkflowPostgresStore } from "../store";
 import { startByName } from "./author";
@@ -581,7 +581,7 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
 
     // 3. ClickHouse round-trip (connectivity + a bounded query; no analytics/evidence rows written).
     const chStarted = performance.now();
-    const clickhouse = createClient({
+    const clickhouse = createTracedClickHouseClient({
       url: process.env.CLICKHOUSE_URL || "http://localhost:8123",
       username: process.env.CLICKHOUSE_USER || "noname",
       password: process.env.CLICKHOUSE_PASSWORD || "noname_dev",

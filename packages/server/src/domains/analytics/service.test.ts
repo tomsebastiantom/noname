@@ -41,6 +41,7 @@ describe("analytics server event dimensions", () => {
     });
 
     expect(queue.add).toHaveBeenCalledWith("ingest", {
+      orgId: "org-1",
       events: [
         expect.objectContaining({
           eventType: "experience.served",
@@ -75,6 +76,7 @@ describe("analytics server event dimensions", () => {
     });
 
     expect(queue.add).toHaveBeenCalledWith("ingest", {
+      orgId: "org-1",
       events: [
         expect.objectContaining({
           eventType: "commerce.order.paid",
@@ -107,6 +109,7 @@ describe("analytics server event dimensions", () => {
     });
 
     expect(queue.add).toHaveBeenCalledWith("ingest", {
+      orgId: "org-1",
       events: [
         expect.objectContaining({
           eventSource: "frontend",

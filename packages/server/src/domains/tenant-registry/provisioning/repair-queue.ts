@@ -3,7 +3,7 @@ import { type Queue, Worker } from "bullmq";
 import { closeBullmqQueue, getBullmqQueue } from "../../../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
-import { registerBullmqWorker } from "../../../kernel/runtime/bullmq-workers";
+import { createTracedWorker } from "../../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../../kernel/runtime/redis";
 import { logRaw } from "../../../platform/logger";
 import { noteSwallowed } from "../../../platform/swallowed";
@@ -116,7 +116,7 @@ export function startNotificationTemplateRepairWorker(
 ): Worker | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<NotificationTemplateRepairJobData>(
+  const worker = createTracedWorker<NotificationTemplateRepairJobData>(
     BULLMQ_QUEUES.NOTIFICATION_TEMPLATE_REPAIR,
     async (job) => {
       const attempts = job.opts.attempts ?? 1;
@@ -153,7 +153,6 @@ export function startNotificationTemplateRepairWorker(
     logRaw("error", "[notification-template-repair] worker error", error);
   });
 
-  registerBullmqWorker(worker);
   return worker;
 }
 

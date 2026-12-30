@@ -18,7 +18,12 @@ vi.mock("bullmq", () => {
     },
   };
 });
-vi.mock("../../kernel/runtime/bullmq-workers", () => ({ registerBullmqWorker: vi.fn() }));
+vi.mock("../../kernel/runtime/bullmq-workers", () => ({
+  createTracedWorker: (_name: string, fn: (job: unknown, token?: string) => Promise<void>) => {
+    processor = fn as typeof processor;
+    return { close: vi.fn() };
+  },
+}));
 vi.mock("../../kernel/runtime/redis", () => ({ getRedisConnection: () => ({}) }));
 vi.mock("../../platform/worker-runtime", () => ({
   workersEnabled: () => true,

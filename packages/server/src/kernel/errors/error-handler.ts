@@ -3,31 +3,58 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ConflictError, DomainError, ValidationError } from "./domain-error";
 import { isPostgresUniqueViolation } from "./postgres-errors";
 
-export function handleDomainError(err: unknown, c: Context): Response | null {
+export interface RequestErrorClassification {
+  status: ContentfulStatusCode;
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+/**
+ * The HTTP envelope and the trace classification share one decision. `handleDomainError` rendered a
+ * response for DomainError, a unique-violation conflict and malformed JSON; tracing must mark those
+ * same errors as 4xx/5xx without re-deriving the mapping from the response.
+ */
+export function classifyRequestError(err: unknown): RequestErrorClassification | null {
   if (err instanceof DomainError) {
-    return c.json(
-      { error: err.message, code: err.code, details: err.details },
-      err.httpStatus as ContentfulStatusCode,
-    );
+    return {
+      status: err.httpStatus,
+      code: err.code,
+      message: err.message,
+      details: err.details,
+    };
   }
   if (isPostgresUniqueViolation(err)) {
     // Fallback only — prefer upsert or ConflictError at the service that owns the insert.
     const conflict = new ConflictError("Resource already exists");
-    return c.json(
-      { error: conflict.message, code: conflict.code, details: conflict.details },
-      conflict.httpStatus as ContentfulStatusCode,
-    );
+    return {
+      status: conflict.httpStatus,
+      code: conflict.code,
+      message: conflict.message,
+      details: conflict.details,
+    };
   }
   // A body that did not parse is the caller's mistake: `c.req.json()` raises JSON.parse's SyntaxError before any route-level validation can
   // run, so fifty-nine routes answered 500 for it while three caught it by hand.
   if (isMalformedJsonBody(err)) {
     const invalid = new ValidationError("body", "malformed JSON");
-    return c.json(
-      { error: invalid.message, code: invalid.code, details: invalid.details },
-      invalid.httpStatus as ContentfulStatusCode,
-    );
+    return {
+      status: invalid.httpStatus,
+      code: invalid.code,
+      message: invalid.message,
+      details: invalid.details,
+    };
   }
   return null;
+}
+
+export function handleDomainError(err: unknown, c: Context): Response | null {
+  const classified = classifyRequestError(err);
+  if (!classified) return null;
+  return c.json(
+    { error: classified.message, code: classified.code, details: classified.details },
+    classified.status,
+  );
 }
 
 /** `JSON.parse` and nothing else: a syntax error raised while reading the request body. */
