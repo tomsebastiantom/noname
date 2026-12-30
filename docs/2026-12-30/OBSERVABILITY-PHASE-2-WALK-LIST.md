@@ -49,8 +49,9 @@
 - [ ] The two `cart payment` throws group as one issue with two reports; `shipping` is a separate
       issue. Reports/Sessions/First seen/Last seen/Release display, and the Release column shows
       the server-stamped release (dev fallback `dev`).
-- [ ] Status, service, release, search, type and route filters are URL-owned; Clear filters resets
-      them; reload/Back/Forward restores the same state. The list pages stably (no duplicates/gaps).
+- [ ] Status, service, release, search and type filters are URL-owned; Clear filters resets them;
+      reload/Back/Forward restores the same state. The list pages stably (no duplicates/gaps).
+      (The API also accepts a `route` filter; the Errors panel does not expose a route control.)
 - [ ] Issue detail shows the latest sanitized occurrences with message/stack, session and trace;
       the trace link works when permitted. Correlation IDs are hidden/null for a caller without
       the corresponding permission (server-side, not just CSS).
@@ -59,8 +60,9 @@
       selected time-window counts.
 - [ ] Trigger a browser error with a URL token/email and a message containing `token=walk-secret`:
       API/UI show redacted values; raw query/token/email never appears.
-- [ ] Errors show `source` browser/server/worker correctly for the cases you triggered. A ready /
-      health probe does not create an empty-org issue.
+- [ ] API proof (network response / issue detail): occurrence `source` is browser/server/worker
+      correctly for the cases you triggered; the Errors UI report table does not render `source`.
+      A ready/health probe does not create an empty-org issue.
 - [ ] `analyst@zitadel.localhost` / `NonameAnalyst1!` can view Errors but sees no session/trace IDs
       or links and no restricted server fields; `trace@zitadel.localhost` / `NonameTrace1!` can
       open Requests but not Errors; `editor@zitadel.localhost` cannot read Errors.
@@ -74,7 +76,8 @@
 - [ ] Open the session that threw the walk errors. Tabs include What happened / Replay / Errors /
       Requests / Retention. The timeline shows page_view/action events, the error markers and
       request markers in order; clicking an error jumps the replay to that moment when a recording
-      exists; clicking a request opens its trace drawer.
+      exists; clicking a request navigates to the Requests page with that trace selected and shows
+      the trace detail below the list.
 - [ ] The Errors tab shows the session's occurrences, and the Requests tab lists traces involving
       the session (including server/worker children that have no session id of their own).
 - [ ] Replay playback, missing-recording explanation, retention/privacy controls remain usable

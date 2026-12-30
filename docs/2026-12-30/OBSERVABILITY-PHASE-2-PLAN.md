@@ -21,8 +21,12 @@ Status: active owner request (2026-12-30). Extends the merged L161/L162 wave des
   `postgres-issues.integration.test.ts` passed 3/3 after the raw-Date/timestamptz fix.
 - **Reviews:** L163/L164/L165 each passed Standards + Spec/DDD dual review; delta reviews passed on
   every fix; final L165 rebase integration delta passed. Accepted residuals are recorded as D-rows
-  (`D-049`–`D-057`, `D-059`; `D-048`/`D-058` were fixed instead).
+  `D-049`–`D-057` and `D-059`; the L165 candidate findings that were temporarily called D-048 and
+  D-058 were fixed instead (the existing D-048 row is an unrelated agent-token finding).
 - **AI explainer:** owner paused/rescinded it; no AI code or lane ran.
+- **Stack for walk:** lead-service `stack_reset` request `myar1qka-f6155d5d` completed from
+  `74b1cf8e`; API `/health` reports `analytics.ready=true`, ClickHouse schema head
+  `0006_observability_spans`, applied 6/6. Stack generation was 61 at handoff.
 - **Live walk:** not run by the coordinator; owner checklist is
   `docs/2026-12-30/OBSERVABILITY-PHASE-2-WALK-LIST.md`. The service owns the stack; the fresh
   reset+seed request is recorded in the handoff.
