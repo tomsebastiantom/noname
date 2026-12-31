@@ -404,3 +404,99 @@ client-supplied `orgId`/`userId` through the edge; object bodies have those fiel
 **Target:** edge sanitizer slice (scrub every array element or reject array envelopes at public
 ingest routes, with tests for both).
 **Status:** OPEN — non-blocking; current public SDK envelopes are objects.
+
+## D-060 — Logout revocation failure clears cookies but reports `revoked:false` (P3)
+
+**Found:** L173 docs close-out / L171 review residual @ `b64e1beb`.
+**Seen:** `packages/workers/src/session.ts:516-533` — logout always clears `__Host-nn_session` (+ numbered
+chunks) and `__Host-nn_csrf` with `Max-Age=0` and answers HTTP 200; when ZITADEL `/oauth/v2/revoke` fails or
+the client/issuer is unconfigured, the body is `{ data: { revoked: false }, detail? }`. The browser cookies are
+gone, but a copied cookie remains usable until access expiry/revocation (ADR accepted residual). The client
+`postServerLogout` (`packages/client/src/auth/session-refresh.ts:32-48`) only checks HTTP `ok` and clears local
+state, so `revoked:false` is not surfaced to the user.
+**Class:** Review residual / auth (revocation).
+**Sev:** P3.
+**Owner:** auth / edge.
+**Target:** next auth hardening (surface `revoked:false` to the caller; revisit a server-side session
+store/denylist if stronger revocation is required).
+**Status:** OPEN — non-blocking; recorded residual, never a pass for revocation.
+
+## D-061 — `extensionFetch` has no invalid-session hook; a dead refresh token surfaces 401 in extension paths (P3)
+
+**Found:** L173 docs close-out / L171 review residual @ `b64e1beb`.
+**Seen:** `packages/extensions/src/shared/fetch.ts:36-40` calls `fetchWithSessionRecovery` with `refreshPath`,
+`fetchImpl` and `origin` only — no `onInvalid`. On an explicit 401 `session_refresh_failed` (or a retried 401)
+the shared helper returns the 401 without logging out or redirecting
+(`packages/auth/src/session/recovery.ts:173-196`), so cart/orders extension calls can surface a 401 until a
+client API call (which passes `clientSessionRecoveryOptions()` with the default `onInvalid`) logs out and
+redirects. Client forms (`packages/client/src/core/forms-api.ts:77-85,166-177`) do pass
+`clientSessionRecoveryOptions()`, which supplies the default `onInvalid`
+(`packages/client/src/auth/session-refresh.ts:16-30`), so at this SHA the gap is the extension transport only.
+**Class:** Review residual / client + extensions.
+**Sev:** P3.
+**Owner:** extensions / client.
+**Target:** next extensions session-recovery slice (let `extensionFetch` accept the invalid-session callback so
+cart/orders trigger the client terminate/logout-and-redirect flow).
+**Status:** OPEN — non-blocking.
+
+## D-062 — Shared-host session window applies admin 12h idle / 7d absolute to storefront (P3)
+
+**Found:** L173 docs close-out / L171 decision @ `b64e1beb`.
+**Seen:** `packages/auth/src/session/policy.ts:10-21` — `DEFAULT_SESSION_IDLE_SECONDS = 12 * 60 * 60` and
+`DEFAULT_SESSION_ABSOLUTE_SECONDS = 7 * 24 * 60 * 60`, documented as applied to every session on the shared
+host until host/origin separation. Storefront 7d idle / 30d absolute is not implemented. A deployment may tune
+`SESSION_IDLE_SECONDS` / `SESSION_ABSOLUTE_SECONDS` on the auth origin, but that also changes admin sessions on
+the shared host.
+**Class:** Deferred policy / owner product decision.
+**Sev:** P3.
+**Owner:** owner/product + auth.
+**Target:** after host/origin separation (separate admin and storefront cookie policies) or an explicit owner
+decision / env override for the shared window.
+**Status:** OPEN — non-blocking; deferred until host split.
+
+## D-063 — Public OIDC `USER_AGENT` / `NONE` client retained; refresh/revoke use public `client_id` (P3)
+
+**Found:** L173 docs close-out / L171 owner brief @ `b64e1beb`.
+**Seen:** `scripts/init/zitadel-oidc.ts:274-278,309-311` creates/updates a public
+`OIDC_APPLICATION_TYPE_USER_AGENT` app with auth method `OIDC_AUTH_METHOD_TYPE_NONE` and grant types
+authorization-code + refresh-token. Edge refresh (`packages/workers/src/session.ts:94-104`) and revoke
+(`packages/workers/src/session.ts:284-294`) send the public `client_id` only — no server-only client secret.
+The owner brief kept the public client for this update; the weaker posture is accepted.
+**Class:** Accepted security posture / owner decision.
+**Sev:** P3.
+**Owner:** owner + auth.
+**Target:** confidential-client hardening (server-only secret; convert the ZITADEL app and worker secret
+configuration) as a separate owner decision.
+**Status:** OPEN — accepted; not a blocker for this update.
+
+## D-064 — Notification SSE open stream survives logout and ticket expiry (P3)
+
+**Found:** L173 docs close-out / ADR accepted residual @ `b64e1beb`.
+**Seen:** the notifications stream is ticket-only: the edge marks `/api/notifications/stream` (and collab WS)
+ticket-only and never injects a cookie-derived or raw Bearer there (`packages/workers/src/routes/proxy.ts:263-266`);
+the stream ticket is validated at connect only, so an already-open connection stays open after logout, ticket
+expiry or cookie-key rotation. Collab WebSocket closes when its ticket expires. No revalidation/close was added.
+**Class:** Accepted residual / notifications + auth.
+**Sev:** P3.
+**Owner:** notifications / auth.
+**Target:** next notifications/auth hardening slice (revalidate/close open streams on logout, ticket expiry or
+cookie-key rotation) or owner sign-off to keep the accepted residual.
+**Status:** OPEN — non-blocking; accepted ADR residual.
+
+## D-065 — Stateless no-store residual set: multi-replica refresh race, no active-session list/logout-all/per-device revocation, copied cookie valid until expiry (P3)
+
+**Found:** L173 docs close-out / ADR accepted residual @ `b64e1beb`.
+**Seen:** no server-side session store (no per-login row or Redis record). Browser Web Locks/in-flight recovery
+coordinates only within one browser (`packages/auth/src/session/recovery.ts:44,146-159`); the edge refresh
+endpoint has no shared lock (`packages/workers/src/session.ts:403-419`), so two edge replicas can refresh the
+same rotating refresh token concurrently and one may fail, forcing a re-login. There is no active-session list,
+logout-all or per-device kill switch; a copied cookie remains valid until expiry/revocation (logout clears the
+browser cookie only; existing access tokens remain valid until their own expiry). The local refresh cap is
+`refreshExpiresAt = absoluteExpiresAt` (`packages/auth/src/session/policy.ts:37-44`); a rejected refresh is the
+authority.
+**Class:** Accepted residual / architecture (stateless session).
+**Sev:** P3.
+**Owner:** owner/product (+ auth).
+**Target:** revisit if stronger revocation/active-session controls are required (owner decision; server-side
+session store or denylist + shared refresh serialization).
+**Status:** OPEN — accepted; deferred by owner decision.
