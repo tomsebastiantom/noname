@@ -31,9 +31,18 @@ recorded for that deliberate route change. The guard is not wrong; the stored ce
 - Base `fc3da70f` also failed `packages/server/src/composition/llm-run-admission.test.ts >
   "refuses an expired override's model with LLM_OVERRIDE_EXPIRED and ignores its limits"`: the test seeded the
   removed platform `allowedModels` and asserted the obsolete `LLM_OVERRIDE_EXPIRED` refusal for an available
-  platform model. Under the selected-model decision (`docs/2026-12-30/DECISION-PLATFORM-PROVIDER-SETUP-SELECTED-MODELS.md`
-  §5), platform policy allows all available models of active providers; per-org overrides curate only while
-  active, and an expired override's allowlist/default/limits disappear so platform defaults apply.
+  platform model. The current contract is in tracked source: `policy.ts:208-238` (`resolveOverrideState` returns
+  `active: false, state: "expired"` once `expiresAt <= now`; `policy.ts:204-207` states that only an active
+  override contributes grants and otherwise platform defaults apply), `policy.ts:368-388`
+  (`policyAllowlistLayers` pushes the override's `allowedModels` layer only when `override.active`),
+  `policy.ts:401-425` (`availableModelsForPool` offers every available model of an active eligible provider that
+  passes those layers — no platform-wide allowlist), `policy.ts:503-511` (the override's default model is a
+  candidate only when `override.active`, before the platform default), and `policy.ts:571-578` (the override's
+  `limits` replace platform limit defaults only when `override.active`). `selection.ts:723-739` resolves an
+  explicit requested model against that effective allowlist, and `policy.ts:815-835`
+  (`modelWouldNeedExpiredOverride`) emits `LLM_OVERRIDE_EXPIRED` only when the current policy does not already
+  allow the model. The owner decision doc `docs/2026-12-30/DECISION-PLATFORM-PROVIDER-SETUP-SELECTED-MODELS.md`
+  is untracked in the primary checkout and absent from the lane tree, so it is not cited as evidence here.
 - Updated only that test (title `"ignores an expired override's grants and applies platform defaults"`):
   seeded platform default `GPT_B`, `limitDefaults.monthlyTokens: 1000`, `hardCaps.monthlyTokens: 10_000`, and an
   expired per-org override with `allowedModels: [GPT_A]`, default `GPT_A`, `limits.monthlyTokens: 5000`.
