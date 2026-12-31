@@ -196,4 +196,9 @@ Final docs/contract/AGENTS commits: `ac5a2174`, `d10e1ce2`, `4b36710d`. Pushed t
 origin/main == 4b36710d`. Remaining uncommitted files in the working tree belong to other active sessions
 (`docs/progress/LIVE-WALKS.md`, `coordinator.md`, remote-infra docs/research) and were not part of these commits.
 
-Start from `4b36710d`.
+Structured gate-results implementation commit: `8495d23d` (JUnit wrappers, canonical `gate-verify.mjs`,
+`junit-report.mjs`, lead-service parsing/compact result fields, tests + RFC). Pushed to `origin/main`;
+`HEAD == origin/main == 8495d23d`. Plugin-session renderer of the compact failure fields remains the next
+plugin item.
+
+Start from `8495d23d`.
