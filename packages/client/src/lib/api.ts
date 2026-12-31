@@ -1,7 +1,9 @@
 import { TRANSPORT_FALLBACK } from "@noname/catalog/error-labels";
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import { apiErrorSchema, apiSuccessSchema, parseApiData } from "@noname/contracts";
 import type { z } from "zod";
 import { apiHeaders, redirectToLoginAfterUnauthorized } from "../auth/session";
+import { clientSessionRecoveryOptions } from "../auth/session-refresh";
 
 /** The error envelope, from the contract (falls back to the legacy `message` key for older routes). */
 export type ApiErrorBody = z.infer<typeof apiErrorSchema> & { message?: string };
@@ -76,6 +78,18 @@ function mergeHeaders(init: RequestInit): Headers {
   return headers;
 }
 
+async function executeFetch(url: string, init: RequestInit): Promise<Response> {
+  return fetchWithSessionRecovery(
+    url,
+    {
+      ...init,
+      headers: mergeHeaders(init),
+      credentials: "same-origin",
+    },
+    clientSessionRecoveryOptions(),
+  );
+}
+
 async function readApiError(res: Response): Promise<never> {
   // Read the envelope *before* deciding what the status means.
   //
@@ -113,11 +127,9 @@ async function readApiError(res: Response): Promise<never> {
 async function fetchBody(url: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(url, {
-      ...init,
-      headers: mergeHeaders(init),
-    });
+    res = await executeFetch(url, init);
   } catch (err) {
+    if (err instanceof ApiFailureError) throw err;
     throw new Error(formatApiError(err), { cause: err });
   }
   if (!res.ok) {
@@ -133,11 +145,9 @@ async function fetchBody(url: string, init: RequestInit = {}): Promise<unknown> 
 async function fetchOptionalBody(url: string, init: RequestInit = {}): Promise<unknown | null> {
   let res: Response;
   try {
-    res = await fetch(url, {
-      ...init,
-      headers: mergeHeaders(init),
-    });
+    res = await executeFetch(url, init);
   } catch (err) {
+    if (err instanceof ApiFailureError) throw err;
     throw new Error(formatApiError(err), { cause: err });
   }
   if (res.status === 404) return null;
@@ -266,8 +276,9 @@ export async function apiFetchVoid(url: string, init: RequestInit = {}): Promise
 export async function apiFetchText(url: string, init: RequestInit = {}): Promise<string> {
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers: mergeHeaders(init) });
+    res = await executeFetch(url, init);
   } catch (err) {
+    if (err instanceof ApiFailureError) throw err;
     throw new Error(formatApiError(err), { cause: err });
   }
   if (!res.ok) {

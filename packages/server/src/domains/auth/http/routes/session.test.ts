@@ -71,7 +71,12 @@ beforeEach(() => {
   requireAuthenticatedUserMock.mockReset().mockResolvedValue({
     userId: "user-1",
     userToken: "token",
-    payload: { sub: "user-1", email: "claim@example.com", name: "Claim Name" },
+    payload: {
+      sub: "user-1",
+      email: "claim@example.com",
+      name: "Claim Name",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    },
   });
 });
 

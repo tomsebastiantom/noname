@@ -6,7 +6,7 @@ import {
   type NotificationPreferences,
   saveNotificationPreferences,
 } from "../../auth/notifications-settings";
-import { isLoggedIn } from "../../auth/session";
+import { hasSessionHint } from "../../auth/session";
 import {
   ACCOUNT_INBOX_STATE,
   ACCOUNT_NOTIFICATION_PREFS_STATE,
@@ -68,7 +68,7 @@ export const notificationActions = {
   loadNotificationPreferences: (async (_params, setState) => {
     setState(ACCOUNT_NOTIFICATION_PREFS_STATE.loading, true);
     setState(ACCOUNT_NOTIFICATION_PREFS_STATE.error, null);
-    if (!isLoggedIn()) {
+    if (!hasSessionHint()) {
       setState(ACCOUNT_NOTIFICATION_PREFS_STATE.loaded, null);
       setState(ACCOUNT_NOTIFICATION_PREFS_STATE.loading, false);
       return;
@@ -89,7 +89,7 @@ export const notificationActions = {
   }) satisfies CatalogActionHandler,
 
   loadAccountInbox: (async (params, setState) => {
-    if (!isLoggedIn()) {
+    if (!hasSessionHint()) {
       accountInboxPager.reset();
       setState(ACCOUNT_INBOX_STATE.loaded, null);
       setState(ACCOUNT_INBOX_STATE.cursors, [null]);
@@ -111,7 +111,7 @@ export const notificationActions = {
   }) satisfies CatalogActionHandler,
 
   reloadAccountInbox: (async (params, setState) => {
-    if (!isLoggedIn()) return;
+    if (!hasSessionHint()) return;
     await reloadOrFirst(accountInboxPager, setState, inboxQuery(params));
   }) satisfies CatalogActionHandler,
 
@@ -122,7 +122,7 @@ export const notificationActions = {
       limit?: number;
     };
     const itemId = typeof input.itemId === "string" ? input.itemId : "";
-    if (!itemId || !isLoggedIn()) return;
+    if (!itemId || !hasSessionHint()) return;
     await markCommsInboxRead(itemId);
     await reloadOrFirst(accountInboxPager, setState, inboxQuery(input));
   }) satisfies CatalogActionHandler,

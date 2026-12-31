@@ -1,5 +1,7 @@
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import { useEffect, useRef, useState } from "react";
 import { apiHeaders } from "../../../auth/session";
+import { clientSessionRecoveryOptions } from "../../../auth/session-refresh";
 import type { AuthSessionStatus } from "../../../auth/team-users";
 import { removeOwnAvatar, uploadOwnAvatar } from "../../../auth/team-users";
 import { Button } from "../../../components/ui/button";
@@ -79,7 +81,11 @@ export function AccountAvatarPreview({
     let created: string | null = null;
     void (async () => {
       try {
-        const response = await fetch(avatarUrl, { headers: apiHeaders() });
+        const response = await fetchWithSessionRecovery(
+          avatarUrl,
+          { headers: apiHeaders() },
+          clientSessionRecoveryOptions(),
+        );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const blob = await response.blob();
         if (cancelled) return;

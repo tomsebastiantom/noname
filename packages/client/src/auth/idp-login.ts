@@ -10,7 +10,7 @@ import {
   readOAuthState,
   saveOAuthState,
 } from "./oauth";
-import { setSessionIdentity, setSessionToken } from "./session";
+import { completeBrowserLogin } from "./session-snapshot";
 
 export async function startIdpLogin(
   storeSlug: string,
@@ -59,7 +59,7 @@ export async function completeOAuthCallback(code: string): Promise<string> {
     throw new Error(authFlowLabels.signInNotConfiguredError);
   }
 
-  const data = await apiFetchDataParsed(
+  await apiFetchDataParsed(
     authAccountPath(authAccountRouteTable.callback, saved.state.storeSlug),
     authAccountRouteTable.callback.response,
     {
@@ -79,15 +79,7 @@ export async function completeOAuthCallback(code: string): Promise<string> {
         : authFlowLabels.signInFailedError,
     );
   });
-  if (!data?.accessToken) {
-    throw new Error(authFlowLabels.noAccessTokenError);
-  }
-
-  setSessionToken(data.accessToken, data.expiresIn ?? 3600);
-  setSessionIdentity({
-    email: data.email ?? null,
-    displayName: data.displayName ?? null,
-  });
+  await completeBrowserLogin();
   clearOAuthState();
   return saved.state.returnUrl;
 }

@@ -3,7 +3,7 @@ import type { AgentReviewQueueCounts } from "@noname/contracts";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdminSession } from "../../../auth/admin-access";
-import { isLoggedIn, sessionStoredDisplayName, sessionStoredEmail } from "../../../auth/session";
+import { hasSessionHint, sessionDisplayName, sessionUserEmail } from "../../../auth/session";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { useAdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
@@ -66,10 +66,10 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     reviewHref ?? null,
     sharedReviewCounts?.actionable,
   );
-  const signedIn = isLoggedIn();
+  const signedIn = hasSessionHint();
   const profile = {
-    displayName: sessionRead.session?.displayName ?? (signedIn ? sessionStoredDisplayName() : null),
-    email: sessionRead.session?.email ?? (signedIn ? sessionStoredEmail() : null),
+    displayName: sessionRead.session?.displayName ?? (signedIn ? sessionDisplayName() : null),
+    email: sessionRead.session?.email ?? (signedIn ? sessionUserEmail() : null),
     role: sessionRead.session?.teamRole ?? null,
   };
   const toggleSidebar = useCallback(() => {

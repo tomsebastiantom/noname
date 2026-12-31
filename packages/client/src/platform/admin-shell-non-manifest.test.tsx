@@ -30,14 +30,15 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   LOGIN_EVENT: "noname:login",
   apiHeaders: () => ({ Authorization: "Bearer test-token" }),
   clearSession: () => undefined,
-  hydrateTokenFromCookie: () => undefined,
-  isLoggedIn: () => false,
+  hasSessionHint: () => false,
   redirectToLoginAfterUnauthorized: hoisted.redirect,
-  sessionStoredDisplayName: () => null,
-  sessionStoredEmail: () => null,
+  sessionDisplayName: () => null,
+  sessionUserEmail: () => null,
 }));
 
 vi.mock("../auth/team-users", async (importOriginal) => {

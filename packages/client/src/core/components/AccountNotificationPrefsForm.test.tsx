@@ -22,7 +22,7 @@ vi.mock("@json-render/react", () => ({
 
 vi.mock("../../auth/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../auth/session")>();
-  return { ...actual, isLoggedIn: () => true };
+  return { ...actual, hasSessionHint: () => true };
 });
 
 function specPropsFrom(spec: unknown): Record<string, unknown> {

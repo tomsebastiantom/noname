@@ -24,6 +24,8 @@ function oidcScope(orgId: string): string {
     "openid",
     "profile",
     "email",
+    // Required for a refresh token; the encrypted session cookie persists the login across access-token expiry.
+    "offline_access",
     `urn:zitadel:iam:org:id:${orgId}`,
     ZITADEL_USER_API_SCOPE,
     PLATFORM_ROLES_SCOPE,
@@ -159,7 +161,12 @@ async function exchangeCode(input: {
   redirectUri: string;
   code: string;
   codeVerifier: string;
-}): Promise<{ access_token: string; expires_in?: number; id_token?: string }> {
+}): Promise<{
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  id_token?: string;
+}> {
   const res = await fetch(`${zitadelIssuer()}/oauth/v2/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -173,6 +180,7 @@ async function exchangeCode(input: {
   });
   const body = (await res.json()) as {
     access_token?: string;
+    refresh_token?: string;
     id_token?: string;
     expires_in?: number;
     error_description?: string;
@@ -184,7 +192,26 @@ async function exchangeCode(input: {
       "Sign-in with the identity provider failed",
     );
   }
-  return { access_token: body.access_token, expires_in: body.expires_in, id_token: body.id_token };
+  const refreshToken = body.refresh_token?.trim() ?? "";
+  if (!refreshToken) {
+    // Without a refresh token the session cannot outlive the access token; completing the login would silently
+    // recreate the forced re-login this change removes. The OIDC application must enable the refresh-token grant.
+    throw new ServiceUnavailableError(
+      "Identity provider did not issue a refresh token — enable refresh tokens on the ZITADEL OIDC application",
+    );
+  }
+  const expiresIn = body.expires_in;
+  if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+    throw new ServiceUnavailableError(
+      "Identity provider token response omitted a positive expires_in — cannot schedule a safe refresh",
+    );
+  }
+  return {
+    access_token: body.access_token,
+    refresh_token: refreshToken,
+    expires_in: expiresIn,
+    id_token: body.id_token,
+  };
 }
 
 /** Human identity claims live in the ID token, never the access token — decode locally, no userinfo round trip. */
@@ -254,6 +281,7 @@ export interface LoginSession {
 export interface LoginSuccess {
   status: "success";
   accessToken: string;
+  refreshToken: string;
   expiresIn: number;
   email: string | null;
   displayName: string | null;
@@ -353,7 +381,8 @@ export async function loginWithCredentials(input: {
     return {
       status: "success",
       accessToken: tokens.access_token,
-      expiresIn: tokens.expires_in ?? 3600,
+      refreshToken: tokens.refresh_token,
+      expiresIn: tokens.expires_in,
       ...(await resolveLoginIdentity(tokens.access_token, tokens.id_token)),
     };
   } catch (err) {
@@ -381,6 +410,7 @@ export async function completeLoginWithTotp(input: {
   codeVerifier: string;
 }): Promise<{
   accessToken: string;
+  refreshToken: string;
   expiresIn: number;
   email: string | null;
   displayName: string | null;
@@ -401,7 +431,8 @@ export async function completeLoginWithTotp(input: {
   });
   return {
     accessToken: tokens.access_token,
-    expiresIn: tokens.expires_in ?? 3600,
+    refreshToken: tokens.refresh_token,
+    expiresIn: tokens.expires_in,
     ...(await resolveLoginIdentity(tokens.access_token, tokens.id_token)),
   };
 }
@@ -433,6 +464,7 @@ export async function exchangeAuthorizationCode(input: {
   codeVerifier: string;
 }): Promise<{
   accessToken: string;
+  refreshToken: string;
   expiresIn: number;
   email: string | null;
   displayName: string | null;
@@ -440,7 +472,8 @@ export async function exchangeAuthorizationCode(input: {
   const tokens = await exchangeCode(input);
   return {
     accessToken: tokens.access_token,
-    expiresIn: tokens.expires_in ?? 3600,
+    refreshToken: tokens.refresh_token,
+    expiresIn: tokens.expires_in,
     ...(await resolveLoginIdentity(tokens.access_token, tokens.id_token)),
   };
 }

@@ -3,6 +3,8 @@ import type { DocumentOpRow } from "./document-ops";
 import { formatDocumentActivity, pickActivityOp } from "./format-document-activity";
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   sessionUserId: vi.fn(() => "user-alice"),
 }));
 

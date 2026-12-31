@@ -1,3 +1,4 @@
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import {
   type ConfirmResultDto,
   capabilityPath,
@@ -25,6 +26,7 @@ import {
   uploadUsageSchema,
 } from "@noname/contracts";
 import type { z } from "zod";
+import { clientSessionRecoveryOptions } from "../auth/session-refresh";
 import { apiHeaders } from "../auth/session";
 import { unwrapData } from "../lib/api";
 import { getPublishableKey } from "./publishable-key";
@@ -72,11 +74,15 @@ async function postCapability<T>(
     headers.set("Content-Type", "application/json");
     if (key) headers.set("x-publishable-key", key);
     if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
-    return fetch(capabilityPath(name), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ input }),
-    });
+    return fetchWithSessionRecovery(
+      capabilityPath(name),
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ input }),
+      },
+      clientSessionRecoveryOptions(),
+    );
   };
 
   const key = await getPublishableKey();
@@ -157,13 +163,17 @@ export async function unlockFormPassword(
   slug: string,
   password?: string,
 ): Promise<FormPasswordUnlockResultDto> {
-  const res = await fetch(formsPath(formsRouteTable.unlockPassword, { slug }), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // Same-origin by default, which is what carries the cookie both ways.
-    credentials: "same-origin",
-    body: JSON.stringify(password === undefined ? {} : { password }),
-  });
+  const res = await fetchWithSessionRecovery(
+    formsPath(formsRouteTable.unlockPassword, { slug }),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // Same-origin by default, which is what carries the cookie both ways.
+      credentials: "same-origin",
+      body: JSON.stringify(password === undefined ? {} : { password }),
+    },
+    clientSessionRecoveryOptions(),
+  );
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     let code: string | null = null;

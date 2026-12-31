@@ -6,6 +6,7 @@ import {
   orderPageSchema,
 } from "@noname/contracts";
 import { extensionFetch } from "../shared/fetch";
+import { sessionCsrfHeaders } from "../shared/session";
 
 export type CommerceOrderStatus =
   "paid" | "cancelled" | "fulfilled" | "refunded" | "refund_pending";
@@ -142,10 +143,12 @@ async function callCommerceCapability<T>(
   command = false,
   schema?: { parse(value: unknown): T },
 ): Promise<T> {
-  const token =
-    typeof sessionStorage === "undefined" ? null : sessionStorage.getItem("noname:access_token");
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  // Cookie transport: the HttpOnly session cookie travels with same-origin fetch; the readable CSRF companion is
+  // echoed so the edge accepts this unsafe cookie-authenticated capability call.
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...sessionCsrfHeaders(),
+  };
   if (command) headers["Idempotency-Key"] = createIdempotencyKey();
 
   const response = await extensionFetch(`/api/capabilities/${capability}`, {

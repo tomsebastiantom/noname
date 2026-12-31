@@ -57,12 +57,13 @@ function harness() {
 
 beforeEach(() => {
   resetTeamUsersPagerForTests();
-  sessionStorage.setItem("noname:access_token", "team-pager-token");
+  document.cookie = "__Host-nn_csrf=team-pager-token-csrf; Path=/; Secure";
 });
 
 afterEach(() => {
   resetTeamUsersPagerForTests();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   vi.unstubAllGlobals();
 });
 

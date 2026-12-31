@@ -35,6 +35,8 @@ vi.mock("@noname/http", async (importOriginal) => {
 });
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   apiHeaders: () => ({ Authorization: "Bearer test-token" }),
 }));
 

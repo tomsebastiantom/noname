@@ -1,4 +1,4 @@
-import { isLoggedIn } from "../../auth/session";
+import { hasSessionHint } from "../../auth/session";
 import {
   Card,
   CardContent,
@@ -18,7 +18,7 @@ type AccountNotificationsLabels = CommsInboxPanelLabels & {
 
 export function AccountNotificationsInbox({ props }: ComponentCtx<AccountNotificationsLabels>) {
   const labels = props;
-  const loggedIn = isLoggedIn();
+  const loggedIn = hasSessionHint();
   const { executeAction, error, clearError } = useCatalogSubmit();
 
   useMountAction("loadAccountInbox");

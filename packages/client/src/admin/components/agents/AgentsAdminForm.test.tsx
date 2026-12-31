@@ -75,11 +75,12 @@ const DRAFTER: AuthSessionStatus = {
   email: "editor@example.com",
   displayName: "Ed Editor",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-l70-token");
+  document.cookie = "__Host-nn_csrf=lane-l70-token-csrf; Path=/; Secure";
   invalidateSessionSnapshot();
   hoisted.reads = [];
   hoisted.state = {
@@ -105,6 +106,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
 });
 

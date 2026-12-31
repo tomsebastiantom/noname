@@ -34,6 +34,7 @@ export interface LoginCredentials {
 
 export interface LoginResult {
   accessToken: string;
+  refreshToken: string;
   expiresIn: number;
   /** Human identity from the ID token — for collab presence labels (access tokens carry no claims). */
   email: string | null;
@@ -42,6 +43,7 @@ export interface LoginResult {
 
 export interface LoginFlowResult {
   accessToken?: string;
+  refreshToken?: string;
   expiresIn?: number;
   mfaRequired?: boolean;
   sessionId?: string;

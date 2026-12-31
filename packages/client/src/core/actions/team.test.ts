@@ -79,11 +79,12 @@ function recorder(): {
 }
 
 beforeEach(() => {
-  sessionStorage.setItem("noname:access_token", "lane-l62-token");
+  document.cookie = "__Host-nn_csrf=lane-l62-token-csrf; Path=/; Secure";
 });
 
 afterEach(() => {
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   vi.unstubAllGlobals();
 });
 

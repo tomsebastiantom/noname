@@ -1,7 +1,7 @@
 import { useStateValue } from "@json-render/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { startTotpEnrollment } from "../../../auth/account-flows";
-import { isLoggedIn } from "../../../auth/session";
+import { hasSessionHint } from "../../../auth/session";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -350,7 +350,7 @@ export function AccountSecurityForm({
   const labels = props;
   const isAdmin = props.variant === "admin";
 
-  if (!isLoggedIn()) {
+  if (!hasSessionHint()) {
     return <SignInRequiredCard isAdmin={isAdmin} labels={labels} />;
   }
 

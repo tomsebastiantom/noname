@@ -12,7 +12,7 @@ vi.mock("../../auth/notifications-settings", async (importOriginal) => {
 
 vi.mock("../../auth/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../auth/session")>();
-  return { ...actual, isLoggedIn: () => true };
+  return { ...actual, hasSessionHint: () => true };
 });
 
 import { notificationActions, resetAccountInboxPagerForTests } from "./notifications";

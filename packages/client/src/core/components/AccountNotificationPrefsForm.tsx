@@ -2,7 +2,7 @@ import { useStateValue } from "@json-render/react";
 import { AGENT_REVIEW_REQUESTED_TRIGGER } from "@noname/contracts";
 import { useEffect, useState } from "react";
 import type { NotificationPreferences } from "../../auth/notifications-settings";
-import { isLoggedIn } from "../../auth/session";
+import { hasSessionHint } from "../../auth/session";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import {
@@ -115,7 +115,7 @@ export function AccountNotificationPrefsForm({
   props,
 }: ComponentCtx<AccountNotificationPrefsLabels>) {
   const labels = props;
-  const loggedIn = isLoggedIn();
+  const loggedIn = hasSessionHint();
   const { submit, pending, error, success, clearSuccess } = useCatalogSubmit();
 
   useMountAction("loadNotificationPreferences");

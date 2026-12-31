@@ -12,7 +12,7 @@ import { type AuthSettingsState, loadAuthSettings, saveAuthConfig } from "../../
 import { startIdpLogin } from "../../auth/idp-login";
 import { performLogout } from "../../auth/logout";
 import { requireStoreSlug } from "../../auth/org";
-import { isLoggedIn } from "../../auth/session";
+import { hasSessionHint } from "../../auth/session";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
 import { apiFetchDataParsed } from "../../lib/api";
 import { appHref } from "../../platform/app-url-state";
@@ -67,7 +67,7 @@ export const authActions = {
 
   loadAccountSecuritySession: (async (_params, setState) => {
     setState(ACCOUNT_SECURITY_STATE.loading, true);
-    if (!isLoggedIn()) {
+    if (!hasSessionHint()) {
       setState(ACCOUNT_SECURITY_STATE.session, null);
       setState(ACCOUNT_SECURITY_STATE.loading, false);
       return;
@@ -216,6 +216,6 @@ export const authActions = {
   }) satisfies CatalogActionHandler,
 
   logout: (async () => {
-    performLogout();
+    await performLogout();
   }) satisfies CatalogActionHandler,
 };

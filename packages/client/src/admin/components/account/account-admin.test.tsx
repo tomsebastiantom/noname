@@ -116,6 +116,7 @@ const ADMIN: AuthSessionStatus = {
   email: "ada@example.com",
   displayName: "Ada Admin",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 const EDITOR: AuthSessionStatus = {
@@ -179,7 +180,7 @@ function buttonByText(text: string): HTMLButtonElement | null {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  document.cookie = "__Host-nn_csrf=lane-l59-token-csrf; Path=/; Secure";
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
   hoisted.dispatches = [];
@@ -217,6 +218,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
   vi.unstubAllGlobals();
 });
@@ -513,10 +515,11 @@ describe("AccountAdminForm avatar (L60/H1)", () => {
     await flush();
 
     expect(hoisted.avatarReads).toBe(1);
-    // An <img src> cannot carry Authorization outside *.localhost, so the route is fetched by the client instead.
+    // The browser image request carries the HttpOnly cookie; the client fetch adds only the CSRF header.
     const [url, init] = fetchMock().mock.calls[0] as [string, RequestInit];
     expect(url).toBe(AVATAR_V1);
-    expect(new Headers(init.headers).get("authorization")).toBe("Bearer lane-l59-token");
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("lane-l59-token-csrf");
     expect(hoisted.createObjectURL).toHaveBeenCalledTimes(1);
     expect(image()?.getAttribute("src")).toBe("blob:avatar-1");
     expect(container.querySelector("[data-initials]")).toBeNull();
@@ -716,7 +719,7 @@ describe("AccountAdminForm avatar (L60/H1)", () => {
 
   it("words the visibility hint for the policy actually in force", async () => {
     await renderPage();
-    await settle({ ...ADMIN, avatarVisibility: "public" });
+    await settle({ ...ADMIN, avatarVisibility: "public", expiresAt: 1_800_000_000_000 });
     await flush();
     expect(container.querySelector("[data-avatar-visibility-hint]")?.textContent).toContain(
       "public",
@@ -729,7 +732,7 @@ describe("AccountAdminForm avatar (L60/H1)", () => {
     invalidateSessionSnapshot();
     root = createRoot(container);
     await renderPage();
-    await settle({ ...ADMIN, avatarVisibility: "team" });
+    await settle({ ...ADMIN, avatarVisibility: "team", expiresAt: 1_800_000_000_000 });
     await flush();
     expect(container.querySelector("[data-avatar-visibility-hint]")?.textContent).toContain(
       "signed-in members of this store",

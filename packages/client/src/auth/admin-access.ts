@@ -8,7 +8,7 @@ import {
 import { extensionAdminPermissionRules } from "@noname/extensions/admin-panels";
 import type { AdminRouteId } from "@noname/layout-defaults";
 import { useCallback, useEffect, useState } from "react";
-import { isLoggedIn } from "./session";
+import { hasSessionHint } from "./session";
 import { readSessionSnapshot } from "./session-snapshot";
 import type { AuthSessionStatus } from "./team-users";
 
@@ -60,7 +60,7 @@ export interface AdminSessionRead {
 
 /** The admin session for affordances. One shared read per document, revalidated when the tab becomes visible. */
 export function useAdminSession(): AdminSessionRead {
-  const loggedIn = isLoggedIn();
+  const loggedIn = hasSessionHint();
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<AuthSessionStatus | null>(null);
   const [readToken, setReadToken] = useState(0);

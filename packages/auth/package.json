@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./session-cookie": "./src/session/browser-cookie.ts",
+    "./session-recovery": "./src/session/recovery.ts",
     "./service-account": "./src/service-account.ts"
   },
   "scripts": {

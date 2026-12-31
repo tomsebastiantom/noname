@@ -65,7 +65,7 @@ function render(overrides: Partial<AdminNavProps> = {}): void {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-platform-admin-token");
+  document.cookie = "__Host-nn_csrf=lane-platform-admin-token-csrf; Path=/; Secure";
   localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
@@ -76,6 +76,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
 });
 
 describe("AdminNav manifest navigation tree", () => {

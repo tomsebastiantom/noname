@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ACCOUNT_NAV_LINKS, accountNavLinkVisible } from "../../auth/account-routes";
 import { loadOidcConfig } from "../../auth/config";
 import { performLogout } from "../../auth/logout";
-import { hydrateTokenFromCookie, isLoggedIn } from "../../auth/session";
+import { hasSessionHint } from "../../auth/session";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
 import { type AuthSessionStatus, sessionCanDraft } from "../../auth/team-users";
 import { Button } from "../../components/ui/button";
@@ -18,7 +18,7 @@ function AuthBar({
   onAuthChange,
   labels = authBarLabels,
 }: Readonly<{ onAuthChange: () => void; labels?: typeof authBarLabels }>) {
-  const [loggedIn, setLoggedIn] = useState(isLoggedIn());
+  const [loggedIn, setLoggedIn] = useState(hasSessionHint());
   const [canDraft, setCanDraft] = useState(false);
   const [session, setSession] = useState<AuthSessionStatus | null>(null);
   const [sessionLoading, setSessionLoading] = useState(false);
@@ -29,8 +29,7 @@ function AuthBar({
   const inEditMode = edit === "true";
 
   useEffect(() => {
-    hydrateTokenFromCookie();
-    setLoggedIn(isLoggedIn());
+    setLoggedIn(hasSessionHint());
     void loadOidcConfig().then((cfg) => setOidcReady(cfg !== null));
   }, []);
 
@@ -62,7 +61,7 @@ function AuthBar({
     setLoggedIn(false);
     setCanDraft(false);
     onAuthChange();
-    performLogout();
+    void performLogout();
   }
 
   return (

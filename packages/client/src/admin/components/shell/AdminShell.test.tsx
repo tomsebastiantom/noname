@@ -155,7 +155,7 @@ let root: Root;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-access-token");
+  document.cookie = "__Host-nn_csrf=lane-access-token-csrf; Path=/; Secure";
   localStorage.clear();
   workQueue.reviewCount = 0;
   workQueue.reviewHref = null;
@@ -169,6 +169,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   localStorage.clear();
 });
 

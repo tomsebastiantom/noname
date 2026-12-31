@@ -1,4 +1,5 @@
 import { authFlowLabels } from "@noname/layout-defaults";
+import { notifyLogin, recordSessionIdentity } from "./session";
 import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
 
 /**
@@ -73,6 +74,11 @@ function startRead(readGeneration: number): Promise<AuthSessionStatus> {
   /** Set by the deadline: a response that arrives afterwards is not an answer we waited for, so it is not cached. */
   let timedOut = false;
   const responsePromise = fetchAuthSessionStatus().then((session) => {
+    recordSessionIdentity({
+      userId: session.userId,
+      email: session.email,
+      displayName: session.displayName,
+    });
     // A response from before an invalidation describes an identity we already know changed. It still answers its own
     // caller (that read was real), but it must not become the snapshot: the next consumer would see the stale answer.
     // The same applies to a response that lost the race with the deadline.
@@ -125,4 +131,14 @@ export function invalidateSessionSnapshot(): void {
   snapshot = null;
   inFlight = null;
   generation += 1;
+}
+
+/**
+ * Completed login (password, MFA or OAuth callback): the server has set the encrypted cookie instead of returning
+ * a token, so the browser re-reads `/session` to establish identity/authority and notifies in-document shells.
+ */
+export async function completeBrowserLogin(): Promise<void> {
+  invalidateSessionSnapshot();
+  notifyLogin();
+  await readSessionSnapshot({ fresh: true });
 }

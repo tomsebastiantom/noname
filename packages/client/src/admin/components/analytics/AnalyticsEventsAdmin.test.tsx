@@ -40,6 +40,7 @@ const GRANTED: AuthSessionStatus = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 vi.mock("../../../auth/admin-access", async (importOriginal) => {

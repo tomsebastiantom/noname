@@ -1,5 +1,6 @@
 import type { Spec } from "@json-render/core";
 import type { ComponentRegistry } from "@json-render/react";
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import {
   EDGE_EXPERIENCE_RENDERED_PATH,
   edgeSchemaPath,
@@ -14,11 +15,11 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   apiHeaders,
   clearSession,
-  hydrateTokenFromCookie,
-  isLoggedIn,
+  hasSessionHint,
   LOGIN_EVENT,
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
+import { clientSessionRecoveryOptions } from "../auth/session-refresh";
 import { invalidateSessionSnapshot, readSessionSnapshot } from "../auth/session-snapshot";
 import { type AuthSessionStatus, sessionCanDraft } from "../auth/team-users";
 import {
@@ -332,8 +333,6 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const loadPage = useCallback(async () => {
     const loadSeq = ++loadSeqRef.current;
     const isStale = () => loadSeq !== loadSeqRef.current;
-
-    hydrateTokenFromCookie();
     // Best-effort telemetry must never gate the page. `initBrowserObservability` first resolves the host org over
     // the network and then waits for the browser SDK's replay recorder (a dynamic rrweb import); awaiting it here made
     // an authenticated admin document sit on `Loading…` without ever issuing its `/session` or schema read when that
@@ -347,7 +346,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       return;
     }
 
-    if ((adminRoute || editMode) && !isLoggedIn()) {
+    if ((adminRoute || editMode) && !hasSessionHint()) {
       // Logged out: no cached shell may survive into the next sign-in.
       revalidationRef.current.reset();
       dropAdminCaches();
@@ -362,7 +361,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     const softAdminNav = adminRoute && !adminManifest && contentRef.current !== null;
     let adminManifestNeedsFresh = false;
 
-    if ((adminRoute || editMode) && isLoggedIn() && !softAdminNav) {
+    if ((adminRoute || editMode) && hasSessionHint() && !softAdminNav) {
       try {
         // The same snapshot the admin panels read: one `/session` answer for the page authority and every affordance.
         const session = await readSessionSnapshot();
@@ -414,7 +413,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         }
         // Session check failed — still load page; API calls will 401 if needed.
       }
-    } else if (softAdminNav && isLoggedIn()) {
+    } else if (softAdminNav && hasSessionHint()) {
       // A cached shell is reused for this navigation, so it must still belong to this session. One read, off the render
       // path: when the fingerprint changed (a role was granted or revoked while the tab was open) the cache is dropped
       // and the page is re-resolved, instead of serving a nav the caller may no longer use. An unchanged fingerprint
@@ -595,10 +594,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       });
     };
 
-    const specPromise = fetchWithTimeout(
+    const specPromise = fetchWithSessionRecovery(
       schemaUrl(storeSlug, schemaQuery),
       { headers: schemaHeaders },
-      HTTP_BUDGETS.prefetch,
+      clientSessionRecoveryOptions({ timeoutMs: HTTP_BUDGETS.prefetch }),
     ).then(async (res) => {
       onSpecResponse(res.status);
       if (res.status === 401) throw new ApiAuthError();
@@ -620,10 +619,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         // A prefetch that ran out of budget is retried once: the edge being slow once is not the page being broken.
         specPromise.catch((error: unknown) => {
           if (!isAbortError(error)) throw error;
-          return fetchWithTimeout(
+          return fetchWithSessionRecovery(
             schemaUrl(storeSlug, schemaQuery),
             { headers: schemaHeaders },
-            HTTP_BUDGETS.prefetch,
+            clientSessionRecoveryOptions({ timeoutMs: HTTP_BUDGETS.prefetch }),
           ).then(async (res) => {
             // Same 401/403 handling as the first attempt: the retry is a second chance at the fetch, not a different
             // contract.
@@ -793,14 +792,14 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         const renderHeaders = new Headers(schemaHeaders);
         renderHeaders.set("Content-Type", "application/json");
         window.requestAnimationFrame(() => {
-          void fetchWithTimeout(
+          void fetchWithSessionRecovery(
             EDGE_EXPERIENCE_RENDERED_PATH,
             {
               method: "POST",
               headers: renderHeaders,
               body: JSON.stringify({ decisionId: experience.decisionId }),
             },
-            5_000,
+            clientSessionRecoveryOptions({ timeoutMs: 5_000 }),
           ).catch(() => undefined);
         });
       }

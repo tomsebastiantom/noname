@@ -1,6 +1,6 @@
 import { storeSlugFromHost } from "@noname/shared";
 import { type MouseEvent, useState } from "react";
-import { isLoggedIn } from "../../../auth/session";
+import { hasSessionHint } from "../../../auth/session";
 import { Separator } from "../../../components/ui/separator";
 import type { AdminNavGroup, AdminNavLink, AdminNavNode } from "../../../platform/admin-manifest";
 import { prefetchAdminPanel } from "../../../platform/admin-panel-prefetch";
@@ -246,7 +246,7 @@ function AdminNavGroupBlock({
 }
 
 export function AdminNav(props: AdminNavProps) {
-  const loggedIn = isLoggedIn();
+  const loggedIn = hasSessionHint();
   const storeSlug = storeSlugFromHost(globalThis.location.hostname);
   const collapsed = props.collapsed === true;
   const [localClosedSections, setLocalClosedSections] = useState<Set<string>>(() =>

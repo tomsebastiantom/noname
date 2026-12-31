@@ -85,7 +85,7 @@ async function renderPage(
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  document.cookie = "__Host-nn_csrf=lane-l59-token-csrf; Path=/; Secure";
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
   hoisted.dispatches = [];
@@ -99,6 +99,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
 });
 
@@ -134,6 +135,7 @@ describe("ScopeAdminForm access split", () => {
           email: "admin@example.com",
           displayName: "Ada Admin",
           avatarVisibility: "team",
+          expiresAt: 1_800_000_000_000,
         });
       await Promise.resolve();
     });

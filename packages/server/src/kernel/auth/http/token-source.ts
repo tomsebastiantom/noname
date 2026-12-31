@@ -13,10 +13,7 @@ export function bearerToken(c: Context): string | null {
   return match?.[1]?.trim() || null;
 }
 
-/** Bearer header, or `?access_token=` for EventSource (cannot set Authorization). */
+/** Bearer header only. The raw `?access_token=` transport is gone; streams use short-lived tickets. */
 export function resolveAccessToken(c: Context): string | null {
-  const header = bearerToken(c);
-  if (header) return header;
-  const query = c.req.query("access_token");
-  return typeof query === "string" && query.trim() ? query.trim() : null;
+  return bearerToken(c);
 }

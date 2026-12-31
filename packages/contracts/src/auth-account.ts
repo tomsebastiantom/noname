@@ -3,12 +3,11 @@ import { z } from "zod";
 /**
  * The sign-in and account flows (CON-01): password login with its MFA branch, password reset, registration and TOTP enrolment.
  *
- * The login answer is deliberately a *union of two shapes in one object*: a completed sign-in carries `accessToken`, and an MFA challenge carries `sessionId`/
- * `sessionToken`/`authRequestId` instead. Keeping both optional mirrors what the server sends at each stage, and lets the client branch on `mfaRequired` as it already does.
+ * The login answer is deliberately a *union of two shapes in one object*: a completed sign-in sets the encrypted
+ * session cookie and returns identity only, while an MFA challenge carries the short-lived `sessionId`/
+ * `sessionToken`/`authRequestId` login state. No access or refresh token ever appears in a completed-login body.
  */
 export const loginResultSchema = z.object({
-  accessToken: z.string().optional(),
-  expiresIn: z.number().int().positive().optional(),
   mfaRequired: z.boolean().optional(),
   sessionId: z.string().optional(),
   sessionToken: z.string().optional(),
@@ -17,12 +16,16 @@ export const loginResultSchema = z.object({
   displayName: z.string().nullable().optional(),
 });
 
-/** The completed half of the same flow: an access token and who it belongs to. */
-export const sessionTokensSchema = z.object({
-  accessToken: z.string(),
-  expiresIn: z.number().int().positive().default(3600),
+/** The completed half of the same flow: identity only; the session itself is the HttpOnly cookie. */
+export const loginIdentitySchema = z.object({
   email: z.string().nullable().optional(),
   displayName: z.string().nullable().optional(),
+});
+
+/** A dedicated session refresh call: reports whether the cookie was rotated; expiresAt is the idle/absolute deadline. */
+export const sessionRefreshSchema = z.object({
+  refreshed: z.boolean(),
+  expiresAt: z.number().int().positive().optional(),
 });
 
 /**
@@ -75,13 +78,19 @@ export const authAccountRouteTable = {
     path: "/api/auth/:orgId/idp/:provider/start",
     response: idpStartSchema,
   },
-  callback: { method: "POST", path: "/api/auth/:orgId/callback", response: sessionTokensSchema },
+  callback: { method: "POST", path: "/api/auth/:orgId/callback", response: loginIdentitySchema },
   config: { method: "GET", path: "/api/auth/:orgId/config", response: authConfigSchema },
   updateConfig: { method: "PUT", path: "/api/auth/:orgId/config", response: authConfigSchema },
   mfaVerify: {
     method: "POST",
     path: "/api/auth/:orgId/mfa/verify",
-    response: sessionTokensSchema,
+    response: loginIdentitySchema,
+  },
+  logout: { method: "POST", path: "/api/auth/logout", response: z.object({}) },
+  sessionRefresh: {
+    method: "POST",
+    path: "/api/auth/session/refresh",
+    response: sessionRefreshSchema,
   },
   totpRegister: {
     method: "POST",

@@ -360,6 +360,7 @@ export function createIdentityService(
       }
       return {
         accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
         expiresIn: result.expiresIn,
         email: result.email,
         displayName: result.displayName,

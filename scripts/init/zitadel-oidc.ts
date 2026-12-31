@@ -270,6 +270,12 @@ async function ensureOidcAppConfig(token: string, projectId: string, appId: stri
     oidcConfiguration: {
       redirectUris: [REDIRECT_URI],
       postLogoutRedirectUris: [POST_LOGOUT_URI],
+      responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
+      // Refresh tokens are required for the encrypted-cookie session: the edge refreshes server-side with
+      // `offline_access` and never returns the token to the browser. The login client stays a public SPA client.
+      grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"],
+      applicationType: "OIDC_APPLICATION_TYPE_USER_AGENT",
+      authMethodType: "OIDC_AUTH_METHOD_TYPE_NONE",
       accessTokenType: ACCESS_TOKEN_TYPE,
       /**
        * Roles must be asserted into the **access** token, not only the ID token.
@@ -286,6 +292,7 @@ async function ensureOidcAppConfig(token: string, projectId: string, appId: stri
   });
   console.log(`OIDC redirect URI → ${REDIRECT_URI}`);
   console.log(`OIDC access token type → ${ACCESS_TOKEN_TYPE}`);
+  console.log("OIDC refresh-token grant enabled (public USER_AGENT client, auth method NONE)");
   console.log("OIDC roles asserted into access + ID tokens");
 }
 

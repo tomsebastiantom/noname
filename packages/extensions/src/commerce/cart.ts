@@ -1,19 +1,18 @@
 import { storeSlugFromHost } from "@noname/shared";
 import { extensionFetch } from "../shared/fetch";
+import { hasSessionHint, sessionCsrfHeaders } from "../shared/session";
 
-const STORAGE_TOKEN = "noname:access_token";
 const CART_INSTANCE_KEY = "noname:cart_instance_id";
 const CART_GUEST_KEY = "noname:cart_guest";
 
 const PUBLISHABLE_KEY_KEY = "noname:publishable_key";
 
 function authHeaders(): HeadersInit {
-  const token = sessionStorage.getItem(STORAGE_TOKEN);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-    return headers;
-  }
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...sessionCsrfHeaders(),
+  };
+  if (hasSessionHint()) return headers;
   // Anonymous storefront calls carry the store's publishable key (cached from
   // the public catalog manifest). No key = no anonymous surface (401).
   const storeKey = sessionStorage.getItem(PUBLISHABLE_KEY_KEY);
@@ -82,7 +81,7 @@ let merging = false;
 export async function getOrStartCart(): Promise<string> {
   // Lazy merge: covers logins that happened while this module wasn't loaded
   // (e.g. /login page without the commerce registry).
-  if (!merging && sessionStorage.getItem(STORAGE_TOKEN) && sessionStorage.getItem(CART_GUEST_KEY)) {
+  if (!merging && hasSessionHint() && sessionStorage.getItem(CART_GUEST_KEY)) {
     merging = true;
     try {
       await mergeGuestCartOnLogin();
@@ -93,7 +92,7 @@ export async function getOrStartCart(): Promise<string> {
   const existing = sessionStorage.getItem(CART_INSTANCE_KEY);
   if (existing) return existing;
 
-  const guest = !sessionStorage.getItem(STORAGE_TOKEN);
+  const guest = !hasSessionHint();
   if (guest) {
     // Prime the publishable key cache so anonymous calls carry it.
     await getPublishableKey();
@@ -122,7 +121,7 @@ export async function getOrStartCart(): Promise<string> {
  * transition stamps `ownerUserId` — no copy, no double-count on retry.
  * The guest flag clears only after success, so a post-login navigation that
  * unloads the page mid-merge simply retries on next cart interaction.
- * Same-tab only — guest id + token share sessionStorage.
+ * Same-tab only — the guest id lives in sessionStorage; the session itself is the shared host-only cookie.
  */
 export async function mergeGuestCartOnLogin(): Promise<void> {
   if (!sessionStorage.getItem(CART_GUEST_KEY)) return;
@@ -154,7 +153,7 @@ export async function getCart(): Promise<StateMachineInstance> {
   if (res.status === 401) {
     sessionStorage.removeItem(CART_INSTANCE_KEY);
     sessionStorage.removeItem(CART_GUEST_KEY);
-    if (!sessionStorage.getItem(STORAGE_TOKEN)) await getPublishableKey(true);
+    if (!hasSessionHint()) await getPublishableKey(true);
     const freshId = await getOrStartCart();
     res = await extensionFetch(`/api/runtime/cart/${freshId}`, { headers: authHeaders() });
   }

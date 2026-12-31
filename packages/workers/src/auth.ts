@@ -2,7 +2,6 @@ import { parseJwt } from "@cfworker/jwt";
 import { accessTokenFromRequest, resolveIdentityFromTokenPayload } from "@noname/auth";
 import { createCachedGetKey } from "./jwks-cache";
 import { createRequestContext, logLine } from "./request-context";
-import { EDGE_TOKEN_POLICY } from "./token-policy";
 import type { EdgeContext, Env } from "./types";
 
 /**
@@ -65,14 +64,12 @@ type VerifyJwt = (input: {
 }) => Promise<{ valid: boolean; payload?: unknown; reason?: string }>;
 
 /** Injectable so the outcome mapping is testable without minting real tokens. */
-export async function parseToken(
-  request: Request,
+/** Verify an explicitly extracted access token (Bearer header or decrypted session cookie). */
+export async function parseAccessToken(
+  token: string,
   env: Env,
   deps: { verify?: VerifyJwt } = {},
 ): Promise<TokenOutcome> {
-  const token = accessTokenFromRequest(request, EDGE_TOKEN_POLICY);
-  if (!token) return { kind: "none" };
-
   let result: Awaited<ReturnType<VerifyJwt>>;
   try {
     const verify = deps.verify ?? (parseJwt as unknown as VerifyJwt);
@@ -128,6 +125,21 @@ export async function parseToken(
       detail: cause instanceof Error ? cause.message : String(cause),
     };
   }
+}
+
+/**
+ * Verify the request's Bearer header, if any. Session-cookie authentication is resolved separately by the edge
+ * BFF (`session.ts`): the raw browser cookie is never forwarded to the origin and no `?access_token=` or
+ * `access_token` cookie is accepted here.
+ */
+export async function parseToken(
+  request: Request,
+  env: Env,
+  deps: { verify?: VerifyJwt } = {},
+): Promise<TokenOutcome> {
+  const token = accessTokenFromRequest(request);
+  if (!token) return { kind: "none" };
+  return parseAccessToken(token, env, deps);
 }
 
 /** The response for a caller the edge could not authenticate. */

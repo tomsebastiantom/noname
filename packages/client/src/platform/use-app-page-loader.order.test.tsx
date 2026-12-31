@@ -31,11 +31,12 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   LOGIN_EVENT: "noname:login",
   apiHeaders: () => ({ Authorization: "Bearer test-token" }),
   clearSession: () => undefined,
-  hydrateTokenFromCookie: () => undefined,
-  isLoggedIn: () => true,
+  hasSessionHint: () => true,
   redirectToLoginAfterUnauthorized: hoisted.redirect,
 }));
 
@@ -108,6 +109,7 @@ const SESSION: AuthSessionStatus = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 /** The same person after a demotion: a different role and permission set, i.e. a different shell authority. */
@@ -222,7 +224,7 @@ function specLabel(): string | undefined {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-h2-token");
+  document.cookie = "__Host-nn_csrf=lane-h2-token-csrf; Path=/; Secure";
   invalidateSessionSnapshot();
   hoisted.reads = [];
   hoisted.schemaRequests = [];
@@ -241,6 +243,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
 });
 

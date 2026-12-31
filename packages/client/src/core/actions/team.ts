@@ -1,4 +1,4 @@
-import { setSessionIdentity } from "../../auth/session";
+import { invalidateSessionSnapshot } from "../../auth/session-snapshot";
 import {
   deactivateTeamUser,
   inviteTeamUser,
@@ -203,11 +203,11 @@ export const teamActions = {
 
   /**
    * The account page's own display-name edit. No roster refresh: the caller is not necessarily staff, and the page
-   * re-renders from the value it just saved. The session's stored identity is updated so the storefront bar agrees.
+   * re-renders from the value it just saved. The shared `/session` snapshot is invalidated so the next read agrees.
    */
   updateOwnProfile: (async (params) => {
     const { displayName } = params as { displayName: string };
     await updateOwnProfile(displayName);
-    setSessionIdentity({ displayName });
+    invalidateSessionSnapshot();
   }) satisfies CatalogActionHandler,
 };

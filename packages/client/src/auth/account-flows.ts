@@ -2,7 +2,6 @@ import {
   authAccountPath,
   authAccountRouteTable,
   loginResultSchema,
-  sessionTokensSchema,
   totpEnrollmentSchema,
 } from "@noname/contracts";
 import { authFlowLabels } from "@noname/layout-defaults";
@@ -10,7 +9,7 @@ import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { loadOidcConfig } from "./config";
 import { createCodeVerifier } from "./oauth";
 import { requireStoreSlug } from "./org";
-import { setSessionIdentity, setSessionToken } from "./session";
+import { completeBrowserLogin } from "./session-snapshot";
 
 async function loadOidcOrThrow() {
   const oidc = await loadOidcConfig();
@@ -90,12 +89,7 @@ export async function loginWithPassword(
     };
   }
 
-  if (!data.accessToken) {
-    throw new Error(authFlowLabels.noAccessTokenError);
-  }
-
-  setSessionToken(data.accessToken, data.expiresIn ?? 3600);
-  setSessionIdentity({ email: data.email ?? null, displayName: data.displayName ?? null });
+  await completeBrowserLogin();
   return null;
 }
 
@@ -106,9 +100,9 @@ export async function verifyMfaAndLogin(
 ): Promise<void> {
   const oidc = await loadOidcOrThrow();
 
-  const data = await apiFetchDataParsed(
+  await apiFetchDataParsed(
     authAccountPath(authAccountRouteTable.mfaVerify, storeSlug),
-    sessionTokensSchema,
+    authAccountRouteTable.mfaVerify.response,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -124,9 +118,8 @@ export async function verifyMfaAndLogin(
     },
   );
 
-  // The schema guarantees the token; there is nothing left to check after the fact.
-  setSessionToken(data.accessToken, data.expiresIn);
-  setSessionIdentity({ email: data.email ?? null, displayName: data.displayName ?? null });
+  // The server set the encrypted session cookie; `/session` is now the identity/authority source.
+  await completeBrowserLogin();
 }
 
 export async function startTotpEnrollment(): Promise<{ uri: string; secret: string }> {
