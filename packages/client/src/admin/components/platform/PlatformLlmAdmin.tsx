@@ -2461,7 +2461,7 @@ function OrgOverrideForm({
               .map((credential) => {
                 const usable =
                   credential.status === "active" &&
-                  (!credential.expiresAt || new Date(credential.expiresAt).getTime() > Date.now());
+                  (!credential.expiresAt || Date.now() < new Date(credential.expiresAt).getTime());
                 return (
                   <label key={credential.id} className="flex items-center gap-2 text-sm">
                     <input
