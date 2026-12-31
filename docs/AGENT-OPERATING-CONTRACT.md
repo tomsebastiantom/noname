@@ -1,12 +1,20 @@
 # Agent operating contract
 
-**Status:** binding for every agent, lane and reviewer in this repository from 2026-12-30 until superseded.
+**Status:** binding for every agent, lane and reviewer in this repository; current from 2026-12-31 until superseded.
 **Owner instruction:** full autonomy, no human supervision, no partial work, no shortcuts, root cause always, no
 compatibility or legacy layers, decisions recorded, review and live verification never skipped.
 
 The disk is the memory; chat is transport. A claim absent from the evidence is not claimed.
 
 ---
+
+## Authority and precedence
+
+This contract and the current code/config are the binding rules. Skills, playbooks and Agent Teams task boards are
+workflow/assignment templates only. They have no authority over stack, database, `main`, gates or walks and must not
+contradict this contract or its current policies. A conflicting skill or dated document is a defect: update or remove
+it. There is no legacy fallback to superseded instructions; dated design records and RFCs are historical evidence,
+not runtime reading.
 
 ## 1. Principles
 
@@ -26,76 +34,76 @@ The disk is the memory; chat is transport. A claim absent from the evidence is n
 - **Decisions.** Read the existing architecture; check relevant OSS precedent; list the real options with cost,
   blast radius and rollback; choose the least-new-surface root-cause approach and say why the others lost. Record
   it in the progress file's Decisions table; if it changes a boundary, public shape, stored format or operational
-  procedure, write a dated ADR-style doc under the current docs folder and link it. Package creation, moves and
-  merges follow [PACKAGE-BOUNDARIES](2026-12-30/PACKAGE-BOUNDARIES.md).
+  procedure, write a dated ADR-style doc under the current docs folder and link it.
+- **Package boundaries.** Treat a package as a seam with an owner and a public interface. Keep code in its existing
+  owner (or add a subpath entrypoint) unless a real boundary exists: a separate runtime/tool, a cross-runtime seam,
+  dependency or runtime isolation, a stable contract/security owner, or real distribution. Record the rule, owner,
+  consumers and dependency direction; keep the dependency graph acyclic, declare every workspace dependency in the
+  manifest, and import by package name rather than through another package's relative path.
 
 ## 2. Ownership, communication and status
 
-The operating model is specified in
-[STACK-KEEPER-AND-INTEGRATION-COORDINATOR](2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md),
-[STATUS-DOC-OWNERSHIP](2026-12-30/STATUS-DOC-OWNERSHIP.md) and
-[RFC-GENERIC-DSH-LEAD-PLUGIN](2026-12-30/RFC-GENERIC-DSH-LEAD-PLUGIN.md).
-
-- **One lead service owns the stack, database and `main`.** The long-lived service (`bun run lead start`, identity
+- **One lead service owns the stack, database and `main`.** The long-lived service (`bun run lead start`; identity
   and gate profiles from `.lead/service.json`) holds host ownership in `.dsh/control/leases.json`; its lifecycle is
   supervised by the DSH Host plugin (`ensure`: auto-start, restart while the Host lives, reattach on reload; dispose
   never kills the service). Same-identity restart resumes ownership; a real owner change is the explicit
   `bun run lead start --takeover` recorded in the coordinator ledger. `bun run lead status|doctor` is the read-only
   view. No session acquires, renews, releases or takes over host ownership.
-- **Sessions request, the service acts.** Use
-  `bun run lead request --kind merge|wave_gate|stack_ensure|stack_refresh|stack_reset|walk_request|walk_claim|walk_complete`
-  (or the plugin's `lead_*` tools) and `lead wait <id>`. The service owns stack lifecycle, DB reset/migrate/seed,
-  the merge train and the gated push; it serves and resets only from a verified clean `origin/main` checkout.
-  A second lead or worker only owns its lane worktree/branch, submits requests, or runs analysis-only work.
-- **Worktrees.** Cap is 3 lane slots, enforced by
-  `bun run env worktree acquire <lane> --path <dir> --branch <branch> --owner <agent> --run <run>` / release on
-  merge/abandon. One worktree = one active lane/branch; never share or delete an active/unmerged lane; retarget only
-  a merged/released slot. The service's gate checkout (`gate.checkout`) is infrastructure, not a lane slot. Lane
+- **Sessions request, the service acts.** Use the plugin's `lead_*` tools or `bun run lead request` / `lead wait`
+  (the host overlay pins syntax). Request kinds: `merge`, `wave_gate`, `stack_ensure|stack_refresh|stack_reset`,
+  `walk_request|walk_claim|walk_complete`. The service owns stack lifecycle, DB reset/migrate/seed, the merge train
+  and the gated push; it serves and resets only from a verified clean `origin/main` checkout. A second lead or
+  worker only owns its lane worktree/branch, submits requests, or runs analysis-only work.
+- **Worktrees.** Cap is 3 lane slots, reserved and released through the host's worktree reservation command (the
+  overlay pins syntax). One worktree = one active lane/branch; never share or delete an active/unmerged lane;
+  retarget only a merged/released slot. The service's gate checkout is infrastructure, not a lane slot. Lane
   sessions run in their own worktree; subagents inherit the caller's directory.
 - **Generated views are never hand-edited.** `docs/progress/COORDINATION-STATUS.md` (service, host ownership,
   stack, queue, walk window, maintenance/heartbeat, active lanes) and `docs/progress/LIVE-WALKS.md` (walk queue and
   evidence) are generated. A lane writes only its own progress file on its branch; `coordinator.md` and
-  `discoveries.md` are integrator-owned; `docs/progress/lead-*.md` are archive. Existing shared status views must not
-  be appended to by sessions.
+  `discoveries.md` are integrator-owned; `docs/progress/lead-*.md` are archive. Sessions never append to shared
+  status views.
 - **Portable coordinator.** The coordinator role is not a lease on a session: run state and progress are evidence;
   the live ownership is the service. A successor takes over by stopping/restarting the service with
   `bun run lead start --takeover`, never by copying a snapshot or assuming a stale heartbeat.
 
 ## 3. Review and residuals
 
-Follow [REVIEW-POLICY-AND-TEMPLATE](2026-12-30/REVIEW-POLICY-AND-TEMPLATE.md) and
-[REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](2026-12-30/REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md).
-
 - **Lane commit:** two independent read-only reviewers — Standards/Architecture (includes the DDD checklist) and
-  Spec; docs-only lane: one reviewer. Domain-heavy server change: separate DDD reviewer at the coordinator's
-  discretion.
-- **Fixes:** delta re-check by the axis that raised the finding, pinned to the new SHA; not a full re-run of both.
+  Spec; docs-only lane: one reviewer. Domain-heavy server change: a separate DDD reviewer at the coordinator's
+  discretion. Reviewers are read-only: no edits, no stack/database/browser, and they do not run gates or tests.
+- **Fixes:** delta re-check by the axis that raised the finding, pinned to the new SHA; scope is the fix diff and
+  the named findings, not a full re-run of both axes.
 - **Merged tree:** no repeat dual review. Combined gates plus the live walk; if the merge changed code after review
   (conflict resolution, shared-file/contract/migration overlap, multi-lane batch) one integration-delta reviewer
-  scoped to the merge resolution.
+  scoped to the merge resolution. A lane merged without independent review gets a full review of that commit.
 - **Capture residuals:** every accepted P2/P3 finding gets a `D-nnn` row in
   [`docs/progress/discoveries.md`](progress/discoveries.md) with class, severity, owner and target before the review
-  closes (or an explicit owner skip). Reviewers/lanes propose; the coordinator assigns/updates. Duplication, wrong-layer
-  shortcuts or legacy/compat code **introduced by the change** is in-scope and fixed by the lane, never accepted as a
-  residual. Pre-existing platform-wide duplication is registered, grouped by theme, promoted at wave boundaries into a
-  platform-debt slice, and ratcheted after unification.
-- **Verdicts:** any open P0/P1 = FAIL; any open P2 = PASS WITH FIXES; accepted P3s listed with a D-row/home.
-  Severity: P0 tenancy/security/money/data loss/boot/red `main`; P1 core surface broken/contract violated; P2
-  scheduled with owner+target; P3 judgement/cosmetic (never silently dropped).
+  closes (or an explicit owner skip). Reviewers/lanes propose; the coordinator assigns/updates. Duplication,
+  wrong-layer shortcuts or legacy/compat code **introduced by the change** is in-scope and fixed by the lane, never
+  accepted as a residual. Pre-existing platform-wide duplication is registered, grouped by theme, promoted at wave
+  boundaries into a platform-debt slice, and ratcheted after unification.
+- **Evidence at the SHA:** `file:line`, the rule violated, the defect, the required fix, and the test/check that
+  proves it. The contract checklist is mandatory in Standards review; every new-behavior test fails on the parent
+  and passes on the change, with the failing cases named.
+- **Verdicts and severity:** any open P0/P1 = FAIL; any open P2 = PASS WITH FIXES; P3-only = PASS WITH FIXES until
+  each accepted P3 is listed with a D-row/home, then PASS. P0 tenancy/security/money/data loss/boot/red `main`; P1
+  core surface broken/contract violated; P2 scheduled with owner+target; P3 judgement/cosmetic, never silently
+  dropped.
 
 ## 4. Verification and gates
 
-Gate profiles live in `.lead/service.json`; the merge train and gate checkout are described in
-[STACK-KEEPER §9](2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md).
+Gate profiles live in `.lead/service.json`; the merge train and gate checkout implement the rules below. Operational
+detail (request flow, gate artifacts, structured failure fields) lives in the `change-coordinator` skill references
+and the lead-service code; this section remains binding.
 
 1. **Lane:** scoped tests/typecheck/lint for touched packages/domains in the lane worktree; parent-failing proof;
    no full-tree gates, no stack/DB/browser.
 2. **Merge train (service):** merge ready requests in a batch onto latest `origin/main` in the service-owned clean
    gate checkout; run the **merge profile once per batch** — contracts, workspace typecheck, lint/format, migration
-   tests, and affected package/domain tests (`scripts/gate-affected-tests.mjs`; shared/core/contracts/lockfile
-   changes fall back to full package tests). Conflicts bounce before gates. On gate failure the batch is
-   binary-split; only the culprit fails. Push is atomic (`origin/main`); the public merge path never runs the full
-   suite.
+   tests, and affected package/domain tests (shared/core/contracts/lockfile changes fall back to full package
+   tests). Conflicts bounce before gates. On gate failure the batch is binary-split; only the culprit fails. Push is
+   atomic (`origin/main`); the public merge path never runs the full suite.
 3. **Wave (`lead request --kind wave_gate`):** full `bun run verify` then `bun run build`, once per wave/closure, on
    `origin/main` in the gate checkout.
 4. **Live walk:** the stack serves the merged `origin/main` SHA. A session claims a walk through the service
@@ -107,9 +115,8 @@ Gate profiles live in `.lead/service.json`; the merge train and gate checkout ar
 5. **Heavy-gate/walk exclusion:** merge, wave and stack requests are deferred while a walk window is active; the
    single service loop is the one heavy-gate slot. Gate evidence is cached by `profile:treeSha:configHash`; an
    unchanged tree/config is not re-verified.
-6. **Batch wave matrix:** at the wave boundary, after `wave_gate`, walk every touched surface plus neighbours per the
-   [live verification matrix](2026-12-04/LIVE-VERIFICATION-MATRIX.md). A skipped check is not a pass; a live walk
-   never replaces a test and a test never replaces a live walk.
+6. **Batch wave matrix:** at the wave boundary, after `wave_gate`, walk every touched surface plus its neighbours.
+   A skipped check is not a pass; a live walk never replaces a test and a test never replaces a live walk.
 7. **Reset only when the claim needs it:** `lead request --kind stack_reset --payload '{"confirm":true}'` (explicit,
    destructive `public`+`drizzle` reset + migrate + seeds from the verified `origin/main` checkout) is used for
    schema/seed/from-scratch claims, wave closure or an owner request, not every walk. Record `freshReset`,
@@ -117,6 +124,9 @@ Gate profiles live in `.lead/service.json`; the merge train and gate checkout ar
 8. **Evidence:** commands, exit codes, counts, URLs, gate results/request ids/SHAs, what was seen — in the progress
    file, generated views and commit/ledger. A claim absent from the evidence is not claimed. Flaky tests/walks are
    root-caused or quarantined with a named issue and deadline; never ignored or retried until green.
+9. **Structured gate results:** gate and verify failures report the failed step, failed tests
+   (`file/suite/name/message`), totals, diagnostics and artifact/log paths. A required test result that is missing
+   or invalid fails closed; a non-test verify failure does not claim a missing JUnit report.
 
 **Build big, verify big.** A lane is a coherent product slice, not micro-patches. Size is not an exemption: a shared
 surface change gets the gate profile/review its risk needs. A gap found while documenting/verifying is in scope:
@@ -144,7 +154,7 @@ parallel read-only checks, deterministic seed/reset and tiered profiles — redu
 - [ ] root cause named, and the fix is the shape of it
 - [ ] no shortcut, compatibility shim, legacy path or backfill added; the old path is deleted and every caller updated
 - [ ] new behavior tests fail on the parent (named) and pass on the change; invariant guards labelled
-- [ ] review per policy clean (lane dual/docs one, delta re-checks, residual D-rows for accepted findings)
+- [ ] review per §3 clean (lane dual/docs one, delta re-checks, residual D-rows for accepted findings)
 - [ ] merge profile green for the batch/tree (or `wave_gate` green + build at wave/closure)
 - [ ] live walk from the merged SHA through `walk_claim`/`walk_complete` with evidence; record stack SHA/generation
       and `freshReset`

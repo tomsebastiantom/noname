@@ -1,7 +1,8 @@
 # Proposal — shared coordinator skills, single-source rules, Agent Teams and lead service
 
-**Status:** proposal 2026-12-31 (rewritten to the final placement idea). Documentation only; no skill, code,
-AGENTS.md or contract file has been changed. This file replaces the earlier draft in this path.
+**Status:** implemented 2026-12-31. This file is the design decision record; the active runtime instructions are
+[AGENTS.md](../../AGENTS.md), [AGENT-OPERATING-CONTRACT.md](../AGENT-OPERATING-CONTRACT.md) and `.dsh/skills/`
+(not this file).
 
 **Owner intent:** one current operating model. Stop repeating rules across AGENTS.md, the contract, skills and
 small dated docs. Put each fact in one canonical place; runtime instructions must live where the agent actually
@@ -61,7 +62,7 @@ is absorbed into the contract or the skills/references; the dated docs remain in
 | Context budget / delegation rules (paths not dumps, scratch, subagent vs fork) | `AGENTS.md` | skills link; contract does not copy |
 | Product/architecture specs (RFCs, package boundaries, infra runbook) | their own existing docs | not coordination runtime unless the task needs that product spec |
 
-## 4. What AGENTS.md should be
+## 4. What AGENTS.md is
 
 A short bootstrap, not a second contract or skill:
 
@@ -72,22 +73,23 @@ A short bootstrap, not a second contract or skill:
 - Context budget/delegation: paths not dumps; scratch under `.dsh/scratch/<run-id>/`; generated views and compact
   failure fields on demand; `subagent`/teammates for task+files, `fork` only when conversation reasoning is needed.
 
-**Remove from AGENTS.md when implementing** the duplicated Change policy, the Worktrees/ownership block and the
-state-on-disk details that the contract already owns. AGENTS should only point to them.
+**Removed from AGENTS.md** the duplicated Change policy, the Worktrees/ownership block and the state-on-disk
+details that the contract already owns. AGENTS only points to them.
 
-## 5. What the contract should be
+## 5. What the contract is
 
 The binding source for rules, self-contained on operational policy; no required links to the working dated docs.
-Add exactly one precedence/boundary sentence, worded so it does not suggest keeping an old path:
+It carries exactly one precedence/boundary paragraph, worded so it does not suggest keeping an old path:
 
 > Skills, playbooks and Agent Teams task boards are workflow/assignment templates only. They have no authority
 > over stack, database, `main`, gates or walks and must not contradict this contract or its current policies. A
-> conflicting skill is a defect: update or remove it. There is no legacy fallback to superseded instructions.
+> conflicting skill or dated document is a defect: update or remove it. There is no legacy fallback to superseded
+> instructions.
 
-Do not add a “Skills and Agent Teams” explanation paragraph full of mechanics to the contract; the how-to lives in
+It has no “Skills and Agent Teams” explanation paragraph full of mechanics; the how-to lives in
 the core skill.
 
-## 6. What moves out of the dated 2026-12-30 docs
+## 6. What moved out of the dated 2026-12-30 docs
 
 - `REVIEW-POLICY-AND-TEMPLATE.md` → binding headline in the contract (lane Standards incl. DDD checklist + Spec;
   docs-only one reviewer; fixes delta; no repeat dual review on merged tree; integration-delta only when the merge
@@ -109,7 +111,8 @@ the core skill.
 - `RFC-GENERIC-DSH-LEAD-PLUGIN.md` remains the plugin implementer spec; the core/overlay carries only the entry
   commands/tool usage once.
 - These dated files stay in git as historical/decision evidence; no active AGENTS/contract/skill links to them.
-  Genuine runbooks (e.g. remote infra runbook, package boundaries) remain where they are for the tasks needing them.
+  Genuine operational runbooks (e.g. the remote infra runbook) remain where they are for the tasks needing them;
+  package-boundary rules are inlined in the contract.
 
 ## 7. Change-type playbooks (deltas only)
 
@@ -160,25 +163,27 @@ load `change-coordinator` and `noname-change-coordinator`; this file adds only t
 6. **No hand status:** lanes write only their lane ledger on branch; coordinator/discoveries integrator-owned;
    generated views never edited.
 
-## 10. Migration plan (after approval; docs/skills only)
+## 10. Implemented migration (docs/skills only)
 
-1. Create `.dsh/skills/change-coordinator/SKILL.md` + `references/{review,residuals,status-docs,structured-results,
-   lane-brief,team-tasks}.md`; create `feature-coordinator` and optional `hotfix-coordinator`/`debt-coordinator`
-   thin playbooks; create `noname-change-coordinator` overlay. Remove `backlog-coordinator` and
-   `noname-backlog-coordinator` directories; no aliases.
-2. Rewrite AGENTS.md to the short bootstrap + context budget + skill loading (remove duplicated change policy/
+1. Created `.dsh/skills/change-coordinator/SKILL.md` + `references/{review,residuals,status-docs,structured-results,
+   lane-brief,team-tasks,lead-service}.md`; created `feature-coordinator`, `hotfix-coordinator` and `debt-coordinator`
+   thin playbooks; created the `noname-change-coordinator` overlay. Removed `backlog-coordinator` and
+   `noname-backlog-coordinator`; no aliases.
+2. Rewrote AGENTS.md to the short bootstrap + context budget + skill loading (removed duplicated change policy/
    worktrees/state details).
-3. Inline the binding operational rules into the contract (review headline, residual rule, status ownership, lead
-   service authority, gate/evidence) and add the precedence sentence above; no required dated-doc links.
-4. Update README/docs/progress references to the new skill names; add a ratchet checking old skill names and removed
-   commands (`env lease acquire`, manual merge lines) do not reappear in active AGENTS/contract/skills.
-5. Verify: `docs:check`, `bun run test:scripts`, profile skill catalog/recompose, fresh-session loading of
-   `/change-coordinator`, `/feature-coordinator`, `/noname-change-coordinator`.
-6. Open decisions: separate hotfix/debt skills vs modes inside core; whether `noname-feature-coordinator` is an
-   extra overlay; hotfix priority/break-glass policy (service queue currently FIFO; remote ruleset/credential and
-   owner break-glass pending).
+3. Inlined the binding operational rules into the contract (review headline, residual rule, status ownership, lead
+   service authority, gate/evidence, package boundaries) and added the precedence paragraph above; no required
+   dated-doc links.
+4. Verified active references to the old skill names and removed commands are gone; docs/progress references updated.
+5. Verified: `bun run docs:check`, `bun run test:scripts`; skill catalog now lists the new names and not the old ones.
 
-## 11. Not changed now
+## 11. Decisions settled and remaining work
 
-No skill directory/content changes, no AGENTS/contract edits, no Agent Teams tasks, no lead service code changes.
-This document is the proposal/decision record for the later docs/skills migration.
+- **Settled:** separate `feature-coordinator`, `hotfix-coordinator` and `debt-coordinator` playbooks (docs/analysis
+  stay modes in the core); the names above; old backlog skills deleted with no alias; AGENTS and contract migrated.
+- **Not changed by this migration:** lead-service code/config, the plugin, the stack/DB, product code, and the
+  dated 2026-12-30 design docs (kept as history).
+- **Still pending:** hotfix priority/preemption in the lead-service queue (currently FIFO); remote `origin/main`
+  push-right ruleset and lead-service scoped credential; owner-held break-glass credential/runbook for a down or
+  misconfigured service. Until those exist, a hotfix uses the same service ownership/gates and single-integrator is
+  protocol-fenced.

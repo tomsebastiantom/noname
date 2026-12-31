@@ -197,6 +197,24 @@ The documentation commits touched only docs; the service implementation commit `
 `scripts/lead*.mjs`, `package.json` and `scripts/README.md`. No leases, stack, DB or product contract were touched; no
 live stack/DB operation was run. Evidence above comes from read-only inspection and the focused temp-repo tests.
 
+## Coordinator skills migration (implemented 2026-12-31)
+
+- Created `.dsh/skills/change-coordinator/` (shared core + 7 references: review, residuals, status-docs,
+  structured-results, lane-brief, team-tasks, lead-service); thin `feature-coordinator`, `hotfix-coordinator`,
+  `debt-coordinator` playbooks; one `noname-change-coordinator` host overlay. Deleted `backlog-coordinator` and
+  `noname-backlog-coordinator`; no aliases. `.gitignore` now whitelists the four generic skill dirs.
+- AGENTS.md trimmed to short bootstrap + skill loading + context budget. Contract rewritten self-contained:
+  review/residual/status/gate/package-boundary binding rules inlined, no links to dated 2026-12-30 working docs,
+  precedence paragraph added (conflicting skill or dated document is a defect; no legacy fallback).
+- Proposal marked implemented with settled decisions: separate feature/hotfix/debt playbooks, chosen names, old
+  skills removed, AGENTS/contract migrated. Hotfix priority (queue is FIFO) and break-glass (owner-held credential /
+  remote ruleset) remain pending service/owner work; hotfix skill states those limits.
+- Added `scripts/active-instructions.test.mjs` ratchet: active instructions and skills must not contain the old
+  skill names, removed session lease commands (`env lease acquire|renew|release`, `HOST_LEASES`), or dated
+  2026-12-30 links; old skill files must stay deleted.
+- Verification: ratchet 1/1 pass; `bun run test:scripts` **231 pass / 0 fail** across 12 files; `bun run docs:check`
+  exit 0 (60 pages, 0 errors); fmt/lint clean on the new test. No service, plugin, product code, stack or DB change.
+
 ## Resume
 
 Next action: hand RFC §3.1 to the plugin session for the supervision timer + requester status pass; then cut over —

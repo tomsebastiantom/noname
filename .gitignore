@@ -96,7 +96,10 @@ key.*
 !.dsh/skills/
 .dsh/skills/*
 !.dsh/skills/noname-*/
-!.dsh/skills/backlog-coordinator/
+!.dsh/skills/change-coordinator/
+!.dsh/skills/feature-coordinator/
+!.dsh/skills/hotfix-coordinator/
+!.dsh/skills/debt-coordinator/
 !.dsh/skills/spec-driven-ui/
 
 # Kilo was removed on 2026-10-15 (worktrees, branches and kilo.json deleted).
