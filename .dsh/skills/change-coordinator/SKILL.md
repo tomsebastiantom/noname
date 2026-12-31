@@ -8,7 +8,7 @@ whenToUse: >-
 
 # Change coordinator — shared core
 
-**Read order:** `AGENTS.md` → `docs/AGENT-OPERATING-CONTRACT.md` → this file → the one work-type playbook
+**Read order:** `AGENTS.md` → `docs/AGENT-OPERATING-CONTRACT.md` (read it in full — it is short) → this file → the one work-type playbook
 (`feature-coordinator` or `debt-coordinator`) → the host overlay (`noname-change-coordinator`
 for Noname). The contract is binding; a conflicting skill is a defect and the contract wins. Open a reference under
 `references/` only when the current phase needs it.

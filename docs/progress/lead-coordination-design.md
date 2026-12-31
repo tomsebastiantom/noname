@@ -277,4 +277,8 @@ Worktree-reservation skill fix commit: `21281abf` (contract §2, core skill pin/
 `bun run env worktree status --json`; `git worktree list` is not the reservation view; `lead status --json` is the
 read-only service view). Pushed to `origin/main`; `HEAD == origin/main == 21281abf`.
 
+Full-contract-read skill fix: AGENTS.md and the core skill read order now require reading
+`docs/AGENT-OPERATING-CONTRACT.md` in full (it is short; no prefix-only read), so coordinators see autonomy, DoD and
+forbidden sections as well as review/gates.
+
 Start from `21281abf`.

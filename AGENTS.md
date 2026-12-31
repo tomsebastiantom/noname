@@ -1,8 +1,8 @@
 # AGENTS.md — Noname
 
-Read [docs/AGENT-OPERATING-CONTRACT.md](docs/AGENT-OPERATING-CONTRACT.md) before your first change. It is the
-binding source for autonomy, root-cause fixes, no compatibility/legacy layers, decisions, ownership, review,
-gates and evidence.
+Read [docs/AGENT-OPERATING-CONTRACT.md](docs/AGENT-OPERATING-CONTRACT.md) **in full** before your first change — it
+is short and binding. Do not read only a prefix. It is the source for autonomy, root-cause fixes, no
+compatibility/legacy layers, decisions, ownership, review, gates and evidence.
 
 ## Load the right coordination skill
 
