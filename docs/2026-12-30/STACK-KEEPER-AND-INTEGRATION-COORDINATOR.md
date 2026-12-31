@@ -225,6 +225,8 @@ supervisors (detached stack service).
   before gates run. `wave_gate` runs the wave profile once on `origin/main`; gate evidence is cached by tree SHA +
   profile + config hash. Merge/wave/stack requests are deferred while a walk window is active, and a gate never runs
   during a walk; the single service loop is the one heavy-gate slot. Merge requests carry no full `verify`.
+  Structured gate/JUnit failure reporting, the verify wrapper and artifact-path contract are specified in
+  [RFC-STRUCTURED-GATE-RESULTS](RFC-STRUCTURED-GATE-RESULTS.md).
 - Not implemented here: the generic DSH plugin itself and its lifecycle supervision/`lead_status` requester pass
   (RFC §2.2/§3.1/§5 handed to the creator-permission agent), push-right enforcement (remote hook / scoped
   credential — until then single-integrator is still protocol-fenced), DSH session-cwd routing. Live dev-stack

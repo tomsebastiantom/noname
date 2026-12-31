@@ -140,6 +140,11 @@ pending (service not started; other sessions active). All commits are pushed to 
 - Not implemented / residual: push-right enforcement (ruleset/scoped credential) and break-glass, DSH session-cwd
   routing, plugin supervision timer/requester pass (other session), live cutover/walk on this host (main ahead of
   origin/main with active sessions). AGENTS.md old lease line still awaits the other session's uncommitted edits.
+- Structured gate-results RFC added:
+  [RFC-STRUCTURED-GATE-RESULTS](../2026-12-30/RFC-STRUCTURED-GATE-RESULTS.md) — JUnit output through test
+  wrappers (`LEAD_JUNIT_FILE`), canonical `gate-verify.mjs` with `LEAD_GATE_RESULT_FILE`, service-side parsing
+  (`failedStep`, `failedTests`, `diagnostics`, `logFile`) and plugin display-only contract; artifacts under
+  `.dsh/control/lead/logs/<request>/<attempt>/`, never in the gate checkout or plugin repo.
 
 ## Not changed
 
