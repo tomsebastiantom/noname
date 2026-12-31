@@ -2607,7 +2607,7 @@ describe("durable async model refresh (D-044)", () => {
     expect(storage.state.models.get("prov-org\u0000org-m")?.available).toBe(true);
     expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(true);
     expect(storage.state.models.has("prov-org\u0000org-new")).toBe(false);
-    const retried = await service.refreshModels({
+    await service.refreshModels({
       scope: "org",
       orgId: "org-1",
       credentialId: "cred-byok",
