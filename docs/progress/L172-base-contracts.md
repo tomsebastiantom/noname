@@ -1,10 +1,10 @@
-# L172 — base repair: record deliberate platform-LLM route census change
+# L172 — base repairs: route census and expired-override admission test
 
-**State:** complete on the lane branch; committed, not merged and not pushed — awaiting lead-service merge
-**Branch / SHA:** lane/L172-base-contracts @ this commit (base origin/main `fc3da70f625754048d7a64c43d0d1b6ba4bbda36`; worktree `C:\Workspace\noname-lane-L62`; shared task `task-10`)
-**Wave:** base repair for the merge gate (contract census snapshot)
-**Owns:** `packages/server/src/route-contracts.snapshot.json`, `docs/progress/L172-base-contracts.md`
-**Updated:** 2026-12-31T17:15:18Z
+**State:** two base-repair commits complete on the lane branch; not merged and not pushed — awaiting lead-service merge
+**Branch / SHA:** lane/L172-base-contracts @ this second commit (census commit `23eecb2e`; base origin/main `fc3da70f625754048d7a64c43d0d1b6ba4bbda36`; worktree `C:\Workspace\noname-lane-L62`; shared tasks `task-10`, `task-14`)
+**Wave:** base repairs for the merge gate (contract census snapshot + stale LLM admission test)
+**Owns:** `packages/server/src/route-contracts.snapshot.json`, `docs/progress/L172-base-contracts.md`; task-14 only: `packages/server/src/composition/llm-run-admission.test.ts`
+**Updated:** 2026-12-31T17:38:37Z
 
 ## Root cause
 
@@ -26,11 +26,46 @@ recorded for that deliberate route change. The guard is not wrong; the stored ce
   parsed to 468 routes / 375 parsed.
 - No product route code, guard, test, or other file was edited. Nothing merged or pushed.
 
+## Change (task-14: expired-override admission test)
+
+- Base `fc3da70f` also failed `packages/server/src/composition/llm-run-admission.test.ts >
+  "refuses an expired override's model with LLM_OVERRIDE_EXPIRED and ignores its limits"`: the test seeded the
+  removed platform `allowedModels` and asserted the obsolete `LLM_OVERRIDE_EXPIRED` refusal for an available
+  platform model. Under the selected-model decision (`docs/2026-12-30/DECISION-PLATFORM-PROVIDER-SETUP-SELECTED-MODELS.md`
+  §5), platform policy allows all available models of active providers; per-org overrides curate only while
+  active, and an expired override's allowlist/default/limits disappear so platform defaults apply.
+- Updated only that test (title `"ignores an expired override's grants and applies platform defaults"`):
+  seeded platform default `GPT_B`, `limitDefaults.monthlyTokens: 1000`, `hardCaps.monthlyTokens: 10_000`, and an
+  expired per-org override with `allowedModels: [GPT_A]`, default `GPT_A`, `limits.monthlyTokens: 5000`.
+  `hardCaps` is above the override's 5000 so the limit assertions discriminate override limits (5000) from
+  platform defaults (1000).
+- Assertions now check the current contract through the real admission path:
+  - explicit `GPT_A` request is admitted (no `LLM_OVERRIDE_EXPIRED`), resolves `model: GPT_A`,
+    `funding: "platform"`, `override.state: "expired"`, and org/user `monthlyTokens: 1000` (platform default,
+    not the expired override's 5000);
+  - default path (no model requested) resolves `model: GPT_B`, `modelSource: "platform"` and org/user
+    `monthlyTokens: 1000`, proving the expired override's default `GPT_A` and limits are ignored.
+- No product code was changed; the rest of the test file is untouched.
+
+## In flight
+
+- Nothing lane-side. Both commits on `lane/L172-base-contracts` are ready for the lead-service merge request.
+
+## Next
+
+1. Integrator submits a lead-service merge request for `lane/L172-base-contracts` and does not push/merge from the
+   lane. Both commits are base repairs for pre-existing base failures (route census + stale admission test
+   alignment) and should be treated as gate unblocks, not new product scope (integrator to decide review per the
+   service's merge policy).
+2. If the repaired files change before merge, re-run the scoped checks from the worktree root (table below):
+   route-contracts report/test, admission test, scoped lint, scoped fmt check, server test-tsconfig typecheck.
+
 ## Decisions
 
 | Date | Decision | Options considered (incl. OSS precedent) | Chosen | Why | Rollback |
 |---|---|---|---|---|---|
 | 2026-12-31 | Stale route-contract census on base `fc3da70f` | (A) weaken/remove the census test — forbidden; (B) revert the deliberate LLM route consolidation `a50d7dbf` — out of scope and would undo product work; (C) record the deliberate census with the script's documented `--write` path. | **C** (`task-10`) | The script CLI documents `--write` as “record a deliberate change”; the report proved only `platform-routes.ts` drifted, so recording the snapshot is the least-new-surface fix and keeps the zero-loss ratchet intact. | Revert this snapshot commit; base census `469/376` returns (and the test fails again until the next deliberate record). |
+| 2026-12-31 | Stale expired-override admission test | (A) restore `LLM_OVERRIDE_EXPIRED` in product code — forbidden, stale against selected-model policy; (B) delete the test — loses coverage; (C) rewrite only the stale test to the current contract, keeping expired-grant-ignored coverage with platform defaults and raising `hardCaps` above the override limit so the limit assertion discriminates. | **C** (`task-14`) | Current product contract (`resolveOverrideState` is inactive when expired; `policyAllowlistLayers` applies the override allowlist only when active; platform allows all available active-provider models) already ignores expired grants. The test now proves model and limits come from platform defaults, not the expired override; no product code changed. | Revert the task-14 commit only; the census commit is independent. |
 
 ## Checks
 
@@ -43,6 +78,11 @@ recorded for that deliberate route change. The guard is not wrong; the stored ce
 | Route-contracts test after write | `bun --no-env-file test packages/server/src/route-contracts.test.ts` | 0 | 10 pass, 0 fail, 13 expect() calls |
 | Scoped format check | `bun fmt --no-script --check packages/server/src/route-contracts.snapshot.json` | 0 | 1 file is formatted |
 | Scoped lint (informational) | `bun lint --no-script packages/server/src/route-contracts.snapshot.json` | 0 | `Linted 0 files`; 1 warning: JSON file ignored because no matching ESLint configuration (expected, not a failure) |
+| Admission test, baseline before edit | `bun --no-env-file test packages/server/src/composition/llm-run-admission.test.ts` | 1 | 10 pass, 1 fail, 25 expect() calls: `refuses an expired override's model with LLM_OVERRIDE_EXPIRED and ignores its limits` — expected rejection, received resolved promise |
+| Admission test, after edit | same command | 0 | 11 pass, 0 fail, 34 expect() calls; new case `override expiry through the run path > ignores an expired override's grants and applies platform defaults` passes |
+| Scoped lint on test | `bun lint --no-script packages/server/src/composition/llm-run-admission.test.ts` | 0 | No problems in 1 file |
+| Scoped format check on test | `bun fmt --no-script --check packages/server/src/composition/llm-run-admission.test.ts` | 0 | 1 file is formatted |
+| Server test-tsconfig typecheck | `bun check --no-script -p tsconfig.test.json` (run in `packages/server`) | 1 | 735 pre-existing errors in 224 files (base-wide stale test types / 2 uninstalled dependencies, 2,123 files checked); **zero errors in `src/composition/llm-run-admission.test.ts`** |
 
 ## Evidence
 
@@ -55,21 +95,30 @@ recorded for that deliberate route change. The guard is not wrong; the stored ce
 - Guard (`packages/server/src/route-contracts.test.ts` and `route-contracts.test-helper.ts`) untouched; product
   routes untouched.
 - Only `packages/server/src/route-contracts.snapshot.json` and this progress file are in the commit.
+- Task-14 diff: `packages/server/src/composition/llm-run-admission.test.ts` only in the second commit (plus this
+  progress file). The obsolete `LLM_OVERRIDE_EXPIRED` rejection was removed, platform `allowedModels` seed
+  removed, `hardCaps` raised to 10_000 for a discriminating limit assertion, and new assertions cover explicit
+  `GPT_A` admission under platform defaults (1000) and default-path `GPT_B`/`modelSource: "platform"`/1000.
+  No product code changed; the first (census) commit was not amended.
 
 ## Blockers
 
 - None. Residual warning: `bun lint` ignores JSON snapshot files because no ESLint configuration matches them
   (0 errors, exit 0); lint is not applicable to the snapshot. The route-contracts test is the authoritative
   check and passes 10/10.
+- Task-14 residual: the server `typecheck:test` tsconfig is red on base with 735 pre-existing errors in 224
+  unrelated files (and 2 dependencies not installed in this worktree); the edited test file has zero typecheck
+  errors. Full-package test typecheck is out of lane scope and remains an integrator/base concern.
 
 ## Resume here
 
-> Branch from `fc3da70f`; lane HEAD is the single census-recording commit on `lane/L172-base-contracts`
-> (snapshot + this progress file). Next action: the integrator submits the
-> lead-service merge request for this branch — `bun run lead request --kind merge --payload
+> Starting SHA `fc3da70f`; census commit `23eecb2e`; lane HEAD is the task-14 test-alignment commit on
+> `lane/L172-base-contracts` (parent `23eecb2e`; test file + this progress file). Next action: the integrator
+> submits the lead-service merge request for this branch — `bun run lead request --kind merge --payload
 > '{"branch":"lane/L172-base-contracts"}'` — and the service merges/pushes; the lane does not merge or push.
 > Re-run checks from `C:\Workspace\noname-lane-L62`:
+> `bun --no-env-file test packages/server/src/composition/llm-run-admission.test.ts` → exit 0 (11 pass);
 > `bun scripts/route-contracts.mts` → exit 0 (468/375 matching snapshot);
 > `bun --no-env-file test packages/server/src/route-contracts.test.ts` → exit 0 (10 pass);
-> `bun fmt --no-script --check packages/server/src/route-contracts.snapshot.json` → exit 0. No remaining lane
-> work; release the lane worktree/slot after the merge is done.
+> `bun fmt --no-script --check packages/server/src/composition/llm-run-admission.test.ts` → exit 0. No remaining
+> lane work; release the lane worktree/slot after the merge is done.
