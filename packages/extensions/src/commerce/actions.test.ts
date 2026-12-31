@@ -105,13 +105,13 @@ describe("loadPublishedContent commerce action", () => {
 
 describe("Commerce Orders capability API", () => {
   beforeEach(() => {
-    vi.stubGlobal("sessionStorage", { getItem: () => "orders-token" });
+    vi.stubGlobal("document", { cookie: "__Host-nn_csrf=orders-csrf" });
     vi.stubGlobal("crypto", { randomUUID: vi.fn().mockReturnValue("fresh-command-key") });
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("searches through the existing capability route with a bearer token and no command key", async () => {
+  it("searches through the existing capability route with the cookie CSRF header and no command key", async () => {
     const responseBody = { data: { items: [], nextCursor: null } };
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -129,7 +129,7 @@ describe("Commerce Orders capability API", () => {
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({
-          Authorization: "Bearer orders-token",
+          "x-csrf-token": "orders-csrf",
           "Content-Type": "application/json",
         }),
         body: JSON.stringify({ input: { search: "order-1", status: "paid", limit: 25 } }),

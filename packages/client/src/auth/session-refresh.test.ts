@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  refreshSessionOnce,
+  shouldCoordinateSessionRecovery,
+  SESSION_REFRESH_ACTION_PATH,
+  terminateBrowserSession,
+} from "./session-refresh";
+import { recordSessionIdentity, sessionUserId } from "./session";
+
+vi.mock("./org", () => ({ requireStoreSlug: () => "yogastore" }));
+
+function clearCookies() {
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
+  document.cookie = "__Host-nn_session=; Path=/; Max-Age=0";
+}
+
+beforeEach(() => {
+  clearCookies();
+  document.cookie = "__Host-nn_csrf=csrf-1; Path=/; Secure";
+  Object.defineProperty(window.navigator, "locks", {
+    configurable: true,
+    value: {
+      request: (_name: string, work: () => Promise<unknown>) => Promise.resolve(work()),
+    },
+  });
+  recordSessionIdentity({ userId: "user-1", email: "ada@example.com", displayName: "Ada" });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearCookies();
+  sessionUserId();
+});
+
+describe("session recovery coordination", () => {
+  it("coordinates 401 recovery for session API calls but not public auth endpoints", () => {
+    expect(shouldCoordinateSessionRecovery("/api/documents/page", "http://store.test")).toBe(true);
+    expect(shouldCoordinateSessionRecovery("/api/auth/yogastore/login", "http://store.test")).toBe(
+      false,
+    );
+    expect(shouldCoordinateSessionRecovery("/api/auth/yogastore/config", "http://store.test")).toBe(
+      false,
+    );
+    expect(shouldCoordinateSessionRecovery("/api/signup/status", "http://store.test")).toBe(false);
+    expect(shouldCoordinateSessionRecovery("https://cdn.example/file", "http://store.test")).toBe(
+      false,
+    );
+  });
+
+  it("requires the non-sensitive session hint before refreshing", () => {
+    clearCookies();
+    expect(shouldCoordinateSessionRecovery("/api/documents/page", "http://store.test")).toBe(false);
+  });
+
+  it("single-flights concurrent refreshes through the dedicated endpoint with the CSRF header", async () => {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = vi.fn(() => pending);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = refreshSessionOnce();
+    const second = refreshSessionOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(SESSION_REFRESH_ACTION_PATH);
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-1");
+
+    release(new Response("{}", { status: 200 }));
+    await expect(first).resolves.toBe("refreshed");
+    await expect(second).resolves.toBe("refreshed");
+  });
+
+  it("separates an invalid refresh (401) from a transient failure (503)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 401 })),
+    );
+    await expect(refreshSessionOnce()).resolves.toBe("invalid");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 503 })),
+    );
+    await expect(refreshSessionOnce()).resolves.toBe("transient");
+  });
+
+  it("single-flights logout and clears the in-memory identity", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = terminateBrowserSession();
+    const second = terminateBrowserSession();
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/auth/yogastore/logout");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-1");
+    expect(sessionUserId()).toBeNull();
+  });
+});

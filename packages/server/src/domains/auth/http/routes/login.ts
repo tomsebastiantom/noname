@@ -1,9 +1,12 @@
+import { userIdFromAccessToken } from "@noname/auth";
 import type { Hono } from "hono";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import type { IdentityRouteDeps } from "./deps";
 import { loginBodySchema, mfaVerifyBodySchema } from "./schemas";
+import { appendSessionCookie } from "../session-cookie";
 
 /**
  * Only tokens that can act across tenants are worth an audit row. A tenant user's own session is not a control-plane
@@ -32,6 +35,16 @@ async function recordPlatformToken(
   });
 }
 
+function completedUserId(accessToken: string): string {
+  const userId = userIdFromAccessToken(accessToken);
+  if (!userId) {
+    throw new ServiceUnavailableError(
+      "Identity provider access token omitted the subject — cannot create a session",
+    );
+  }
+  return userId;
+}
+
 export function registerAuthLoginRoutes(routes: Hono, deps: IdentityRouteDeps): void {
   const { identity, tenantSettings } = deps;
 
@@ -58,17 +71,26 @@ export function registerAuthLoginRoutes(routes: Hono, deps: IdentityRouteDeps): 
       });
     }
 
-    if (result.accessToken)
-      await recordPlatformToken(deps, orgId, {
-        accessToken: result.accessToken,
-        expiresIn: result.expiresIn,
-      });
+    if (!result.accessToken || !result.refreshToken || !result.expiresIn) {
+      throw new ServiceUnavailableError("Sign-in did not produce a complete token pair");
+    }
 
-    return ok(c, {
+    const userId = completedUserId(result.accessToken);
+    await appendSessionCookie(c, {
+      orgId,
+      userId,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      expiresIn: result.expiresIn,
+    });
+    await recordPlatformToken(deps, orgId, {
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,
-      email: result.email,
-      displayName: result.displayName,
+    });
+
+    return ok(c, {
+      email: result.email ?? null,
+      displayName: result.displayName ?? null,
     });
   });
 
@@ -78,11 +100,16 @@ export function registerAuthLoginRoutes(routes: Hono, deps: IdentityRouteDeps): 
     const body = parseBody(mfaVerifyBodySchema.safeParse(await c.req.json()), "MFA payload");
 
     const result = await identity.verifyMfa({ orgId, ...body });
-    return ok(c, {
+    await appendSessionCookie(c, {
+      orgId,
+      userId: completedUserId(result.accessToken),
       accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
       expiresIn: result.expiresIn,
-      email: result.email,
-      displayName: result.displayName,
+    });
+    return ok(c, {
+      email: result.email ?? null,
+      displayName: result.displayName ?? null,
     });
   });
 }

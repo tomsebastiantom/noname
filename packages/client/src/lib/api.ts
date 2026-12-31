@@ -2,6 +2,11 @@ import { TRANSPORT_FALLBACK } from "@noname/catalog/error-labels";
 import { apiErrorSchema, apiSuccessSchema, parseApiData } from "@noname/contracts";
 import type { z } from "zod";
 import { apiHeaders, redirectToLoginAfterUnauthorized } from "../auth/session";
+import {
+  refreshSessionOnce,
+  shouldCoordinateSessionRecovery,
+  terminateBrowserSession,
+} from "../auth/session-refresh";
 
 /** The error envelope, from the contract (falls back to the legacy `message` key for older routes). */
 export type ApiErrorBody = z.infer<typeof apiErrorSchema> & { message?: string };
@@ -76,6 +81,51 @@ function mergeHeaders(init: RequestInit): Headers {
   return headers;
 }
 
+async function executeFetch(url: string, init: RequestInit): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    headers: mergeHeaders(init),
+    credentials: "same-origin",
+  });
+}
+
+/**
+ * Send the request with the session cookie; on a 401 recover once through the dedicated refresh endpoint under the
+ * per-browser Web Locks section, then retry with the newest cookie. A true refresh failure logs out and redirects;
+ * a transient failure (503) keeps the cookie and surfaces an error instead of a logout.
+ */
+async function fetchWithSessionRecovery(url: string, init: RequestInit): Promise<Response> {
+  let res = await executeFetch(url, init);
+  if (
+    res.status !== 401 ||
+    !shouldCoordinateSessionRecovery(
+      url,
+      typeof window !== "undefined" ? window.location.origin : undefined,
+    )
+  ) {
+    return res;
+  }
+  const recovery = await refreshSessionOnce();
+  if (recovery === "transient") {
+    throw new ApiFailureError(
+      "Session refresh temporarily unavailable",
+      "SESSION_REFRESH_UNAVAILABLE",
+      503,
+    );
+  }
+  if (recovery === "invalid") {
+    await terminateBrowserSession();
+    redirectToLoginAfterUnauthorized();
+    return res;
+  }
+  res = await executeFetch(url, init);
+  if (res.status === 401) {
+    await terminateBrowserSession();
+    redirectToLoginAfterUnauthorized();
+  }
+  return res;
+}
+
 async function readApiError(res: Response): Promise<never> {
   // Read the envelope *before* deciding what the status means.
   //
@@ -113,11 +163,9 @@ async function readApiError(res: Response): Promise<never> {
 async function fetchBody(url: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(url, {
-      ...init,
-      headers: mergeHeaders(init),
-    });
+    res = await fetchWithSessionRecovery(url, init);
   } catch (err) {
+    if (err instanceof ApiFailureError) throw err;
     throw new Error(formatApiError(err), { cause: err });
   }
   if (!res.ok) {
@@ -133,11 +181,9 @@ async function fetchBody(url: string, init: RequestInit = {}): Promise<unknown> 
 async function fetchOptionalBody(url: string, init: RequestInit = {}): Promise<unknown | null> {
   let res: Response;
   try {
-    res = await fetch(url, {
-      ...init,
-      headers: mergeHeaders(init),
-    });
+    res = await fetchWithSessionRecovery(url, init);
   } catch (err) {
+    if (err instanceof ApiFailureError) throw err;
     throw new Error(formatApiError(err), { cause: err });
   }
   if (res.status === 404) return null;
@@ -266,8 +312,9 @@ export async function apiFetchVoid(url: string, init: RequestInit = {}): Promise
 export async function apiFetchText(url: string, init: RequestInit = {}): Promise<string> {
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers: mergeHeaders(init) });
+    res = await fetchWithSessionRecovery(url, init);
   } catch (err) {
+    if (err instanceof ApiFailureError) throw err;
     throw new Error(formatApiError(err), { cause: err });
   }
   if (!res.ok) {

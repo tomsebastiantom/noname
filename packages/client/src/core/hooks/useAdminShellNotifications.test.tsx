@@ -17,7 +17,11 @@ vi.mock("../../auth/notifications-settings", () => ({
   markCommsInboxRead: mocks.markRead,
   markAllCommsInboxRead: mocks.markAll,
 }));
-vi.mock("../../auth/session", () => ({ isLoggedIn: () => true }));
+vi.mock("../../auth/session", () => ({
+  hasSessionHint: () => true,
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
+}));
 vi.mock("./useCommsInboxStream", () => ({ useCommsInboxStream: vi.fn() }));
 
 function item(id: string, title: string, readAt: string | null) {

@@ -12,7 +12,7 @@ declare module "hono" {
 /**
  * Verify a token and return its payload, or `null` when unauthenticated, caching the result on the
  * request context so one request verifies at most once. `tokenOverride` lets callers verify an
- * explicitly supplied credential (e.g. a stream ticket's `?access_token=`).
+ * explicitly supplied credential.
  */
 export async function verifiedTokenPayload(
   c: Context,

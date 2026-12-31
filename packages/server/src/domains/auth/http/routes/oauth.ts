@@ -1,11 +1,13 @@
+import { userIdFromAccessToken } from "@noname/auth";
 import type { Hono } from "hono";
-import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { isSupportedLoginProvider } from "../../../documents/contracts";
 import type { IdentityRouteDeps } from "./deps";
 import { oauthCallbackBodySchema, oauthStartQuerySchema } from "./schemas";
+import { appendSessionCookie } from "../session-cookie";
 
 export function registerAuthOAuthRoutes(routes: Hono, deps: IdentityRouteDeps): void {
   const { identity, tenantSettings } = deps;
@@ -45,11 +47,26 @@ export function registerAuthOAuthRoutes(routes: Hono, deps: IdentityRouteDeps): 
       "OAuth callback payload",
     );
     const result = await identity.exchangeOAuthCallback(body);
-    return ok(c, {
+    const userId = userIdFromAccessToken(result.accessToken);
+    if (!userId) {
+      throw new ServiceUnavailableError(
+        "Identity provider access token omitted the subject — cannot create a session",
+      );
+    }
+    const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId") ?? "");
+    if (!orgId) {
+      throw new ServiceUnavailableError("Cannot resolve the organization for the OAuth session");
+    }
+    await appendSessionCookie(c, {
+      orgId,
+      userId,
       accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
       expiresIn: result.expiresIn,
-      email: result.email,
-      displayName: result.displayName,
+    });
+    return ok(c, {
+      email: result.email ?? null,
+      displayName: result.displayName ?? null,
     });
   });
 }

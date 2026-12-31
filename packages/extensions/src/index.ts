@@ -8,7 +8,7 @@ export type ExtensionActionHandlerFactory = DefineRegistryResult["handlers"];
  * callbacks, never touch window events themselves.
  */
 export interface ExtensionLifecycle {
-  /** Runs on fresh login (platform fires `noname:login` from setSessionToken). */
+  /** Runs on fresh login (platform fires `noname:login` when a completed login sets the session cookie). */
   onLogin?: () => void;
 }
 

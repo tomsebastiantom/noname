@@ -3,19 +3,33 @@ import {
   canDraft,
   EDGE_ASSERTION_HEADER,
   EDIT_MODE_FORBIDDEN_ERROR,
+  hasSessionCookie,
   isEditModeUrl,
   isPlatformRole,
   isVerticalRole,
   primaryRoleFromKeys,
   roleKeysGrantedInOrg,
+  type SessionCookieData,
 } from "@noname/auth";
 import { fetchWithTimeout } from "@noname/http";
 import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
 import { parseToken, unauthenticatedResponse } from "../auth";
 import { hmacHeaders } from "../hmac";
+import {
+  csrfHeaderMatches,
+  isUnsafeMethod,
+  originRefusalReason,
+  requestPublicHost,
+} from "../origin-guard";
 import { logLine, requestContextOf } from "../request-context";
-import { EDGE_TOKEN_POLICY } from "../token-policy";
+import {
+  handleLogoutEndpoint,
+  handleSessionRefreshEndpoint,
+  LOGOUT_PATH_RE,
+  resolveEdgeSession,
+  SESSION_REFRESH_PATH,
+} from "../session";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
 import { authFlowUpstreamTimeoutMs } from "./auth-flow-timeout";
@@ -148,6 +162,59 @@ function rolesForActingOrg(jwt: EdgeContext | null, actingOrgId: string) {
   };
 }
 
+/**
+ * Does this route authenticate with the encrypted session cookie?
+ *
+ * Every protected route does, and every optional-auth route accepts a presented session (while staying anonymous
+ * without one). Among public non-optional routes only the capability/workflow surfaces authorize a signed-in
+ * actor from a forwarded Bearer token — the origin reads that token. Anonymous tenant/auth/webhook/flag/signup
+ * routes never look at the session cookie, so a stale or hostile cookie cannot add CSRF/origin requirements to
+ * them.
+ */
+function routeUsesCookieSession(method: string, pathname: string): boolean {
+  const policy = policyFor(method, pathname);
+  if (!policy) return true;
+  if (policy.optionalAuth) return true;
+  if (!policy.public) return true;
+  if (!forwardsCredential(method, pathname)) return false;
+  return (
+    pathname === "/api/capabilities/commerce.checkout" ||
+    pathname.startsWith("/api/capabilities/") ||
+    pathname.startsWith("/api/workflows/")
+  );
+}
+
+/** Preserve the origin's Set-Cookie headers and append the edge's refresh/reissue cookies. */
+function responseWithSetCookies(response: Response, extraCookies: string[]): Response {
+  const canEnumerate =
+    typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : null;
+  const originCookies = canEnumerate ?? [];
+  if (originCookies.length === 0 && extraCookies.length === 0) {
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  }
+  const headers = new Headers();
+  response.headers.forEach((value, key) => {
+    if (key.toLowerCase() !== "set-cookie") headers.set(key, value);
+  });
+  if (canEnumerate === null) {
+    // Runtime without getSetCookie: keep the raw Set-Cookie value rather than dropping it.
+    const rawCookie = response.headers.get("set-cookie");
+    if (rawCookie) headers.append("Set-Cookie", rawCookie);
+  }
+  for (const cookie of [...originCookies, ...extraCookies]) {
+    headers.append("Set-Cookie", cookie);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export function createApiProxyRoutes() {
   const routes = new Hono<{ Bindings: Env }>();
 
@@ -155,67 +222,138 @@ export function createApiProxyRoutes() {
     try {
       const incoming = new URL(c.req.url);
       const pathname = incoming.pathname;
-      const optionalAuth = acceptsAnonymousCaller(c.req.method, pathname);
-      const search = optionalAuth
-        ? stripAccessToken(stripOrgFromSearch(pathname, incoming.search))
-        : stripOrgFromSearch(pathname, incoming.search);
-      const isPublic = isPublicRoute(c.req.method, pathname);
+      const method = c.req.method.toUpperCase();
+      const rawRequest = c.req.raw;
+
+      // Edge-owned session endpoints (never forwarded to the origin): refresh is the one dedicated refresh
+      // endpoint, logout clears the cookie and revokes the ZITADEL refresh token.
+      if (method === "POST" && pathname === SESSION_REFRESH_PATH) {
+        return await handleSessionRefreshEndpoint(rawRequest, c.env);
+      }
+      if (method === "POST" && LOGOUT_PATH_RE.test(pathname)) {
+        return await handleLogoutEndpoint(rawRequest, c.env);
+      }
+
+      const optionalAuth = acceptsAnonymousCaller(method, pathname);
+      const search = stripAccessToken(stripOrgFromSearch(pathname, incoming.search));
+      const isPublic = isPublicRoute(method, pathname);
       // The exit endpoint is public by design (it only clears the caller's own preview cookie); a
       // cross-site POST to it is refused here, where the public origin is known.
-      if (refusesCrossSitePreviewMutation(c.req.method, pathname, c.req.header("sec-fetch-site"))) {
+      if (refusesCrossSitePreviewMutation(method, pathname, c.req.header("sec-fetch-site"))) {
         return c.json({ error: "Cross-site preview request refused" }, 403);
       }
       const webSocketUpgrade = isWebSocketUpgrade(c.req.header("upgrade"));
+      // Exact Origin check on every WebSocket upgrade (the browser always sends Origin on the handshake).
+      if (webSocketUpgrade && originRefusalReason(rawRequest, c.env) !== "ok") {
+        return c.json({ error: "Origin not allowed" }, 403);
+      }
       const streamTicketBypass = hasStreamTicket(incoming);
       const collabTicketBypass = hasCollabTicket(incoming);
       const flagsTicketBypass = streamTicketBypass;
-      const publishableKeyBypass = hasPublishableKey(c.req.raw);
+      const publishableKeyBypass = hasPublishableKey(rawRequest);
+      const ticketLane = streamTicketBypass || collabTicketBypass || flagsTicketBypass;
       const editMode = isEditModeUrl(incoming);
       const apiOrigin = c.env.API_ORIGIN;
       const target = `${apiOrigin}${pathname}${search}`;
-
-      let jwt: Extract<Awaited<ReturnType<typeof parseToken>>, { kind: "ok" }>["context"] | null =
-        null;
+      const routePolicy = policyFor(method, pathname);
+      const unsafe = isUnsafeMethod(method);
+      const forwardsToken = forwardsCredential(method, pathname) && !ticketLane;
 
       /**
        * `GET /api/tenants/resolve/:slug` is a **public tenant lookup**: the login page calls it before it has any
-       * credential, and its whole purpose is to discover the org. Running it through the authenticated branch made
-       * the edge try to resolve a JWT that cannot exist yet and fail the request outright (observed: 500, while the
-       * proxy's own failure path returns 502 — so the throw was before the fetch).
+       * credential, and its whole purpose is to discover the org.
        */
       const publicLookup = isResolveSlugRoute(pathname);
 
-      if (editMode) {
-        const auth = await resolveJwt(c.req.raw, c.env);
+      const sessionCookiePresent = hasSessionCookie(c.req.header("cookie"));
+      const cookieLane =
+        sessionCookiePresent &&
+        !ticketLane &&
+        !publicLookup &&
+        routeUsesCookieSession(method, pathname);
+
+      // A cookie is ambient authority: before spending a refresh or trusting the payload, an unsafe request must
+      // carry the exact allowed Origin. A missing Origin is refused, not waved through.
+      if (cookieLane && unsafe && originRefusalReason(rawRequest, c.env) !== "ok") {
+        return c.json({ error: "Origin not allowed" }, 403);
+      }
+
+      const sessionOutcome = cookieLane
+        ? await resolveEdgeSession(rawRequest, c.env)
+        : ({ kind: "none" } as const);
+
+      let jwt: EdgeContext | null = null;
+      let accessTokenForOrigin: string | null = null;
+      let sessionPayload: SessionCookieData | null = null;
+      let sessionSetCookies: string[] = [];
+
+      if (sessionOutcome.kind === "transient") {
+        logLine(requestContextOf(c), {
+          level: "warn",
+          message: "session refresh unavailable",
+          error: sessionOutcome.detail,
+        });
+        return c.json(
+          { error: "Session refresh temporarily unavailable", code: "session_refresh_unavailable" },
+          503,
+        );
+      }
+      if (sessionOutcome.kind === "invalid") {
+        const anonymousAllowed = optionalAuth && routePolicy?.anonymousOnInvalidCredential === true;
+        if (!anonymousAllowed && (editMode || optionalAuth || !isPublic)) {
+          return c.json(
+            { error: "Unauthorized — session invalid or expired", code: sessionOutcome.reason },
+            401,
+          );
+        }
+        // A public non-optional credential-forwarding lane (capabilities/workflows) proceeds without a Bearer;
+        // the origin is the authority for whether that anonymous/guest call is allowed.
+      }
+      if (sessionOutcome.kind === "ok") {
+        if (unsafe && !csrfHeaderMatches(rawRequest, sessionOutcome.payload.csrf)) {
+          return c.json({ error: "CSRF token missing or invalid" }, 403);
+        }
+        jwt = sessionOutcome.context;
+        accessTokenForOrigin = sessionOutcome.accessToken;
+        sessionPayload = sessionOutcome.payload;
+        sessionSetCookies = sessionOutcome.setCookies;
+      }
+
+      if (editMode && !jwt) {
+        const auth = await resolveJwt(rawRequest, c.env);
         if (auth instanceof Response) return auth;
         jwt = auth;
-      } else if (optionalAuth && accessTokenFromRequest(c.req.raw, EDGE_TOKEN_POLICY)) {
-        // Public schemas and publishable-key checkout remain anonymous, but a
-        // presented credential must validate before its identity is HMAC-signed.
-        // SDK ingest is the exception: its batch carries whatever token the tab has,
-        // so an expired one falls back to anonymous instead of dropping the events.
-        const outcome = await parseToken(c.req.raw, c.env);
-        if (outcome.kind !== "ok") {
-          if (policyFor(c.req.method, pathname)?.anonymousOnInvalidCredential !== true) {
-            return unauthenticatedResponse(c.req.raw, c.env, outcome);
+        accessTokenForOrigin = accessTokenFromRequest(rawRequest);
+      } else if (optionalAuth && !jwt) {
+        // Public schemas and publishable-key checkout remain anonymous, but a presented Bearer must validate
+        // before its identity is HMAC-signed. SDK ingest's anonymousOnInvalidCredential keeps its batch.
+        const headerToken = accessTokenFromRequest(rawRequest);
+        if (headerToken) {
+          const outcome = await parseToken(rawRequest, c.env);
+          if (outcome.kind !== "ok") {
+            if (routePolicy?.anonymousOnInvalidCredential !== true) {
+              return unauthenticatedResponse(rawRequest, c.env, outcome);
+            }
+          } else {
+            jwt = outcome.context;
+            accessTokenForOrigin = headerToken;
           }
-        } else {
-          jwt = outcome.context;
         }
       } else if (
         !publicLookup &&
         !isPublic &&
-        !streamTicketBypass &&
-        !collabTicketBypass &&
-        !flagsTicketBypass &&
-        !publishableKeyBypass
+        !ticketLane &&
+        !publishableKeyBypass &&
+        !jwt &&
+        !sessionCookiePresent
       ) {
-        const auth = await resolveJwt(c.req.raw, c.env);
+        const auth = await resolveJwt(rawRequest, c.env);
         if (auth instanceof Response) return auth;
         jwt = auth;
+        accessTokenForOrigin = accessTokenFromRequest(rawRequest);
       }
 
-      const host = c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "";
+      const host = requestPublicHost(rawRequest);
       const resolution = await resolveProxyOrg(
         c.env,
         pathname,
@@ -305,6 +443,20 @@ export function createApiProxyRoutes() {
         headers.set(key, value);
       }
       if (assertion) headers.set(EDGE_ASSERTION_HEADER, assertion);
+      if (sessionPayload) {
+        // Session expiry metadata for `/session`: the deadline is derived from the authenticated cookie here and
+        // forwarded as a non-authority header (it never grants access; the edge already authenticated the request).
+        headers.set(
+          "x-session-expires-at",
+          String(
+            Math.min(
+              sessionPayload.idleExpiresAt,
+              sessionPayload.absoluteExpiresAt,
+              sessionPayload.refreshExpiresAt,
+            ),
+          ),
+        );
+      }
       /**
        * Only the cookies the origin reads (see `cookie-forward.ts`). The origin owns cookie-backed data
        * features — the preview session — and verifies that token itself; without forwarding it the API
@@ -327,19 +479,17 @@ export function createApiProxyRoutes() {
         headers.set("x-session-id", sessionId);
       }
       // The origin verifies whatever credential it authorizes by (`verifiedTokenPayload` -> JWKS): actor-authenticated
-      // capabilities need the caller's own token. That is why the manifest, not this function, decides forwarding
-      // (`forwardsCredential`): an assertion-only lane keeps the bearer at the edge because the edge-signed assertion
-      // is the origin's identity contract there, while a credential-neutral lane — every capability route, plus the
-      // checkout lane that accepts a guest's publishable key *or* the owner's token — forwards what the caller
-      // presented, so the origin is the only authority for a signed-in capability call (E-06).
-      const forwardsToken = forwardsCredential(c.req.method, pathname);
+      // capabilities need the caller's own token. A session cookie is translated here into the Bearer header the
+      // origin expects; raw `?access_token=` and `access_token` cookies are never forwarded or accepted. Ticket-lane
+      // requests (notifications/flags SSE, collab WebSocket) never receive a Bearer injection.
       if (forwardsToken) {
-        const authorization = c.req.header("Authorization");
-        if (authorization) {
-          headers.set("Authorization", authorization);
+        if (accessTokenForOrigin) {
+          headers.set("Authorization", `Bearer ${accessTokenForOrigin}`);
         } else {
-          const token = accessTokenFromRequest(c.req.raw, EDGE_TOKEN_POLICY);
-          if (token) headers.set("Authorization", `Bearer ${token}`);
+          const authorization = c.req.header("Authorization");
+          if (authorization) {
+            headers.set("Authorization", authorization);
+          }
         }
       }
       const publishableKey = c.req.header("x-publishable-key");
@@ -358,8 +508,9 @@ export function createApiProxyRoutes() {
       // rebuilds headers, so all three would otherwise be dropped.
       const protocolVersion = c.req.header("mcp-protocol-version");
       if (protocolVersion) headers.set("mcp-protocol-version", protocolVersion);
-      const forwardedHost = c.req.header("x-forwarded-host") ?? c.req.header("host");
-      if (forwardedHost) headers.set("x-forwarded-host", forwardedHost);
+      // The origin must see the host the browser addressed (the same host the session cookie is bound to), not a
+      // client-supplied forwarding header. `requestPublicHost` prefers the Host header.
+      headers.set("x-forwarded-host", requestPublicHost(c.req.raw));
       headers.set("x-forwarded-proto", new URL(c.req.url).protocol.replace(":", ""));
       /**
        * Client address for anonymous rate limiting (forms submit, etc.).
@@ -424,19 +575,14 @@ export function createApiProxyRoutes() {
         }
       }
 
-      const policy = policyFor(c.req.method, pathname);
       // Auth flows wait on the IdP; agent apply/publish (D-028) and synchronous LLM provider probes
       // (D-044) each have their own bounded path budget. Everything else keeps the generic default;
       // the async LLM refresh POST is deliberately generic.
-      const timeoutMs = policy?.authFlow
+      const timeoutMs = routePolicy?.authFlow
         ? authFlowUpstreamTimeoutMs(c.env)
         : upstreamPathTimeoutMs(c.req.method, pathname, c.env);
       const response = await fetchUpstream(target, init, c.req.method, timeoutMs);
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      });
+      return responseWithSetCookies(response, sessionSetCookies);
     } catch (error) {
       // An unreachable or misbehaving origin must degrade into a gateway error.
       // An escaped throw here previously killed the `wrangler dev` worker process.

@@ -15,6 +15,7 @@ const hoisted = vi.hoisted(() => ({
     reject: (error: unknown) => void;
   }>,
   observabilityCleared: 0,
+  terminateCalls: 0,
 }));
 
 vi.mock("./team-users", async (importOriginal) => {
@@ -34,6 +35,13 @@ vi.mock("../platform/browser-observability", () => ({
   },
 }));
 
+vi.mock("./session-refresh", () => ({
+  terminateBrowserSession: async () => {
+    hoisted.terminateCalls += 1;
+    return true;
+  },
+}));
+
 const SESSION: AuthSessionStatus = {
   userId: "user-1",
   requireMfaForAdmin: false,
@@ -43,12 +51,13 @@ const SESSION: AuthSessionStatus = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 beforeEach(() => {
-  sessionStorage.setItem("noname:access_token", "lane-h2-token");
   hoisted.reads = [];
   hoisted.observabilityCleared = 0;
+  hoisted.terminateCalls = 0;
   invalidateSessionSnapshot();
 });
 
@@ -63,9 +72,10 @@ describe("performLogout and the shared session snapshot", () => {
     hoisted.reads[0]?.resolve(SESSION);
     await expect(beforeLogout).resolves.toBe(SESSION);
 
-    performLogout();
+    await performLogout();
 
     expect(hoisted.observabilityCleared).toBe(1);
+    expect(hoisted.terminateCalls).toBe(1);
     expect(sessionStorage.getItem("noname:access_token")).toBeNull();
 
     const afterLogout = readSessionSnapshot();

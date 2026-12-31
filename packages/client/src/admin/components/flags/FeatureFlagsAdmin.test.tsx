@@ -84,6 +84,7 @@ const GRANTED: AuthSessionStatus = {
   email: "flags@example.com",
   displayName: "Flo Flags",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 const VIEWER: AuthSessionStatus = { ...GRANTED, roles: [], permissions: [] };
@@ -326,7 +327,7 @@ function writeScopeFieldset(): HTMLFieldSetElement | null {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   window.history.replaceState(null, "", "/admin/settings/flags");
-  sessionStorage.setItem("noname:access_token", "lane-l133-token");
+  document.cookie = "__Host-nn_csrf=lane-l133-token-csrf; Path=/; Secure";
   // The shared `/session` snapshot is module state; every test starts from a fresh read.
   invalidateSessionSnapshot();
   hoisted.bindings.length = 0;
@@ -342,6 +343,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
 });
 

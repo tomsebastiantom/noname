@@ -6,6 +6,18 @@
 # Edge → API request signing. Must equal WORKER_SERVER_SECRET in the repository root `.env`.
 WORKER_SERVER_SECRET=
 
+# Encrypted session cookie keyring. Must equal SESSION_COOKIE_KEYS in the repository root `.env` so the auth origin
+# can create the cookie and the edge can decrypt/re-encrypt it. Value: JSON
+#   {"current":{"kid":"dev-1","key":"<base64 32-byte key>"},"previous":{...optional...}}
+# Generate the key with `openssl rand -base64 32`. This file is gitignored: never put a real key in the repository.
+SESSION_COOKIE_KEYS=
+
+# Optional exact admin origin allowed for credentialed CORS (same-origin is always allowed). Leave unset in dev.
+ADMIN_ORIGIN=
+# Optional refresh/idle tuning (seconds): refresh leeway default 120, idle-slide touch interval default 300.
+SESSION_REFRESH_LEEWAY_SECONDS=
+SESSION_TOUCH_INTERVAL_SECONDS=
+
 # Edge identity assertion (stage 2 of docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md). Optional: without all five
 # values the edge falls back to the HMAC identity headers. Generate a pair with:
 #   pnpm tsx scripts/edge-assertion-keys.ts

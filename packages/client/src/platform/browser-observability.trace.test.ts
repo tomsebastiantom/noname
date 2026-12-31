@@ -23,8 +23,9 @@ vi.mock("../auth/org", () => ({
   resolveOrgIdFromHostname: async () => "org-1",
 }));
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   apiHeaders: () => ({}),
-  hydrateTokenFromCookie: () => undefined,
   sessionUserEmail: () => null,
   sessionUserId: () => "",
 }));

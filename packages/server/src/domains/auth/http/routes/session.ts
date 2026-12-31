@@ -1,6 +1,7 @@
 import { authSessionStatusSchema } from "@noname/contracts";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import type { AuthorizationRouteDeps, IdentityRouteDeps } from "./deps";
@@ -57,6 +58,7 @@ export function registerAuthSessionRoutes(
       payload: auth.payload,
       orgId,
     });
+    const expiresAt = sessionExpiresAt(c, auth.payload);
     // No avatar fields: the account page reads `GET /me/avatar`, so a profile-photo read is not part of every session
     // (H1). This response stays identity + authority only, and never carries a storage URL or a signed capability.
     return ok(
@@ -64,7 +66,21 @@ export function registerAuthSessionRoutes(
       authSessionStatusSchema.parse({
         ...status,
         ...authority,
+        expiresAt,
       }),
     );
   });
+}
+
+/**
+ * The cookie session's server-enforced deadline, derived by the edge from the decrypted payload. Direct origin
+ * calls (tests) fall back to the verified token's own `exp`; a request carrying neither cannot make a claim about
+ * session expiry.
+ */
+function sessionExpiresAt(c: Context, payload: Record<string, unknown>): number {
+  const header = Number.parseInt(c.req.header("x-session-expires-at") ?? "", 10);
+  if (Number.isFinite(header) && header > 0) return header;
+  const exp = payload.exp;
+  if (typeof exp === "number" && Number.isFinite(exp) && exp > 0) return Math.floor(exp * 1000);
+  throw new ServiceUnavailableError("Session expiry metadata is unavailable");
 }

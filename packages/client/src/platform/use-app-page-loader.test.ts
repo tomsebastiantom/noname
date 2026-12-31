@@ -73,6 +73,7 @@ const SESSION = {
   email: "editor@example.com",
   displayName: "Ed Editor",
   avatarVisibility: "team" as const,
+  expiresAt: 1_800_000_000_000,
 };
 
 describe("admin shell cache invalidation", () => {

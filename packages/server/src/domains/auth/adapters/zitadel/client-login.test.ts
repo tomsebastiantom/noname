@@ -78,6 +78,7 @@ function loginServer(options: { tenantOrgId: string; requireOrgForUser?: boolean
     if (url === `${ISSUER}/oauth/v2/token` && method === "POST") {
       return Response.json({
         access_token: "at-1",
+        refresh_token: "rt-1",
         expires_in: 3600,
         id_token: fakeJwt({ name: "Walk Admin", email: "walk-admin2@example.com" }),
       });
@@ -123,6 +124,7 @@ describe("loginWithCredentials tenant-org scoping", () => {
     expect(result).toMatchObject({
       status: "success",
       accessToken: "at-1",
+      refreshToken: "rt-1",
       expiresIn: 3600,
       email: "walk-admin2@example.com",
       displayName: "Walk Admin",
@@ -145,6 +147,8 @@ describe("loginWithCredentials tenant-org scoping", () => {
     expect(authorizeUrl.searchParams.get("scope")).toContain(
       `urn:zitadel:iam:org:id:${TENANT_ORG}`,
     );
+    // The encrypted-cookie session needs a refresh token: offline_access is requested.
+    expect(authorizeUrl.searchParams.get("scope")).toContain("offline_access");
     // The rest of the flow is unchanged: password check, session finalize, code exchange.
     const passwordPatch = api.callsTo("/v2/sessions/sess-1", "PATCH")[0];
     expect(passwordPatch?.headers["x-zitadel-session-token"]).toBe("st-1");
@@ -185,6 +189,7 @@ describe("loginWithCredentials tenant-org scoping", () => {
 
     expect(completed).toMatchObject({
       accessToken: "at-1",
+      refreshToken: "rt-1",
       expiresIn: 3600,
       email: "walk-admin2@example.com",
       displayName: "Walk Admin",

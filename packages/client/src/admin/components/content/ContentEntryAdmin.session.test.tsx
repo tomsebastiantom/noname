@@ -55,7 +55,7 @@ let root: Root;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-l98-token");
+  document.cookie = "__Host-nn_csrf=lane-l98-token-csrf; Path=/; Secure";
   hoisted.readSessionSnapshot.mockReset();
   hoisted.listProps = null;
   hoisted.editorProps = null;
@@ -69,6 +69,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   window.history.replaceState({}, "", "/");
 });
 

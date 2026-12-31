@@ -25,6 +25,7 @@ import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { buildPageUrl } from "../lib/pagination";
 import type { AuthPageOptions } from "./document-scope";
 import { requireStoreSlug } from "./org";
+import { recordSessionIdentity } from "./session";
 
 /** Roster pages also accept a bounded server search over email, display name and role. */
 export interface AuthTeamUsersPageOptions extends AuthPageOptions {
@@ -69,10 +70,16 @@ export { PERMISSIONS };
 export async function fetchAuthSessionStatus(): Promise<AuthSessionStatus> {
   const storeSlug = requireStoreSlug();
   // Parsed: a session without a userId is now a contract failure, not a check after the fact.
-  return apiFetchDataParsed(
+  const session = await apiFetchDataParsed(
     teamPath(teamRouteTable.session, { orgId: storeSlug }),
     authSessionStatusSchema,
   );
+  recordSessionIdentity({
+    userId: session.userId,
+    email: session.email,
+    displayName: session.displayName,
+  });
+  return session;
 }
 
 function pageRequest(options: AuthPageOptions) {

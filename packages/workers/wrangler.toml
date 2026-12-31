@@ -22,6 +22,8 @@ AGENT_WRITE_UPSTREAM_TIMEOUT_MS = "30000"
 # calls after D-043; bounded 30-60s, default 45s. Async model refresh stays on the generic budget.
 LLM_PROBE_UPSTREAM_TIMEOUT_MS = "45000"
 # ZITADEL_CLIENT_ID / ZITADEL_PROJECT_ID — updated by pnpm init:zitadel
+# SESSION_COOKIE_KEYS is a secret, not a [vars] value: `wrangler secret put SESSION_COOKIE_KEYS` (same keyring as
+# the API's SESSION_COOKIE_KEYS). ADMIN_ORIGIN is optional (exact credentialed-CORS admin origin).
 ZITADEL_CLIENT_ID = "399159788279169070"
 ZITADEL_PLATFORM_PROJECT_ID = "399364357034606658"
 ZITADEL_PROJECT_ID = "399159787020877870"

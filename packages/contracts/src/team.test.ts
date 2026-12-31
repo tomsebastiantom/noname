@@ -27,6 +27,7 @@ const SESSION = {
   email: "admin@example.com",
   displayName: "Ada Admin",
   avatarVisibility: "team" as const,
+  expiresAt: 1_800_000_000_000,
 };
 
 describe("session identity contract", () => {
@@ -39,6 +40,7 @@ describe("session identity contract", () => {
     expect(parsed.roles).toEqual(["admin"]);
     expect(parsed.permissions).toEqual(["auth:manage"]);
     expect(parsed.teamRole).toBe("admin");
+    expect(parsed.expiresAt).toBe(1_800_000_000_000);
   });
 
   it("no longer carries avatar URL or version: media is its own resource (H1)", () => {
@@ -66,7 +68,7 @@ describe("session identity contract", () => {
     // L59 tightened this after the client fixtures were updated: the server always sends email/displayName (null when
     // the IdP has neither), so a body without them is a drifted response, not an older rollout. The visibility policy
     // stays on the same rule.
-    for (const field of ["email", "displayName", "avatarVisibility"] as const) {
+    for (const field of ["email", "displayName", "avatarVisibility", "expiresAt"] as const) {
       const { [field]: _omitted, ...withoutField } = SESSION;
       expect(authSessionStatusSchema.safeParse(withoutField).success, field).toBe(false);
     }

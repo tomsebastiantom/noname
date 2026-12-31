@@ -36,11 +36,12 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   LOGIN_EVENT: "noname:login",
   apiHeaders: () => ({ Authorization: "Bearer test-token" }),
   clearSession: () => undefined,
-  hydrateTokenFromCookie: () => undefined,
-  isLoggedIn: () => true,
+  hasSessionHint: () => true,
   redirectToLoginAfterUnauthorized: hoisted.redirect,
 }));
 
@@ -122,6 +123,7 @@ const PLATFORM_OPERATOR_SESSION: AuthSessionStatus = {
   email: "operator@noname.localhost",
   displayName: "Platform Operator",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 /** A panel response shaped like the edge's: `admin_platform` returns the tenants/schedules panel + admin shell. */
@@ -287,7 +289,7 @@ async function respondSchema(index: number, body: unknown): Promise<void> {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  sessionStorage.setItem("noname:access_token", "lane-platform-boot-token");
+  document.cookie = "__Host-nn_csrf=lane-platform-boot-token-csrf; Path=/; Secure";
   invalidateSessionSnapshot();
   hoisted.observabilityStarts = 0;
   hoisted.sessionReads = [];
@@ -307,6 +309,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
   resetAdminManifest();
 });

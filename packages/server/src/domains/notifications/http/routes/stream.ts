@@ -7,48 +7,26 @@ import { getOrgId, getUserId } from "../../../../platform/org";
 import { subscribe, userTopic } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import {
-  requireAuthenticatedUser,
-  resolveAccessToken,
-  verifiedTokenPayload,
-} from "../../../auth/http/middleware";
+import { requireAuthenticatedUser } from "../../../auth/http/middleware";
 
-async function resolveStreamAuth(
-  c: Context,
-): Promise<{ userId: string; orgId: string } | Response> {
+/**
+ * Ticket-only stream authentication. The edge never injects a Bearer header for `/api/notifications/stream`,
+ * so the session cookie is not a stream credential: a ticket minted through an authenticated request is.
+ */
+function resolveStreamAuth(c: Context): { userId: string; orgId: string } | Response {
   const streamTicket = c.req.query("stream_ticket")?.trim();
-  if (streamTicket) {
-    const parsed = verifyStreamTicket(streamTicket);
-    if (!parsed) {
-      return c.json({ error: "Invalid or expired stream ticket" }, 401);
-    }
-    const orgId = getOrgId(c) || parsed.orgId;
-    if (orgId !== parsed.orgId) {
-      return c.json({ error: "Stream ticket org mismatch" }, 403);
-    }
-    return { userId: parsed.userId, orgId };
-  }
-
-  const userToken = resolveAccessToken(c);
-  if (!userToken) {
+  if (!streamTicket) {
     return c.json({ error: "Authentication required" }, 401);
   }
-
-  // The `?access_token=` form is readable by the caller, so it must be
-  // signature-verified before it becomes a stream identity.
-  const payload = await verifiedTokenPayload(c, userToken);
-  const verifiedSub = typeof payload?.sub === "string" ? payload.sub.trim() : "";
-  const userId = getUserId(c) || verifiedSub;
-  if (!userId) {
-    return c.json({ error: "Authentication required" }, 401);
+  const parsed = verifyStreamTicket(streamTicket);
+  if (!parsed) {
+    return c.json({ error: "Invalid or expired stream ticket" }, 401);
   }
-
-  const orgId = getOrgId(c);
-  if (!orgId) {
-    return c.json({ error: "org and user required" }, 400);
+  const orgId = getOrgId(c) || parsed.orgId;
+  if (orgId !== parsed.orgId) {
+    return c.json({ error: "Stream ticket org mismatch" }, 403);
   }
-
-  return { userId, orgId };
+  return { userId: parsed.userId, orgId };
 }
 
 /** Authenticated SSE — inbox updates for the signed-in user (admin or storefront account). */
@@ -79,7 +57,7 @@ export function registerNotificationsStreamRoutes(routes: Hono): void {
   });
 
   routes.get("/stream", async (c) => {
-    const auth = await resolveStreamAuth(c);
+    const auth = resolveStreamAuth(c);
     if (auth instanceof Response) return auth;
     const { userId, orgId } = auth;
 

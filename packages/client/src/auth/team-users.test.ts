@@ -56,6 +56,7 @@ function session(overrides: Partial<AuthSessionStatus> = {}): AuthSessionStatus 
     email: "admin@example.com",
     displayName: "Ada Admin",
     avatarVisibility: "team",
+    expiresAt: 1_800_000_000_000,
     ...overrides,
   };
 }
@@ -70,13 +71,14 @@ function jsonResponse(body: unknown, status = 200): Response {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
-  sessionStorage.setItem("noname:access_token", "lane-l59-token");
+  document.cookie = "__Host-nn_csrf=lane-l59-token-csrf; Path=/; Secure";
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   vi.unstubAllGlobals();
 });
 

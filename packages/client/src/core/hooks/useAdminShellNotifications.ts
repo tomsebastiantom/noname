@@ -6,7 +6,7 @@ import {
   markAllCommsInboxRead,
   markCommsInboxRead,
 } from "../../auth/notifications-settings";
-import { isLoggedIn } from "../../auth/session";
+import { hasSessionHint } from "../../auth/session";
 import { useCommsInboxStream } from "./useCommsInboxStream";
 
 const TOP_BAR_INBOX_LIMIT = 5;
@@ -37,7 +37,7 @@ export interface AdminShellNotifications {
 }
 
 export function useAdminShellNotifications(): AdminShellNotifications {
-  const loggedIn = isLoggedIn();
+  const loggedIn = hasSessionHint();
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<CommsInboxItem[]>([]);
   const [loading, setLoading] = useState(loggedIn);

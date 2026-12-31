@@ -55,11 +55,12 @@ vi.mock("../auth/org", () => ({
 }));
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   LOGIN_EVENT: "noname:login",
   apiHeaders: () => ({ Authorization: "Bearer test-token" }),
   clearSession: () => undefined,
-  hydrateTokenFromCookie: () => undefined,
-  isLoggedIn: () => true,
+  hasSessionHint: () => true,
   redirectToLoginAfterUnauthorized: hoisted.redirect,
   sessionUserEmail: () => "operator@noname.localhost",
   sessionUserId: () => "operator-1",
@@ -136,6 +137,7 @@ const PLATFORM_OPERATOR_SESSION: AuthSessionStatus = {
   email: "operator@noname.localhost",
   displayName: "Platform Operator",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 /** A panel response shaped like the edge's, with the attribution the loader hands to observability. */
@@ -245,7 +247,8 @@ beforeEach(() => {
   // treats as a bot. Model a normal browser so the real session-id read does not short-circuit.
   Object.defineProperty(window.navigator, "webdriver", { configurable: true, value: false });
   sessionStorage.clear();
-  sessionStorage.setItem("noname:access_token", "lane-platform-boot-token");
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
+  document.cookie = "__Host-nn_csrf=lane-platform-boot-token-csrf; Path=/; Secure";
   invalidateSessionSnapshot();
   hoisted.sdkInits = [];
   hoisted.sessionReads = [];
@@ -262,6 +265,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
+  document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   invalidateSessionSnapshot();
 });
 

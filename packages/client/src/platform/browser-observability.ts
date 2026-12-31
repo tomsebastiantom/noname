@@ -6,12 +6,7 @@ import {
 } from "@noname/browser-sdk";
 import { flagsRoutes, type PublicFlag, publicFlagsPageSchema } from "@noname/contracts";
 import { resolveOrgIdFromHostname } from "../auth/org";
-import {
-  apiHeaders,
-  hydrateTokenFromCookie,
-  sessionUserEmail,
-  sessionUserId,
-} from "../auth/session";
+import { apiHeaders, sessionUserEmail, sessionUserId } from "../auth/session";
 import { apiFetchDataParsed } from "../lib/api";
 import { buildPageUrl } from "../lib/pagination";
 import { deploymentReplayOptions } from "./browser-replay-policy";
@@ -142,7 +137,6 @@ export function initBrowserObservability(): Promise<void> {
 /** Link JWT account to SDK events/errors after login or on page load. */
 export function syncObservabilityUserFromSession(): void {
   if (!sdk) return;
-  hydrateTokenFromCookie();
   const userId = sessionUserId();
   if (!userId) {
     sdk.clearUser();

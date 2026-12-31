@@ -2,6 +2,7 @@ import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { edgeJwks } from "./assertion";
+import { corsResponseHeaders, preflightResponse } from "./origin-guard";
 import { createRequestContext, logLine, REQUEST_CONTEXT_KEY } from "./request-context";
 import { createCachePurgeRoutes } from "./routes/cache-purge";
 import { createApiProxyRoutes } from "./routes/proxy";
@@ -95,6 +96,24 @@ app.get("/.well-known/jwks.json", async (c) => {
   const jwks = await edgeJwks(c.env);
   if (!jwks) return c.json({ error: "identity assertion is not configured" }, 404);
   return c.json(jwks, 200, { "cache-control": "public, max-age=300" });
+});
+
+/**
+ * CORS for the API only: credentialed requests are readable solely from the request's own origin (same-origin
+ * is already unrestricted) or the exact configured ADMIN_ORIGIN. No wildcard and no tenant-origin echo — the
+ * cookie is ambient authority, so a cross-origin fetch from another site must not read or drive it.
+ */
+app.use("/api/*", async (c, next) => {
+  const preflight = preflightResponse(c.req.raw, c.env);
+  if (preflight) return preflight;
+  await next();
+  for (const [key, value] of Object.entries(corsResponseHeaders(c.req.raw, c.env))) {
+    try {
+      c.res.headers.set(key, value);
+    } catch {
+      // The response headers were already consumed by an upgrade; CORS does not apply to it.
+    }
+  }
 });
 
 /**

@@ -64,6 +64,12 @@ export const authSessionStatusSchema = z.object({
   email: z.string().nullable(),
   displayName: z.string().nullable(),
   avatarVisibility: z.enum(["team", "public"]),
+  /**
+   * The session's server-enforced deadline (idle or absolute, whichever is sooner), epoch milliseconds. The edge
+   * derives it from the authenticated encrypted cookie and forwards it on the request; `/session` never carries a
+   * token, only this expiry metadata.
+   */
+  expiresAt: z.number().int().positive(),
 });
 
 /**

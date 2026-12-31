@@ -40,6 +40,7 @@ const SESSION_A: AuthSessionStatus = {
   email: "editor@example.com",
   displayName: "Ed Editor",
   avatarVisibility: "team",
+  expiresAt: 1_800_000_000_000,
 };
 
 const SESSION_B: AuthSessionStatus = {

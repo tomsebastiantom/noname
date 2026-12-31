@@ -12,11 +12,12 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth/session", () => ({
+  recordSessionIdentity: () => undefined,
+  notifyLogin: () => undefined,
   LOGIN_EVENT: "noname:login",
   apiHeaders: () => ({}),
   clearSession: () => undefined,
-  hydrateTokenFromCookie: () => undefined,
-  isLoggedIn: () => false,
+  hasSessionHint: () => false,
   redirectToLoginAfterUnauthorized: hoisted.redirect,
 }));
 

@@ -50,7 +50,7 @@ export {
   verifyEdgeAssertion,
 } from "./edge-assertion";
 export { EDIT_MODE_FORBIDDEN_ERROR, isEditModeUrl } from "./edit-mode";
-export { accessTokenFromRequest, type TokenPolicy, type TokenSource } from "./http/request-token";
+export { accessTokenFromRequest } from "./http/request-token";
 export { orgIdFromTokenPayload } from "./jwt/claims";
 export { decodeAccessTokenPayload, userIdFromAccessToken } from "./jwt/decode";
 export {
@@ -117,6 +117,44 @@ export {
   isAccessManagerAssignableRole,
 } from "./role-assignment";
 export { canJoinTeamEditorSlot, canJoinTeamPublisherSlot } from "./team-slot-validation";
+export {
+  buildSessionClearCookieHeaders,
+  buildSessionSetCookieHeaders,
+  decryptSessionCookie,
+  encodeSessionCookieChunks,
+  encryptSessionCookieData,
+  hasSessionCookie,
+  isValidSessionCookieData,
+  MAX_SESSION_COOKIE_CHUNKS,
+  normalizeSessionHost,
+  parseSessionCookieKeys,
+  readCsrfCookie,
+  readSessionCookieHeader,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_SURFACE,
+  SESSION_COOKIE_VERSION,
+  SESSION_CSRF_COOKIE_NAME,
+  type SessionCookieContext,
+  type SessionCookieRead,
+  type SessionDecodeFailure,
+  type SessionDecodeResult,
+  type SessionKey,
+  type SessionKeyring,
+  type SessionCookieData,
+  sessionCookieMaxAgeSeconds,
+} from "./session/cookie-codec";
+export {
+  DEFAULT_SESSION_ABSOLUTE_SECONDS,
+  DEFAULT_SESSION_IDLE_SECONDS,
+  DEFAULT_SESSION_REFRESH_LEEWAY_SECONDS,
+  DEFAULT_SESSION_TOUCH_INTERVAL_SECONDS,
+  sessionAccessExpiresAt,
+  sessionDeadlines,
+  sessionNeedsRefresh,
+  sessionNeedsTouch,
+  touchSession,
+} from "./session/policy";
+export { randomSessionToken } from "./session/random";
 export {
   FIRST_ADMIN_ROLE_KEYS,
   PLATFORM_ONLY_PROJECT_ROLE_KEYS,

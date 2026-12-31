@@ -24,6 +24,18 @@ export interface Env {
   // gate it on, so it must never scan every project-role claim. See `parseToken` in auth.ts (D-001c).
   WORKER_SERVER_SECRET: string;
   /**
+   * Encrypted session cookie keyring, JSON `{current:{kid,key},previous?:{kid,key}}` with base64 32-byte AES-256
+   * keys. A secret: `wrangler secret put SESSION_COOKIE_KEYS`, never a committed `[vars]` value. Must equal the
+   * API origin's keyring so the origin can create the cookie and the edge can decrypt/re-encrypt it.
+   */
+  SESSION_COOKIE_KEYS: string;
+  /** Optional exact admin origin allowed for credentialed CORS, in addition to the request's own public origin. */
+  ADMIN_ORIGIN?: string;
+  /** Refresh the access token when it is within this many seconds of expiry (default 120). */
+  SESSION_REFRESH_LEEWAY_SECONDS?: string;
+  /** Persist an idle-deadline slide at most this often (default 300 seconds). */
+  SESSION_TOUCH_INTERVAL_SECONDS?: string;
+  /**
    * Deadline for auth-flow calls into the origin (`POST /api/auth/:siteId/login`, MFA, password reset,
    * registration). The origin runs several sequential ZITADEL session calls, and ZITADEL intentionally
    * delays a failed password for up to 10 seconds; the generic 10-second edge budget aborts both slow
