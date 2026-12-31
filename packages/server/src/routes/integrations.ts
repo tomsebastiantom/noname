@@ -5,6 +5,7 @@ import { getEmailSender } from "../domains/notifications/adapters/email";
 import { createProviderEventReceiptStore } from "../domains/integrations/provider-event-receipts";
 
 type IntegrationsDeps = Parameters<typeof createIntegrationsDomain>[0];
+type WorkerErrorSink = IntegrationsDeps["workerErrorSink"];
 
 /**
  * Composes and mounts the integrations domain. Extracted from `bootstrap.ts` (SRV-C-01): five dependencies, all of which the caller already holds, and the
@@ -22,6 +23,7 @@ export function mountIntegrationRoutes(
     /** The vertical's contribution, from the composition root (VER-04): mappings, cart vocabulary and the rest come from this one value. */
     commerce: CommerceStaticContribution;
     db: Parameters<typeof createProviderEventReceiptStore>[0];
+    workerErrorSink: WorkerErrorSink;
   },
 ): ReturnType<typeof createIntegrationsDomain> {
   const integrations = createIntegrationsDomain({
@@ -37,6 +39,7 @@ export function mountIntegrationRoutes(
     providerEventMappings: [...options.commerce.providerMappings],
     providerEventReceipts: createProviderEventReceiptStore(options.db),
     cartVocabulary: options.commerce.cart,
+    workerErrorSink: options.workerErrorSink,
   });
   app.route("/api/integrations", integrations.routes);
   return integrations;

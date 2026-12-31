@@ -183,6 +183,7 @@ function wire(input: {
       llm: { assertRunAdmission } as never,
       ...(input.extraDeps ?? {}),
     },
+    null,
   );
   return { storage, release, acquire, runtime, assertRunAdmission };
 }
@@ -404,6 +405,7 @@ describe("AR-F1 agent worker permit / deny / release", () => {
         } as never,
         llm: { assertRunAdmission: vi.fn(async () => ({ ...SELECTION })) } as never,
       },
+      null,
     );
     await processor?.(makeJob(), "token-1");
     expect(options).toBeDefined();

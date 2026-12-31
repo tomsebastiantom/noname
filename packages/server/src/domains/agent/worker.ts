@@ -3,6 +3,7 @@ import { agentCatalogueEntry } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { DelayedError, Worker } from "bullmq";
 import { DomainError } from "../../kernel/errors/domain-error";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { recordAgentRunSpend } from "../../kernel/runtime/metrics";
@@ -384,6 +385,7 @@ export function startAgentWorker(
   storage: AgentTaskStorage,
   executor: AgentExecutor,
   deps: AgentWorkerDeps,
+  errorSink: ErrorObservationSink | null,
 ): Worker<AgentJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -860,6 +862,7 @@ export function startAgentWorker(
       removeOnComplete: { count: 100 },
       removeOnFail: { count: 100 },
     },
+    errorSink,
   );
 
   return worker;

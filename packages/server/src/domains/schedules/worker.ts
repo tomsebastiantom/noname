@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
@@ -48,7 +49,10 @@ export async function registerSchedules(schedules: ScheduleService): Promise<voi
   }
 }
 
-export function startScheduleWorker(schedules: ScheduleService): Worker | null {
+export function startScheduleWorker(
+  schedules: ScheduleService,
+  errorSink: ErrorObservationSink | null,
+): Worker | null {
   if (!workersEnabled()) return null;
 
   const worker = createTracedWorker<{ scheduleId: string }>(
@@ -57,6 +61,7 @@ export function startScheduleWorker(schedules: ScheduleService): Worker | null {
       await schedules.execute(job.data.scheduleId);
     },
     { connection: getRedisConnection(), concurrency: workerConcurrency("SCHEDULE_CONCURRENCY", 2) },
+    errorSink,
   );
 
   return worker;

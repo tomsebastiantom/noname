@@ -48,6 +48,7 @@ describe("createWorkflowsDomain forwards documentAudit to the service", () => {
       documentAudit: (event) => {
         recorded.push(event);
       },
+      workerErrorSink: null,
     });
 
     const created = await domain.service.createWorkflow(ORG, ACTOR, document);
@@ -65,6 +66,7 @@ describe("createWorkflowsDomain forwards documentAudit to the service", () => {
     createWorkflowsDomain({
       store: createMemoryWorkflowStore(),
       ports: ports(),
+      workerErrorSink: null,
     });
     expect(missingWarning()).toBe(true);
   });

@@ -1,4 +1,5 @@
 import type { TenantSettingsService } from "../../kernel/documents/ports";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { SecretsService } from "../secrets/ports";
 import { nangoAdapterFromEnv } from "./adapters/nango";
@@ -44,6 +45,7 @@ export interface IntegrationsDomainDeps {
   cartVocabulary: { stateMachine: string; paidState: string };
   providerEventRuntime?: import("../runtime/ports").StateMachineRuntime;
   providerEventReceipts?: ProviderEventReceiptStore;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
@@ -72,13 +74,14 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
     isExtensionInstalled: deps.isExtensionInstalled,
   });
 
-  const deliveryWorker = startExtensionDeliveryWorker();
+  const deliveryWorker = startExtensionDeliveryWorker(deps.workerErrorSink);
 
   const providerEventWorker = startProviderEventWorker({
     mappings: deps.providerEventMappings,
     runtime: deps.providerEventRuntime,
     receipts: deps.providerEventReceipts,
     cart: deps.cartVocabulary,
+    errorSink: deps.workerErrorSink,
   });
 
   return { service, routes, oauth, deliveryWorker, providerEventWorker };

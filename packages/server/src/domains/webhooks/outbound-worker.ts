@@ -1,5 +1,6 @@
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
@@ -19,6 +20,7 @@ const AUTO_DISABLE_FAILURES = 10;
 export function startWebhookOutboundWorker(deps: {
   storage: WebhooksStorage;
   secrets: Pick<SecretsService, "getOrgSecret">;
+  errorSink: ErrorObservationSink | null;
 }): Worker<WebhookOutboundJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -132,6 +134,7 @@ export function startWebhookOutboundWorker(deps: {
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },
+    deps.errorSink,
   );
 
   return worker;

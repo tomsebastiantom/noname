@@ -44,18 +44,6 @@ export type ClosableWorker = { close(): Promise<void> };
 
 const workers = new Set<ClosableWorker>();
 
-/**
- * The process's worker-failure sink. The composition root registers it before any domain starts
- * its workers, so every `createTracedWorker` gets the same final-failure boundary without each
- * domain remembering to wire it. Like `tracingState` in `tracing.ts`, this is one process-wide
- * late-bound holder deliberately kept in a const object rather than a module-scope `let`.
- */
-const workerObservation: { errorSink: ErrorObservationSink | null } = { errorSink: null };
-
-export function registerWorkerErrorObservationSink(sink: ErrorObservationSink | null): void {
-  workerObservation.errorSink = sink;
-}
-
 export function registerBullmqWorker(worker: ClosableWorker): void {
   workers.add(worker);
 }
@@ -136,7 +124,7 @@ function recordWorkerFailure<T>(
   queueName: string,
   job: DeferrableJob<T>,
   error: unknown,
-  sink: ErrorObservationSink | null = workerObservation.errorSink,
+  sink: ErrorObservationSink | null,
 ): void {
   if (!sink) return;
   // Empty-org failures would be invisible in every tenant's Errors view; don't create platform noise.
@@ -148,6 +136,17 @@ function recordWorkerFailure<T>(
     // counted/logged through the swallowed-failure record, never silently discarded.
     noteSwallowed("observability.worker-boundary", cause);
   }
+}
+
+/**
+ * Bind the final-failure boundary to an injected sink. Worker creators receive the sink from
+ * composition; no process-global registration is involved.
+ */
+export function workerFailureHandler(
+  sink: ErrorObservationSink | null,
+): ((queueName: string, job: DeferrableJob<unknown>, error: unknown) => void) | null {
+  if (!sink) return null;
+  return (queueName, job, error) => recordWorkerFailure(queueName, job, error, sink);
 }
 
 /**
@@ -173,11 +172,8 @@ export async function runTracedJob<T>(
   job: DeferrableJob<T>,
   processor: () => unknown | Promise<unknown>,
   tracer: Tracer = trace.getTracer("noname-server.bullmq-worker"),
-  onFinalFailure: ((queueName: string, job: DeferrableJob<T>, error: unknown) => void) | null = (
-    queueName,
-    failedJob,
-    error,
-  ) => recordWorkerFailure(queueName, failedJob, error),
+  onFinalFailure:
+    ((queueName: string, job: DeferrableJob<T>, error: unknown) => void) | null = null,
 ): Promise<unknown> {
   const attributes: Attributes = {
     "messaging.system": "bullmq",
@@ -244,10 +240,13 @@ export function createTracedWorker<T>(
   queueName: string,
   processor: (job: Job<T>, token?: string) => unknown | Promise<unknown>,
   options: WorkerOptions,
+  errorSink: ErrorObservationSink | null,
 ): Worker<T> {
+  const onFinalFailure = workerFailureHandler(errorSink);
   const worker = new Worker<T>(
     queueName,
-    (job, token) => runTracedJob(queueName, job, () => processor(job, token)),
+    (job, token) =>
+      runTracedJob(queueName, job, () => processor(job, token), undefined, onFinalFailure),
     options,
   );
   registerBullmqWorker(worker);

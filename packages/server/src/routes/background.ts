@@ -1,4 +1,5 @@
 import { startProvisioningWorker } from "../domains/tenant-registry/provisioning/queue";
+import type { ErrorObservationSink } from "../kernel/errors/error-observation";
 import { createPostgresOutboxStore } from "../kernel/outbox/adapters/postgres";
 import { createOutboxRelay } from "../kernel/outbox/relay";
 import { workersEnabled } from "../platform/worker-runtime";
@@ -14,11 +15,12 @@ export async function startBackgroundWork(
   notifications: { deliveryRelay: { start(): void } },
   /** The database, so the outbox relay can be built here rather than in the composition root (SRV-C-03). */
   db: Parameters<typeof createPostgresOutboxStore>[0],
-  /** Durable notification-template repair worker; omitted only by tests that compose no worker. */
-  startNotificationTemplateRepairWorker?: () => void,
+  /** Durable notification-template repair worker. */
+  startNotificationTemplateRepairWorker: () => void,
+  workerErrorSink: ErrorObservationSink | null,
 ): Promise<void> {
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
-  startProvisioningWorker(provisioningService);
+  startProvisioningWorker(provisioningService, workerErrorSink);
   startNotificationTemplateRepairWorker?.();
 
   // Registration is idempotent within a process, but two processes both running the scheduler double every cadence — so it follows the same gate as the

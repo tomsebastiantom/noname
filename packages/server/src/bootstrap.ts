@@ -14,7 +14,6 @@ import { mountExternalConnections } from "./composition/external-connections";
 import { mountObservabilityErrorHandling } from "./composition/observability-errors";
 import { mountObservabilityReadRoutes } from "./composition/observability-read";
 import { createFormContactPort } from "./composition/form-contact";
-import { createLlmComposition } from "./composition/llm";
 import { mountPreviewRoutes } from "./composition/preview";
 import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
@@ -23,15 +22,15 @@ import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
 import { createCurrentSlugResolver, createSiteDomainRouteDeps } from "./composition/site-domain";
 import { createTraceStoreForServer } from "./composition/trace-store";
+import { createWorkerDomains } from "./composition/worker-domains";
 import { deleteZitadelOrg } from "./composition/zitadel-org";
 import type { DomainEventName } from "./domain-events";
-import { createAgentDocumentDeps, createAgentDomain } from "./domains/agent";
+import { createAgentDocumentDeps } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
 import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-postgres";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIGenerationRoutes, createAIPipelineDomain } from "./domains/ai-generation";
 import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
-import { createAnalyticsDomain } from "./domains/analytics";
 import {
   createClickHouseAnalyticsStorage,
   startClickHouseEnsure,
@@ -86,7 +85,6 @@ import { createPostgresReportExportRepository } from "./domains/reports/adapters
 import { createReportsObjectStorage } from "./domains/reports/storage";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
 import { createSecretsDomain } from "./domains/secrets";
-import { createTenantDomain } from "./domains/tenant";
 import { createCatalogBuildStore } from "./domains/tenant/adapters/build-store";
 import { createExtensionInstallStore } from "./domains/tenant/adapters/postgres-installs";
 import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
@@ -100,7 +98,6 @@ import {
   createDocumentWorkflowTokenStore,
   createEvidenceWorkflowDocumentAudit,
   createEvidenceWorkflowTokenAudit,
-  createWorkflowsDomain,
   createWorkflowTokenService,
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
@@ -127,33 +124,27 @@ import { mountAdminOverviewRoute } from "./routes/admin-overview";
 import { mountAttestationRoutes } from "./routes/attestation";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { mountAnalyticsRoutes } from "./routes/analytics";
-import { startBackgroundWork } from "./routes/background";
 import { mountDocumentRoutes } from "./routes/documents";
 import { mountEdgeRoutes } from "./routes/edge";
-import { mountEvalRoutes } from "./routes/eval";
 import { mountEvidenceRoutes } from "./routes/evidence";
 import { mountFlagRoutes } from "./routes/flags";
 import { createFlagSummaryReader } from "./domains/flags/agent-summaries";
 import type { FlagSummaryReader } from "./domains/agent/flag-summary-port";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
-import { mountIntegrationRoutes } from "./routes/integrations";
 import { mountLlmRoutes } from "./routes/llm";
 import {
   registerQueueDepthCollector,
   startAggregateTransitionDefinitionRelay,
 } from "./routes/metrics-collectors";
-import { mountNotificationRoutes } from "./routes/notifications";
 import { mountPlatformAdminRoutes } from "./routes/platform-admin";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { mountPublicStorefront } from "./routes/public-storefront";
-import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
-import { createProvisioningDefaults, createTenantProvisioning } from "./routes/tenant-provisioning";
+import { createProvisioningDefaults } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
 import { createTransitionHook } from "./routes/transition-hook";
-import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
  * Builds the full domain graph (services, routes, and — unless `RUN_WORKERS=false` — background
@@ -225,6 +216,7 @@ export async function createApp(): Promise<Hono> {
     );
   }
   const observabilityErrors = mountObservabilityErrorHandling(app, db);
+  const worker = createWorkerDomains(observabilityErrors.service);
   mountHealthRoutes(app, { probe: databaseProbe, startedAt });
   const storage = createPostgresDocumentStorage(db);
   // A3: the scoped workflow token. The documents row (no migration) is the revocation authority; the HMAC envelope
@@ -308,7 +300,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const notificationsStore = createNotificationsStore(db);
-  const notifications = mountNotificationRoutes(app, {
+  const notifications = worker.mountNotificationRoutes(app, {
     db,
     store: notificationsStore,
     secrets: secrets.service,
@@ -354,7 +346,7 @@ export async function createApp(): Promise<Hono> {
   void startClickHouseEnsure();
   const replayStorage = createReplayBlobStorage(r2);
   const spanStore = createAnalyticsSpanStore(registerShutdownTask);
-  const analytics = await createAnalyticsDomain({
+  const analytics = await worker.createAnalyticsDomain({
     storage: createClickHouseAnalyticsStorage(),
     replayStorage,
     queue: getAnalyticsQueue(),
@@ -401,7 +393,7 @@ export async function createApp(): Promise<Hono> {
     }
   };
 
-  const integrations = mountIntegrationRoutes(app, {
+  const integrations = worker.mountIntegrationRoutes(app, {
     subscribe: eventBus.subscribe,
     isExtensionInstalled,
     secrets: secrets.service,
@@ -418,7 +410,10 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
-  const llmComposition = createLlmComposition({ db, audit: evidence.service.audit });
+  const llmComposition = worker.createLlm({
+    db,
+    audit: evidence.service.audit,
+  });
   const handlerRunTree = createCapabilityHandlerRunTree({
     db,
     registry: capabilities,
@@ -442,7 +437,7 @@ export async function createApp(): Promise<Hono> {
     origin: () => process.env.PUBLIC_APP_URL ?? "http://localhost:5173",
   });
 
-  const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service }, eventBus.subscribe);
+  const webhooks = worker.mountWebhooks(app, { db, secrets: secrets.service }, eventBus.subscribe);
 
   const publicReadiness = mountPublicStorefront(app, { db, storage, documents: docs });
 
@@ -543,7 +538,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const agentRegistryStorage = createAgentRegistryStorage(db);
-  const agent = createAgentDomain({
+  const agent = worker.createAgentDomain({
     registryStorage: agentRegistryStorage,
     // Tenant settings provide the per-agent action ceiling (actionsPerRun) and default locale;
     // token/rate/concurrency/model limits live in the `llm` domain.
@@ -693,7 +688,7 @@ export async function createApp(): Promise<Hono> {
     verdict: (input) => verdictService.lookup(input),
   });
   const packSigning = packSigningConfigFromEnv();
-  const tenant = createTenantDomain({
+  const tenant = worker.createTenantDomain({
     storage: createCatalogBundleStorage(r2 ?? undefined),
     buildStore: createCatalogBuildStore(),
     extensionInstalls,
@@ -708,7 +703,7 @@ export async function createApp(): Promise<Hono> {
   registerExtensionInstallRoutes(extensionRoutes as never, { installs: extensionInstalls });
   app.route("/api/catalog/extensions", extensionRoutes);
   const platformCredentials = createPlatformCredentials(evidence.service);
-  const tenantProvisioning = createTenantProvisioning({
+  const tenantProvisioning = worker.createTenantProvisioning({
     db,
     enqueue: enqueueProvisioning,
     evidence: evidence.service,
@@ -833,7 +828,7 @@ export async function createApp(): Promise<Hono> {
 
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
   // effects a step may have are injected here — the runner never imports comms or audiences.
-  const workflows = createWorkflowsDomain({
+  const workflows = worker.createWorkflowsDomain({
     // The same store the document computer writes through: one row set, one pool, two readers.
     store: runtimeComposition.workflowStore,
     // A retire now answers what it strands: the aggregate versions a document serves and how many live carts are pinned to
@@ -885,7 +880,7 @@ export async function createApp(): Promise<Hono> {
     return { items, dryRun };
   };
 
-  const schedules = createSchedules({
+  const schedules = worker.createSchedules({
     db,
     agentTasks: createPostgresAgentTaskStorage(db),
     // Fifteen minutes without a heartbeat means the worker is gone, not slow: the reclaim schedule runs on that cadence.
@@ -937,7 +932,7 @@ export async function createApp(): Promise<Hono> {
   });
   registerFormActivityTypes(audiences.service.activityTypes);
 
-  const _evalDomain = mountEvalRoutes(app, {
+  const _evalDomain = worker.mountEvalRoutes(app, {
     stateMachines: commerceStatic.stateMachines.map((contribution) => contribution.definition),
     capabilities,
     tenants: tenant.service,
@@ -972,9 +967,7 @@ export async function createApp(): Promise<Hono> {
       Boolean((await secrets.service.resolveCommsCredentials(orgId))?.fromEmail),
   });
 
-  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db, () => {
-    tenantProvisioning.startNotificationTemplateRepairWorker();
-  });
+  await worker.startBackgroundWork(tenantProvisioning, schedules, notifications, db);
 
   return app;
 }

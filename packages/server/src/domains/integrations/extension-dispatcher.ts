@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { Worker } from "bullmq";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
@@ -156,7 +157,9 @@ export function registerExtensionDispatcher(deps: {
 }
 
 /** Worker: signed POST per delivery; throw on 5xx/timeout for BullMQ retry. */
-export function startExtensionDeliveryWorker(): Worker<ExtensionDeliveryJob> | null {
+export function startExtensionDeliveryWorker(
+  errorSink: ErrorObservationSink | null,
+): Worker<ExtensionDeliveryJob> | null {
   if (!workersEnabled()) return null;
   const worker = createTracedWorker<ExtensionDeliveryJob>(
     BULLMQ_QUEUES.EXTENSION_DELIVERY,
@@ -190,6 +193,7 @@ export function startExtensionDeliveryWorker(): Worker<ExtensionDeliveryJob> | n
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },
+    errorSink,
   );
 
   return worker;

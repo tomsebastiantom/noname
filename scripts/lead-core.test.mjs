@@ -299,6 +299,48 @@ test("stack command args name the script once and include ownership", () => {
   }
 });
 
+// Regression guard (passes on parent b64e1beb): pins L169's production wiring in
+// `lead.mjs` (`runCommand(base, stackCommand(mode))`) through a real `serve --once`, which the
+// pure `stackCommandArgs` test alone did not cover.
+test(
+  "stack_refresh through the lead service passes the configured script once and no duplicated path",
+  { timeout: 120_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      mkdirSync(join(root, ".dsh"), { recursive: true });
+      writeFileSync(
+        join(root, ".dsh", "stub-stack.mjs"),
+        [
+          'import { writeFileSync } from "node:fs";',
+          'writeFileSync(new URL("./stack-argv.json", import.meta.url), JSON.stringify(process.argv.slice(2)));',
+          'console.log(JSON.stringify({ stack: { state: "running", sha: "stub", generation: 9 } }));',
+        ].join("\n"),
+      );
+      writeConfig(root, stubConfig({ stack: { command: ["bun", ".dsh/stub-stack.mjs"] } }));
+
+      const request = JSON.parse(
+        lead(root, ["request", "--kind", "stack_refresh", "--json"]).stdout,
+      );
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const done = JSON.parse(lead(root, ["wait", request.request.id, "--json"]).stdout);
+      assert.equal(done.request.status, "done");
+      assert.equal(done.request.result.mode, "ensure");
+      assert.equal(done.request.result.stack.generation, 9);
+      assert.deepEqual(JSON.parse(readFileSync(join(root, ".dsh", "stack-argv.json"), "utf8")), [
+        "ensure",
+        "--owner",
+        "svc",
+        "--run",
+        "host-run",
+        "--json",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
 test(
   "ensure starts one detached service; maintenance pauses dispatch and drain/resume work",
   { timeout: 180_000 },

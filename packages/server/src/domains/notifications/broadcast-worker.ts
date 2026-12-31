@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
@@ -15,6 +16,7 @@ const MAX_BATCHES_PER_JOB = 100;
  */
 export function startCommsBroadcastWorker(deps: {
   runBatch: NotificationsService["runBroadcastBatch"];
+  errorSink: ErrorObservationSink | null;
 }): Worker<BroadcastJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -34,6 +36,7 @@ export function startCommsBroadcastWorker(deps: {
       removeOnComplete: { count: 50 },
       removeOnFail: { count: 50 },
     },
+    deps.errorSink,
   );
 
   return worker;

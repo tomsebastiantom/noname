@@ -35,7 +35,7 @@ describe("workflow event worker", () => {
     gate = false;
     const { startWorkflowEventWorker } = await import("./event-worker");
 
-    expect(startWorkflowEventWorker(service as never)).toBeNull();
+    expect(startWorkflowEventWorker(service as never, null)).toBeNull();
     expect(registerBullmqWorker).not.toHaveBeenCalled();
   });
 
@@ -43,7 +43,7 @@ describe("workflow event worker", () => {
     gate = true;
     const { startWorkflowEventWorker } = await import("./event-worker");
 
-    const worker = startWorkflowEventWorker(service as never);
+    const worker = startWorkflowEventWorker(service as never, null);
     expect(worker).not.toBeNull();
     expect(registerBullmqWorker).toHaveBeenCalledWith(worker);
 
@@ -76,7 +76,7 @@ describe("workflow event worker", () => {
     gate = true;
     const { startWorkflowEventWorker } = await import("./event-worker");
     service.wakeAgentChild.mockClear();
-    startWorkflowEventWorker(service as never);
+    startWorkflowEventWorker(service as never, null);
     const workerCall = created.at(-1) as {
       handler: (job: { data: unknown }) => Promise<void>;
     };
@@ -99,7 +99,7 @@ describe("workflow event worker", () => {
     gate = true;
     const { startWorkflowEventWorker } = await import("./event-worker");
     service.wakeAgentChild.mockResolvedValueOnce({ advanced: false, retry: true });
-    startWorkflowEventWorker(service as never);
+    startWorkflowEventWorker(service as never, null);
     const workerCall = created.at(-1) as {
       handler: (job: { data: unknown }) => Promise<void>;
     };

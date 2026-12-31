@@ -1,4 +1,5 @@
 import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { CursorCodec } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { SecretsService } from "../secrets/ports";
@@ -44,6 +45,7 @@ export interface NotificationsDomainDeps {
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
   service?: ReturnType<typeof createNotificationsService>;
   cursorCodec?: CursorCodec;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 export function createNotificationsDomain(deps: NotificationsDomainDeps) {
@@ -120,9 +122,30 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
   const workers = [
-    startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),
-    startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "bulk"),
-    startCommsBroadcastWorker({ runBatch: service.runBroadcastBatch.bind(service) }),
+    startCommsWorker(
+      {
+        storage,
+        secrets: deps.secrets,
+        resolveChain,
+        breaker,
+        errorSink: deps.workerErrorSink,
+      },
+      "tx",
+    ),
+    startCommsWorker(
+      {
+        storage,
+        secrets: deps.secrets,
+        resolveChain,
+        breaker,
+        errorSink: deps.workerErrorSink,
+      },
+      "bulk",
+    ),
+    startCommsBroadcastWorker({
+      runBatch: service.runBroadcastBatch.bind(service),
+      errorSink: deps.workerErrorSink,
+    }),
   ].filter((worker) => worker !== null);
   const routes = createNotificationsRoutes(service, {
     tenantSettings: deps.tenantSettings,

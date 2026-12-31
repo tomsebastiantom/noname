@@ -17,6 +17,7 @@ import { createScheduleStore } from "../domains/schedules/adapters/postgres-stor
 import type { ScheduleHandler } from "../domains/schedules/definitions";
 import type { TenantDirectoryService } from "../domains/tenant-registry/ports";
 import { recordRuntimeLeaseReclaims } from "../kernel/runtime/metrics";
+import type { ErrorObservationSink } from "../kernel/errors/error-observation";
 import { checkRetentionThresholds } from "../platform/retention-thresholds";
 
 /** The two workflow services the schedule handlers drive (resume parked runs, purge expired history). */
@@ -62,6 +63,7 @@ export type ScheduleDeps = {
   agentTasks: { reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]> };
   /** How old a heartbeat must be before its run counts as abandoned. */
   agentStaleAfterMs: number;
+  workerErrorSink: ErrorObservationSink | null;
 };
 
 /**
@@ -85,6 +87,7 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
   const schedules = createSchedulesDomain({
     store: createScheduleStore(deps.db),
     evidence: deps.evidence,
+    workerErrorSink: deps.workerErrorSink,
     handlers: {
       "tenant-retention-purge": deps.retentionHandler,
       // Retention is the control for these receipts (SRV-CX-09), so this one deletes for real unless an operator pauses it.

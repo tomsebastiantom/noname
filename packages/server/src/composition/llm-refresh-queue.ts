@@ -3,6 +3,7 @@ import type { LlmModelRefreshAttempt } from "@noname/contracts";
 import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { type Queue, Worker } from "bullmq";
 import { llmError } from "../domains/llm/errors";
+import type { ErrorObservationSink } from "../kernel/errors/error-observation";
 import {
   acceptedAttempt,
   attemptFromJobSnapshot,
@@ -288,6 +289,7 @@ export function createBullmqLlmRefreshQueue(): LlmModelRefreshQueuePort {
 export function startLlmRefreshWorker(
   service: Pick<LlmService, "refreshModels">,
   audit: LlmRefreshAuditSink,
+  errorSink: ErrorObservationSink | null,
 ): Worker | null {
   if (!workersEnabled()) return null;
 
@@ -298,6 +300,7 @@ export function startLlmRefreshWorker(
       connection: getRedisConnection(),
       concurrency: workerConcurrency("LLM_REFRESH_CONCURRENCY", 2),
     },
+    errorSink,
   );
 
   return worker;

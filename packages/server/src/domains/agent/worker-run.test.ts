@@ -157,6 +157,7 @@ function wire(input: {
       ...(input.llm ? { llm: input.llm as never } : {}),
       ...(input.runtime ? { runtime: input.runtime as never } : {}),
     },
+    null,
   );
   return { storage, drafts };
 }
@@ -244,6 +245,7 @@ describe("agent worker run plan", () => {
         killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
         drafts: { create: vi.fn() } as never,
       },
+      null,
     );
 
     await processor?.(job);

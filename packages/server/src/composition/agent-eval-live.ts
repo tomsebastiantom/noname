@@ -49,7 +49,7 @@ export function createLiveEvalRuntime(
   // Deliberately no refresh audit sink in the CLI composition: `createLlmComposition` starts the
   // durable model-refresh worker only when a sink is supplied, so the eval CLI never starts an
   // unaudited queue worker (and has no worker to leak/close).
-  const composition = createLlmComposition({ db, env });
+  const composition = createLlmComposition({ db, env, workerErrorSink: null });
   const gateway = createModelGateway({
     transport: createAiSdkTransport(),
     resolveCredentials: composition.llm.credentialResolver,
