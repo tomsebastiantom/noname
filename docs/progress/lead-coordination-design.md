@@ -236,4 +236,8 @@ Structured gate-results implementation commit: `8495d23d` (JUnit wrappers, canon
 `HEAD == origin/main == 8495d23d`. Plugin-session renderer of the compact failure fields remains the next
 plugin item.
 
-Start from `8495d23d`.
+Coordinator skills migration commit: `30ba9036` (new skills/playbooks/references, old skills deleted, AGENTS
+bootstrap, self-contained contract with precedence, implemented proposal, ratchet test). Pushed to `origin/main`;
+`HEAD == origin/main == 30ba9036`.
+
+Start from `30ba9036`.
