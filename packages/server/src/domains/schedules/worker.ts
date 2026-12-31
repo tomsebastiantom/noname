@@ -51,7 +51,7 @@ export async function registerSchedules(schedules: ScheduleService): Promise<voi
 
 export function startScheduleWorker(
   schedules: ScheduleService,
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker | null {
   if (!workersEnabled()) return null;
 

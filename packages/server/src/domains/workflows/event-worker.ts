@@ -16,7 +16,7 @@ import type { WorkflowService } from "./service";
  */
 export function startWorkflowEventWorker(
   service: WorkflowService,
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker<WorkflowQueueJob> | null {
   if (!workersEnabled()) return null;
   const worker = createTracedWorker<WorkflowQueueJob>(

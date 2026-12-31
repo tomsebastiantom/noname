@@ -81,20 +81,35 @@ describe("createTracedWorker sink injection", () => {
     );
   });
 
-  it("records nothing when a worker is constructed with an explicit null sink", async () => {
-    const error = new Error("unobserved failure");
+  it("records only the observed worker when another worker gets an explicit null sink", async () => {
+    const sink: ErrorObservationSink = { recordInBackground: vi.fn() };
+    const observedError = new Error("observed failure");
+    const unobservedError = new Error("unobserved failure");
     createTracedWorker(
       "notifications",
       async () => {
-        throw error;
+        throw observedError;
+      },
+      {} as WorkerOptions,
+      sink,
+    );
+    createTracedWorker(
+      "email",
+      async () => {
+        throw unobservedError;
       },
       {} as WorkerOptions,
       null,
     );
 
-    const worker = fakeWorkers[0];
-    if (!worker) throw new Error("expected one fake worker");
-    await expect(worker.processor(job)).rejects.toBe(error);
-    expect(fakeWorkers).toHaveLength(1);
+    const [observedWorker, unobservedWorker] = fakeWorkers;
+    if (!observedWorker || !unobservedWorker) throw new Error("expected two fake workers");
+    await expect(observedWorker.processor(job)).rejects.toBe(observedError);
+    await expect(unobservedWorker.processor(job)).rejects.toBe(unobservedError);
+
+    expect(sink.recordInBackground).toHaveBeenCalledTimes(1);
+    expect(sink.recordInBackground).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "job:notifications/send", message: "observed failure" }),
+    );
   });
 });

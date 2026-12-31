@@ -20,7 +20,7 @@ const AUTO_DISABLE_FAILURES = 10;
 export function startWebhookOutboundWorker(deps: {
   storage: WebhooksStorage;
   secrets: Pick<SecretsService, "getOrgSecret">;
-  errorSink?: ErrorObservationSink | null;
+  errorSink: ErrorObservationSink | null;
 }): Worker<WebhookOutboundJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -134,7 +134,7 @@ export function startWebhookOutboundWorker(deps: {
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },
-    deps.errorSink ?? null,
+    deps.errorSink,
   );
 
   return worker;

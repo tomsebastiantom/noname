@@ -99,7 +99,7 @@ export interface AgentDomainDeps {
   onReviewRequested?: AgentReviewRequestedHook;
   /** The one-action page publisher's document dependencies (optional so non-page deployments still boot). */
   pagePublish?: AgentPagePublisherDeps;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -314,7 +314,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       ...(deps.llm ? { llm: deps.llm } : {}),
       ...deps.workerHooks,
     },
-    deps.workerErrorSink ?? null,
+    deps.workerErrorSink,
   );
 
   return {

@@ -158,7 +158,7 @@ export function registerExtensionDispatcher(deps: {
 
 /** Worker: signed POST per delivery; throw on 5xx/timeout for BullMQ retry. */
 export function startExtensionDeliveryWorker(
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker<ExtensionDeliveryJob> | null {
   if (!workersEnabled()) return null;
   const worker = createTracedWorker<ExtensionDeliveryJob>(

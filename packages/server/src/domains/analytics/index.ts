@@ -20,7 +20,7 @@ export async function createAnalyticsDomain(deps: {
   queue: ReturnType<typeof getAnalyticsQueue>;
   getAudiencePerformance: AudiencePerformanceLookup;
   spanStore: SpanStore;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }) {
   const { storage, replayStorage, queue } = deps;
   const service = createAnalyticsService(storage, queue);
@@ -33,7 +33,7 @@ export async function createAnalyticsDomain(deps: {
       spanStore: deps.spanStore,
     },
   );
-  const worker = startAnalyticsWorker(storage, deps.workerErrorSink ?? null);
+  const worker = startAnalyticsWorker(storage, deps.workerErrorSink);
 
   registerAnalyticsListeners(service);
 

@@ -15,9 +15,9 @@ export async function startBackgroundWork(
   notifications: { deliveryRelay: { start(): void } },
   /** The database, so the outbox relay can be built here rather than in the composition root (SRV-C-03). */
   db: Parameters<typeof createPostgresOutboxStore>[0],
-  /** Durable notification-template repair worker; omitted only by tests that compose no worker. */
-  startNotificationTemplateRepairWorker?: () => void,
-  workerErrorSink: ErrorObservationSink | null = null,
+  /** Durable notification-template repair worker. */
+  startNotificationTemplateRepairWorker: () => void,
+  workerErrorSink: ErrorObservationSink | null,
 ): Promise<void> {
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
   startProvisioningWorker(provisioningService, workerErrorSink);

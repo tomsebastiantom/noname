@@ -106,7 +106,7 @@ export function createTenantProvisioning(options: {
   setPasswordLinks: SetPasswordLinks;
   /** Current site slug at invite time (settings), so a renamed tenant's invite mail uses the live host. */
   currentSlug?: (orgId: string) => Promise<string | null>;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }): ReturnType<typeof createTenantProvisioningDomain> & {
   startNotificationTemplateRepairWorker: () => ReturnType<
     typeof startNotificationTemplateRepairWorker
@@ -231,7 +231,7 @@ export function createTenantProvisioning(options: {
         markFailed: async ({ runId, error }) => {
           await repairRunStore.fail({ runId, error, at: new Date() });
         },
-        errorSink: options.workerErrorSink ?? null,
+        errorSink: options.workerErrorSink,
       }),
   };
 }

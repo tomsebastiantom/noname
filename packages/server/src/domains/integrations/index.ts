@@ -45,7 +45,7 @@ export interface IntegrationsDomainDeps {
   cartVocabulary: { stateMachine: string; paidState: string };
   providerEventRuntime?: import("../runtime/ports").StateMachineRuntime;
   providerEventReceipts?: ProviderEventReceiptStore;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
@@ -74,14 +74,14 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
     isExtensionInstalled: deps.isExtensionInstalled,
   });
 
-  const deliveryWorker = startExtensionDeliveryWorker(deps.workerErrorSink ?? null);
+  const deliveryWorker = startExtensionDeliveryWorker(deps.workerErrorSink);
 
   const providerEventWorker = startProviderEventWorker({
     mappings: deps.providerEventMappings,
     runtime: deps.providerEventRuntime,
     receipts: deps.providerEventReceipts,
     cart: deps.cartVocabulary,
-    errorSink: deps.workerErrorSink ?? null,
+    errorSink: deps.workerErrorSink,
   });
 
   return { service, routes, oauth, deliveryWorker, providerEventWorker };

@@ -96,7 +96,7 @@ export async function enqueueProvisioning(orgId: string): Promise<void> {
 
 export function startProvisioningWorker(
   service: ProvisioningService,
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker | null {
   if (!workersEnabled()) return null;
 

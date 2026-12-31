@@ -385,7 +385,7 @@ export function startAgentWorker(
   storage: AgentTaskStorage,
   executor: AgentExecutor,
   deps: AgentWorkerDeps,
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker<AgentJobData> | null {
   if (!workersEnabled()) return null;
 

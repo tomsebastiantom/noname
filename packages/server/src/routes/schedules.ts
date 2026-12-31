@@ -63,7 +63,7 @@ export type ScheduleDeps = {
   agentTasks: { reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]> };
   /** How old a heartbeat must be before its run counts as abandoned. */
   agentStaleAfterMs: number;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 };
 
 /**
@@ -87,7 +87,7 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
   const schedules = createSchedulesDomain({
     store: createScheduleStore(deps.db),
     evidence: deps.evidence,
-    workerErrorSink: deps.workerErrorSink ?? null,
+    workerErrorSink: deps.workerErrorSink,
     handlers: {
       "tenant-retention-purge": deps.retentionHandler,
       // Retention is the control for these receipts (SRV-CX-09), so this one deletes for real unless an operator pauses it.

@@ -21,7 +21,7 @@ export function createEvalDomain(deps: {
   results: EvalResultStore;
   /** The vertical's aggregate definitions, from the composition root's manifest (VER-04). */
   stateMachines: Parameters<typeof startEvalWorker>[0]["stateMachines"];
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }) {
   return {
     routes: createEvalRoutes(deps),
@@ -29,7 +29,7 @@ export function createEvalDomain(deps: {
       evidence: deps.evidence,
       results: deps.results,
       stateMachines: deps.stateMachines,
-      workerErrorSink: deps.workerErrorSink ?? null,
+      workerErrorSink: deps.workerErrorSink,
     }),
   };
 }

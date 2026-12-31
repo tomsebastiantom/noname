@@ -14,7 +14,7 @@ export function mountWebhookRoutes(
   options: {
     db: Database;
     secrets: WebhookDeps["secrets"];
-    workerErrorSink?: WebhookDeps["workerErrorSink"];
+    workerErrorSink: WebhookDeps["workerErrorSink"];
   },
   /** The event bus: the domain factory owns its own registration (SRV-C-02). */
   subscribe: WebhookDeps["subscribe"],
@@ -23,7 +23,7 @@ export function mountWebhookRoutes(
     subscribe,
     storage: createWebhooksStorage(options.db),
     secrets: options.secrets,
-    workerErrorSink: options.workerErrorSink ?? null,
+    workerErrorSink: options.workerErrorSink,
   });
   app.route("/api/webhooks", webhooks.routes);
   return webhooks;

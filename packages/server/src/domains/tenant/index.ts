@@ -30,7 +30,7 @@ export interface TenantDomainDeps {
   }) => Promise<{ keyId: string; value: string }>;
   /** Public-site readiness for `/resolve/:slug`'s `servable` flag. */
   readiness?: PublicSiteReadiness;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 export function createTenantDomain(deps: TenantDomainDeps) {
@@ -56,7 +56,7 @@ export function createTenantDomain(deps: TenantDomainDeps) {
     buildStore,
     deps.tenantSettings,
     deps.signPack,
-    deps.workerErrorSink ?? null,
+    deps.workerErrorSink,
   );
 
   return { service, routes, worker };

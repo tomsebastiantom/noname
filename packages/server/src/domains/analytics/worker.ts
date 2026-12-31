@@ -46,7 +46,7 @@ export async function processAnalyticsJob(
 
 export function startAnalyticsWorker(
   storage: AnalyticsStorage,
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker<AnalyticsJobData> | null {
   if (!workersEnabled()) return null;
 

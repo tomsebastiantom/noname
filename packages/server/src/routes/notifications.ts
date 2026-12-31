@@ -20,7 +20,7 @@ export function mountNotificationRoutes(
     content: NotificationsDeps["content"];
     tenantSettings: NotificationsDeps["tenantSettings"];
     listAudienceMembers: NotificationsDeps["listAudienceMembers"];
-    workerErrorSink?: NotificationsDeps["workerErrorSink"];
+    workerErrorSink: NotificationsDeps["workerErrorSink"];
   },
 ): ReturnType<typeof createNotificationsDomain> {
   const notifications = createNotificationsDomain({
@@ -30,7 +30,7 @@ export function mountNotificationRoutes(
     content: options.content,
     tenantSettings: options.tenantSettings,
     listAudienceMembers: options.listAudienceMembers,
-    workerErrorSink: options.workerErrorSink ?? null,
+    workerErrorSink: options.workerErrorSink,
   });
   app.route("/api/notifications", notifications.routes);
   return notifications;

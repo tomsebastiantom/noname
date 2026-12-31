@@ -338,7 +338,7 @@ export interface WorkflowsDomainOptions {
   runTree?: HandlerRunTree;
   /** AR-F1: shared tenant runtime limiter for the resume sweep. */
   runtime?: Pick<TenantRuntimeLimiter, "acquire">;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 /**
@@ -363,7 +363,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.runtime ? { runtime: options.runtime } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
-  const eventWorker = startWorkflowEventWorker(service, options.workerErrorSink ?? null);
+  const eventWorker = startWorkflowEventWorker(service, options.workerErrorSink);
   // A provider delivery callback is the external fact an `await` may be waiting on; the subscriber translates it into the
   // event worker's job (the same 202 path the HTTP intake uses), so the webhook never holds an advance.
   if (options.subscribe) {

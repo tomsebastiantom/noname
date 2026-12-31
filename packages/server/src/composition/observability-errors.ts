@@ -14,9 +14,9 @@ import { recordHttpError } from "../kernel/http/http-tracing";
  * Compose the unified error occurrence path and replace the HTTP error handler in place.
  *
  * Call this after the database exists and before any domain route or worker is created: the
- * middleware must wrap every later route, and the worker sink must be registered before any
- * BullMQ worker starts. `app.onError` is the single thrown-error recording point; the middleware
- * only handles direct 5xx responses and the shared context flag prevents double writes.
+ * middleware must wrap every later route, and the error-observation service must exist before
+ * worker domains are composed. `app.onError` is the single thrown-error recording point; the
+ * middleware only handles direct 5xx responses and the shared context flag prevents double writes.
  */
 export function mountObservabilityErrorHandling(app: Hono, db: Database) {
   const observabilityErrors = createObservabilityErrorDomain({

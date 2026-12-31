@@ -19,7 +19,7 @@ export function createSchedulesDomain(deps: {
   store: ScheduleStore;
   evidence: EvidenceService;
   handlers: Record<string, ScheduleHandler>;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }) {
   const service = createScheduleService({
     store: deps.store,
@@ -41,7 +41,7 @@ export function createSchedulesDomain(deps: {
         console.error("[schedules] stale-run cleanup failed", error);
       }
       await registerSchedules(service);
-      startScheduleWorker(service, deps.workerErrorSink ?? null);
+      startScheduleWorker(service, deps.workerErrorSink);
     },
     definitions: SCHEDULE_DEFINITIONS,
   };

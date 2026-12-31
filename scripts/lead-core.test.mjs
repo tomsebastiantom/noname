@@ -299,6 +299,9 @@ test("stack command args name the script once and include ownership", () => {
   }
 });
 
+// Regression guard (passes on parent b64e1beb): pins L169's production wiring in
+// `lead.mjs` (`runCommand(base, stackCommand(mode))`) through a real `serve --once`, which the
+// pure `stackCommandArgs` test alone did not cover.
 test(
   "stack_refresh through the lead service passes the configured script once and no duplicated path",
   { timeout: 120_000 },

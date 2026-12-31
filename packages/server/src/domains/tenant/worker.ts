@@ -17,9 +17,9 @@ const tracer = trace.getTracer("tenant-catalog-worker");
 export function startCatalogBuildWorker(
   storage: CatalogBundleStorage,
   buildStore: CatalogBuildStore,
-  _tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">,
-  _signPack?: PackSigner,
-  errorSink: ErrorObservationSink | null = null,
+  _tenantSettings: Pick<TenantSettingsService, "get" | "upsert"> | undefined,
+  _signPack: PackSigner | undefined,
+  errorSink: ErrorObservationSink | null,
 ): Worker<CatalogBuildJobData> | null {
   if (!workersEnabled()) return null;
 

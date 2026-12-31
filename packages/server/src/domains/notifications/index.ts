@@ -45,7 +45,7 @@ export interface NotificationsDomainDeps {
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
   service?: ReturnType<typeof createNotificationsService>;
   cursorCodec?: CursorCodec;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }
 
 export function createNotificationsDomain(deps: NotificationsDomainDeps) {
@@ -128,7 +128,7 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
         secrets: deps.secrets,
         resolveChain,
         breaker,
-        errorSink: deps.workerErrorSink ?? null,
+        errorSink: deps.workerErrorSink,
       },
       "tx",
     ),
@@ -138,13 +138,13 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
         secrets: deps.secrets,
         resolveChain,
         breaker,
-        errorSink: deps.workerErrorSink ?? null,
+        errorSink: deps.workerErrorSink,
       },
       "bulk",
     ),
     startCommsBroadcastWorker({
       runBatch: service.runBroadcastBatch.bind(service),
-      errorSink: deps.workerErrorSink ?? null,
+      errorSink: deps.workerErrorSink,
     }),
   ].filter((worker) => worker !== null);
   const routes = createNotificationsRoutes(service, {

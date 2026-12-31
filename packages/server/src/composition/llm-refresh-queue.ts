@@ -289,7 +289,7 @@ export function createBullmqLlmRefreshQueue(): LlmModelRefreshQueuePort {
 export function startLlmRefreshWorker(
   service: Pick<LlmService, "refreshModels">,
   audit: LlmRefreshAuditSink,
-  errorSink: ErrorObservationSink | null = null,
+  errorSink: ErrorObservationSink | null,
 ): Worker | null {
   if (!workersEnabled()) return null;
 

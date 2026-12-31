@@ -34,21 +34,24 @@ constructor-style dependency injection.
 3. **One binding helper.** `workerFailureHandler(errorSink)` returns either `null` or the final-failure
    handler bound to that sink. `createTracedWorker` uses this helper, and tests exercise the same
    helper, so the production binding path is what is tested.
-4. **Thread the sink explicitly through every worker-owning factory.** Domain and route factories take
-   `workerErrorSink?: ErrorObservationSink | null` and pass it to each worker start function. The
-   production composition root (`bootstrap.ts`) passes `observabilityErrors.service` to all 12
-   worker-owning factories: notifications (tx/bulk/broadcast), analytics, integrations (extension
-   delivery/provider events), LLM refresh, webhooks, agent, tenant catalog, tenant provisioning
-   (repair worker), workflows, schedules, eval, and background provisioning. Every one of the 14
-   `createTracedWorker` call sites now receives an explicit sink argument.
+4. **Thread the sink explicitly, and require it, through every worker-owning factory.** Every
+   worker-owning domain and route option bag takes a required
+   `workerErrorSink: ErrorObservationSink | null`; every worker start function takes a required
+   `errorSink: ErrorObservationSink | null` (or carries it as a required field in its deps object).
+   `composition/worker-domains.ts` binds `observabilityErrors.service` once and exposes one
+   composition method for each of the 12 worker-owning factories: notifications
+   (tx/bulk/broadcast), analytics, integrations (extension delivery/provider events), LLM refresh,
+   webhooks, agent, tenant catalog, tenant provisioning (repair worker), workflows, schedules, eval,
+   and background provisioning. `bootstrap.ts` uses those bound methods, so adding a worker-owning
+   factory to the composition requires it to accept the sink and the composition wrapper to pass it.
+   Every one of the 14 `createTracedWorker` call sites receives an explicit sink argument.
 5. **The old registration is deleted, not kept as fallback.** `composition/observability-errors.ts` no
    longer imports or calls the removed registration function.
 
-The optional `workerErrorSink` field on domain/route option bags lets a test or worker-disabled
-composition explicitly pass `null` without constructing observability; production bootstrap supplies
-the real service for every factory. Worker start functions likewise accept `null` as an explicit
-choice, while the single `createTracedWorker` choke point enforces that no new worker can omit the
-sink decision.
+Tests and worker-disabled compositions pass `null` explicitly where they do not construct
+observability (for example the live-eval LLM composition, which starts no refresh worker because it
+has no audit sink). No factory option or worker start argument defaults the sink to `null`; omission
+is a compile error at every layer, and production supplies the real service for every factory.
 
 ## Why this shape
 
@@ -69,11 +72,12 @@ Smaller patches considered and rejected:
 
 ## Consequences
 
-- Worker construction now fails to typecheck if a future worker does not decide its sink; bootstrap
-  wiring is compile-checked through every domain/route factory because production passes
-  `observabilityErrors.service` explicitly.
+- Worker construction and every domain/route factory option now fail to typecheck if a future worker
+  does not decide its sink. Production bootstrap uses `createWorkerDomains(observabilityErrors.service)`,
+  which binds the real sink into every factory while preserving the domain ownership boundary.
 - Worker failure tests no longer mutate process state. New tests cover per-worker sink isolation and
-  the explicit-null path through the real `createTracedWorker` binding.
+  the explicit-null path through the real `createTracedWorker` binding; both sync assertions fail on
+  the parent because its factory ignores the sink argument and its only sink is the unregistered global.
 - The test-only introspection registry (`workers` Set) remains process-wide by design: it exists to
   drain all in-process workers at shutdown and does not carry business state.
 - No persisted format, HTTP surface, or user-facing behaviour changes; no migration or live walk is
@@ -85,10 +89,14 @@ Smaller patches considered and rejected:
 - `packages/server/src/kernel/runtime/bullmq-workers.ts`: global removed; required `errorSink`;
   `workerFailureHandler`; `runTracedJob` default `null`.
 - `packages/server/src/kernel/runtime/bullmq-workers-injection.test.ts`: two workers with distinct
-  sinks route their final failures only to their own sink; explicit `null` records nothing.
+  sinks route their final failures only to their own sink; a second worker with an explicit `null`
+  sink records nothing while the observed worker records exactly once (both assertions fail on parent
+  `b64e1beb`).
 - `packages/server/src/kernel/runtime/bullmq-workers-failure.test.ts`: existing final-failure
   boundary tests now inject sink handlers explicitly; a separate-sinks test replaces the old
   process-registration test.
-- `packages/server/src/bootstrap.ts`: `workerErrorSink: observabilityErrors.service` on every
-  worker-owning factory and the background worker start call.
+- `packages/server/src/composition/worker-domains.ts`: the single production binding point; every
+  wrapper passes the required sink to its worker-owning factory.
+- `packages/server/src/bootstrap.ts`: creates `worker` from `observabilityErrors.service` and uses it
+  for all 12 worker-owning factories. File stays under the `bootstrap-size` line ratchet (`<=985`).
 - `packages/server/src/composition/observability-errors.ts`: registration call removed.

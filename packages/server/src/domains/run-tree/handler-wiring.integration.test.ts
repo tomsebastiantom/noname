@@ -295,6 +295,7 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
       tenantSettings: tenantSettingsStub,
       evidence: { audit: async () => ({}) },
       runTree: handlerRunTree,
+      workerErrorSink: null,
     });
 
     const task = await domain.taskService.create(

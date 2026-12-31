@@ -110,7 +110,7 @@ export type NotificationTemplateRepairWorkerDeps = {
   processRun: (context: NotificationTemplateRepairWorkerContext) => Promise<unknown>;
   /** Covers job failures BullMQ records without running the processor again (e.g. stalls). */
   markFailed: (input: { runId: string; error: string }) => Promise<unknown>;
-  errorSink?: ErrorObservationSink | null;
+  errorSink: ErrorObservationSink | null;
 };
 
 export function startNotificationTemplateRepairWorker(
@@ -137,7 +137,7 @@ export function startNotificationTemplateRepairWorker(
       // cursor instead of failing the job on the first lost worker.
       maxStalledCount: 5,
     },
-    deps.errorSink ?? null,
+    deps.errorSink,
   );
 
   worker.on("failed", (job, error) => {

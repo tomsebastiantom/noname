@@ -61,7 +61,7 @@ export function createLlmComposition(input: {
   env?: NodeJS.ProcessEnv;
   /** Audit sink for the durable model-refresh worker (the composition root injects evidence). */
   audit?: LlmRefreshAuditSink;
-  workerErrorSink?: ErrorObservationSink | null;
+  workerErrorSink: ErrorObservationSink | null;
 }): LlmComposition {
   const env = input.env ?? process.env;
   const vaultConfig = vaultConfigFromEnv(env);
@@ -81,7 +81,7 @@ export function createLlmComposition(input: {
   // D-044: the durable, provider-keyed refresh worker requires a real audit sink. Without one
   // (e.g. the live-eval CLI composition) the worker is not started rather than silently skipping
   // the required audit; RUN_WORKERS=false also leaves it off.
-  if (input.audit) startLlmRefreshWorker(llm.service, input.audit, input.workerErrorSink ?? null);
+  if (input.audit) startLlmRefreshWorker(llm.service, input.audit, input.workerErrorSink);
 
   const runAdmission = createLlmRunAdmission(llm);
 

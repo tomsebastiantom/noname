@@ -23,7 +23,7 @@ export function mountIntegrationRoutes(
     /** The vertical's contribution, from the composition root (VER-04): mappings, cart vocabulary and the rest come from this one value. */
     commerce: CommerceStaticContribution;
     db: Parameters<typeof createProviderEventReceiptStore>[0];
-    workerErrorSink?: WorkerErrorSink;
+    workerErrorSink: WorkerErrorSink;
   },
 ): ReturnType<typeof createIntegrationsDomain> {
   const integrations = createIntegrationsDomain({
@@ -39,7 +39,7 @@ export function mountIntegrationRoutes(
     providerEventMappings: [...options.commerce.providerMappings],
     providerEventReceipts: createProviderEventReceiptStore(options.db),
     cartVocabulary: options.commerce.cart,
-    workerErrorSink: options.workerErrorSink ?? null,
+    workerErrorSink: options.workerErrorSink,
   });
   app.route("/api/integrations", integrations.routes);
   return integrations;

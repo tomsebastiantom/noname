@@ -16,7 +16,7 @@ const MAX_BATCHES_PER_JOB = 100;
  */
 export function startCommsBroadcastWorker(deps: {
   runBatch: NotificationsService["runBroadcastBatch"];
-  errorSink?: ErrorObservationSink | null;
+  errorSink: ErrorObservationSink | null;
 }): Worker<BroadcastJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -36,7 +36,7 @@ export function startCommsBroadcastWorker(deps: {
       removeOnComplete: { count: 50 },
       removeOnFail: { count: 50 },
     },
-    deps.errorSink ?? null,
+    deps.errorSink,
   );
 
   return worker;
