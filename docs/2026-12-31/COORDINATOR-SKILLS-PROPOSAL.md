@@ -1,7 +1,10 @@
 # Proposal — shared coordinator skills, single-source rules, Agent Teams and lead service
 
-**Status:** implemented 2026-12-31. This file is the design decision record; the active runtime instructions are
-[AGENTS.md](../../AGENTS.md), [AGENT-OPERATING-CONTRACT.md](../AGENT-OPERATING-CONTRACT.md) and `.dsh/skills/`
+**Status:** implemented 2026-12-31; revised the same day: hotfix moved out of the agent skills to the user-invoked
+manual runbook [`docs/OWNER-HOTFIX.md`](../OWNER-HOTFIX.md), the break-glass requirement was dropped (the owner
+restarts the lead service via the plugin), and docs-only changes need no review unless the user (owner) asks. This
+file is the design decision record; the active runtime instructions
+are [AGENTS.md](../../AGENTS.md), [AGENT-OPERATING-CONTRACT.md](../AGENT-OPERATING-CONTRACT.md) and `.dsh/skills/`
 (not this file).
 
 **Owner intent:** one current operating model. Stop repeating rules across AGENTS.md, the contract, skills and
@@ -20,7 +23,7 @@ AGENT-OPERATING-CONTRACT.md (binding rules; current policies inlined; precedence
    + .dsh/skills/change-coordinator/references/*.md  loaded only when the current phase needs them
    ↓
 .dsh/skills/feature-coordinator/SKILL.md              thin feature/RFC playbook (deltas only)
-   (.dsh/skills/hotfix-coordinator/... and debt-coordinator/... optional thin playbooks)
+   (.dsh/skills/debt-coordinator/... optional thin playbook)
    ↓
 .dsh/skills/noname-change-coordinator/SKILL.md       one Noname host overlay (local facts only)
    ↓
@@ -53,7 +56,7 @@ is absorbed into the contract or the skills/references; the dated docs remain in
 | Precedence: skills/playbooks/Agent Teams are templates/assignment only; a conflicting skill is a defect | one sentence in the contract | skills say “follow the contract first”; no restatement |
 | Universal coordination procedure: modes/roles, request order, lane/worktree lifecycle, Team-task mapping, phases, closure | `.dsh/skills/change-coordinator/SKILL.md` | playbooks add deltas only; contract does not restate procedure |
 | Review template/checklists, residual classification/theme/sweep details, status-doc writer table, gate/JUnit field & artifact reference, lane-brief template | files under `.dsh/skills/change-coordinator/references/` (loaded at the phase that needs them) | contract carries only the binding rule; playbooks link |
-| Feature/hotfix/debt essentials: start evidence, lane sizing, review depth/risk, required gates/walk, closure artifacts | thin `feature-coordinator` / optional `hotfix-coordinator` / `debt-coordinator` skills | reference core only |
+| Feature/debt essentials: start evidence, lane sizing, review depth/risk, required gates/walk, closure artifacts | thin `feature-coordinator` / `debt-coordinator` skills | reference core only |
 | Noname local facts: pinned inputs, paths, worktree roots, stack hosts/ports/accounts/traps, local command entry points | `.dsh/skills/noname-change-coordinator/SKILL.md` | generic core/playbooks stay host-neutral |
 | Lead service authority-boundary description (owner of stack/DB/`main`/gates/walks) | contract (one statement) + `STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md` as design record | skills/overlay point to service commands/authority; no copied procedure |
 | Actual lead commands/config/artifacts and structured result fields | `.lead/service.json`, `scripts/README.md`, `scripts/lead.mjs` behaviour | overlay lists only the entry commands/pinned facts; links for detail |
@@ -91,9 +94,10 @@ the core skill.
 
 ## 6. What moved out of the dated 2026-12-30 docs
 
-- `REVIEW-POLICY-AND-TEMPLATE.md` → binding headline in the contract (lane Standards incl. DDD checklist + Spec;
-  docs-only one reviewer; fixes delta; no repeat dual review on merged tree; integration-delta only when the merge
-  changed code; reviewers read-only); template/checklists move into `change-coordinator/references/review.md`.
+- `REVIEW-POLICY-AND-TEMPLATE.md` → binding headline in the contract (lane Standards incl. DDD checklist + Spec for
+  code; docs-only no review unless the user asks; fixes delta; no repeat dual review on merged tree; integration-delta
+  only when the merge changed code; reviewers read-only); template/checklists move into
+  `change-coordinator/references/review.md`.
 - `REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md` → one short binding rule in the contract (accepted P2/P3 gets a
   D-row before close; new duplication/legacy is fixed in-lane; pre-existing platform-wide is registered/swept/
   ratcheted); classification/theme/sweep detail moves into `change-coordinator/references/residuals.md`.
@@ -119,12 +123,12 @@ the core skill.
 | Mode | Starts from | Deltas over the core |
 |---|---|---|
 | Feature | RFC / backlog row / campaign plan | full lane plan, lane review per contract, merge train, `wave_gate`, live walk, wave closure |
-| Hotfix | reproduction/incident + owner authorization | one small urgent lane, root-cause + parent-failing test, targeted review, service merge profile, verify fix live; incident record; no RFC; priority/break-glass still pending in service |
+| Owner-declared hotfix | owner says "hotfix" and assigns the session | not an agent skill; the assigned session pauses the lead service, stops the stack, works in the original worktree, gets independent review, merges/pushes and starts the stack manually, tests, and resumes the service. See [OWNER-HOTFIX](../OWNER-HOTFIX.md); agents never choose it. |
 | Debt | `discoveries.md` row (owner+target) or theme sweep | dedicated platform-debt slice, review/tests, merge train, `wave_gate`; live walk only if a user surface changes |
-| Docs/tooling | the issue/need | one reviewer, scoped checks, merge train; no product walk |
+| Docs/tooling | the issue/need | no review unless the user asks, scoped checks, merge train; no product walk |
 | Analysis | question | read-only; no service requests, no gates, no merge |
 
-All modes obey the contract; playbooks never restate it. Each playbook begins: “Read AGENTS.md and the contract;
+Normal modes obey the contract; playbooks never restate it. Each playbook begins: “Read AGENTS.md and the contract;
 load `change-coordinator` and `noname-change-coordinator`; this file adds only these deltas.”
 
 ## 8. Agent Teams and lead service — division of control
@@ -166,9 +170,10 @@ load `change-coordinator` and `noname-change-coordinator`; this file adds only t
 ## 10. Implemented migration (docs/skills only)
 
 1. Created `.dsh/skills/change-coordinator/SKILL.md` + `references/{review,residuals,status-docs,structured-results,
-   lane-brief,team-tasks,lead-service}.md`; created `feature-coordinator`, `hotfix-coordinator` and `debt-coordinator`
-   thin playbooks; created the `noname-change-coordinator` overlay. Removed `backlog-coordinator` and
-   `noname-backlog-coordinator`; no aliases.
+   lane-brief,team-tasks,lead-service}.md`; created the `feature-coordinator` and `debt-coordinator` thin playbooks;
+   created the `noname-change-coordinator` overlay. `hotfix-coordinator` was created and then removed (owner
+   decision: hotfix is the owner-invoked runbook [OWNER-HOTFIX](../OWNER-HOTFIX.md), not an auto-loaded skill).
+   Removed `backlog-coordinator` and `noname-backlog-coordinator`; no aliases.
 2. Rewrote AGENTS.md to the short bootstrap + context budget + skill loading (removed duplicated change policy/
    worktrees/state details).
 3. Inlined the binding operational rules into the contract (review headline, residual rule, status ownership, lead
@@ -179,11 +184,11 @@ load `change-coordinator` and `noname-change-coordinator`; this file adds only t
 
 ## 11. Decisions settled and remaining work
 
-- **Settled:** separate `feature-coordinator`, `hotfix-coordinator` and `debt-coordinator` playbooks (docs/analysis
-  stay modes in the core); the names above; old backlog skills deleted with no alias; AGENTS and contract migrated.
+- **Settled:** separate `feature-coordinator` and `debt-coordinator` playbooks (docs/analysis stay modes in the
+  core); the names above; old backlog skills deleted with no alias; AGENTS and contract migrated; hotfix removed
+  from agent skills and kept only as the owner-invoked manual runbook; break-glass dropped (owner restarts the lead
+  service via the plugin).
 - **Not changed by this migration:** lead-service code/config, the plugin, the stack/DB, product code, and the
   dated 2026-12-30 design docs (kept as history).
-- **Still pending:** hotfix priority/preemption in the lead-service queue (currently FIFO); remote `origin/main`
-  push-right ruleset and lead-service scoped credential; owner-held break-glass credential/runbook for a down or
-  misconfigured service. Until those exist, a hotfix uses the same service ownership/gates and single-integrator is
-  protocol-fenced.
+- **Still pending:** remote `origin/main` push-right ruleset and lead-service scoped credential; single-integrator
+  is protocol-fenced until then. The service queue is FIFO; the owner-declared manual hotfix does not use it.

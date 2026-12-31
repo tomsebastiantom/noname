@@ -6,8 +6,8 @@ gates and evidence.
 
 ## Load the right coordination skill
 
-- **Coordinator / Team Lead:** load `change-coordinator`, the one work-type playbook — `feature-coordinator`,
-  `hotfix-coordinator` or `debt-coordinator` — and `noname-change-coordinator`.
+- **Coordinator / Team Lead:** load `change-coordinator`, the one work-type playbook — `feature-coordinator` or
+  `debt-coordinator` — and `noname-change-coordinator`.
 - **Lane worker:** read the contract and your task brief/`docs/progress/<lane>.md` only; do not load coordinator
   skills unless you are acting as coordinator.
 - **Reviewer:** read the contract and the review checklist pinned by your task; work from the pinned commit/diff.

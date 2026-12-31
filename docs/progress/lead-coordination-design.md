@@ -23,7 +23,8 @@ pending (service not started; other sessions active). All commits are pushed to 
 ## Addendum (2026-12-30, review policy)
 
 - Added [REVIEW-POLICY-AND-TEMPLATE](../2026-12-30/REVIEW-POLICY-AND-TEMPLATE.md) — the owner-decided review policy
-  and the single shared review template: lane commit gets Standards/Architecture + Spec (docs-only: 1 reviewer);
+  and the single shared review template: lane commit gets Standards/Architecture + Spec for code (docs-only: no
+  review unless the user asks);
   fixes get delta re-checks; merged tree gets no repeat dual review (combined gates + live walk; integration-delta
   reviewer only when the merge changed code); accepted P2/P3 residuals must land in `discoveries.md`.
 - Added [REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER](../2026-12-30/REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md) —
@@ -45,7 +46,7 @@ pending (service not started; other sessions active). All commits are pushed to 
 | C4 | Sessions and subagents work only in their reserved lane worktree; MERGE/STACK requests go through the services; DSH plugin is a thin request/status/notify surface | Lead in main spawning lane subagents; model tool switching cwd | DSH subagents inherit parent cwd and the repo's manual worktrees are outside DSH's worktree pool |
 | C5 | Push right and DB/stack write are enforced by credential scoping / remote hook / keeper-only writer, not by convention | Protocol-only integration lease | A fence inside one session/plugin cannot stop a session with git or DB access |
 | C6 | Walk is a temporary window/lock granted by the keeper while it retains ownership; hash/generation/evidence recorded at the merged SHA | Sessions re-acquire the environment lease to walk | Keeps one stack owner while serializing browser use |
-| C7 | Review policy: dual review on the lane commit only (Standards incl. DDD checklist + Spec); docs-only 1 reviewer; delta re-check for fixes; no repeat dual review on the merged tree (combined gates + live walk; integration-delta only when the merge changed code); one shared template with mandatory contract checklist | Full dual review per lane + full re-review on merge + full re-review after every fix round | Duplicated work; no comparable format; recurring shortcut/legacy/back-compat findings were caught only ad hoc |
+| C7 | Review policy: dual review on the lane commit only (Standards incl. DDD checklist + Spec); docs-only no review unless the user asks; delta re-check for fixes; no repeat dual review on the merged tree (combined gates + live walk; integration-delta only when the merge changed code); one shared template with mandatory contract checklist | Full dual review per lane + full re-review on merge + full re-review after every fix round | Duplicated work; no comparable format; recurring shortcut/legacy/back-compat findings were caught only ad hoc |
 | C8 | Residuals: `docs/progress/discoveries.md` is the only register; every accepted review P2/P3 gets a D-row before close (owner skip recorded); duplication introduced by a change is fixed in the lane, pre-existing platform-wide duplication is registered with owner/target and promoted at wave boundaries; grouped theme view derived from the same rows; ratchet after unification | Leave accepted P2/P3 in review/coordinator prose; force lanes to refactor platform-wide; second ledger | Residuals were being lost, date-ordered and unowned; duplication stays "away from original work" unless scheduled |
 | C9 | Status-doc ownership: machine state authoritative; generated shared views (`LIVE-WALKS.md`, coordination status) never hand-edited; one lane ledger on its branch; `coordinator.md`/`discoveries.md` coordinator-owned; only coordinator writes `main`; plugin requests/wait replace status commits | Hand-written status docs per session/lead; shared main editing | Sessions sharing main produce noisy commits/races/stale duplicates; status belongs to the service state |
 | C10 | Generic DSH plugin is a thin protocol-v1 client over a repo-local `.lead/service.json` command; authority stays in the service; implementation delegated via RFC to a creator-permission agent | Per-repo plugin, plugin-owned leases, hardcoded Noname paths | One plugin must work across repos; plugin memory is not durable authority |
@@ -137,8 +138,9 @@ pending (service not started; other sessions active). All commits are pushed to 
   (batch pass/push, failing-batch split, conflict bounce, wave_gate cache reuse, walk-window deferral, plus all prior
   service/walk/recovery tests). Full `bun run test:scripts` — **215 pass / 0 fail** across 8 files; `bun run
   docs:check` exit 0 (60 pages, 0 errors); `bun fmt` + `bun lint` clean on all changed scripts.
-- Not implemented / residual: push-right enforcement (ruleset/scoped credential) and break-glass, DSH session-cwd
-  routing, plugin supervision timer/requester pass (other session), live cutover/walk on this host (main ahead of
+- Not implemented / residual: push-right enforcement (ruleset/scoped credential); break-glass was later dropped
+  (owner-declared hotfix section); DSH session-cwd routing, plugin supervision timer/requester pass (other session),
+  live cutover/walk on this host (main ahead of
   origin/main with active sessions). AGENTS.md old lease line still awaits the other session's uncommitted edits.
 - Structured gate-results RFC added:
   [RFC-STRUCTURED-GATE-RESULTS](../2026-12-30/RFC-STRUCTURED-GATE-RESULTS.md) — JUnit output through test
@@ -171,7 +173,7 @@ pending (service not started; other sessions active). All commits are pushed to 
   (60 pages, 0 errors); `bun fmt --check` + `bun lint` on all changed scripts clean.
 - Still for the plugin session: render compact structured fields in `lead_wait` errors / completion
   notifications; no XML or text parsing; plugin text-parser prototype stays removed.
-- Residual: push-right enforcement/break-glass, session-cwd routing, live cutover/walk (service not started;
+- Residual: push-right enforcement (break-glass later dropped), session-cwd routing, live cutover/walk (service not started;
   other active sessions). `scripts/dev.mjs` and the build script were not changed in this round.
 - Review follow-up: `gateFailureDetails` carries top-level `logFile`/`logError`/`junitFile`/`gateResultFile`
   on failed `request.result`; `gateErrorMessage` only mentions a missing JUnit report when the actual failed
@@ -200,20 +202,42 @@ live stack/DB operation was run. Evidence above comes from read-only inspection 
 ## Coordinator skills migration (implemented 2026-12-31)
 
 - Created `.dsh/skills/change-coordinator/` (shared core + 7 references: review, residuals, status-docs,
-  structured-results, lane-brief, team-tasks, lead-service); thin `feature-coordinator`, `hotfix-coordinator`,
-  `debt-coordinator` playbooks; one `noname-change-coordinator` host overlay. Deleted `backlog-coordinator` and
-  `noname-backlog-coordinator`; no aliases. `.gitignore` now whitelists the four generic skill dirs.
+  structured-results, lane-brief, team-tasks, lead-service); thin `feature-coordinator` and `debt-coordinator`
+  playbooks; one `noname-change-coordinator` host overlay. `hotfix-coordinator` was created then removed the same
+  day (next section). Deleted `backlog-coordinator` and `noname-backlog-coordinator`; no aliases. `.gitignore`
+  whitelists the three generic skill dirs.
 - AGENTS.md trimmed to short bootstrap + skill loading + context budget. Contract rewritten self-contained:
   review/residual/status/gate/package-boundary binding rules inlined, no links to dated 2026-12-30 working docs,
   precedence paragraph added (conflicting skill or dated document is a defect; no legacy fallback).
-- Proposal marked implemented with settled decisions: separate feature/hotfix/debt playbooks, chosen names, old
-  skills removed, AGENTS/contract migrated. Hotfix priority (queue is FIFO) and break-glass (owner-held credential /
-  remote ruleset) remain pending service/owner work; hotfix skill states those limits.
+- Proposal marked implemented with settled decisions: separate feature/debt playbooks, chosen names, old skills
+  removed, AGENTS/contract migrated. Same day revised: hotfix removed from agent skills; break-glass dropped. See
+  next section.
 - Added `scripts/active-instructions.test.mjs` ratchet: active instructions and skills must not contain the old
   skill names, removed session lease commands (`env lease acquire|renew|release`, `HOST_LEASES`), or dated
-  2026-12-30 links; old skill files must stay deleted.
-- Verification: ratchet 1/1 pass; `bun run test:scripts` **231 pass / 0 fail** across 12 files; `bun run docs:check`
-  exit 0 (60 pages, 0 errors); fmt/lint clean on the new test. No service, plugin, product code, stack or DB change.
+  2026-12-30 links; old skill files must stay deleted. The owner removed this test the same day (next section).
+- Verification at that commit: ratchet 1/1 pass; `bun run test:scripts` **231 pass / 0 fail** across 12 files;
+  `bun run docs:check` exit 0 (60 pages, 0 errors); fmt/lint clean on the new test. No service, plugin, product code,
+  stack or DB change.
+
+## Owner-declared hotfix and break-glass removal (2026-12-31)
+
+- Owner decision: no break-glass credential/runbook. If the lead service is down or misconfigured, the owner
+  restarts it via the plugin; owner restart is recovery, not a push bypass.
+- Removed `hotfix-coordinator` from `.dsh/skills` (and the `.gitignore` allowlist), so it is no longer an
+  auto-loaded agent skill. The owner-declared manual mode is [OWNER-HOTFIX](../OWNER-HOTFIX.md), read only when the
+  owner explicitly declares a hotfix and assigns the session; it is not linked from AGENTS, the contract or normal
+  skills.
+- Manual hotfix flow for the assigned session (not the owner): owner declares and assigns; session pauses the lead
+  service (`lead drain`, keeping leases and plugin supervision), stops the stack, works in the original worktree on
+  a branch from `origin/main`, gets independent review, merges/pushes `main` directly, starts the stack manually,
+  tests on merged `main`, resumes the service. Other agents stay in their own worktrees.
+- Contract §5 no longer requires break-glass; push-right ruleset/scoped service credential remains pending owner
+  work. Overlay/hotfix pending lines removed.
+- Docs-only review rule: contract §3/DoD, `references/review.md`, core skill and the owner runbook now say code
+  changes get the required review; docs-only changes need no review unless the user (owner) asks (then one
+  reviewer). Code review is unchanged.
+- Owner removed `scripts/active-instructions.test.mjs` (no ratchet test needed); no replacement guard.
+- `bun run docs:check` passes; no service, plugin, product code, stack or DB change in this round.
 
 ## Resume
 

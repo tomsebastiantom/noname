@@ -1,9 +1,9 @@
 ---
 name: noname-change-coordinator
 description: >-
-  Noname host overlay for the shared change-coordinator and its feature/hotfix/debt playbooks: pinned inputs, lane worktree and stack paths, lead-service and plugin entry points, host budgets and Known Noname traps. Supplies local values only; contract and core skill are binding.
+  Noname host overlay for the shared change-coordinator and its feature/debt playbooks: pinned inputs, lane worktree and stack paths, lead-service and plugin entry points, host budgets and Known Noname traps. Supplies local values only; contract and core skill are binding.
 whenToUse: >-
-  When coordinating any Noname change (feature/RFC, hotfix, platform debt) in C:\Workspace\noname.
+  When coordinating any Noname change (feature/RFC, platform debt) in C:\Workspace\noname.
 ---
 
 # Noname host overlay
@@ -19,7 +19,6 @@ in `scripts/README.md` and `.lead/service.json`; method/templates live in the `c
 | Contract | `docs/AGENT-OPERATING-CONTRACT.md` |
 | Lane ledger | `docs/progress/<lane>.md`; coordinator ledger `docs/progress/coordinator.md`; residual register `docs/progress/discoveries.md` |
 | Feature input | the assigned RFC/backlog row and wave plan; backlog index `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md` when a backlog index is needed |
-| Hotfix input | incident/reproduction report + owner authorization note |
 | Debt input | `D-nnn` row/theme in `docs/progress/discoveries.md` |
 | Walk evidence | `docs/<date>/WALK-<row>.md` or the task-specified path; generated view `docs/progress/LIVE-WALKS.md` |
 | State/status | service state `.dsh/control/lead/` (untracked); generated `docs/progress/COORDINATION-STATUS.md` |
@@ -49,8 +48,8 @@ bun run lead stop                        # release host ownership when closing t
 - The service owns stack/DB/`main`, merge train, gate profiles, `wave_gate`, walks, logs/JUnit and structured
   results. Sessions never acquire leases; a second lead is a requester/worker only. `scripts/dev.mjs` only controls
   stack processes; it does not run verify/build/tests.
-- Push-right ruleset/scoped credential and owner break-glass are **pending owner actions**; single-integrator is
-  protocol-fenced until then. Hotfix priority is not implemented (queue FIFO).
+- Remote `origin/main` push-right ruleset/scoped credential is **pending owner work**; single-integrator is
+  protocol-fenced until then. The service queue is FIFO.
 
 ## Host infrastructure, stack and budget
 

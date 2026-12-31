@@ -1,7 +1,7 @@
 ---
 name: change-coordinator
 description: >-
-  Shared coordination procedure for any change type (feature/RFC, hotfix, platform debt): roles and modes, lead-service request flow, lane/worktree lifecycle, Agent Teams task mapping, review/merge/wave/walk sequence, evidence and closure. Load with one work-type playbook and the host overlay; the operating contract is binding.
+  Shared coordination procedure for any change type (feature/RFC, platform debt): roles and modes, lead-service request flow, lane/worktree lifecycle, Agent Teams task mapping, review/merge/wave/walk sequence, evidence and closure. Load with one work-type playbook and the host overlay; the operating contract is binding.
 whenToUse: >-
   When coordinating a change or a team of workers in a repository that has the lead service and a host overlay.
 ---
@@ -9,7 +9,7 @@ whenToUse: >-
 # Change coordinator — shared core
 
 **Read order:** `AGENTS.md` → `docs/AGENT-OPERATING-CONTRACT.md` → this file → the one work-type playbook
-(`feature-coordinator`, `hotfix-coordinator` or `debt-coordinator`) → the host overlay (`noname-change-coordinator`
+(`feature-coordinator` or `debt-coordinator`) → the host overlay (`noname-change-coordinator`
 for Noname). The contract is binding; a conflicting skill is a defect and the contract wins. Open a reference under
 `references/` only when the current phase needs it.
 
@@ -42,9 +42,10 @@ for Noname). The contract is binding; a conflicting skill is a defect and the co
 3. **Dispatch workers:** fresh lane workers (or a solo run) work in their own worktree with the lane brief template
    (`references/lane-brief.md`). They read the contract and their brief only; do not load coordinator skills for a
    worker unless it is acting as coordinator.
-4. **Review per contract:** reviewers cover the pinned lane commit per `references/review.md`; findings go back to
-   the owning lane; fixes get delta checks; every accepted P2/P3 gets a `D-nnn` row as required by the contract
-   (`references/residuals.md`). Reviewers never run gates.
+4. **Review per contract:** code lanes get reviewers on the pinned lane commit per `references/review.md`; docs-only
+   changes need no review unless the user (owner) asks. Findings go back to the owning lane; fixes get delta checks;
+   every accepted P2/P3 gets a `D-nnn` row as required by the contract (`references/residuals.md`). Reviewers never
+   run gates.
 5. **Request guide/service work:** use the lead service for every shared operation. The common request kinds are
    `merge`, `wave_gate`, `stack_ensure|stack_refresh|stack_reset`, `walk_request|walk_claim|walk_complete`; command
    syntax and limits come from the host overlay / `references/lead-service.md`. The merge train batches onto latest

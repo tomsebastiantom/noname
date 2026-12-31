@@ -70,13 +70,16 @@ not runtime reading.
 ## 3. Review and residuals
 
 - **Lane commit:** two independent read-only reviewers — Standards/Architecture (includes the DDD checklist) and
-  Spec; docs-only lane: one reviewer. Domain-heavy server change: a separate DDD reviewer at the coordinator's
-  discretion. Reviewers are read-only: no edits, no stack/database/browser, and they do not run gates or tests.
+  Spec — for code changes; docs-only changes need no review unless the user (owner) asks, in which case one
+  reviewer.
+  Domain-heavy server change: a separate DDD reviewer at the coordinator's discretion. Reviewers are read-only: no
+  edits, no stack/database/browser, and they do not run gates or tests.
 - **Fixes:** delta re-check by the axis that raised the finding, pinned to the new SHA; scope is the fix diff and
   the named findings, not a full re-run of both axes.
 - **Merged tree:** no repeat dual review. Combined gates plus the live walk; if the merge changed code after review
   (conflict resolution, shared-file/contract/migration overlap, multi-lane batch) one integration-delta reviewer
-  scoped to the merge resolution. A lane merged without independent review gets a full review of that commit.
+  scoped to the merge resolution. A lane that required review but was merged without it gets a full review of that
+  commit.
 - **Capture residuals:** every accepted P2/P3 finding gets a `D-nnn` row in
   [`docs/progress/discoveries.md`](progress/discoveries.md) with class, severity, owner and target before the review
   closes (or an explicit owner skip). Reviewers/lanes propose; the coordinator assigns/updates. Duplication,
@@ -141,9 +144,9 @@ parallel read-only checks, deterministic seed/reset and tiered profiles — redu
 - **Owner-only actions are blocked with evidence, not deferred silently:** rotating live credentials, an external
   OAuth IdP, a production bucket policy/live-export credentials, and the GitHub remote controls for this model —
   `origin/main` ruleset/branch protection allowing only the lead-service credential, whose separation from session
-  credentials is an owner/administrator action, plus the owner-held break-glass credential. State the exact action,
-  command and what is missing. Push-right enforcement and the documented break-glass runbook are required before
-  full trust; until then single-integrator is protocol-fenced.
+  credentials is an owner/administrator action. State the exact action, command and what is missing. Push-right
+  enforcement is pending; until then single-integrator is protocol-fenced. If the lead service is down or
+  misconfigured, the owner restarts it via the plugin; recovery is not a push bypass.
 - **No postponing.** "Later", "follow-up", "out of scope" is acceptable only for a recorded genuine external
   blocker or an owner product decision. A TODO you created is work refused.
 - **No partial builds.** Every round leaves the tree buildable, typechecked, tested and (where the stack is
@@ -154,7 +157,8 @@ parallel read-only checks, deterministic seed/reset and tiered profiles — redu
 - [ ] root cause named, and the fix is the shape of it
 - [ ] no shortcut, compatibility shim, legacy path or backfill added; the old path is deleted and every caller updated
 - [ ] new behavior tests fail on the parent (named) and pass on the change; invariant guards labelled
-- [ ] review per §3 clean (lane dual/docs one, delta re-checks, residual D-rows for accepted findings)
+- [ ] review per §3 clean (code lanes dual; docs-only only if the user (owner) asked; delta re-checks, residual
+      D-rows for accepted findings)
 - [ ] merge profile green for the batch/tree (or `wave_gate` green + build at wave/closure)
 - [ ] live walk from the merged SHA through `walk_claim`/`walk_complete` with evidence; record stack SHA/generation
       and `freshReset`

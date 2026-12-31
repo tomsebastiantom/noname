@@ -3,15 +3,15 @@
 ## Stages
 
 - **Lane commit:** two independent read-only reviewers — **Standards/Architecture** (includes the DDD checklist) and
-  **Spec** — pinned to the lane commit. Docs-only lane: one reviewer. Domain-heavy server change: the coordinator may
-  add a separate DDD reviewer.
+  **Spec** — pinned to the lane commit for code changes. Docs-only changes need no review by default; one reviewer
+  only when the user (owner) asks. Domain-heavy server change: the coordinator may add a separate DDD reviewer.
 - **Fixes:** delta re-check by each axis that raised an open finding, pinned to the new SHA; scope is the fix diff and
   the named findings, not a full re-run of both axes.
 - **Merged tree:** no repeat dual review. Combined gates + live walk; if the merge changed code after review
   (conflict resolution, shared-file/contract/migration overlap, multi-lane batch) one integration-delta reviewer
   scoped to the merge resolution.
-- **Post-merge exception:** only if a lane was merged without independent review (e.g. self-reviewed), full review of
-  that commit; not the normal path.
+- **Post-merge exception:** only if a lane that required review was merged without independent review (e.g.
+  self-reviewed), full review of that commit; not the normal path.
 
 ## Reviewer rules
 

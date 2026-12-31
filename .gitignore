@@ -98,7 +98,6 @@ key.*
 !.dsh/skills/noname-*/
 !.dsh/skills/change-coordinator/
 !.dsh/skills/feature-coordinator/
-!.dsh/skills/hotfix-coordinator/
 !.dsh/skills/debt-coordinator/
 !.dsh/skills/spec-driven-ui/
 
