@@ -397,13 +397,14 @@ describe("BYOK path isolation and cross-model platform fallback (RFC §8)", () =
 });
 
 describe("override expiry through the run path", () => {
-  it("refuses an expired override's model with LLM_OVERRIDE_EXPIRED and ignores its limits", async () => {
+  it("ignores an expired override's grants and applies platform defaults", async () => {
     const { run } = admission({
       platformPolicy: platformPolicy({
         defaultModel: GPT_B,
-        allowedModels: [GPT_B],
         limitDefaults: { monthlyTokens: 1000 },
-        hardCaps: { monthlyTokens: 1000 },
+        // Above the override's 5000 so the limit assertions can tell "expired override ignored,
+        // platform default 1000 applied" from "override limits still applied (5000)".
+        hardCaps: { monthlyTokens: 10_000 },
       }),
       platformOrgPolicy: platformOrgPolicy({
         allowedModels: [GPT_A],
@@ -412,18 +413,27 @@ describe("override expiry through the run path", () => {
         expiresAt: new Date(NOW.getTime() - 1_000),
       }),
     });
-    // The override that allowed GPT_A has expired: the model is not silently allowed.
-    await expect(
-      run.assertRunAdmission({ orgId: "org-1", userId: "user-1", model: GPT_A }),
-    ).rejects.toMatchObject({ code: "LLM_OVERRIDE_EXPIRED", httpStatus: 409 });
-    // The still-valid platform default resolves under platform limits, not the expired override's.
-    const selection = await run.assertRunAdmission({
+    // Platform now allows every available model of active providers, so the model the expired
+    // override once granted is admitted under platform defaults — not the override's limits (5000).
+    const selectedModel = await run.assertRunAdmission({
       orgId: "org-1",
       userId: "user-1",
-      model: GPT_B,
+      model: GPT_A,
     });
-    expect(selection.model).toEqual(GPT_B);
-    expect(selection.limits.user.monthlyTokens).toBe(1000);
+    expect(selectedModel.model).toEqual(GPT_A);
+    expect(selectedModel.funding).toBe("platform");
+    expect(selectedModel.override.state).toBe("expired");
+    expect(selectedModel.limits.org.monthlyTokens).toBe(1000);
+    expect(selectedModel.limits.user.monthlyTokens).toBe(1000);
+    // Default path: the expired override's default GPT_A is ignored; the platform default GPT_B applies.
+    const defaultSelection = await run.assertRunAdmission({
+      orgId: "org-1",
+      userId: "user-1",
+    });
+    expect(defaultSelection.model).toEqual(GPT_B);
+    expect(defaultSelection.modelSource).toBe("platform");
+    expect(defaultSelection.limits.org.monthlyTokens).toBe(1000);
+    expect(defaultSelection.limits.user.monthlyTokens).toBe(1000);
   });
 });
 

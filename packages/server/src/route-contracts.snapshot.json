@@ -245,9 +245,9 @@
     "parsed": 0
   },
   "packages/server/src/domains/llm/http/platform-routes.ts": {
-    "routes": 27,
-    "responders": 27,
-    "parsed": 27
+    "routes": 26,
+    "responders": 26,
+    "parsed": 26
   },
   "packages/server/src/domains/llm/http/routes.ts": {
     "routes": 26,
