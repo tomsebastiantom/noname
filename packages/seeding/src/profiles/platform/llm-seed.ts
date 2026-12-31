@@ -48,11 +48,6 @@ export function llmSeedPolicy(input: {
   return {
     defaultModel: { providerId: input.openAiProviderId, modelId: input.openAiModelId },
     defaultCredentialId: null,
-    allowedModels: [
-      { providerId: input.openAiProviderId, modelId: input.openAiModelId },
-      { providerId: input.anthropicProviderId, modelId: input.anthropicModelId },
-    ],
-    allowedProviders: [input.openAiProviderId, input.anthropicProviderId],
     limitDefaults: { monthlyTokens: 500_000, runTokens: 50_000, ratePerMinute: 60, concurrency: 4 },
     hardCaps: { monthlyTokens: 5_000_000, runTokens: 200_000, ratePerMinute: 300, concurrency: 20 },
     userDefaults: { monthlyTokens: 100_000, runTokens: 25_000 },

@@ -119,7 +119,7 @@ function bucketsByKey(buckets: LlmUsageBucket[]): Record<string, LlmUsageBucket>
 describe("platform LLM routes — authorization", () => {
   it("requires a platform operator (401 anonymous, 403 non-operator) on every route", async () => {
     const calls = platformTableCalls();
-    expect(calls).toHaveLength(27);
+    expect(calls).toHaveLength(26);
 
     authState.failureStatus = 401;
     authState.operator = null;
@@ -264,7 +264,6 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     credential: {
       label: "Primary key",
       apiKey: "sk-setup-key-123456",
-      trial: true,
       expiresAt: "2027-01-01T00:00:00.000Z",
       limits: { monthlyTokens: 500 },
       defaultModel: { modelId: "gpt-a" },
@@ -398,7 +397,6 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
       scope: "platform",
       funding: "platform",
       label: "Primary key",
-      trial: true,
       expiresAt: "2027-01-01T00:00:00.000Z",
       limits: { monthlyTokens: 500 },
       defaultModel: { providerId: "id-1", modelId: "gpt-a" },
@@ -639,7 +637,6 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
     credential: {
       label: "Added key",
       apiKey: "sk-credential-setup-123456",
-      trial: false,
       expiresAt: null,
       limits: { monthlyTokens: 1000 },
       defaultModel: { modelId: "gpt-a" },
@@ -668,7 +665,6 @@ describe("platform LLM routes — existing-provider credential setup (L119)", ()
       orgId: null,
       label: "Added key",
       funding: "platform",
-      trial: false,
       expiresAt: null,
       limits: { monthlyTokens: 1000 },
       // Existing catalogue row (not selected) is a valid default; refs expand to the provider id.
@@ -859,7 +855,6 @@ describe("platform LLM routes — credentials and governance", () => {
       label: "Platform OpenAI key",
       apiKey: SECRET,
       funding: "platform",
-      trial: true,
       expiresAt: "2030-01-01T00:00:00.000Z",
       limits: { monthlyTokens: 10_000 },
     });
@@ -870,7 +865,6 @@ describe("platform LLM routes — credentials and governance", () => {
       providerId: "prov-platform",
       label: "Platform OpenAI key",
       funding: "platform",
-      trial: true,
       expiresAt: "2030-01-01T00:00:00.000Z",
       last4: "9876",
       limits: { monthlyTokens: 10_000 },
@@ -952,7 +946,6 @@ describe("platform LLM routes — credentials and governance", () => {
       label: "Platform key",
       apiKey: SECRET,
       funding: "platform",
-      trial: true,
     });
     const credentialId = (await readJson(created)).data.id as string;
 
@@ -988,27 +981,15 @@ describe("platform LLM routes — credentials and governance", () => {
     });
     expect((await readJson(limitsCleared)).data.limits).toEqual({ runTokens: 500 });
 
-    // Governance owns funding/trial/expiry/reason; status is the dedicated action route.
-    const governance = await call(h, "PATCH", `/credentials/${credentialId}/governance`, {
-      funding: "platform",
-      trial: false,
+    // Expiry is part of the credential settings update; status stays on its dedicated route.
+    const expiring = await call(h, "PATCH", `/credentials/${credentialId}`, {
       expiresAt: "2031-06-01T00:00:00.000Z",
-      disabledReason: "awaiting security review",
     });
-    expect(governance.status).toBe(200);
-    expect((await readJson(governance)).data).toMatchObject({
+    expect(expiring.status).toBe(200);
+    expect((await readJson(expiring)).data).toMatchObject({
       funding: "platform",
-      trial: false,
       expiresAt: "2031-06-01T00:00:00.000Z",
-      governance: { disabledReason: "awaiting security review" },
     });
-
-    // `status` is not accepted through governance (strict body) — one route owns status transitions.
-    const smuggled = await call(h, "PATCH", `/credentials/${credentialId}/governance`, {
-      status: "disabled",
-    });
-    expect(smuggled.status).toBe(400);
-    expect((await readJson(smuggled)).code).toBe("VALIDATION_ERROR");
 
     const disabled = await call(h, "POST", `/credentials/${credentialId}/status`, {
       status: "disabled",
@@ -1074,14 +1055,14 @@ describe("platform LLM routes — credentials and governance", () => {
     expect(statusRevoked.status).toBe(409);
     expect((await readJson(statusRevoked)).code).toBe("LLM_CREDENTIAL_REVOKED");
 
-    // Successful mutations: create, update, update, update, governance, status, status, rotate,
-    // revoke (the three rejected PATCHes and the rejected governance/status calls wrote nothing).
+    // Successful mutations: create, update, update, update, update (expiry), status, status, rotate,
+    // revoke (the rejected PATCHes and the rejected status calls wrote nothing).
     expect(h.auditEvents.map((event) => event.action)).toEqual([
       "platform.llm.credential.created",
       "platform.llm.credential.updated",
       "platform.llm.credential.updated",
       "platform.llm.credential.updated",
-      "platform.llm.credential.governance_updated",
+      "platform.llm.credential.updated",
       "platform.llm.credential.status_changed",
       "platform.llm.credential.status_changed",
       "platform.llm.credential.rotated",
@@ -1123,7 +1104,6 @@ describe("platform LLM routes — credentials and governance", () => {
       credentialId: "cred-plat-1",
       status: "queued",
       fetched: null,
-      markedUnavailable: null,
     });
     // The POST enqueues only: no inline provider fetch/import happened yet.
     expect(scripted.calls).toHaveLength(1);
@@ -1140,16 +1120,14 @@ describe("platform LLM routes — credentials and governance", () => {
       () => {},
     );
     h.refreshQueue.complete("prov-platform", result);
-    // gpt-b (fetched) vanished from the listing -> marked unavailable; manual rows would stay.
-    expect(h.storage.state.models.get("prov-platform\u0000gpt-b")?.available).toBe(false);
-    expect(h.storage.state.models.get("prov-platform\u0000gpt-c")?.available).toBe(true);
+    // Refresh only updates metadata of existing rows: availability is managed explicitly, never flipped.
+    expect(h.storage.state.models.get("prov-platform\u0000gpt-b")?.available).toBe(true);
     const status = await call(h, "GET", "/credentials/cred-plat-1/models:refresh");
     expect(status.status).toBe(200);
     expect((await readJson(status)).data).toMatchObject({
       providerId: "prov-platform",
       status: "succeeded",
       fetched: 2,
-      markedUnavailable: 1,
     });
 
     expect(h.auditEvents.map((event) => event.action)).toEqual([
@@ -1170,7 +1148,7 @@ describe("platform LLM routes — credentials and governance", () => {
 });
 
 describe("platform LLM routes — models", () => {
-  it("lists only platform models and owns the platform catalogue", async () => {
+  it("lists only platform models and owns the platform catalogue (Manage models)", async () => {
     const h = createPlatformHarness();
     // Seed org providers/models so the platform catalogue test proves it does not include them.
     expect(h.storage.state.models.has("prov-org\u0000org-m")).toBe(true);
@@ -1180,50 +1158,43 @@ describe("platform LLM routes — models", () => {
       (await readJson(list)).data.models.map((m: { modelId: string }) => m.modelId).sort(),
     ).toEqual(["gpt-a", "gpt-b"]);
 
-    const added = await call(h, "POST", "/models", {
-      providerId: "prov-platform",
-      modelId: "gpt-manual",
-      displayName: "Manual",
-    });
-    expect(added.status).toBe(201);
-    expect((await readJson(added)).data).toMatchObject({
-      providerId: "prov-platform",
-      modelId: "gpt-manual",
-      source: "manual",
-    });
-
-    const toggled = await call(h, "PATCH", "/models/availability", {
-      providerId: "prov-platform",
-      modelId: "gpt-b",
-      available: false,
-    });
-    expect(toggled.status).toBe(200);
-    expect((await readJson(toggled)).data.available).toBe(false);
-
-    for (const [method, path, payload] of [
-      ["POST", "/models", { providerId: "prov-org", modelId: "org-x" }],
-      [
-        "PATCH",
-        "/models/availability",
-        { providerId: "prov-org", modelId: "org-m", available: false },
+    const managed = await call(h, "POST", "/providers/prov-platform/models:manage", {
+      models: [
+        { modelId: "gpt-a", source: "fetched" },
+        { modelId: "gpt-b", source: "fetched" },
+        { modelId: "gpt-manual", displayName: "Manual", source: "manual" },
       ],
-    ] as const) {
-      const res = await call(h, method, path, payload);
-      expect(res.status, `${method} ${path}`).toBe(404);
-      expect((await readJson(res)).code).toBe("LLM_PROVIDER_NOT_FOUND");
-    }
-    const missing = await call(h, "PATCH", "/models/availability", {
-      providerId: "prov-platform",
-      modelId: "nope",
-      available: true,
+      availableModelIds: ["gpt-a", "gpt-manual"],
+    });
+    expect(managed.status).toBe(200);
+    expect(
+      (await readJson(managed)).data.models.map(
+        (m: { modelId: string; available: boolean; source: string }) => [
+          m.modelId,
+          m.available,
+          m.source,
+        ],
+      ),
+    ).toEqual([
+      ["gpt-a", true, "fetched"],
+      ["gpt-b", false, "fetched"],
+      ["gpt-manual", true, "manual"],
+    ]);
+
+    const orgProvider = await call(h, "POST", "/providers/prov-org/models:manage", {
+      models: [],
+      availableModelIds: [],
+    });
+    expect(orgProvider.status).toBe(404);
+    expect((await readJson(orgProvider)).code).toBe("LLM_PROVIDER_NOT_FOUND");
+    const missing = await call(h, "POST", "/providers/prov-platform/models:manage", {
+      models: [],
+      availableModelIds: ["nope"],
     });
     expect(missing.status).toBe(404);
     expect((await readJson(missing)).code).toBe("LLM_MODEL_NOT_FOUND");
 
-    expect(h.auditEvents.map((event) => event.action)).toEqual([
-      "platform.llm.model.added",
-      "platform.llm.model.availability_updated",
-    ]);
+    expect(h.auditEvents.map((event) => event.action)).toEqual(["platform.llm.models.managed"]);
     expect(h.auditEvents[0]?.orgId).toBe(PLATFORM_ORG);
   });
 });
@@ -1250,8 +1221,6 @@ describe("platform LLM routes — policy and per-org overrides", () => {
     expect((await readJson(initial)).data).toMatchObject({
       defaultModel: null,
       defaultCredentialId: null,
-      allowedModels: null,
-      allowedProviders: null,
       updatedBy: null,
     });
 
@@ -1259,8 +1228,6 @@ describe("platform LLM routes — policy and per-org overrides", () => {
     const put = await call(h, "PUT", "/policy", {
       defaultModel: ref("prov-platform", "gpt-a"),
       defaultCredentialId: credentialId,
-      allowedModels: [ref("prov-platform", "gpt-a"), ref("prov-platform", "gpt-b")],
-      allowedProviders: ["prov-platform"],
       limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
       hardCaps: { monthlyTokens: 50_000, runTokens: 20_000 },
       userDefaults: { monthlyTokens: 200 },
@@ -1270,7 +1237,6 @@ describe("platform LLM routes — policy and per-org overrides", () => {
     expect((await readJson(put)).data).toMatchObject({
       defaultModel: ref("prov-platform", "gpt-a"),
       defaultCredentialId: credentialId,
-      allowedProviders: ["prov-platform"],
       limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
       hardCaps: { monthlyTokens: 50_000, runTokens: 20_000 },
       userDefaults: { monthlyTokens: 200 },
@@ -1288,19 +1254,11 @@ describe("platform LLM routes — policy and per-org overrides", () => {
     expect((await readJson(merged)).data).toMatchObject({
       defaultModel: ref("prov-platform", "gpt-a"),
       defaultCredentialId: credentialId,
-      allowedModels: [ref("prov-platform", "gpt-a"), ref("prov-platform", "gpt-b")],
       limitDefaults: { monthlyTokens: 1500, runTokens: 200 },
       hardCaps: { monthlyTokens: 60_000, runTokens: 20_000 },
       userDefaults: { monthlyTokens: 200 },
     });
 
-    // A default outside the allowlist is a validation error, never a silent fallback.
-    const outside = await call(h, "PUT", "/policy", {
-      allowedModels: [ref("prov-platform", "gpt-a")],
-      defaultModel: ref("prov-platform", "gpt-b"),
-    });
-    expect(outside.status).toBe(400);
-    expect((await readJson(outside)).code).toBe("LLM_MODEL_NOT_ALLOWED");
     const unknownModel = await call(h, "PUT", "/policy", {
       defaultModel: ref("prov-platform", "nope"),
     });
@@ -1327,10 +1285,6 @@ describe("platform LLM routes — policy and per-org overrides", () => {
 
     // Failed attempts neither audited nor changed state.
     const reread = (await readJson(await call(h, "GET", "/policy"))).data;
-    expect(reread.allowedModels).toEqual([
-      ref("prov-platform", "gpt-a"),
-      ref("prov-platform", "gpt-b"),
-    ]);
     expect(reread.defaultModel).toEqual(ref("prov-platform", "gpt-a"));
     expect(h.auditEvents.map((event) => event.action)).toEqual([
       "platform.llm.credential.created",

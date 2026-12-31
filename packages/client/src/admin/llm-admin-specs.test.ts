@@ -245,7 +245,6 @@ describe("LLM admin specs", () => {
       "providerSetupNextLabel",
       "providerSetupBackLabel",
       "providerSetupCancelLabel",
-      "providerSetupTestLabel",
       "providerSetupTestingLabel",
       "providerSetupSaveLabel",
       "providerSetupSaveKeyLabel",
@@ -427,7 +426,7 @@ describe("LLM admin specs", () => {
     );
     const platformProps = platform.find((element) => element.id === "platformLlm")?.props ?? {};
     expect(platformProps.providersTitle).toBe("Platform providers");
-    expect(platformProps.orgPolicyTitle).toBe("Organization overrides");
+    expect(platformProps.orgPolicyTitle).toBe("Per-organization overrides");
     expect(platformProps).not.toHaveProperty("allowPlatformFallbackLabel");
     // The stale seed never required the removed single-key form copy.
     expect(platformProps).not.toHaveProperty("providerLabels");
@@ -450,14 +449,12 @@ describe("LLM admin specs", () => {
       "setPlatformLlmProviderStatus",
       "createPlatformLlmCredential",
       "updatePlatformLlmCredential",
-      "governPlatformLlmCredential",
       "setPlatformLlmCredentialStatus",
       "rotatePlatformLlmCredential",
       "revokePlatformLlmCredential",
       "testPlatformLlmCredential",
       "refreshPlatformLlmCredentialModels",
-      "addPlatformLlmModel",
-      "setPlatformLlmModelAvailability",
+      "managePlatformLlmProviderModels",
       "setPlatformLlmDefaultCredential",
       "savePlatformLlmPolicy",
       "savePlatformOrgLlmPolicy",
@@ -496,7 +493,6 @@ describe("LLM admin specs", () => {
         credential: {
           label: "Primary key",
           apiKey: "sk-new-platform-123456",
-          trial: false,
           defaultModel: { modelId: "gpt-a" },
           modelAllowlist: [{ modelId: "gpt-a" }],
         },
@@ -513,7 +509,6 @@ describe("LLM admin specs", () => {
         credential: {
           label: "Primary key",
           apiKey: "sk-new-platform-123456",
-          trial: false,
           defaultModel: null,
           modelAllowlist: null,
         },
@@ -526,7 +521,6 @@ describe("LLM admin specs", () => {
         credential: {
           label: "Key two",
           apiKey: "sk-platform-123456",
-          trial: false,
           defaultModel: { modelId: "gpt-a" },
           modelAllowlist: [{ modelId: "gpt-a" }],
         },
@@ -543,7 +537,6 @@ describe("LLM admin specs", () => {
         credential: {
           label: "Key two",
           apiKey: "sk-platform-123456",
-          trial: false,
           defaultModel: null,
           modelAllowlist: null,
         },

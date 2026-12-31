@@ -33,6 +33,7 @@ import type {
   LlmUsagePageRow,
   LlmUsageSum,
 } from "../ports";
+import type { LlmModelManageWrite } from "../storage-types";
 import {
   acceptedAttempt,
   type LlmModelRefreshJobInput,
@@ -103,7 +104,6 @@ export function credential(overrides: Partial<LlmCredentialRecord> = {}): LlmCre
     vaultKey: "apiKey",
     funding: "platform",
     status: "active",
-    trial: false,
     expiresAt: null,
     modelAllowlist: null,
     defaultModel: null,
@@ -510,42 +510,18 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
       return { ...next };
     },
     async applyModelFetch(providerId: string, models: readonly FetchedModelInput[], at: Date) {
-      const fetchedIds = new Set(models.map((entry) => entry.modelId));
-      let markedUnavailable = 0;
-      for (const entry of [...state.models.values()]) {
-        if (entry.providerId !== providerId) continue;
-        if (entry.source === "fetched" && entry.available && !fetchedIds.has(entry.modelId)) {
-          state.models.set(modelKeyOf(entry.providerId, entry.modelId), {
-            ...entry,
-            available: false,
-            updatedAt: at,
-          });
-          markedUnavailable += 1;
-        }
-      }
+      // Selected-only invariant: refresh updates metadata/lastSeen of rows already in the catalogue.
+      // It never inserts, never flips availability (an admin-disabled model stays disabled and a
+      // model the endpoint no longer lists keeps its state), and leaves manual rows untouched.
       for (const entry of models) {
         const key = modelKeyOf(providerId, entry.modelId);
         const existing = state.models.get(key);
-        if (existing) {
+        if (existing && existing.source === "fetched") {
           state.models.set(key, {
             ...existing,
             displayName: entry.displayName ?? existing.displayName,
-            available: true,
             lastSeenAt: at,
             metadata: { ...existing.metadata, ...(entry.metadata ?? {}) },
-            updatedAt: at,
-          });
-        } else {
-          state.models.set(key, {
-            id: nextId("model"),
-            providerId,
-            modelId: entry.modelId,
-            displayName: entry.displayName ?? null,
-            source: "fetched",
-            available: true,
-            lastSeenAt: at,
-            metadata: entry.metadata ?? {},
-            createdAt: at,
             updatedAt: at,
           });
         }
@@ -554,7 +530,35 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         .filter((entry) => entry.providerId === providerId)
         .sort((a, b) => a.modelId.localeCompare(b.modelId))
         .map((entry) => ({ ...entry }));
-      return { models: rows, markedUnavailable };
+      return { models: rows };
+    },
+    async manageModels(providerId: string, write: LlmModelManageWrite, at: Date) {
+      for (const row of write.setAvailability) {
+        const key = modelKeyOf(providerId, row.modelId);
+        const existing = state.models.get(key);
+        if (!existing) continue;
+        state.models.set(key, { ...existing, available: row.available, updatedAt: at });
+      }
+      for (const row of write.insert) {
+        const key = modelKeyOf(providerId, row.modelId);
+        if (state.models.has(key)) continue;
+        state.models.set(key, {
+          id: nextId("model"),
+          providerId,
+          modelId: row.modelId,
+          displayName: row.displayName,
+          source: row.source,
+          available: row.available,
+          lastSeenAt: row.source === "fetched" ? at : null,
+          metadata: {},
+          createdAt: at,
+          updatedAt: at,
+        });
+      }
+      return [...state.models.values()]
+        .filter((entry) => entry.providerId === providerId)
+        .sort((a, b) => a.modelId.localeCompare(b.modelId))
+        .map((entry) => ({ ...entry }));
     },
     async importFetchedModels(providerId: string, models: readonly FetchedModelInput[], at: Date) {
       for (const entry of models) {
@@ -615,6 +619,11 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
     async getPlatformOrgPolicy(orgId) {
       const entry = state.platformOrgPolicies.get(orgId);
       return entry ? { ...entry } : null;
+    },
+    async listPlatformOrgPolicies() {
+      return [...state.platformOrgPolicies.values()]
+        .sort((a, b) => a.orgId.localeCompare(b.orgId))
+        .map((entry) => ({ ...entry }));
     },
     async upsertPlatformOrgPolicy(write, at) {
       const existing = state.platformOrgPolicies.get(write.orgId);
@@ -767,7 +776,7 @@ export interface MemoryLlmRefreshQueue {
   port: LlmModelRefreshQueuePort;
   enqueued: LlmModelRefreshJobInput[];
   attempts: Map<string, LlmModelRefreshAttempt>;
-  complete(providerId: string, counts: { fetched: number; markedUnavailable: number }): void;
+  complete(providerId: string, counts: { fetched: number }): void;
   fail(providerId: string, error: string, retryable?: boolean): void;
   markRunning(providerId: string): void;
 }
@@ -814,7 +823,6 @@ export function createMemoryLlmRefreshQueue(): MemoryLlmRefreshQueue {
         status: "succeeded",
         retryable: false,
         fetched: counts.fetched,
-        markedUnavailable: counts.markedUnavailable,
         error: null,
       });
     },

@@ -21,12 +21,12 @@ import {
   llmCredentialCreateInputSchema,
   llmCredentialUpdateInputSchema,
   llmModelAvailabilityPatchSchema,
+  llmPlatformManageModelsInputSchema,
   llmModelCreateInputSchema,
   llmModelRefSchema,
   llmOrgCredentialCreateInputSchema,
   llmOrgMemberPolicyInputSchema,
   llmOrgPolicyInputSchema,
-  llmPlatformCredentialGovernanceInputSchema,
   llmPlatformCredentialSetupInputSchema,
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
@@ -188,15 +188,6 @@ export const adminActionSchemas = {
     }),
     description: "Update a platform credential's label, allowlist, default model and limits",
   },
-  governPlatformLlmCredential: {
-    params: z.object({
-      credentialId: z.string().min(1),
-      patch: llmPlatformCredentialGovernanceInputSchema,
-      clear: z.array(z.enum(["expiresAt", "disabledReason"])).optional(),
-    }),
-    description:
-      "Update platform credential governance (funding, trial, expiry, disabled reason; no status)",
-  },
   setPlatformLlmCredentialStatus: {
     params: z.object({
       credentialId: z.string().min(1),
@@ -230,13 +221,10 @@ export const adminActionSchemas = {
     params: z.object({ credentialId: z.string().min(1) }),
     description: "Fetch the provider's model list through a platform credential",
   },
-  addPlatformLlmModel: {
-    params: llmModelCreateInputSchema,
-    description: "Add a manual model to a platform provider's catalogue",
-  },
-  setPlatformLlmModelAvailability: {
-    params: llmModelAvailabilityPatchSchema,
-    description: "Toggle a platform model's availability",
+  managePlatformLlmProviderModels: {
+    params: llmPlatformManageModelsInputSchema.extend({ providerId: z.string().min(1) }),
+    description:
+      "Manage a platform provider's available models: insert selected fetched/manual rows, enable/disable existing rows, never delete",
   },
   setPlatformLlmDefaultCredential: {
     params: z.object({ credentialId: z.string().min(1) }),
@@ -245,19 +233,9 @@ export const adminActionSchemas = {
   savePlatformLlmPolicy: {
     params: z.object({
       patch: llmPlatformPolicyInputSchema,
-      clear: z
-        .array(
-          z.enum([
-            "defaultModel",
-            "defaultCredentialId",
-            "allowedModels",
-            "allowedProviders",
-            "alertThresholds",
-          ]),
-        )
-        .optional(),
+      clear: z.array(z.enum(["defaultModel", "defaultCredentialId", "alertThresholds"])).optional(),
     }),
-    description: "Update the platform LLM policy (defaults, allowlists, limit defaults, hard caps)",
+    description: "Update the platform LLM policy (fallback defaults, limits, hard caps, alerts)",
   },
   loadPlatformOrgLlm: {
     params: z.object({ orgId: z.string().min(1) }),

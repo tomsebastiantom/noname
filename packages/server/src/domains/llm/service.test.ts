@@ -188,7 +188,6 @@ describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocat
         providerId: "prov-openai",
         label: "Platform key",
         apiKey: "sk-platform-secret-ABCD",
-        trial: true,
         expiresAt: new Date(NOW.getTime() + 86_400_000).toISOString(),
         limits: { monthlyTokens: 5000, runTokens: 500 },
       },
@@ -205,7 +204,6 @@ describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocat
       label: "Platform key",
       funding: "platform",
       status: "active",
-      trial: true,
       last4: "ABCD",
       limits: { monthlyTokens: 5000, runTokens: 500 },
       governance: { platformManaged: true, disabledReason: null },
@@ -530,44 +528,29 @@ describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocat
     });
   });
 
-  it("applies platform governance to platform-funded credentials only", async () => {
+  it("applies expiry to platform-funded credentials only (via credential update)", async () => {
     const { service } = makeService({
       credentials: [
-        credential({ id: "cred-plat", trial: false }),
+        credential({ id: "cred-plat" }),
         byokCredential({ id: "cred-byok", providerId: "prov-openai" }),
       ],
     });
-    const governed = await service.updateCredentialGovernance({
+    const until = new Date(NOW.getTime() + 86_400_000).toISOString();
+    const updated = await service.updateCredential({
       scope: "platform",
       orgId: null,
       credentialId: "cred-plat",
-      body: { trial: true, expiresAt: new Date(NOW.getTime() + 86_400_000).toISOString() },
+      body: { expiresAt: until },
       actorId: "op-1",
     });
-    expect(governed.trial).toBe(true);
-    expect(governed.expiresAt).not.toBeNull();
-
-    // A tenant-owned BYOK key is governed by the tenant (lifecycle), not by platform governance.
+    expect(updated.expiresAt).toBe(until);
     expect(
       await codeOf(
-        service.updateCredentialGovernance({
+        service.updateCredential({
           scope: "org",
           orgId: "org-1",
           credentialId: "cred-byok",
-          body: { trial: true },
-          actorId: "op-1",
-        }),
-      ),
-    ).toBe("LLM_CREDENTIAL_INVALID");
-
-    // A platform-scoped credential cannot become tenant-funded.
-    expect(
-      await codeOf(
-        service.updateCredentialGovernance({
-          scope: "platform",
-          orgId: null,
-          credentialId: "cred-plat",
-          body: { funding: "tenant" },
+          body: { expiresAt: until },
           actorId: "op-1",
         }),
       ),
@@ -732,7 +715,7 @@ describe("endpoint test + list-models client (injected fetch)", () => {
     ).toBe("LLM_CREDENTIAL_SECRET_MISSING");
   });
 
-  it("refreshModels upserts fetched models, marks vanished models unavailable and keeps manual models", async () => {
+  it("refreshModels refreshes metadata of existing rows only, never inserts or flips availability", async () => {
     const fetch = vi.fn(
       async () =>
         new Response(openAiModelsBody(["gpt-a", "gpt-new"]), {
@@ -765,13 +748,12 @@ describe("endpoint test + list-models client (injected fetch)", () => {
       credentialId: "cred-1",
     });
     expect(result.fetched).toBe(2);
-    expect(result.markedUnavailable).toBe(1);
     expect(result.models.map((entry) => [entry.modelId, entry.available])).toEqual([
       ["gpt-a", true],
-      ["gpt-b", false],
+      ["gpt-b", true],
       ["gpt-manual", true],
-      ["gpt-new", true],
     ]);
+    expect(storage.state.models.has("prov-openai\u0000gpt-new")).toBe(false);
     expect(storage.state.models.get("prov-openai\u0000gpt-a")?.lastSeenAt).toEqual(NOW);
 
     // Manual model add is idempotent and lists alongside fetched models.
@@ -871,7 +853,7 @@ describe("endpoint test + list-models client (injected fetch)", () => {
     });
   });
 
-  it("importFetchedModels allows org-owned providers only and imported rows are retirable by refresh while manual rows persist", async () => {
+  it("importFetchedModels allows org-owned providers only and refresh leaves availability and manual rows untouched", async () => {
     const fetch = vi.fn(
       async () =>
         new Response(openAiModelsBody(["org-imported"]), {
@@ -919,18 +901,16 @@ describe("endpoint test + list-models client (injected fetch)", () => {
       credentialId: "cred-org",
     });
     expect(result.models.map((entry) => [entry.modelId, entry.source, entry.available])).toEqual([
-      ["org-gone", "fetched", false],
+      ["org-gone", "fetched", true],
       ["org-imported", "fetched", true],
       ["org-manual", "manual", true],
     ]);
-    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(false);
+    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(true);
   });
 });
 
 describe("policy setters validate against the catalogue and the effective set", () => {
-  it("prefills the platform policy and validates default/allowed/provider/credential references", async () => {
-    // Seed a real org BYOK credential so the default-credential check below proves platform scope
-    // isolation (a known org credential is rejected), not an unknown-id lookup.
+  it("prefills the platform policy and validates default model and default credential references", async () => {
     const { service } = makeService({
       credentials: [byokCredential({ id: "cred-byok", providerId: "prov-openai" })],
     });
@@ -938,47 +918,14 @@ describe("policy setters validate against the catalogue and the effective set", 
     expect(initial).toMatchObject({
       defaultModel: null,
       defaultCredentialId: null,
-      allowedModels: null,
-      allowedProviders: null,
       limitDefaults: {},
       hardCaps: {},
       updatedBy: null,
       updatedAt: null,
     });
-
-    expect(
-      await codeOf(
-        service.setPlatformPolicy({
-          body: {
-            defaultModel: ref("prov-openai", "gpt-a"),
-            allowedModels: [ref("prov-openai", "gpt-b")],
-          },
-          actorId: "op-1",
-        }),
-      ),
-    ).toBe("LLM_MODEL_NOT_ALLOWED");
-    expect(
-      await codeOf(
-        service.setPlatformPolicy({
-          body: { allowedModels: [ref("prov-openai", "does-not-exist")] },
-          actorId: "op-1",
-        }),
-      ),
-    ).toBe("LLM_MODEL_NOT_FOUND");
-    expect(
-      await codeOf(
-        service.setPlatformPolicy({
-          body: { allowedProviders: ["nope"] },
-          actorId: "op-1",
-        }),
-      ),
-    ).toBe("LLM_PROVIDER_NOT_FOUND");
-
     const saved = await service.setPlatformPolicy({
       body: {
         defaultModel: ref("prov-openai", "gpt-a"),
-        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-anthropic", "claude-a")],
-        allowedProviders: ["prov-openai", "prov-anthropic"],
         limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
         hardCaps: { monthlyTokens: 5000 },
         userDefaults: { monthlyTokens: 800 },
@@ -994,7 +941,6 @@ describe("policy setters validate against the catalogue and the effective set", 
       alertThresholds: { monthlyTokensPercent: 80 },
     });
     expect(saved.updatedAt).toBe(NOW.toISOString());
-
     // A default platform credential must be a platform-funded credential.
     expect(
       await codeOf(
@@ -1054,10 +1000,14 @@ describe("policy setters validate against the catalogue and the effective set", 
 
   it("validates org policy defaults against the effective set and its credential references", async () => {
     const { service } = makeService({
-      platformPolicy: platformPolicy({
-        defaultModel: ref("prov-openai", "gpt-a"),
-        allowedModels: [ref("prov-openai", "gpt-a")],
-      }),
+      platformPolicy: platformPolicy({ defaultModel: ref("prov-openai", "gpt-a") }),
+      models: [
+        model("prov-openai", "gpt-a"),
+        model("prov-openai", "gpt-b"),
+        model("prov-openai", "gpt-c", { available: false }),
+        model("prov-anthropic", "claude-a"),
+        model("prov-org", "org-m"),
+      ],
       credentials: [
         credential({ id: "cred-plat", providerId: "prov-openai" }),
         byokCredential({
@@ -1073,12 +1023,12 @@ describe("policy setters validate against the catalogue and the effective set", 
       ],
     });
 
-    // gpt-b is not offered by the platform (allowlist [gpt-a]) and no BYOK credential allows it → invalid.
+    // gpt-c is disabled in the catalogue and no BYOK credential allows it → invalid.
     expect(
       await codeOf(
         service.setOrgPolicy({
           orgId: "org-1",
-          body: { defaultModel: ref("prov-openai", "gpt-b") },
+          body: { defaultModel: ref("prov-openai", "gpt-c") },
           actorId: "user-1",
         }),
       ),
@@ -1176,10 +1126,14 @@ describe("policy setters validate against the catalogue and the effective set", 
 
   it("merges nested policy maps field-wise and keeps explicit null clearing", async () => {
     const { service } = makeService({
-      platformPolicy: platformPolicy({
-        defaultModel: ref("prov-openai", "gpt-a"),
-        allowedModels: [ref("prov-openai", "gpt-a")],
-      }),
+      platformPolicy: platformPolicy({ defaultModel: ref("prov-openai", "gpt-a") }),
+      models: [
+        model("prov-openai", "gpt-a"),
+        model("prov-openai", "gpt-b"),
+        model("prov-openai", "gpt-c", { available: false }),
+        model("prov-anthropic", "claude-a"),
+        model("prov-org", "org-m"),
+      ],
       credentials: [
         credential({ id: "cred-plat", providerId: "prov-openai" }),
         byokCredential({ id: "cred-byok-openai", providerId: "prov-openai" }),
@@ -1379,7 +1333,6 @@ describe("policy setters validate against the catalogue and the effective set", 
     const { service, storage } = makeService({
       platformPolicy: platformPolicy({
         defaultModel: ref("prov-openai", "gpt-a"),
-        allowedModels: [ref("prov-openai", "gpt-a")],
         limitDefaults: { monthlyTokens: 1000 },
       }),
       credentials: [credential({ id: "cred-plat-openai", providerId: "prov-openai" })],
@@ -1405,7 +1358,10 @@ describe("policy setters validate against the catalogue and the effective set", 
     expect(storage.state.platformOrgPolicies.has("org-1")).toBe(false);
     const effective = await service.getEffectivePolicy({ orgId: "org-1" });
     expect(effective.override.present).toBe(false);
-    expect(effective.platform.allowedModels).toEqual([ref("prov-openai", "gpt-a")]);
+    expect(effective.platform.allowedModels).toEqual([
+      ref("prov-openai", "gpt-a"),
+      ref("prov-openai", "gpt-b"),
+    ]);
     expect(effective.platform.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
     expect(effective.platform.limits.monthlyTokens).toBe(1000);
     // Idempotent: deleting an absent override is a no-op success.
@@ -1513,7 +1469,11 @@ describe("service delegates: selection, composer, usage and admission", () => {
     const eligibility = await service.getComposerEligibility({ orgId: "org-1" });
     expect(eligibility.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
     expect(eligibility.fundingPreference).toBe("platform");
-    expect(eligibility.models.map((entry) => entry.model.modelId)).toEqual(["claude-a", "gpt-a"]);
+    expect(eligibility.models.map((entry) => entry.model.modelId)).toEqual([
+      "claude-a",
+      "gpt-a",
+      "gpt-b",
+    ]);
   });
 
   it("records usage and summarizes it per credential/user/model/funding", async () => {
@@ -1685,12 +1645,6 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
     await expect(
       service.createCredential({
         ...base,
-        body: { providerId: "prov-openai", label: "Trial", apiKey: "sk-1234567890", trial: true },
-      }),
-    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "trial" } });
-    await expect(
-      service.createCredential({
-        ...base,
         body: {
           providerId: "prov-openai",
           label: "Expiring",
@@ -1710,7 +1664,6 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
       scope: "org",
       orgId: "org-1",
       funding: "tenant",
-      trial: false,
       expiresAt: null,
       status: "active",
     });
@@ -1750,7 +1703,6 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
         label: "l",
         apiKey: "sk-1234567890",
         funding: "platform",
-        trial: true,
       }).success,
     ).toBe(true);
   });
@@ -1869,7 +1821,8 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
       orgId: "org-1",
       credentialId: "cred-org",
     });
-    expect(refreshed.models.map((entry) => entry.modelId).sort()).toEqual(["org-m", "org-n"]);
+    // Refresh never inserts new rows: only the existing catalogue rows come back (org-n is not added).
+    expect(refreshed.models.map((entry) => entry.modelId)).toEqual(["org-m"]);
 
     const manual = await service.addManualModel({
       scope: "org",
@@ -1987,11 +1940,10 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
       actorId: "op-1",
       body: {
         defaultModel: ref("prov-openai", "gpt-a"),
-        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-openai", "gpt-b")],
         hardCaps: { monthlyTokens: 50_000 },
       },
     });
-    expect(basePlatform.allowedModels).toHaveLength(2);
+    expect(basePlatform.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
     const patchedPlatform = await service.setPlatformPolicy({
       actorId: "op-1",
       body: { hardCaps: { monthlyTokens: 40_000 } },
@@ -2000,10 +1952,7 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
       defaultModel: ref("prov-openai", "gpt-a"),
       hardCaps: { monthlyTokens: 40_000 },
     });
-    expect(patchedPlatform.allowedModels).toEqual([
-      ref("prov-openai", "gpt-a"),
-      ref("prov-openai", "gpt-b"),
-    ]);
+    expect(patchedPlatform.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
 
     // Org policy partial update keeps default/allowed/fallback/credential routing; null clears.
     await service.setOrgPolicy({
@@ -2216,10 +2165,7 @@ describe("review round 2: scope-aligned admission, deny-all curated lists, canon
 
   it("stores an explicit empty override allowlist as deny-all; explicit null restores platform defaults (P2-H)", async () => {
     const { service } = makeService({
-      platformPolicy: platformPolicy({
-        defaultModel: ref("prov-openai", "gpt-a"),
-        allowedModels: [ref("prov-openai", "gpt-a")],
-      }),
+      platformPolicy: platformPolicy({ defaultModel: ref("prov-openai", "gpt-a") }),
       credentials: [credential({ id: "cred-plat-openai", providerId: "prov-openai" })],
     });
     const denyAll = await service.setPlatformOrgPolicy({
@@ -2238,7 +2184,10 @@ describe("review round 2: scope-aligned admission, deny-all curated lists, canon
       body: { allowedModels: null },
     });
     const restored = await service.getEffectivePolicy({ orgId: "org-1" });
-    expect(restored.platform.allowedModels).toEqual([ref("prov-openai", "gpt-a")]);
+    expect(restored.platform.allowedModels).toEqual([
+      ref("prov-openai", "gpt-a"),
+      ref("prov-openai", "gpt-b"),
+    ]);
   });
 
   it("ignores legacy scope/funding-mismatched rows in both platform and org scopes (P2-I)", async () => {
@@ -2594,7 +2543,6 @@ describe("durable async model refresh (D-044)", () => {
     );
     expect(result).toMatchObject({
       fetched: 2,
-      markedUnavailable: 1,
       credentialVerified: false,
       verificationMethod: "none",
     });
@@ -2603,7 +2551,6 @@ describe("durable async model refresh (D-044)", () => {
       action: "llm.credential.models_refreshed",
       metadata: expect.objectContaining({
         fetched: 2,
-        markedUnavailable: 1,
         credentialVerified: false,
         verificationMethod: "none",
       }),
@@ -2665,9 +2612,8 @@ describe("durable async model refresh (D-044)", () => {
       orgId: "org-1",
       credentialId: "cred-byok",
     });
-    expect(retried.markedUnavailable).toBe(1);
-    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(false);
-    expect(storage.state.models.has("prov-org\u0000org-new")).toBe(true);
+    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(true);
+    expect(storage.state.models.has("prov-org\u0000org-new")).toBe(false);
   });
 });
 
@@ -2680,7 +2626,6 @@ describe("guided platform provider setup (L116)", () => {
   const setupCredential = (overrides: Record<string, unknown> = {}) => ({
     label: "Draft key",
     apiKey: "sk-provider-setup-123456",
-    trial: true,
     expiresAt: "2027-01-01T00:00:00.000Z",
     limits: { monthlyTokens: 1000 },
     defaultModel: { modelId: "gpt-a" },
@@ -2844,7 +2789,6 @@ describe("guided platform provider setup (L116)", () => {
       label: "Draft key",
       funding: "platform",
       status: "active",
-      trial: true,
       expiresAt: "2027-01-01T00:00:00.000Z",
       limits: { monthlyTokens: 1000 },
       defaultModel: { providerId: "id-1", modelId: "gpt-a" },
@@ -3359,7 +3303,6 @@ describe("guided platform provider setup (L116)", () => {
         label: "Draft key",
         funding: "platform",
         status: "active",
-        trial: true,
         defaultModel: { providerId: "prov-platform", modelId: "gpt-a" },
         modelAllowlist: [
           { providerId: "prov-platform", modelId: "gpt-a" },
@@ -3884,3 +3827,53 @@ async function vaultPut(vault: LlmVaultPort, path: string, apiKey: string) {
 
 void credential;
 void platformOrgPolicy;
+
+describe("manage platform provider models (Manage models)", () => {
+  it("applies a desired available set: inserts selected new rows, enables and disables existing rows, never deletes", async () => {
+    const { service, storage } = makeService();
+    const first = await service.managePlatformProviderModels({
+      providerId: "prov-openai",
+      actorId: "operator-1",
+      body: {
+        models: [
+          { modelId: "gpt-a", source: "fetched" },
+          { modelId: "gpt-b", source: "fetched" },
+          { modelId: "gpt-new", displayName: "New", source: "fetched" },
+        ],
+        availableModelIds: ["gpt-a", "gpt-new"],
+      },
+    });
+    expect(first.models.map((row) => [row.modelId, row.available])).toEqual([
+      ["gpt-a", true],
+      ["gpt-b", false],
+      ["gpt-new", true],
+    ]);
+    const second = await service.managePlatformProviderModels({
+      providerId: "prov-openai",
+      actorId: "operator-1",
+      body: {
+        models: [{ modelId: "gpt-manual", displayName: "Manual", source: "manual" }],
+        availableModelIds: ["gpt-b", "gpt-manual"],
+      },
+    });
+    expect(second.models.map((row) => [row.modelId, row.available, row.source])).toEqual([
+      ["gpt-a", false, "fetched"],
+      ["gpt-b", true, "fetched"],
+      ["gpt-manual", true, "manual"],
+      ["gpt-new", false, "fetched"],
+    ]);
+    // Never deleted: every row still exists in the catalogue.
+    expect(storage.state.models.has("prov-openai\u0000gpt-new")).toBe(true);
+  });
+
+  it("rejects a desired new model that is not among the candidates", async () => {
+    const { service } = makeService();
+    await expect(
+      service.managePlatformProviderModels({
+        providerId: "prov-openai",
+        actorId: "operator-1",
+        body: { models: [], availableModelIds: ["not-a-candidate"] },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_MODEL_NOT_FOUND" });
+  });
+});

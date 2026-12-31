@@ -23,7 +23,6 @@ describe("LLM refresh worker body (D-044, domain seam)", () => {
       credentialId: "cred-1",
       models: [],
       fetched: 10,
-      markedUnavailable: 1,
       credentialVerified: true,
       verificationMethod: "authenticated-endpoint",
     }));
@@ -35,7 +34,7 @@ describe("LLM refresh worker body (D-044, domain seam)", () => {
       orgId: "org-1",
       credentialId: "cred-1",
     });
-    expect(result).toMatchObject({ fetched: 10, markedUnavailable: 1 });
+    expect(result).toMatchObject({ fetched: 10 });
     expect(log).not.toHaveBeenCalled();
     expect(audit).toHaveBeenCalledTimes(1);
     const event = (audit.mock.calls[0] as unknown as [LlmRefreshAuditEvent])[0];
@@ -43,7 +42,6 @@ describe("LLM refresh worker body (D-044, domain seam)", () => {
       action: "llm.credential.models_refreshed",
       metadata: expect.objectContaining({
         fetched: 10,
-        markedUnavailable: 1,
         credentialVerified: true,
         verificationMethod: "authenticated-endpoint",
       }),
@@ -84,7 +82,6 @@ describe("LLM refresh worker body (D-044, domain seam)", () => {
       credentialId: "cred-1",
       models: [],
       fetched: 1,
-      markedUnavailable: 0,
       credentialVerified: false,
       verificationMethod: "none" as const,
     }));

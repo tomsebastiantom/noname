@@ -438,7 +438,6 @@ describe("LLM refresh attempt read (D-044)", () => {
         queueFor("completed", {
           returnvalue: {
             fetched: 458,
-            markedUnavailable: 2,
             credentialVerified: true,
             verificationMethod: "authenticated-endpoint",
           },
@@ -451,7 +450,6 @@ describe("LLM refresh attempt read (D-044)", () => {
       status: "succeeded",
       retryable: false,
       fetched: 458,
-      markedUnavailable: 2,
       error: null,
     });
     expect(
@@ -515,7 +513,7 @@ describe("LLM refresh attempt read (D-044)", () => {
       await readLlmRefreshAttemptOn(
         queueFor("completed", {
           data: { ...INPUT, credentialId: "cred-2" },
-          returnvalue: { fetched: 5, markedUnavailable: 0 },
+          returnvalue: { fetched: 5 },
         }),
         "prov-1",
         "cred-1",

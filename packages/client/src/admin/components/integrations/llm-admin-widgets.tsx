@@ -6,7 +6,8 @@ import type {
   LlmModelRef,
   LlmUsageBucket,
 } from "@noname/contracts";
-import { useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
@@ -384,6 +385,272 @@ export function ModelPicker({
         ))}
       </div>
       <ModelPager labels={labels} page={safePage} pageCount={pageCount} onPage={setPage} />
+    </div>
+  );
+}
+
+/**
+ * Virtualized, type-to-filter multi-select combobox for model catalogues. Handles providers that
+ * return 1,000+ models: only the visible window of the filtered list is rendered (fixed row height
+ * via @tanstack/react-virtual); all fetched models remain in client memory and filter locally.
+ * Selected entries are chips (removable); keyboard: arrows move the highlight, Enter toggles,
+ * Escape closes. Same `selected`/`onChange` key contract as `ModelPicker`, so call sites are simple.
+ */
+export function ModelCombobox({
+  id,
+  labels,
+  models,
+  providers,
+  selected,
+  onChange,
+  selectAllLabel,
+  placeholder,
+  disabled = false,
+}: {
+  id?: string;
+  labels: ModelOptionLabels;
+  models: ReadonlyArray<ModelChoice>;
+  providers: ReadonlyArray<{ id: string; name: string }>;
+  selected: string[];
+  onChange: (next: string[]) => void;
+  selectAllLabel?: string;
+  placeholder?: string;
+  disabled?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const selectedKeys = [...new Set(selected)];
+  const selectedSet = new Set(selectedKeys);
+  const rows = useMemo(() => {
+    const known = new Set(models.map((model) => JSON.stringify([model.providerId, model.modelId])));
+    const list: Array<{ key: string; model: ModelChoice }> = models.map((model) => ({
+      key: JSON.stringify([model.providerId, model.modelId]),
+      model,
+    }));
+    for (const key of selectedKeys) {
+      if (known.has(key)) continue;
+      const ref = parseModelKey(key);
+      list.push({
+        key,
+        model: ref
+          ? { providerId: ref.providerId, modelId: ref.modelId, displayName: null }
+          : { providerId: "", modelId: key, displayName: null },
+      });
+    }
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [models, selectedKeys.join("\u0000")]);
+  const normalized = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      normalized
+        ? rows.filter(({ model }) =>
+            [model.modelId, model.displayName ?? "", providerNameFor(model.providerId, providers)]
+              .join(" ")
+              .toLowerCase()
+              .includes(normalized),
+          )
+        : rows,
+    [rows, normalized, providers],
+  );
+  const virtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 34,
+    overscan: 8,
+  });
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [normalized]);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [open]);
+  useEffect(() => {
+    if (open && filtered.length > 0) virtualizer.scrollToIndex(activeIndex, { align: "auto" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex, open]);
+  const toggle = (key: string, checked: boolean) => {
+    onChange(
+      checked ? [...new Set([...selected, key])] : selected.filter((entry) => entry !== key),
+    );
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!open) setOpen(true);
+      else setActiveIndex((index) => Math.min(index + 1, Math.max(0, filtered.length - 1)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      if (open && filtered[activeIndex]) {
+        event.preventDefault();
+        toggle(filtered[activeIndex].key, !selectedSet.has(filtered[activeIndex].key));
+      } else if (!open) {
+        setOpen(true);
+      }
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      setOpen(false);
+    }
+  };
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every(({ key }) => selectedSet.has(key));
+  const toggleAll = () => {
+    const next = new Set(selected);
+    for (const { key } of filtered) {
+      if (allFilteredSelected) next.delete(key);
+      else next.add(key);
+    }
+    onChange([...next]);
+  };
+  const listId = `${id ?? "model-combobox"}-list`;
+  // react-virtual needs measured geometry; in a non-layout environment (component tests, hidden
+  // containers) it reports no rows, so fall back to a bounded first page instead of an empty popup.
+  const virtualItems = virtualizer.getVirtualItems();
+  const renderedRows =
+    virtualItems.length > 0
+      ? virtualItems.map((item) => ({ index: item.index, start: item.start, size: item.size }))
+      : filtered.slice(0, 20).map((_, index) => ({ index, start: index * 34, size: 34 }));
+  return (
+    <div ref={rootRef} className="relative space-y-1" data-model-combobox="">
+      {selectedKeys.length > 0 ? (
+        <div className="flex flex-wrap gap-1">
+          {selectedKeys.map((key) => {
+            const match = rows.find((row) => row.key === key);
+            const ref = parseModelKey(key);
+            const model =
+              match?.model ??
+              (ref
+                ? { providerId: ref.providerId, modelId: ref.modelId, displayName: null }
+                : null);
+            const label = model ? modelLabel(model, model.modelId) : key;
+            return (
+              <span
+                key={key}
+                className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs"
+              >
+                <span>
+                  {providerNameFor(model?.providerId ?? "", providers)} · {label}
+                </span>
+                {disabled ? null : (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${label}`}
+                    className="ml-0.5 text-muted-foreground hover:text-foreground"
+                    onClick={() => toggle(key, false)}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+      <Input
+        id={id}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-autocomplete="list"
+        autoComplete="off"
+        disabled={disabled}
+        placeholder={placeholder ?? labels.modelSearchPlaceholder}
+        aria-label={placeholder ?? labels.modelSearchPlaceholder}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+      />
+      {open && !disabled ? (
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+          <div className="flex items-center justify-between gap-2 px-1 pb-1 text-xs text-muted-foreground">
+            <span>
+              {fillTemplate(labels.modelSelectedCountTemplate, {
+                count: formatCount(selectedKeys.length),
+              })}
+            </span>
+            {selectAllLabel ? (
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  disabled={filtered.length === 0}
+                  onChange={toggleAll}
+                />
+                <span>{selectAllLabel}</span>
+              </label>
+            ) : null}
+          </div>
+          {rows.length === 0 ? (
+            <p className="px-1 py-2 text-xs text-muted-foreground">{labels.modelsEmptyLabel}</p>
+          ) : filtered.length === 0 ? (
+            <p className="px-1 py-2 text-xs text-muted-foreground">{labels.modelsNoMatchesLabel}</p>
+          ) : (
+            <div
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-multiselectable="true"
+              className="max-h-64 overflow-y-auto"
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+                {renderedRows.map((virtualRow) => {
+                  const row = filtered[virtualRow.index];
+                  if (!row) return null;
+                  const checked = selectedSet.has(row.key);
+                  return (
+                    <label
+                      key={row.key}
+                      role="option"
+                      aria-selected={checked}
+                      data-index={virtualRow.index}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        width: "100%",
+                        height: virtualRow.size,
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                      className={`flex cursor-pointer items-center gap-2 px-1 text-sm ${
+                        virtualRow.index === activeIndex
+                          ? "rounded bg-accent text-accent-foreground"
+                          : ""
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) => toggle(row.key, event.target.checked)}
+                      />
+                      <span className="truncate">
+                        {fillTemplate(labels.modelOptionTemplate, {
+                          label: modelLabel(row.model, row.model.modelId),
+                          provider: providerNameFor(row.model.providerId, providers),
+                        })}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

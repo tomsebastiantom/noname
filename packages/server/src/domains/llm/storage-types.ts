@@ -172,6 +172,20 @@ export interface LlmModelUpsertInput {
   at: Date;
 }
 
+/**
+ * Manage-models diff for one provider: insert only the selected new candidate rows and flip the
+ * availability of existing rows (selected = available, unselected = unavailable). No delete.
+ */
+export interface LlmModelManageWrite {
+  insert: ReadonlyArray<{
+    modelId: string;
+    displayName: string | null;
+    source: "fetched" | "manual";
+    available: boolean;
+  }>;
+  setAvailability: ReadonlyArray<{ modelId: string; available: boolean }>;
+}
+
 export type PlatformPolicyWrite = Omit<PlatformPolicyRecord, "createdAt" | "updatedAt">;
 export type PlatformOrgPolicyWrite = Omit<
   PlatformOrgPolicyRecord,

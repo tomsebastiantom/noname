@@ -5,7 +5,6 @@ import type {
   LlmComposerModel,
   LlmCredentialDto,
   LlmCredentialGovernance,
-  LlmCredentialGovernanceInput,
   LlmCredentialStatus,
   LlmEffectiveAlertThresholds,
   LlmEffectiveLimits,
@@ -55,6 +54,7 @@ export interface LlmCredentialGovernanceRecord {
   disabledReason?: string | null;
   disabledAt?: string | null;
   disabledBy?: string | null;
+  revokedReason?: string | null;
   revokedAt?: string | null;
   revokedBy?: string | null;
   notes?: Record<string, unknown>;
@@ -70,7 +70,6 @@ export interface LlmCredentialRecord {
   vaultKey: string;
   funding: LlmFunding;
   status: LlmCredentialStatus;
-  trial: boolean;
   expiresAt: Date | null;
   modelAllowlist: LlmModelRef[] | null;
   defaultModel: LlmModelRef | null;
@@ -100,8 +99,6 @@ export interface PlatformPolicyRecord {
   id: string;
   defaultModel: LlmModelRef | null;
   defaultCredentialId: string | null;
-  allowedModels: LlmModelRef[] | null;
-  allowedProviders: string[] | null;
   limitDefaults: LlmLimits;
   hardCaps: LlmLimits;
   userDefaults: LlmLimits;
@@ -186,8 +183,6 @@ export const EMPTY_PLATFORM_POLICY: PlatformPolicyRecord = {
   id: PLATFORM_POLICY_ID,
   defaultModel: null,
   defaultCredentialId: null,
-  allowedModels: null,
-  allowedProviders: null,
   limitDefaults: {},
   hardCaps: {},
   userDefaults: {},
@@ -328,52 +323,8 @@ export function transitionCredentialStatus(
   // active|disabled -> revoked
   governance.revokedAt = context.now.toISOString();
   governance.revokedBy = context.actorId;
-  governance.disabledReason = context.reason ?? governance.disabledReason ?? null;
+  governance.revokedReason = context.reason ?? null;
   return { patch: { status: "revoked", governance }, retireSecret: true };
-}
-
-/** Platform governance patch (funding/trial/expiry/status) applied before a status transition. */
-export function applyCredentialGovernance(
-  record: LlmCredentialRecord,
-  input: LlmCredentialGovernanceInput,
-  context: CredentialTransitionContext,
-): { patch: Partial<LlmCredentialRecord>; retireSecret: boolean } {
-  const patch: Partial<LlmCredentialRecord> = {};
-  if (input.funding !== undefined) {
-    if (record.scope === "platform" && input.funding !== "platform") {
-      throw llmError(
-        "LLM_CREDENTIAL_INVALID",
-        "A platform-scoped credential must be funded by the platform",
-        { field: "funding" },
-      );
-    }
-    patch.funding = input.funding;
-  }
-  if (input.trial !== undefined) patch.trial = input.trial;
-  if (input.expiresAt !== undefined) {
-    patch.expiresAt =
-      input.expiresAt === null ? null : parseDateInput(input.expiresAt, "expiresAt");
-  }
-  if (input.disabledReason !== undefined) {
-    patch.governance = {
-      ...(patch.governance ?? record.governance),
-      disabledReason: input.disabledReason,
-    };
-  }
-  let retireSecret = false;
-  if (input.status !== undefined) {
-    const transition = transitionCredentialStatus({ ...record, ...patch }, input.status, context);
-    Object.assign(patch, transition.patch);
-    // Keep the reason recorded with the status transition when both are supplied.
-    if (input.disabledReason !== undefined && input.status === "disabled") {
-      patch.governance = {
-        ...(patch.governance ?? record.governance),
-        disabledReason: input.disabledReason,
-      };
-    }
-    retireSecret = transition.retireSecret;
-  }
-  return { patch, retireSecret };
 }
 
 // ---------------------------------------------------------------------------
@@ -430,6 +381,7 @@ export function toCredentialDto(
     disabledReason: record.governance.disabledReason ?? null,
     disabledAt: record.governance.disabledAt ?? null,
     disabledBy: record.governance.disabledBy ?? null,
+    revokedReason: record.governance.revokedReason ?? null,
     revokedAt: record.governance.revokedAt ?? null,
     revokedBy: record.governance.revokedBy ?? null,
     notes: record.governance.notes ?? {},
@@ -444,7 +396,6 @@ export function toCredentialDto(
     label: record.label,
     funding: record.funding,
     status: record.status,
-    trial: record.trial,
     expiresAt: iso(record.expiresAt),
     modelAllowlist: record.modelAllowlist,
     defaultModel: record.defaultModel,
@@ -477,8 +428,6 @@ export function toPlatformPolicyDto(record: PlatformPolicyRecord): LlmPlatformPo
   return {
     defaultModel: record.defaultModel,
     defaultCredentialId: record.defaultCredentialId,
-    allowedModels: record.allowedModels,
-    allowedProviders: record.allowedProviders,
     limitDefaults: record.limitDefaults,
     hardCaps: record.hardCaps,
     userDefaults: record.userDefaults,

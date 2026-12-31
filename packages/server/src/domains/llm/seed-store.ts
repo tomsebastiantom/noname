@@ -15,8 +15,6 @@ import { llmModels, llmProviders, platformPolicy } from "./schema";
 export interface LlmSeedPolicyWrite {
   defaultModel: { providerId: string; modelId: string };
   defaultCredentialId: null;
-  allowedModels: Array<{ providerId: string; modelId: string }>;
-  allowedProviders: string[];
   limitDefaults: {
     monthlyTokens?: number;
     runTokens?: number;
@@ -116,8 +114,6 @@ export function createPostgresLlmSeedStore(db: Database, now: Date = new Date())
           id: "default",
           defaultModel: write.defaultModel,
           defaultCredentialId: null,
-          allowedModels: write.allowedModels,
-          allowedProviders: write.allowedProviders,
           limitDefaults: write.limitDefaults,
           hardCaps: write.hardCaps,
           userDefaults: write.userDefaults,

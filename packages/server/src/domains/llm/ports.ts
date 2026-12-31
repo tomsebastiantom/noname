@@ -10,6 +10,7 @@ import type {
 } from "./entity";
 import type {
   FetchedModelInput,
+  LlmModelManageWrite,
   LlmCredentialFilter,
   LlmCredentialPatch,
   LlmCredentialSetupResult,
@@ -86,12 +87,13 @@ export interface LlmStoragePort {
     providerId: string,
     models: readonly FetchedModelInput[],
     at: Date,
-  ): Promise<{ models: LlmModelRecord[]; markedUnavailable: number }>;
+  ): Promise<{ models: LlmModelRecord[] }>;
   importFetchedModels(
     providerId: string,
     models: readonly FetchedModelInput[],
     at: Date,
   ): Promise<LlmModelRecord[]>;
+  manageModels(providerId: string, write: LlmModelManageWrite, at: Date): Promise<LlmModelRecord[]>;
   setModelAvailable(
     providerId: string,
     modelId: string,
@@ -101,6 +103,7 @@ export interface LlmStoragePort {
   getPlatformPolicy(): Promise<PlatformPolicyRecord | null>;
   upsertPlatformPolicy(write: PlatformPolicyWrite, at: Date): Promise<PlatformPolicyRecord>;
   getPlatformOrgPolicy(orgId: string): Promise<PlatformOrgPolicyRecord | null>;
+  listPlatformOrgPolicies(): Promise<PlatformOrgPolicyRecord[]>;
   upsertPlatformOrgPolicy(
     write: PlatformOrgPolicyWrite,
     at: Date,

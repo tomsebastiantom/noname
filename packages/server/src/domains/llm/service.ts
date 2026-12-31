@@ -6,7 +6,6 @@ import {
   LLM_MODEL_IMPORT_MAX,
   type LlmCredentialCreateInput,
   type LlmCredentialDto,
-  type LlmCredentialGovernanceInput,
   type LlmCredentialRotateInput,
   type LlmCredentialTestInput,
   type LlmCredentialUpdateInput,
@@ -46,7 +45,6 @@ import {
 import type { CursorCodec } from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import {
-  applyCredentialGovernance,
   credentialStateError,
   EMPTY_PLATFORM_POLICY,
   emptyOrgPolicy,
@@ -202,8 +200,11 @@ export function createLlmService(deps: LlmServiceDeps) {
     assertScopeOrg(ref);
     const platform = await storage.listProviders({ scope: "platform" });
     if (ref.scope === "platform") return platform;
+    // Disabled platform providers are not offered to tenants (routing already skips them). Org-owned
+    // providers stay visible so the org can manage/re-enable them.
+    const activePlatform = platform.filter((provider) => provider.status === "active");
     const org = await storage.listProviders({ scope: "org", orgId: ref.orgId });
-    return [...platform, ...org];
+    return [...activePlatform, ...org];
   }
 
   async function loadCatalog(ref: ScopeRef): Promise<Catalog> {
@@ -603,7 +604,6 @@ export function createLlmService(deps: LlmServiceDeps) {
       vaultKey: "apiKey",
       funding: "platform",
       status: "active",
-      trial: input.credential.trial ?? false,
       expiresAt: input.expiresAt,
       modelAllowlist: input.allowlist,
       defaultModel: input.defaultModel,
@@ -1099,7 +1099,6 @@ export function createLlmService(deps: LlmServiceDeps) {
       vaultKey: "apiKey",
       funding,
       status: "active",
-      trial: input.body.trial ?? false,
       expiresAt,
       modelAllowlist: allowlist,
       defaultModel,
@@ -1140,6 +1139,13 @@ export function createLlmService(deps: LlmServiceDeps) {
         credentialId: record.id,
       });
     }
+    if (input.body.expiresAt !== undefined && input.scope !== "platform") {
+      throw llmError(
+        "LLM_CREDENTIAL_INVALID",
+        "Expiry is platform governance and is not allowed on an organization credential",
+        { field: "expiresAt" },
+      );
+    }
     const nextAllowlist =
       input.body.modelAllowlist !== undefined ? input.body.modelAllowlist : record.modelAllowlist;
     const nextDefault =
@@ -1156,47 +1162,12 @@ export function createLlmService(deps: LlmServiceDeps) {
         ...(input.body.limits !== undefined
           ? { limits: mergeLimits(input.body.limits, record.limits) }
           : {}),
+        ...(input.body.expiresAt !== undefined
+          ? { expiresAt: input.body.expiresAt === null ? null : new Date(input.body.expiresAt) }
+          : {}),
         updatedBy: input.actorId,
       },
       now(),
-    );
-    if (!updated) {
-      throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
-        credentialId: input.credentialId,
-      });
-    }
-    return credentialDto(updated, catalog);
-  }
-
-  async function updateCredentialGovernance(input: {
-    scope: LlmScope;
-    orgId: string | null;
-    credentialId: string;
-    body: LlmCredentialGovernanceInput;
-    actorId: string | null;
-  }): Promise<LlmCredentialDto> {
-    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
-    const catalog = await loadCatalog(ref);
-    const record = await requireCredentialInScope(input.credentialId, ref);
-    // Platform governance (funding/trial/expiry) belongs to platform-funded credentials; a
-    // tenant-owned BYOK key's lifecycle is governed by the tenant (enable/disable/rotate/revoke).
-    if (record.funding !== "platform") {
-      throw llmError(
-        "LLM_CREDENTIAL_INVALID",
-        "Platform governance applies to platform-funded credentials only",
-        { credentialId: record.id },
-      );
-    }
-    const at = now();
-    const applied = applyCredentialGovernance(record, input.body, {
-      actorId: input.actorId ?? "system",
-      now: at,
-      ...(input.body.disabledReason !== undefined ? { reason: input.body.disabledReason } : {}),
-    });
-    const updated = await storage.updateCredential(
-      record.id,
-      { ...applied.patch, updatedBy: input.actorId },
-      at,
     );
     if (!updated) {
       throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
@@ -1444,7 +1415,6 @@ export function createLlmService(deps: LlmServiceDeps) {
       credentialId: record.id,
       models: applied.models.map(toModelDto),
       fetched: listing.models.length,
-      markedUnavailable: applied.markedUnavailable,
       credentialVerified: listing.credentialVerified,
       verificationMethod: listing.verificationMethod,
     };
@@ -1455,6 +1425,58 @@ export function createLlmService(deps: LlmServiceDeps) {
    * calls the provider or imports rows inline. The read path reuses the same target validation so
    * an org cannot probe another provider's attempt.
    */
+  async function managePlatformProviderModels(input: {
+    providerId: string;
+    body: {
+      models: Array<{
+        modelId: string;
+        displayName?: string | null;
+        source: "fetched" | "manual";
+      }>;
+      availableModelIds: string[];
+    };
+    actorId: string | null;
+  }): Promise<{ models: LlmModelDto[] }> {
+    const provider = await requireProviderInScope(input.providerId, {
+      scope: "platform",
+      orgId: null,
+    });
+    const existing = await storage.listModels({ providerId: provider.id });
+    const existingById = new Map(existing.map((row) => [row.modelId, row]));
+    const candidates = new Map(input.body.models.map((row) => [row.modelId, row]));
+    const desired = new Set(input.body.availableModelIds);
+    const insert: Array<{
+      modelId: string;
+      displayName: string | null;
+      source: "fetched" | "manual";
+      available: boolean;
+    }> = [];
+    for (const modelId of desired) {
+      if (existingById.has(modelId)) continue;
+      const candidate = candidates.get(modelId);
+      if (!candidate) {
+        throw llmError("LLM_MODEL_NOT_FOUND", "The model was not found", { modelId });
+      }
+      insert.push({
+        modelId,
+        displayName: candidate.displayName ?? null,
+        source: candidate.source === "manual" ? "manual" : "fetched",
+        available: true,
+      });
+    }
+    const setAvailability: Array<{ modelId: string; available: boolean }> = [];
+    for (const row of existing) {
+      const want = desired.has(row.modelId);
+      if (row.available !== want) setAvailability.push({ modelId: row.modelId, available: want });
+    }
+    const rows = await storage.manageModels(provider.id, { insert, setAvailability }, now());
+    return {
+      models: rows
+        .map(toModelDto)
+        .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
+    };
+  }
+
   async function refreshTarget(input: {
     scope: LlmScope;
     orgId: string | null;
@@ -1548,12 +1570,30 @@ export function createLlmService(deps: LlmServiceDeps) {
     if (input.providerId) {
       requireProviderVisible(catalog, input.providerId, ref);
       const rows = await storage.listModels({ providerId: input.providerId });
-      return rows.map(toModelDto);
+      return filterOrgVisibleModels(rows, ref, catalog).map(toModelDto);
     }
     const providerIds = [...catalog.providers.keys()];
     if (providerIds.length === 0) return [];
     const rows = await storage.listModels({ providerIds });
-    return rows.map(toModelDto);
+    return filterOrgVisibleModels(rows, ref, catalog).map(toModelDto);
+  }
+
+  /**
+   * Tenant-facing catalogue: platform rows are offered only when available (a disabled platform
+   * model disappears from the tenant console even though the row stays for the platform admin).
+   * Org-owned rows keep unavailable entries so the tenant can re-enable them.
+   */
+  function filterOrgVisibleModels(
+    rows: LlmModelRecord[],
+    ref: ScopeRef,
+    catalog: Catalog,
+  ): LlmModelRecord[] {
+    if (ref.scope === "platform") return rows;
+    return rows.filter((row) => {
+      const provider = catalog.providers.get(row.providerId);
+      if (!provider || provider.scope !== "platform") return true;
+      return row.available;
+    });
   }
 
   async function addManualModel(input: {
@@ -1660,27 +1700,14 @@ export function createLlmService(deps: LlmServiceDeps) {
         body.defaultCredentialId,
         existing?.defaultCredentialId ?? null,
       ),
-      allowedModels: mergeNullable(body.allowedModels, existing?.allowedModels ?? null),
-      allowedProviders: mergeNullable(body.allowedProviders, existing?.allowedProviders ?? null),
       limitDefaults: mergeLimits(body.limitDefaults, existing?.limitDefaults),
       hardCaps: mergeLimits(body.hardCaps, existing?.hardCaps),
       userDefaults: mergeLimits(body.userDefaults, existing?.userDefaults),
       alertThresholds: mergeNullable(body.alertThresholds, existing?.alertThresholds ?? null),
       updatedBy: input.actorId,
     };
-    for (const providerId of write.allowedProviders ?? []) {
-      if (!catalog.providers.has(providerId)) {
-        throw llmError("LLM_PROVIDER_NOT_FOUND", "The allowlisted provider was not found", {
-          providerId,
-        });
-      }
-    }
-    for (const model of write.allowedModels ?? []) {
-      assertModelAvailable(catalog, model, "allowedModels");
-    }
     if (write.defaultModel) {
       assertModelAvailable(catalog, write.defaultModel, "defaultModel");
-      assertModelInList(write.allowedModels, write.defaultModel, "defaultModel");
     }
     if (write.defaultCredentialId) {
       const credential = await storage.getCredential(write.defaultCredentialId);
@@ -1701,6 +1728,11 @@ export function createLlmService(deps: LlmServiceDeps) {
   async function getPlatformOrgPolicy(orgId: string): Promise<LlmPlatformOrgPolicyDto | null> {
     const record = await storage.getPlatformOrgPolicy(orgId);
     return record ? toPlatformOrgPolicyDto(record) : null;
+  }
+
+  async function listPlatformOrgPolicies(): Promise<LlmPlatformOrgPolicyDto[]> {
+    const records = await storage.listPlatformOrgPolicies();
+    return records.map(toPlatformOrgPolicyDto);
   }
 
   async function setPlatformOrgPolicy(input: {
@@ -2210,7 +2242,6 @@ export function createLlmService(deps: LlmServiceDeps) {
     getCredential,
     createCredential,
     updateCredential,
-    updateCredentialGovernance,
     rotateCredential,
     setCredentialStatus,
     revokeCredential: (input: {
@@ -2223,6 +2254,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     testCredential,
     previewProviderModels,
     refreshModels,
+    managePlatformProviderModels,
     requestModelRefresh,
     getModelRefreshAttempt,
     // models
@@ -2234,6 +2266,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     getPlatformPolicy,
     setPlatformPolicy,
     getPlatformOrgPolicy,
+    listPlatformOrgPolicies,
     setPlatformOrgPolicy,
     deletePlatformOrgPolicy,
     getOrgPolicy,

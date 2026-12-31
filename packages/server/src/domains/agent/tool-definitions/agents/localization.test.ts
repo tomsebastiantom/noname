@@ -442,6 +442,10 @@ describe("the localization agent's run (per-type mock script)", () => {
       expect.objectContaining({
         context: { sourceLocale: "en-US", targetLocale: "fr-CA", contentType: "page" },
       }),
+      // Capability generations carry the run's acting user so usage is attributed to that user.
+      expect.objectContaining({
+        actor: expect.objectContaining({ userId: "user-fixture", taskId: "task-fixture" }),
+      }),
     );
 
     // Nothing live: no content create/update, no layout write, no aggregate definition.

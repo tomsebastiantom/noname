@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   fetchPlatformLlmModels: vi.fn(),
   fetchPlatformLlmPolicy: vi.fn(),
   fetchSelectableLlmOrgs: vi.fn(),
+  fetchPlatformOrgPolicies: vi.fn(),
   fetchPlatformOrgPolicy: vi.fn(),
   fetchPlatformOrgEffectivePolicy: vi.fn(),
   fetchPlatformLlmUsage: vi.fn(),
@@ -93,6 +94,7 @@ vi.mock("../../auth/platform-llm-settings", async (importOriginal) => {
     fetchPlatformLlmModels: mocks.fetchPlatformLlmModels,
     fetchPlatformLlmPolicy: mocks.fetchPlatformLlmPolicy,
     fetchSelectableLlmOrgs: mocks.fetchSelectableLlmOrgs,
+    fetchPlatformOrgPolicies: mocks.fetchPlatformOrgPolicies,
     fetchPlatformOrgPolicy: mocks.fetchPlatformOrgPolicy,
     fetchPlatformOrgEffectivePolicy: mocks.fetchPlatformOrgEffectivePolicy,
     fetchPlatformLlmUsage: mocks.fetchPlatformLlmUsage,
@@ -193,7 +195,6 @@ function refreshAttempt(overrides: Record<string, unknown> = {}): Record<string,
     status: "queued",
     retryable: false,
     fetched: null,
-    markedUnavailable: null,
     error: null,
     acceptedAt: "2026-12-23T10:00:00.000Z",
     updatedAt: "2026-12-23T10:00:00.000Z",
@@ -219,22 +220,23 @@ beforeEach(() => {
   mocks.fetchPlatformLlmModels.mockResolvedValue([]);
   mocks.fetchPlatformLlmPolicy.mockResolvedValue(PLATFORM_POLICY);
   mocks.fetchSelectableLlmOrgs.mockResolvedValue([ORG, ORG_TWO]);
+  mocks.fetchPlatformOrgPolicies.mockResolvedValue([]);
   mocks.fetchPlatformOrgPolicy.mockResolvedValue(null);
   mocks.fetchPlatformOrgEffectivePolicy.mockResolvedValue(EFFECTIVE);
   mocks.fetchPlatformLlmUsage.mockResolvedValue(USAGE);
   mocks.savePlatformOrgPolicy.mockResolvedValue({ orgId: "org-1" });
   mocks.savePlatformLlmPolicy.mockResolvedValue(PLATFORM_POLICY);
   mocks.refreshLlmCredentialModels.mockResolvedValue(
-    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+    refreshAttempt({ status: "succeeded", fetched: 2 }),
   );
   mocks.fetchLlmCredentialModelRefresh.mockResolvedValue(
-    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+    refreshAttempt({ status: "succeeded", fetched: 2 }),
   );
   mocks.refreshPlatformLlmCredentialModels.mockResolvedValue(
-    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+    refreshAttempt({ status: "succeeded", fetched: 2 }),
   );
   mocks.fetchPlatformLlmCredentialModelRefresh.mockResolvedValue(
-    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+    refreshAttempt({ status: "succeeded", fetched: 2 }),
   );
 });
 
@@ -872,7 +874,6 @@ describe("platform LLM actions", () => {
         credential: {
           label: "Key",
           apiKey: "sk-new-123456",
-          trial: true,
           expiresAt: "2026-12-31T00:00:00.000Z",
           limits: { monthlyTokens: 500 },
           defaultModel: { modelId: "m1" },
@@ -891,7 +892,6 @@ describe("platform LLM actions", () => {
       credential: {
         label: "Key",
         apiKey: "sk-new-123456",
-        trial: true,
         expiresAt: "2026-12-31T00:00:00.000Z",
         limits: { monthlyTokens: 500 },
         defaultModel: { modelId: "m1" },
@@ -923,7 +923,6 @@ describe("platform LLM actions", () => {
         credential: {
           label: "Key",
           apiKey: "sk-new-123456",
-          trial: false,
           defaultModel: { modelId: "m1" },
           modelAllowlist: [{ modelId: "m1" }],
         },
@@ -940,7 +939,6 @@ describe("platform LLM actions", () => {
       credential: {
         label: "Key",
         apiKey: "sk-new-123456",
-        trial: false,
         defaultModel: { modelId: "m1" },
         modelAllowlist: [{ modelId: "m1" }],
       },
@@ -973,7 +971,6 @@ describe("platform LLM actions", () => {
         credential: {
           label: "Key",
           apiKey: "sk-skip-123456",
-          trial: false,
           defaultModel: { modelId: "m1" },
           modelAllowlist: null,
         },
@@ -988,7 +985,6 @@ describe("platform LLM actions", () => {
       credential: {
         label: "Key",
         apiKey: "sk-skip-123456",
-        trial: false,
         defaultModel: { modelId: "m1" },
         modelAllowlist: null,
       },
@@ -1001,7 +997,6 @@ describe("platform LLM actions", () => {
         credential: {
           label: "Key",
           apiKey: "sk-skip-123456",
-          trial: false,
           defaultModel: { modelId: "m1" },
           modelAllowlist: null,
         },
@@ -1016,7 +1011,6 @@ describe("platform LLM actions", () => {
       credential: {
         label: "Key",
         apiKey: "sk-skip-123456",
-        trial: false,
         defaultModel: { modelId: "m1" },
         modelAllowlist: null,
       },
@@ -1038,7 +1032,6 @@ describe("platform LLM actions", () => {
           credential: {
             label: "Key",
             apiKey: "sk-new-123456",
-            trial: false,
             defaultModel: null,
             modelAllowlist: null,
           },
@@ -1063,7 +1056,6 @@ describe("platform LLM actions", () => {
           credential: {
             label: "Key",
             apiKey: "sk-new-123456",
-            trial: false,
             defaultModel: null,
             modelAllowlist: null,
           },
@@ -1084,7 +1076,7 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
       refreshAttempt({ status: "running" }),
     );
     mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(
-      refreshAttempt({ status: "succeeded", fetched: 7, markedUnavailable: 3 }),
+      refreshAttempt({ status: "succeeded", fetched: 7 }),
     );
     const { state, setState } = harness();
     await llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState);
@@ -1093,7 +1085,6 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
     expect(state[STATE.notice]).toEqual({
       kind: "modelsRefreshed",
       fetched: 7,
-      markedUnavailable: 3,
     });
   });
 
@@ -1102,7 +1093,7 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
       new ApiFailureError("Upstream unavailable", "origin_timeout", 503),
     );
     mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(
-      refreshAttempt({ status: "succeeded", fetched: 4, markedUnavailable: 1 }),
+      refreshAttempt({ status: "succeeded", fetched: 4 }),
     );
     const { state, setState } = harness();
     await llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState);
@@ -1111,7 +1102,6 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
     expect(state[STATE.notice]).toEqual({
       kind: "modelsRefreshed",
       fetched: 4,
-      markedUnavailable: 1,
     });
   });
 
@@ -1207,7 +1197,7 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
       new ApiFailureError("Upstream unavailable", "origin_timeout", 503),
     );
     mocks.fetchPlatformLlmCredentialModelRefresh.mockResolvedValueOnce(
-      refreshAttempt({ status: "succeeded", fetched: 5, markedUnavailable: 2 }),
+      refreshAttempt({ status: "succeeded", fetched: 5 }),
     );
     const { state, setState } = harness();
     await platformLlmActions.loadPlatformLlm({}, setState);
@@ -1222,7 +1212,6 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
     expect(state[PLATFORM.notice]).toEqual({
       kind: "modelsRefreshed",
       fetched: 5,
-      markedUnavailable: 2,
     });
   });
 

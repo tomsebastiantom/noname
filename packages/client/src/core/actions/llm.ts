@@ -65,7 +65,7 @@ export type LlmNotice =
   | { kind: "credentialDisabled" }
   | { kind: "credentialEnabled" }
   | { kind: "credentialRevoked" }
-  | { kind: "modelsRefreshed"; fetched: number; markedUnavailable: number }
+  | { kind: "modelsRefreshed"; fetched: number }
   | { kind: "modelsRefreshQueued" }
   | { kind: "modelsRefreshReconciled" }
   | { kind: "modelAdded" }
@@ -577,7 +577,6 @@ export const llmActions = guardedActions({
             success(setState, {
               kind: "modelsRefreshed",
               fetched: notice.fetched,
-              markedUnavailable: notice.markedUnavailable,
             });
           }
         },

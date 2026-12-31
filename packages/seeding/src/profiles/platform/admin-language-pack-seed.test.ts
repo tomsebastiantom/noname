@@ -229,7 +229,6 @@ describe("shipped admin language packs", () => {
     const platformLlm = panels["admin_panel.admin_platform_llm"]?.platformLlm ?? {};
     expect(platformLlm.providerAddProviderLabel).toBe("Ajouter un fournisseur de plateforme");
     expect(platformLlm.providerAddKeyLabel).toBe("Ajouter une clé");
-    expect(platformLlm.providerSetupTestLabel).toBe("Tester et récupérer les modèles");
     expect(platformLlm.providerSetupManualModelAddLabel).toBe("Ajouter un modèle manuel");
     expect(platformLlm.providerSetupSkipVerificationLabel).toBe(
       "Continuer avec des modèles manuels (clé non vérifiée)",

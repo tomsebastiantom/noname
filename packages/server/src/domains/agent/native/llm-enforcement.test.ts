@@ -175,7 +175,7 @@ describe("agent run path: fail closed before any provider call", () => {
     const transport = scriptedTransport(() => reply("should not run"));
     const { executor } = await harness({
       seed: {
-        platformPolicy: platformPolicy({ defaultModel: GPT_A, allowedModels: [GPT_A] }),
+        orgPolicy: orgPolicy({ allowedModels: [GPT_A] }),
       },
       transport,
     });

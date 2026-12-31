@@ -322,16 +322,15 @@ function byokPreferredCredentialIds(ctx: LlmPolicyContext): string[] {
 
 function platformPool(ctx: LlmPolicyContext, override: LlmOverrideState): LlmCredentialCandidate[] {
   const providers = providerMap(ctx);
-  const platform = platformPolicyOf(ctx);
   const curatedCredentialIds = override.active
     ? curatedList(ctx.platformOrgPolicy?.credentialIds)
     : null;
   const overrideCredentialIds = curatedCredentialIds ? new Set(curatedCredentialIds) : null;
-  // An active override's provider allowlist replaces the platform default for this org (it may
-  // grant a provider the default does not offer); without a curated list the platform default applies.
-  const providerAllowlist =
-    (override.active ? curatedList(ctx.platformOrgPolicy?.allowedProviders) : null) ??
-    platform.allowedProviders;
+  // Only an active per-org override curates providers for that org; the platform-level provider set is
+  // governed by provider Disable.
+  const providerAllowlist = override.active
+    ? curatedList(ctx.platformOrgPolicy?.allowedProviders)
+    : null;
   const allowedProviders = providerAllowlist ? new Set(providerAllowlist) : null;
   const records = ctx.credentials.filter((credential) => {
     // Only canonical platform rows (`scope:"platform"`, `orgId:null`, `funding:"platform"`) are
@@ -371,20 +370,15 @@ function policyAllowlistLayers(
   path: LlmFunding,
   override: LlmOverrideState,
 ): (readonly LlmModelRef[] | null)[] {
-  const platform = platformPolicyOf(ctx);
   const org = orgPolicyOf(ctx);
   const member = ctx.memberPolicy;
   const agent = agentOverrideOf(ctx);
   const channel = channelOverrideOf(ctx);
   const layers: (readonly LlmModelRef[] | null)[] = [];
   if (path === "platform") {
-    // An active override's curated allowlist replaces the platform default for this org, so it can
-    // grant an extra model; without a non-empty curated list the platform default allowlist applies
-    // (a limits/expiry-only override stores allowed_models = null and must NOT drop the platform list).
-    layers.push(
-      (override.active ? curatedList(ctx.platformOrgPolicy?.allowedModels) : null) ??
-        platform.allowedModels,
-    );
+    // The enabled catalogue is the global model gate; an active per-org override can curate further
+    // for that org (a limits/expiry-only override stores allowed_models = null and restricts nothing).
+    layers.push(override.active ? curatedList(ctx.platformOrgPolicy?.allowedModels) : null);
   }
   layers.push(org.allowedModels);
   layers.push(member?.allowedModels ?? null);

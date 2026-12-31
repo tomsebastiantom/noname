@@ -8,6 +8,7 @@ import {
   createCapabilityRegistry,
 } from "../../capabilities";
 import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
+import { bindGenerationActor } from "../generation-actor";
 import { type AgentCapabilityMetadata, agentCapabilityDeclaration } from "./declaration";
 import {
   createGenerateContentDraftCapability,
@@ -149,9 +150,10 @@ export function firstSliceCatalogueForRun(
   if (cached) return cached;
 
   const proposal = {
-    aiPipeline: deps.aiPipeline,
+    aiPipeline: bindGenerationActor(deps.aiPipeline, scope.runContext),
     artifacts: scope.artifacts,
     tokens: scope.tokens,
+    runContext: scope.runContext,
     ...(scope.drafts ? { drafts: scope.drafts } : {}),
     ...(deps.enabledExtensions ? { enabledExtensions: deps.enabledExtensions } : {}),
   };

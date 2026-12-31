@@ -458,19 +458,18 @@ describe("default model chain: key → agent/member → org → override → pla
         userId: "user-1",
         platformPolicy: platformPolicy({
           defaultModel: ref("prov-openai", "gpt-a"),
-          allowedModels: [ref("prov-openai", "gpt-a")],
         }),
-        memberPolicy: memberPolicy({ defaultModel: ref("prov-openai", "gpt-b") }),
+        memberPolicy: memberPolicy({ defaultModel: ref("prov-openai", "gpt-c") }),
         orgPolicy: orgPolicy({ defaultModel: ref("prov-openai", "gpt-a") }),
       }),
     );
-    // gpt-b is the member's default but is outside the platform allowlist; gpt-a would have
-    // worked at the org/platform level, but the resolver must not silently fall back.
+    // gpt-c is disabled in the catalogue, so it is not in the effective allowed set; the resolver
+    // must not silently fall back to a lower default.
     expect(policy.platform.defaultModel).toBeNull();
     expect(policy.platform.defaultIssue).toMatchObject({
       code: "LLM_MODEL_NOT_ALLOWED",
       source: "member",
-      model: ref("prov-openai", "gpt-b"),
+      model: ref("prov-openai", "gpt-c"),
     });
   });
 
@@ -485,7 +484,6 @@ describe("default model chain: key → agent/member → org → override → pla
       ctx({
         platformPolicy: platformPolicy({
           defaultModel: ref("prov-openai", "gpt-a"),
-          allowedModels: [ref("prov-openai", "gpt-a")],
         }),
         orgPolicy: orgPolicy({
           allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-openai", "gpt-b")],
@@ -552,19 +550,18 @@ describe("override/trial expiry at resolution time", () => {
     expect(policy.override).toMatchObject({ present: true, active: false, state: "expired" });
     expect(policy.override.reason).toBe("trial extension");
     expect(policy.platform.available).toBe(true);
-    // Default reverts to the platform default; the override's extra model is gone; its raised cap is gone.
+    // Default reverts to the platform default and the raised cap is gone; the enabled catalogue is
+    // not restricted by an expired override (no platform allowlist exists).
     expect(policy.platform.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
     expect(policy.platform.defaultModelSource).toBe("platform");
-    expect(policy.platform.allowedModels.map((entry) => entry.modelId)).toEqual(["gpt-a"]);
+    expect(policy.platform.allowedModels.map((entry) => entry.modelId)).toEqual(["gpt-a", "gpt-b"]);
     expect(policy.platform.limits.org.monthlyTokens).toBe(1000);
   });
 
-  it("reports the expired grant when a caller asks for a model the override had allowed", () => {
+  it("does not gate an otherwise available model after the override expires", () => {
     const past = new Date(NOW.getTime() - 1000);
     const ctx = expiredContext({ expiresAt: past });
-    expect(modelWouldNeedExpiredOverride(ctx, ref("prov-openai", "gpt-b"))).toBe(
-      "LLM_OVERRIDE_EXPIRED",
-    );
+    expect(modelWouldNeedExpiredOverride(ctx, ref("prov-openai", "gpt-b"))).toBeNull();
     expect(modelWouldNeedExpiredOverride(ctx, ref("prov-openai", "gpt-a"))).toBeNull();
   });
 
@@ -572,9 +569,7 @@ describe("override/trial expiry at resolution time", () => {
     const past = new Date(NOW.getTime() - 1000);
     const future = new Date(NOW.getTime() + 86_400_000);
     const ctx = expiredContext({ trialEnd: past, expiresAt: future });
-    expect(modelWouldNeedExpiredOverride(ctx, ref("prov-openai", "gpt-b"))).toBe(
-      "LLM_TRIAL_EXPIRED",
-    );
+    expect(modelWouldNeedExpiredOverride(ctx, ref("prov-openai", "gpt-b"))).toBeNull();
     const policy = resolveEffectivePolicy(ctx);
     expect(policy.override.state).toBe("trial_expired");
     expect(policy.platform.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
@@ -689,7 +684,7 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
     }),
   ];
 
-  it("a limits-only override (allowed_models = null) keeps the platform allowlist instead of dropping it", () => {
+  it("a limits-only override restricts no models: every enabled model is allowed", () => {
     const ctx = baseContext({
       platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
       platformOrgPolicy: platformOrgPolicy({ limits: { monthlyTokens: 1000 } }),
@@ -697,8 +692,9 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
     });
     const policy = resolveEffectivePolicy(ctx);
     expect(policy.override.active).toBe(true);
-    // Before the fix, null replaced the platform layer and every platform model was dropped.
-    expect(modelRefsEqual(policy.platform.allowedModels, [gptA, claudeA])).toBe(true);
+    expect(
+      modelRefsEqual(policy.platform.allowedModels, [claudeA, gptA, ref("prov-openai", "gpt-b")]),
+    ).toBe(true);
     expect(policy.platform.defaultModel).toEqual(gptA);
   });
 
@@ -740,7 +736,7 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
     }
   });
 
-  it("still uses platform defaults when the lists are explicitly null (unset)", () => {
+  it("an override with null lists applies no extra restriction: every enabled model is allowed", () => {
     const ctx = baseContext({
       platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
       platformOrgPolicy: platformOrgPolicy({
@@ -751,7 +747,9 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
       credentials: bothPlatformCreds,
     });
     const policy = resolveEffectivePolicy(ctx);
-    expect(modelRefsEqual(policy.platform.allowedModels, [gptA, claudeA])).toBe(true);
+    expect(
+      modelRefsEqual(policy.platform.allowedModels, [claudeA, gptA, ref("prov-openai", "gpt-b")]),
+    ).toBe(true);
     expect(policy.platform.credentials.map((entry) => entry.credential.id).sort()).toEqual([
       "cred-plat-anthropic",
       "cred-plat-openai",
@@ -805,7 +803,9 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
     });
     const policy = resolveEffectivePolicy(ctx);
     expect(policy.override.state).toBe("expired");
-    expect(modelRefsEqual(policy.platform.allowedModels, [gptA])).toBe(true);
+    expect(
+      modelRefsEqual(policy.platform.allowedModels, [claudeA, gptA, ref("prov-openai", "gpt-b")]),
+    ).toBe(true);
     expect(policy.platform.defaultModel).toEqual(gptA);
     expect(policy.platform.limits.org.monthlyTokens).toBe(5000);
   });

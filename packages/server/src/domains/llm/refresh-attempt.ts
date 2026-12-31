@@ -26,7 +26,6 @@ export interface LlmModelRefreshJobResult {
   providerId: string;
   credentialId: string;
   fetched: number;
-  markedUnavailable: number;
   credentialVerified: boolean;
   verificationMethod: LlmVerificationMethod;
 }
@@ -245,7 +244,6 @@ function base(
     status,
     retryable,
     fetched,
-    markedUnavailable,
     error,
     acceptedAt,
     updatedAt,

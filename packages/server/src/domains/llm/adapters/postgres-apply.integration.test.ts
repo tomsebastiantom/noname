@@ -2,8 +2,9 @@
  * D-044 real-Postgres proof for `applyModelFetch`.
  *
  * The mocked unit test pins that the adapter issues one write statement; this file is the only
- * place the actual CTE (`jsonb_to_recordset` keys, upsert merge rules, stale mark, retry) is
- * executed against Postgres. Skipped unless `DATABASE_URL` points at a migrated database:
+ * place the actual metadata-only UPDATE (`jsonb_to_recordset` keys, merge rules, retry) is
+ * executed against Postgres. It never inserts rows and never flips availability. Skipped unless
+ * `DATABASE_URL` points at a migrated database:
  *
  *   DATABASE_URL=postgres://... pnpm vitest run packages/server/src/domains/llm/adapters/postgres-apply.integration.test.ts
  */
@@ -78,7 +79,7 @@ describe.skipIf(!databaseUrl)("LLM Postgres applyModelFetch (D-044 real DB)", ()
     await db.$client.end({ timeout: 5 });
   });
 
-  it("upserts fetched rows, merges metadata, preserves manual rows, marks vanished fetched rows unavailable", async () => {
+  it("updates metadata of existing fetched rows only: never inserts, never marks unavailable, leaves manual rows", async () => {
     const applied = await storage.applyModelFetch(
       PROVIDER_ID,
       [
@@ -87,7 +88,6 @@ describe.skipIf(!databaseUrl)("LLM Postgres applyModelFetch (D-044 real DB)", ()
       ],
       T1,
     );
-    expect(applied.markedUnavailable).toBe(1);
     const byId = new Map(applied.models.map((entry) => [entry.modelId, entry]));
     expect(byId.get("gpt-a")).toMatchObject({
       displayName: "GPT A refreshed",
@@ -97,26 +97,28 @@ describe.skipIf(!databaseUrl)("LLM Postgres applyModelFetch (D-044 real DB)", ()
       lastSeenAt: T1,
       updatedAt: T1,
     });
-    expect(byId.get("gpt-gone")).toMatchObject({ source: "fetched", available: false });
-    // Manual rows are never marked stale and keep their metadata.
+    // A vanished model is not marked unavailable; a new listing model is not inserted.
+    expect(byId.get("gpt-gone")).toMatchObject({
+      source: "fetched",
+      available: true,
+      lastSeenAt: T0,
+    });
+    expect(byId.has("gpt-new")).toBe(false);
+    // Manual rows are never touched (metadata, display name, lastSeen stay).
     expect(byId.get("gpt-manual")).toMatchObject({
       source: "manual",
       available: true,
+      displayName: "seed-gpt-manual",
       metadata: { manual: true },
+      lastSeenAt: T0,
     });
-    expect(byId.get("gpt-new")).toMatchObject({
-      displayName: "GPT New",
-      source: "fetched",
-      available: true,
-      metadata: { fresh: true },
-    });
-    // Another provider's rows are untouched by this provider's stale mark.
+    // Another provider's rows are untouched.
     const other = await storage.listModels({ providerId: OTHER_PROVIDER_ID });
     expect(other).toHaveLength(1);
     expect(other[0]).toMatchObject({ modelId: "other-model", available: true });
   });
 
-  it("retrying the same listing converges with no additional stale marks or metadata drift", async () => {
+  it("retrying the same listing converges with no metadata drift", async () => {
     const retried = await storage.applyModelFetch(
       PROVIDER_ID,
       [
@@ -125,19 +127,23 @@ describe.skipIf(!databaseUrl)("LLM Postgres applyModelFetch (D-044 real DB)", ()
       ],
       T2,
     );
-    expect(retried.markedUnavailable).toBe(0);
     const byId = new Map(retried.models.map((entry) => [entry.modelId, entry]));
     expect(byId.get("gpt-a")).toMatchObject({
       available: true,
       lastSeenAt: T2,
       metadata: { fromSeed: true, keep: 2, added: true },
     });
-    expect(byId.get("gpt-gone")).toMatchObject({ available: false });
-    expect(byId.get("gpt-manual")).toMatchObject({ source: "manual", available: true });
-    expect(byId.get("gpt-new")).toMatchObject({ available: true });
+    expect(byId.get("gpt-gone")).toMatchObject({ available: true, lastSeenAt: T0 });
+    expect(byId.get("gpt-manual")).toMatchObject({
+      source: "manual",
+      available: true,
+      lastSeenAt: T0,
+    });
+    expect(byId.has("gpt-new")).toBe(false);
   });
 
   it("D-039 imports fetched rows without re-enabling disabled rows or touching manual rows", async () => {
+    await seedModel(PROVIDER_ID, "gpt-new", "fetched", { fresh: true });
     await storage.setModelAvailable(PROVIDER_ID, "gpt-new", false, T2);
     const imported = await storage.importFetchedModels(
       PROVIDER_ID,

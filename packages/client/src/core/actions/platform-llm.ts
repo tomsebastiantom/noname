@@ -4,7 +4,6 @@ import type {
   LlmCredentialUpdateInput,
   LlmEffectivePolicyDto,
   LlmModelDto,
-  LlmPlatformCredentialGovernanceInput,
   LlmPlatformOrgPolicyDto,
   LlmPlatformOrgPolicyInput,
   LlmPlatformPolicyDto,
@@ -21,7 +20,6 @@ import {
   llmPlatformProviderSetupInputSchema,
 } from "@noname/contracts";
 import {
-  addPlatformLlmModel,
   createPlatformLlmCredential,
   createPlatformLlmCredentialSetup,
   createPlatformLlmProviderSetup,
@@ -32,9 +30,11 @@ import {
   fetchPlatformLlmPolicy,
   fetchPlatformLlmProviders,
   fetchPlatformLlmUsage,
+  fetchPlatformOrgPolicies,
   fetchPlatformOrgEffectivePolicy,
   fetchPlatformOrgPolicy,
   fetchSelectableLlmOrgs,
+  managePlatformLlmProviderModels,
   previewPlatformLlmProviderSetup,
   refreshPlatformLlmCredentialModels,
   revokePlatformLlmCredential,
@@ -42,10 +42,8 @@ import {
   savePlatformLlmPolicy,
   savePlatformOrgPolicy,
   setPlatformLlmCredentialStatus,
-  setPlatformLlmModelAvailability,
   testPlatformLlmCredential,
   updatePlatformLlmCredential,
-  updatePlatformLlmCredentialGovernance,
   updatePlatformLlmProvider,
 } from "../../auth/platform-llm-settings";
 import { ADMIN_STATE } from "../admin-state";
@@ -79,11 +77,10 @@ export type PlatformLlmNotice =
   | { kind: "providerStatusUpdated" }
   | { kind: "credentialCreated" }
   | { kind: "credentialUpdated" }
-  | { kind: "credentialGovernanceUpdated" }
   | { kind: "credentialStatusUpdated" }
   | { kind: "credentialRotated" }
   | { kind: "credentialRevoked" }
-  | { kind: "modelsRefreshed"; fetched: number; markedUnavailable: number }
+  | { kind: "modelsRefreshed"; fetched: number }
   | { kind: "modelsRefreshQueued" }
   | { kind: "modelsRefreshReconciled" }
   | { kind: "defaultCredentialSet" }
@@ -98,6 +95,7 @@ export type PlatformLlmLoaded = {
   credentials: LlmCredentialDto[];
   models: LlmModelDto[];
   policy: LlmPlatformPolicyDto;
+  orgPolicies: LlmPlatformOrgPolicyDto[];
   orgs: TenantDirectoryEntryDto[];
   loadedAt: number;
 };
@@ -129,6 +127,7 @@ export type PlatformLlmTestResultView = {
   verificationMethod: "models-endpoint" | "authenticated-endpoint" | "none";
   latencyMs: number | null;
   modelCount: number;
+  models: Array<{ modelId: string; displayName: string | null }>;
   error: string | null;
   loadedAt: number;
 };
@@ -176,7 +175,6 @@ function setupCredentialFields(value: unknown) {
   return {
     label: String(raw.label ?? "").trim(),
     apiKey: String(raw.apiKey ?? "").trim(),
-    trial: raw.trial === true,
     ...(typeof raw.expiresAt === "string" && raw.expiresAt.trim()
       ? { expiresAt: raw.expiresAt.trim() }
       : {}),
@@ -192,14 +190,15 @@ function setupCredentialFields(value: unknown) {
 }
 
 async function loadBase(): Promise<Omit<PlatformLlmLoaded, "loadedAt">> {
-  const [providers, credentials, models, policy, orgs] = await Promise.all([
+  const [providers, credentials, models, policy, orgPolicies, orgs] = await Promise.all([
     fetchPlatformLlmProviders(),
     fetchPlatformLlmCredentials(),
     fetchPlatformLlmModels(),
     fetchPlatformLlmPolicy(),
+    fetchPlatformOrgPolicies(),
     fetchSelectableLlmOrgs(),
   ]);
-  return { providers, credentials, models, policy, orgs };
+  return { providers, credentials, models, policy, orgPolicies, orgs };
 }
 
 async function refreshLoaded(setState: CatalogSetState): Promise<void> {
@@ -313,13 +312,6 @@ async function loadUsagePage(
   } finally {
     setState(STATE.orgUsageLoading, false);
   }
-}
-
-/** Governance patch: pass through so the strict server schema rejects unknown keys/types. */
-function normalizeGovernance(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = { ...source };
-  return out;
 }
 
 export const platformLlmActions = guardedActions({
@@ -445,7 +437,6 @@ export const platformLlmActions = guardedActions({
       label: String(input.label ?? "").trim(),
       apiKey: String(input.apiKey ?? "").trim(),
       ...(input.funding !== undefined ? { funding: input.funding } : {}),
-      ...(input.trial !== undefined ? { trial: input.trial } : {}),
       ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
       ...(input.modelAllowlist !== undefined ? { modelAllowlist: input.modelAllowlist } : {}),
       ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
@@ -467,19 +458,6 @@ export const platformLlmActions = guardedActions({
     );
     await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialUpdated" });
-  }) satisfies CatalogActionHandler,
-
-  governPlatformLlmCredential: (async (params, setState, state) => {
-    const input = asRecord(params);
-    await updatePlatformLlmCredentialGovernance(
-      String(input.credentialId ?? ""),
-      withClears(normalizeGovernance(input.patch), input.clear, [
-        "expiresAt",
-        "disabledReason",
-      ]) as LlmPlatformCredentialGovernanceInput,
-    );
-    await refreshLoadedAndOrg(setState, state);
-    success(setState, { kind: "credentialGovernanceUpdated" });
   }) satisfies CatalogActionHandler,
 
   setPlatformLlmCredentialStatus: (async (params, setState, state) => {
@@ -529,6 +507,7 @@ export const platformLlmActions = guardedActions({
         verificationMethod: result.verificationMethod,
         latencyMs: result.latencyMs,
         modelCount: result.models.length,
+        models: result.models,
         error: null,
         loadedAt: Date.now(),
       } satisfies PlatformLlmTestResultView);
@@ -540,6 +519,7 @@ export const platformLlmActions = guardedActions({
         verificationMethod: "none",
         latencyMs: null,
         modelCount: 0,
+        models: [],
         error: describeLlmError(error),
         loadedAt: Date.now(),
       } satisfies PlatformLlmTestResultView);
@@ -563,7 +543,6 @@ export const platformLlmActions = guardedActions({
             success(setState, {
               kind: "modelsRefreshed",
               fetched: notice.fetched,
-              markedUnavailable: notice.markedUnavailable,
             });
           }
         },
@@ -575,25 +554,19 @@ export const platformLlmActions = guardedActions({
     }
   }) satisfies CatalogActionHandler,
 
-  addPlatformLlmModel: (async (params, setState, state) => {
+  managePlatformLlmProviderModels: (async (params, setState, state) => {
     const input = asRecord(params);
-    await addPlatformLlmModel({
-      providerId: String(input.providerId ?? ""),
-      modelId: String(input.modelId ?? "").trim(),
-      ...(typeof input.displayName === "string" && input.displayName.trim()
-        ? { displayName: input.displayName.trim() }
-        : {}),
-    });
-    await refreshLoadedAndOrg(setState, state);
-    success(setState, { kind: "modelAdded" });
-  }) satisfies CatalogActionHandler,
-
-  setPlatformLlmModelAvailability: (async (params, setState, state) => {
-    const input = asRecord(params);
-    await setPlatformLlmModelAvailability({
-      providerId: String(input.providerId ?? ""),
-      modelId: String(input.modelId ?? ""),
-      available: input.available === true,
+    await managePlatformLlmProviderModels(String(input.providerId ?? ""), {
+      models: Array.isArray(input.models)
+        ? (input.models as Array<{
+            modelId: string;
+            displayName?: string | null;
+            source: "fetched" | "manual";
+          }>)
+        : [],
+      availableModelIds: Array.isArray(input.availableModelIds)
+        ? input.availableModelIds.map((id) => String(id))
+        : [],
     });
     await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "modelAvailabilityUpdated" });
@@ -613,8 +586,6 @@ export const platformLlmActions = guardedActions({
     const body = withClears(asRecord(input.patch), input.clear, [
       "defaultModel",
       "defaultCredentialId",
-      "allowedModels",
-      "allowedProviders",
       "alertThresholds",
     ]);
     await savePlatformLlmPolicy(body as LlmPlatformPolicyInput);
@@ -644,6 +615,7 @@ export const platformLlmActions = guardedActions({
       "alertThresholds",
     ]);
     await savePlatformOrgPolicy(orgId, body as LlmPlatformOrgPolicyInput);
+    await refreshLoaded(setState);
     await loadOrg(setState, orgId);
     success(setState, { kind: "orgPolicySaved" });
   }) satisfies CatalogActionHandler,
@@ -652,6 +624,7 @@ export const platformLlmActions = guardedActions({
     const input = asRecord(params);
     const orgId = String(input.orgId ?? "").trim();
     await deletePlatformOrgPolicy(orgId);
+    await refreshLoaded(setState);
     await loadOrg(setState, orgId);
     success(setState, { kind: "orgPolicyDeleted" });
   }) satisfies CatalogActionHandler,

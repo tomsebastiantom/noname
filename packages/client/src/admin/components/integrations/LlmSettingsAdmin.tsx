@@ -133,7 +133,6 @@ function noticeText(labels: Labels, notice: LlmNotice | null | undefined): strin
     case "modelsRefreshed":
       return fillTemplate(labels.noticeModelsRefreshedTemplate, {
         fetched: formatCount(notice.fetched),
-        markedUnavailable: formatCount(notice.markedUnavailable),
       });
     case "modelsRefreshQueued":
       return labels.noticeModelsRefreshQueued;
@@ -2172,40 +2171,53 @@ function UsageSection({
                   out: formatCount(usage.summary.total.tokensOut),
                 })}
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <p className="text-xs font-medium">{labels.usageByCredentialLabel}</p>
-                  <BucketList
-                    labels={labels}
-                    buckets={usage.summary.byCredential}
-                    credentials={credentials}
-                  />
+              {usage.summary.total.runs > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs font-medium">{labels.usageByCredentialLabel}</p>
+                    <BucketList
+                      labels={labels}
+                      buckets={usage.summary.byCredential}
+                      credentials={credentials}
+                    />
+                  </div>
+                  {usage.summary.byUser.some((bucket) => bucket.key !== null) ? (
+                    <div>
+                      <p className="text-xs font-medium">{labels.usageByUserLabel}</p>
+                      <BucketList
+                        labels={labels}
+                        buckets={usage.summary.byUser.filter((bucket) => bucket.key !== null)}
+                        credentials={credentials}
+                      />
+                    </div>
+                  ) : usage.summary.byUser.some(
+                      (bucket) => bucket.key === null && bucket.tokensTotal > 0,
+                    ) ? (
+                    <div>
+                      <p className="text-xs font-medium">{labels.usageByUserLabel}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {labels.usageByUserSystemOnlyLabel}
+                      </p>
+                    </div>
+                  ) : null}
+                  <div>
+                    <p className="text-xs font-medium">{labels.usageByModelLabel}</p>
+                    <BucketList
+                      labels={labels}
+                      buckets={usage.summary.byModel}
+                      credentials={credentials}
+                    />
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium">{labels.usageByFundingLabel}</p>
+                    <BucketList
+                      labels={labels}
+                      buckets={usage.summary.byFunding}
+                      credentials={credentials}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <p className="text-xs font-medium">{labels.usageByUserLabel}</p>
-                  <BucketList
-                    labels={labels}
-                    buckets={usage.summary.byUser}
-                    credentials={credentials}
-                  />
-                </div>
-                <div>
-                  <p className="text-xs font-medium">{labels.usageByModelLabel}</p>
-                  <BucketList
-                    labels={labels}
-                    buckets={usage.summary.byModel}
-                    credentials={credentials}
-                  />
-                </div>
-                <div>
-                  <p className="text-xs font-medium">{labels.usageByFundingLabel}</p>
-                  <BucketList
-                    labels={labels}
-                    buckets={usage.summary.byFunding}
-                    credentials={credentials}
-                  />
-                </div>
-              </div>
+              ) : null}
             </div>
             {usage.items.length === 0 ? (
               <p className="text-sm text-muted-foreground">{labels.usageEmptyLabel}</p>

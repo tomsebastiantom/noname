@@ -14,6 +14,7 @@ import type {
 import { PLATFORM_POLICY_ID } from "../entity";
 import { llmError } from "../errors";
 import { isUuidText } from "../ids";
+import type { LlmModelManageWrite } from "../storage-types";
 import type {
   FetchedModelInput,
   LlmCredentialFilter,
@@ -120,7 +121,6 @@ function credentialOf(row: typeof llmCredentials.$inferSelect): LlmCredentialRec
     funding: row.funding === "platform" ? "platform" : "tenant",
     status:
       row.status === "revoked" ? "revoked" : row.status === "disabled" ? "disabled" : "active",
-    trial: row.trial,
     expiresAt: row.expiresAt,
     // Fail closed: a malformed stored policy/allowlist raises LLM_SCHEMA_INVALID, never null (= all).
     modelAllowlist: parseModelRefListJson(row.modelAllowlist, "llm_credentials.model_allowlist"),
@@ -147,7 +147,6 @@ function credentialInsertValues(record: LlmCredentialRecord) {
     vaultKey: record.vaultKey,
     funding: record.funding,
     status: record.status,
-    trial: record.trial,
     expiresAt: record.expiresAt,
     modelAllowlist: record.modelAllowlist,
     defaultModel: record.defaultModel,
@@ -181,11 +180,6 @@ function platformPolicyOf(row: typeof platformPolicy.$inferSelect): PlatformPoli
     id: row.id,
     defaultModel: parseModelRefJson(row.defaultModel, "platform_policy.default_model"),
     defaultCredentialId: row.defaultCredentialId,
-    allowedModels: parseModelRefListJson(row.allowedModels, "platform_policy.allowed_models"),
-    allowedProviders: parseStringListJson(
-      row.allowedProviders,
-      "platform_policy.allowed_providers",
-    ),
     limitDefaults: parseLimitsJson(row.limitDefaults, "platform_policy.limit_defaults"),
     hardCaps: parseLimitsJson(row.hardCaps, "platform_policy.hard_caps"),
     userDefaults: parseLimitsJson(row.userDefaults, "platform_policy.user_defaults"),
@@ -587,7 +581,6 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
           ...(patch.label !== undefined ? { label: patch.label } : {}),
           ...(patch.funding !== undefined ? { funding: patch.funding } : {}),
           ...(patch.status !== undefined ? { status: patch.status } : {}),
-          ...(patch.trial !== undefined ? { trial: patch.trial } : {}),
           ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
           ...(patch.modelAllowlist !== undefined ? { modelAllowlist: patch.modelAllowlist } : {}),
           ...(patch.defaultModel !== undefined ? { defaultModel: patch.defaultModel } : {}),
@@ -658,16 +651,10 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async applyModelFetch(providerId: string, models: readonly FetchedModelInput[], at: Date) {
-      // D-044: ONE data-modifying statement upserts every fetched row and marks vanished fetched
-      // rows unavailable atomically. No transaction wrapper is needed, so `check:surface`'s
-      // transactions-in-adapters budget stays untouched. The CTEs share one snapshot; the response
-      // read below runs after the statement commits (a read, not a second write).
-      // Merge rules are preserved: display name/metadata merge with the stored row (manual rows
-      // stay manual), and only source='fetched' rows are marked unavailable.
+      // Selected-only invariant: refresh updates metadata/lastSeen of rows already in the catalogue.
+      // It never inserts a new row, never flips availability (admin-disabled stays disabled; a model
+      // the endpoint stopped listing keeps its state), and leaves manual rows untouched.
       const atIso = at.toISOString();
-      // jsonb_to_recordset matches JSON object keys to the declared column names **exactly**; keep
-      // these snake_case keys in lockstep with the recordset below (a camelCase mismatch silently
-      // yields NULL model_id and aborts the whole insert).
       const incoming = JSON.stringify(
         models.map((entry) => ({
           model_id: entry.modelId,
@@ -675,50 +662,61 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
           metadata: entry.metadata ?? {},
         })),
       );
-      const result = await db.execute(sql`
+      await db.execute(sql`
         with incoming as (
           select model_id, display_name, metadata
           from jsonb_to_recordset(${incoming}::jsonb)
             as x(model_id text, display_name text, metadata jsonb)
-        ),
-        upserted as (
-          insert into llm_models (
-            provider_id, model_id, display_name, source, available, last_seen_at, metadata,
-            created_at, updated_at
-          )
-          select
-            ${providerId}::uuid, i.model_id, i.display_name, 'fetched', true,
-            ${atIso}::timestamptz, coalesce(i.metadata, '{}'::jsonb),
-            ${atIso}::timestamptz, ${atIso}::timestamptz
-          from incoming i
-          on conflict (provider_id, model_id) do update set
-            display_name = coalesce(excluded.display_name, llm_models.display_name),
-            available = true,
-            last_seen_at = excluded.last_seen_at,
-            metadata = llm_models.metadata || excluded.metadata,
-            updated_at = excluded.updated_at
-          returning id
-        ),
-        staled as (
-          update llm_models
-          set available = false, updated_at = ${atIso}::timestamptz
-          where provider_id = ${providerId}::uuid
-            and source = 'fetched'
-            and available = true
-            and model_id not in (select model_id from incoming)
-          returning id
         )
-        select (select count(*)::int from staled) as marked_unavailable,
-               (select count(*)::int from upserted) as upserted
+        update llm_models m
+        set display_name = coalesce(i.display_name, m.display_name),
+            last_seen_at = ${atIso}::timestamptz,
+            metadata = m.metadata || coalesce(i.metadata, '{}'::jsonb),
+            updated_at = ${atIso}::timestamptz
+        from incoming i
+        where m.provider_id = ${providerId}::uuid
+          and m.model_id = i.model_id
+          and m.source = 'fetched'
       `);
-      const summary = rawRows(result)[0];
-      const markedUnavailable = Number(summary?.marked_unavailable ?? 0);
       const rows = await db
         .select()
         .from(llmModels)
         .where(eq(llmModels.providerId, providerId))
         .orderBy(asc(llmModels.modelId));
-      return { models: rows.map(modelOf), markedUnavailable };
+      return { models: rows.map(modelOf) };
+    },
+
+    async manageModels(providerId: string, write: LlmModelManageWrite, at: Date) {
+      return db.transaction(async (tx) => {
+        for (const row of write.setAvailability) {
+          await tx
+            .update(llmModels)
+            .set({ available: row.available, updatedAt: at })
+            .where(and(eq(llmModels.providerId, providerId), eq(llmModels.modelId, row.modelId)));
+        }
+        for (const row of write.insert) {
+          await tx
+            .insert(llmModels)
+            .values({
+              providerId,
+              modelId: row.modelId,
+              displayName: row.displayName,
+              source: row.source,
+              available: row.available,
+              lastSeenAt: row.source === "fetched" ? at : null,
+              metadata: {},
+              createdAt: at,
+              updatedAt: at,
+            })
+            .onConflictDoNothing();
+        }
+        const rows = await tx
+          .select()
+          .from(llmModels)
+          .where(eq(llmModels.providerId, providerId))
+          .orderBy(asc(llmModels.modelId));
+        return rows.map(modelOf);
+      });
     },
 
     async importFetchedModels(providerId: string, models: readonly FetchedModelInput[], at: Date) {
@@ -790,8 +788,6 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
           id: PLATFORM_POLICY_ID,
           defaultModel: write.defaultModel,
           defaultCredentialId: write.defaultCredentialId,
-          allowedModels: write.allowedModels,
-          allowedProviders: write.allowedProviders,
           limitDefaults: write.limitDefaults,
           hardCaps: write.hardCaps,
           userDefaults: write.userDefaults,
@@ -805,8 +801,6 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
           set: {
             defaultModel: write.defaultModel,
             defaultCredentialId: write.defaultCredentialId,
-            allowedModels: write.allowedModels,
-            allowedProviders: write.allowedProviders,
             limitDefaults: write.limitDefaults,
             hardCaps: write.hardCaps,
             userDefaults: write.userDefaults,
@@ -826,6 +820,11 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
         .where(eq(platformOrgPolicy.orgId, orgId))
         .limit(1);
       return row ? platformOrgPolicyOf(row) : null;
+    },
+
+    async listPlatformOrgPolicies() {
+      const rows = await db.select().from(platformOrgPolicy).orderBy(asc(platformOrgPolicy.orgId));
+      return rows.map(platformOrgPolicyOf);
     },
 
     async upsertPlatformOrgPolicy(write: PlatformOrgPolicyWrite, at: Date) {

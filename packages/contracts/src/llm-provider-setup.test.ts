@@ -22,7 +22,6 @@ const setup = {
   credential: {
     label: "Primary key",
     apiKey,
-    trial: false,
     expiresAt: null,
     limits: { monthlyTokens: 1000 },
     defaultModel: { modelId: "gpt-a" },
@@ -48,9 +47,11 @@ describe("L116 platform provider setup contracts", () => {
       path: "/api/platform/llm/credential-setups",
       response: llmPlatformCredentialSetupSchema,
     });
-    // The existing resource actions stay: Add key to an existing provider and manual model add.
+    // The existing resource action stays (Add key); the old per-row platform model routes are gone.
     expect(llmPlatformRouteTable.createCredential.path).toBe("/api/platform/llm/credentials");
-    expect(llmPlatformRouteTable.addModel.path).toBe("/api/platform/llm/models");
+    expect(llmPlatformRouteTable.manageProviderModels.path).toBe(
+      "/api/platform/llm/providers/:providerId/models:manage",
+    );
   });
 
   it("accepts either a draft provider or an existing providerId preview body, strictly", () => {

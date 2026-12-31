@@ -7,10 +7,8 @@ import {
   llmCredentialStatusActionSchema,
   llmCredentialTestInputSchema,
   llmCredentialUpdateInputSchema,
-  llmModelAvailabilityPatchSchema,
-  llmModelCreateInputSchema,
   llmModelListQuerySchema,
-  llmPlatformCredentialGovernanceInputSchema,
+  llmPlatformManageModelsInputSchema,
   llmPlatformCredentialSetupInputSchema,
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
@@ -378,7 +376,6 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
         providerId: credential.providerId,
         label: credential.label,
         funding: credential.funding,
-        trial: credential.trial,
         last4: credential.last4,
         ...(verification
           ? {
@@ -417,42 +414,6 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     return ok(
       c,
       parseWire(llmPlatformRouteTable.updateCredential.response, credential, "llm credential"),
-    );
-  });
-
-  routes.patch("/credentials/:credentialId/governance", async (c) => {
-    const operator = await requireLlmOperator(c);
-    if (operator instanceof Response) return operator;
-    const body = parseBody(
-      llmPlatformCredentialGovernanceInputSchema.safeParse(await c.req.json()),
-      "llm credential governance",
-    );
-    const credential = await service.updateCredentialGovernance({
-      scope: "platform",
-      orgId: null,
-      credentialId: c.req.param("credentialId"),
-      body,
-      actorId: operator.userId,
-    });
-    await auditOperator(c, operator, {
-      action: "platform.llm.credential.governance_updated",
-      subjectType: "llm.credential",
-      subjectId: credential.id,
-      metadata: {
-        credentialId: credential.id,
-        changed: Object.keys(body).sort(),
-        funding: credential.funding,
-        trial: credential.trial,
-        expiresAt: credential.expiresAt,
-      },
-    });
-    return ok(
-      c,
-      parseWire(
-        llmPlatformRouteTable.updateCredentialGovernance.response,
-        credential,
-        "llm credential",
-      ),
     );
   });
 
@@ -651,47 +612,37 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     return ok(c, parseWire(llmPlatformRouteTable.models.response, { models }, "llm models"));
   });
 
-  routes.post("/models", async (c) => {
+  routes.post("/providers/:providerId/models:manage", async (c) => {
     const operator = await requireLlmOperator(c);
     if (operator instanceof Response) return operator;
-    const body = parseBody(llmModelCreateInputSchema.safeParse(await c.req.json()), "llm model");
-    const model = await service.addManualModel({ scope: "platform", orgId: null, body });
-    await auditOperator(c, operator, {
-      action: "platform.llm.model.added",
-      subjectType: "llm.model",
-      subjectId: model.id,
-      metadata: { providerId: model.providerId, modelId: model.modelId, source: model.source },
-    });
-    return created(c, parseWire(llmPlatformRouteTable.addModel.response, model, "llm model"));
-  });
-
-  routes.patch("/models/availability", async (c) => {
-    const operator = await requireLlmOperator(c);
-    if (operator instanceof Response) return operator;
+    const providerId = c.req.param("providerId");
     const body = parseBody(
-      llmModelAvailabilityPatchSchema.safeParse(await c.req.json()),
-      "llm model availability",
+      llmPlatformManageModelsInputSchema.safeParse(await c.req.json()),
+      "llm provider models",
     );
-    const model = await service.setModelAvailability({
-      scope: "platform",
-      orgId: null,
-      providerId: body.providerId,
-      modelId: body.modelId,
-      body: { available: body.available },
+    const result = await service.managePlatformProviderModels({
+      providerId,
+      body,
+      actorId: operator.userId,
     });
     await auditOperator(c, operator, {
-      action: "platform.llm.model.availability_updated",
-      subjectType: "llm.model",
-      subjectId: model.id,
+      action: "platform.llm.models.managed",
+      subjectType: "llm.provider",
+      subjectId: providerId,
       metadata: {
-        providerId: model.providerId,
-        modelId: model.modelId,
-        available: model.available,
+        providerId,
+        availableModelIds: body.availableModelIds,
+        modelIds: result.models.map((model) => model.modelId),
+        modelCount: result.models.length,
       },
     });
     return ok(
       c,
-      parseWire(llmPlatformRouteTable.setModelAvailability.response, model, "llm model"),
+      parseWire(
+        llmPlatformRouteTable.manageProviderModels.response,
+        result,
+        "platform provider models",
+      ),
     );
   });
 
@@ -738,6 +689,16 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     return ok(
       c,
       parseWire(llmPlatformRouteTable.orgPolicy.response, { policy }, "llm org override"),
+    );
+  });
+
+  routes.get("/org-policies", async (c) => {
+    const operator = await requireLlmOperator(c);
+    if (operator instanceof Response) return operator;
+    const policies = await service.listPlatformOrgPolicies();
+    return ok(
+      c,
+      parseWire(llmPlatformRouteTable.orgPolicies.response, { policies }, "llm org overrides"),
     );
   });
 

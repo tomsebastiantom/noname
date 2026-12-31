@@ -6,9 +6,10 @@ import {
   type LlmEffectivePolicyDto,
   type LlmModelDto,
   type LlmModelRefreshAttempt,
-  type LlmPlatformCredentialGovernanceInput,
   type LlmPlatformCredentialSetup,
   type LlmPlatformCredentialSetupInput,
+  type LlmPlatformManageModelsInput,
+  type LlmPlatformManageModelsResult,
   type LlmPlatformOrgPolicyDto,
   type LlmPlatformOrgPolicyInput,
   type LlmPlatformPolicyDto,
@@ -24,13 +25,14 @@ import {
   llmCredentialDtoSchema,
   llmCredentialListDtoSchema,
   llmEffectivePolicyDtoSchema,
-  llmModelDtoSchema,
   llmModelListDtoSchema,
   llmModelRefreshAttemptSchema,
   llmPath,
   llmPlatformCredentialSetupSchema,
+  llmPlatformManageModelsResultSchema,
   llmPlatformOrgPolicyDtoSchema,
   llmPlatformOrgPolicyEnvelopeSchema,
+  llmPlatformOrgPolicyListSchema,
   llmPlatformPolicyDtoSchema,
   llmPlatformProviderSetupPreviewSchema,
   llmPlatformProviderSetupSchema,
@@ -235,17 +237,6 @@ export async function updatePlatformLlmCredential(
   );
 }
 
-export async function updatePlatformLlmCredentialGovernance(
-  credentialId: string,
-  input: LlmPlatformCredentialGovernanceInput,
-): Promise<LlmCredentialDto> {
-  return apiFetchDataParsed(
-    path(llmPlatformRouteTable.updateCredentialGovernance, { credentialId }),
-    llmCredentialDtoSchema,
-    jsonInit("PATCH", input),
-  );
-}
-
 export async function setPlatformLlmCredentialStatus(
   credentialId: string,
   status: "active" | "disabled",
@@ -314,27 +305,15 @@ export async function fetchPlatformLlmCredentialModelRefresh(
   );
 }
 
-export async function addPlatformLlmModel(input: {
-  providerId: string;
-  modelId: string;
-  displayName?: string | null;
-}): Promise<LlmModelDto> {
+/** Manage a platform provider's available model set (checked = available; one atomic diff). */
+export async function managePlatformLlmProviderModels(
+  providerId: string,
+  input: LlmPlatformManageModelsInput,
+): Promise<LlmPlatformManageModelsResult> {
   return apiFetchDataParsed(
-    path(llmPlatformRouteTable.addModel),
-    llmModelDtoSchema,
+    path(llmPlatformRouteTable.manageProviderModels, { providerId }),
+    llmPlatformManageModelsResultSchema,
     jsonInit("POST", input),
-  );
-}
-
-export async function setPlatformLlmModelAvailability(input: {
-  providerId: string;
-  modelId: string;
-  available: boolean;
-}): Promise<LlmModelDto> {
-  return apiFetchDataParsed(
-    path(llmPlatformRouteTable.setModelAvailability),
-    llmModelDtoSchema,
-    jsonInit("PATCH", input),
   );
 }
 
@@ -357,6 +336,16 @@ export async function savePlatformOrgPolicy(
     llmPlatformOrgPolicyDtoSchema,
     jsonInit("PUT", input),
   );
+}
+
+export async function fetchPlatformOrgPolicies(): Promise<
+  import("@noname/contracts").LlmPlatformOrgPolicyDto[]
+> {
+  const data = await apiFetchDataParsed(
+    path(llmPlatformRouteTable.orgPolicies),
+    llmPlatformOrgPolicyListSchema,
+  );
+  return data.policies;
 }
 
 export async function deletePlatformOrgPolicy(orgId: string): Promise<void> {

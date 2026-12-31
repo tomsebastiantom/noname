@@ -85,7 +85,6 @@ export async function processLlmRefreshJob(
       credentialId: input.credentialId,
       providerId: result.providerId,
       fetched: result.fetched,
-      markedUnavailable: result.markedUnavailable,
       credentialVerified: result.credentialVerified,
       verificationMethod: result.verificationMethod,
     },
@@ -94,7 +93,6 @@ export async function processLlmRefreshJob(
     providerId: result.providerId,
     credentialId: result.credentialId,
     fetched: result.fetched,
-    markedUnavailable: result.markedUnavailable,
     credentialVerified: result.credentialVerified,
     verificationMethod: result.verificationMethod,
   };

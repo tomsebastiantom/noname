@@ -75,13 +75,7 @@ describe("LLM seed records", () => {
     const written = policy();
     expect(written).not.toBeNull();
     const openAi = providers.find((entry) => entry.name === "OpenAI")!;
-    const anthropic = providers.find((entry) => entry.name === "Anthropic")!;
     expect(written!.defaultModel).toEqual({ providerId: openAi.id, modelId: "gpt-4o-mini" });
-    expect(written!.allowedModels).toEqual([
-      { providerId: openAi.id, modelId: "gpt-4o-mini" },
-      { providerId: anthropic.id, modelId: "claude-sonnet-4-20250514" },
-    ]);
-    expect(written!.allowedProviders).toEqual([openAi.id, anthropic.id]);
     expect(written!.hardCaps.monthlyTokens).toBeGreaterThan(
       written!.limitDefaults.monthlyTokens ?? 0,
     );

@@ -108,7 +108,6 @@ function orgCredential(overrides: Record<string, unknown> = {}) {
     label: "Production key",
     funding: "tenant" as const,
     status: "active" as const,
-    trial: false,
     expiresAt: null,
     modelAllowlist: null,
     defaultModel: null,
@@ -119,6 +118,7 @@ function orgCredential(overrides: Record<string, unknown> = {}) {
       disabledReason: null,
       disabledAt: null,
       disabledBy: null,
+      revokedReason: null,
       revokedAt: null,
       revokedBy: null,
       // Markers that must never be rendered (secrets/platform ids in governance notes).
@@ -325,8 +325,6 @@ const PLATFORM_MODEL_EXTRA = {
 const PLATFORM_POLICY = {
   defaultModel: { providerId: "prov-plat", modelId: "gpt-a" },
   defaultCredentialId: "cred-plat-SECRET",
-  allowedModels: [{ providerId: "prov-plat", modelId: "gpt-a" }],
-  allowedProviders: null,
   limitDefaults: LIMITS,
   hardCaps: { monthlyTokens: 100_000 },
   userDefaults: LIMITS,
@@ -485,6 +483,9 @@ function defaultResponse(call: ApiCall): StubResponse {
     if (url.endsWith("/api/platform/llm/credential-setups")) {
       return ok({ credential: PLATFORM_CREDENTIAL, models: [PLATFORM_MODEL] });
     }
+    if (url.includes("/api/platform/llm/providers/") && url.endsWith("/models:manage")) {
+      return ok({ models: [PLATFORM_MODEL, PLATFORM_MODEL_EXTRA] });
+    }
     if (url.includes("/models:preview")) {
       return ok({
         ok: true,
@@ -531,7 +532,6 @@ function defaultResponse(call: ApiCall): StubResponse {
         status: "queued",
         retryable: false,
         fetched: null,
-        markedUnavailable: null,
         error: null,
         acceptedAt: AT,
         updatedAt: AT,
@@ -571,7 +571,6 @@ function defaultResponse(call: ApiCall): StubResponse {
       status: "succeeded",
       retryable: false,
       fetched: 2,
-      markedUnavailable: 0,
       error: null,
       acceptedAt: AT,
       updatedAt: AT,
@@ -589,6 +588,9 @@ function defaultResponse(call: ApiCall): StubResponse {
   if (url.includes("/api/integrations/acme/llm/models")) return ok({ models: [ORG_MODEL] });
   if (url.includes("/api/integrations/acme/llm/policy")) return ok(ORG_POLICY);
   if (url.includes("/api/platform/tenants")) return ok({ tenants: [ORG_ONE, ORG_TWO] });
+  if (url.includes("/api/platform/llm/org-policies")) {
+    return ok({ policies: [PLATFORM_ORG_POLICY] });
+  }
   if (url.includes("/platform/llm/orgs/") && url.endsWith("/effective-policy")) {
     return ok(EFFECTIVE);
   }
@@ -753,6 +755,7 @@ function seedPlatform(
     credentials: [PLATFORM_CREDENTIAL],
     models: [PLATFORM_MODEL, PLATFORM_MODEL_EXTRA],
     policy: PLATFORM_POLICY,
+    orgPolicies: [],
     orgs: [ORG_ONE, ORG_TWO],
     loadedAt: 1,
     ...(overrides.loaded ?? {}),
@@ -1813,430 +1816,49 @@ describe("tenant AI console surfaces", () => {
 });
 
 describe("platform LLM console", () => {
-  it("renders the platform console and maps raw platform key ids to labels (no secrets/raw ids)", async () => {
-    await renderPlatform({
-      loaded: {
-        credentials: [PLATFORM_CREDENTIAL, PLATFORM_CREDENTIAL_DISABLED],
-      },
-      org: { orgId: "org-1", policy: null, effective: EFFECTIVE, loadedAt: 1 },
-    });
-    const text = container.textContent ?? "";
-    const headings = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map(
-      (node) => node.textContent?.trim() ?? "",
-    );
-    expect(headings).not.toContain(PLATFORM_LABELS.title);
-    expect(text).not.toContain(PLATFORM_LABELS.description ?? "\u0000");
-    expect(text).toContain("Platform providers");
-    expect(text).toContain("Platform API keys");
-    expect(text).toContain("Platform key");
-    expect(text).toContain("Platform standby");
-    expect(text).toContain("Disabled reason: Paused");
-    expect(text).toContain("GPT A");
-    expect(text).toContain("gpt-a · OpenAI");
-    expect(text).toContain("gpt-x · prov-org");
-    expect(text).toContain("Organization overrides");
-    expect(text).toContain("acme (org-1)");
-    expect(text).toContain("Effective policy preview");
-    expect(text).toContain("Organization usage");
-    expect(text).toContain("Period 2026-12");
-    // The platform usage is full-fidelity on the wire, but the UI renders the key label, never the
-    // raw credential id or any secret marker.
-    expect(text).toContain("Platform key: 15 tokens, 1 runs");
-    expect(text).not.toContain("cred-plat-SECRET");
-    expect(text).not.toContain("sk-");
-    expect(text).not.toContain("cred-plat-disabled");
-  });
+  const NEW_KEY = "sk-new-provider-123456";
 
-  it("shows no legacy provider, platform key or manual model creation forms", async () => {
-    await renderPlatform();
-    const text = container.textContent ?? "";
-    expect(text).not.toContain("Add platform API key");
-    expect(text).not.toContain("Add manual model");
-    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
-    expect(container.querySelector("#platform-provider-name")).toBeNull();
-    expect(container.querySelector("#platform-credential-create-provider")).toBeNull();
-    expect(container.querySelector("#platform-credential-create-api-key")).toBeNull();
-    expect(container.querySelector("#platform-model-add-id-prov-plat")).toBeNull();
-    // The single guided entry point plus the provider-card resource actions remain.
-    expect(button("Add platform provider")).toBeTruthy();
-    expect(button("Add key")).toBeTruthy();
-    expect(button("Add model")).toBeTruthy();
-  });
+  function byId<T extends HTMLElement>(id: string): T | null {
+    return container.querySelector<T>(`#${id}`);
+  }
 
-  it("walks the Add platform provider wizard and commits provider, key and models atomically", async () => {
-    const calls = await renderPlatform({
-      loaded: {
-        providers: [],
-        credentials: [],
-        models: [],
-      },
-    });
-    await click("Add platform provider");
-    expect(container.querySelector("#platform-provider-setup-name")).not.toBeNull();
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "OpenAI Two",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.openai.com/v1",
-    );
-    calls.length = 0;
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Primary key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-new-platform-123456",
-    );
-    // Advancing without a preview is blocked; the preview is draft-only and never saves the key.
-    await click("Next");
-    expect(container.textContent).toContain("Test the key and fetch models before continuing.");
-    calls.length = 0;
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    const previewCall = calls.find(
-      (call) =>
-        call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups:preview"),
-    );
-    expect(previewCall?.body).toEqual({
-      provider: {
-        name: "OpenAI Two",
-        kind: "openai_compatible",
-        baseUrl: "https://api.openai.com/v1",
-      },
-      apiKey: "sk-new-platform-123456",
-    });
-    expect(
-      calls.filter(
-        (call) =>
-          call.method !== "GET" && !call.url.endsWith("/api/platform/llm/provider-setups:preview"),
-      ),
-    ).toEqual([]);
-    await click("Next");
-    const selectAll = [...container.querySelectorAll("label")].find(
-      (label) => label.textContent?.trim() === "Select all",
-    );
-    const selectAllInput = selectAll?.querySelector("input") as HTMLInputElement | null;
-    await act(async () => {
-      selectAllInput?.click();
-    });
+  async function selectComboboxModel(inputId: string, modelId: string): Promise<void> {
+    const input = byId<HTMLInputElement>(inputId);
+    if (!input) throw new Error(`combobox input not found: ${inputId}`);
+    await setInputValue(input, modelId);
     await settle();
-    expect(container.textContent).toContain("2 selected");
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    await setInputValue(manualId, "local-model");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
-      "Local Model",
-    );
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
+    // Options render the friendly label (`GPT New · OpenAI`), not the raw model id; after typing
+    // the filter, the matching option is the only/first rendered row.
+    const option = container.querySelector<HTMLElement>('[role="option"]');
+    if (!option) throw new Error(`option not found for filter: ${modelId}`);
     await act(async () => {
-      addManual?.click();
+      option.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
       await Promise.resolve();
     });
     await settle();
-    expect(container.textContent).toContain("Local Model");
-    calls.length = 0;
-    await click("Next");
-    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const defaultOptionTexts = [...defaultSelect.options].map((option) => option.textContent ?? "");
-    expect(defaultOptionTexts.some((text) => text.includes("GPT New"))).toBe(true);
-    expect(defaultOptionTexts.some((text) => text.includes("Local Model"))).toBe(true);
-    expect(defaultOptionTexts.some((text) => text.includes("GPT B"))).toBe(false);
-    const gptNewOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("GPT New"),
-    );
-    await setSelectValue(defaultSelect, gptNewOption?.value ?? "");
-    expect(defaultSelect.value).toContain("gpt-new");
-    const restrict = container.querySelector(
-      "#platform-provider-setup-restrict",
-    ) as HTMLInputElement;
-    await act(async () => {
-      restrict.click();
-    });
-    await settle();
-    expect(restrict.checked).toBe(true);
-    // The default must belong to the restricted allowlist.
-    await click("Save provider");
-    expect(container.textContent).toContain("The default model must be included in the allowlist.");
-    expect(
-      calls.some(
-        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
-      ),
-    ).toBe(false);
-    const allowRow = [...container.querySelectorAll("[data-model-picker] label")].find((label) =>
-      label.textContent?.includes("GPT New"),
-    );
-    await act(async () => {
-      (allowRow?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    const trial = container.querySelector("#platform-provider-setup-trial") as HTMLInputElement;
-    await act(async () => {
-      trial.click();
-    });
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-expires") as HTMLInputElement,
-      "2027-01-15T10:00",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-monthlyTokens") as HTMLInputElement,
-      "5000",
-    );
-    calls.length = 0;
-    await click("Save provider");
-    const setupCall = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
-    );
-    expect(setupCall?.body).toEqual({
-      provider: {
-        name: "OpenAI Two",
-        kind: "openai_compatible",
-        baseUrl: "https://api.openai.com/v1",
-      },
-      credential: {
-        label: "Primary key",
-        apiKey: "sk-new-platform-123456",
-        trial: true,
-        expiresAt: new Date("2027-01-15T10:00").toISOString(),
-        limits: { monthlyTokens: 5000, runTokens: null, ratePerMinute: null, concurrency: null },
-        defaultModel: { modelId: "gpt-new" },
-        modelAllowlist: [{ modelId: "gpt-new" }],
-      },
-      models: [
-        { modelId: "gpt-new", displayName: "GPT New", source: "fetched" },
-        { modelId: "gpt-a", displayName: "GPT A", source: "fetched" },
-        { modelId: "local-model", displayName: "Local Model", source: "manual" },
-      ],
-      verification: "required",
-    });
-    expect(
-      calls.some(
-        (call) =>
-          call.method === "POST" &&
-          (call.url.endsWith("/api/platform/llm/providers") ||
-            call.url.endsWith("/api/platform/llm/credentials") ||
-            call.url.endsWith("/api/platform/llm/models")),
-      ),
-    ).toBe(false);
-    await waitFor(() => container.textContent?.includes("Platform provider added.") ?? false);
-    await waitFor(() =>
-      calls.some(
-        (call) =>
-          call.method === "GET" && call.url.includes("/platform/llm/orgs/org-1/effective-policy"),
-      ),
-    );
-  });
+  }
 
-  it("supports Back and Cancel in the wizard without persisting anything", async () => {
-    const calls = await renderPlatform();
-    await click("Add platform provider");
+  async function fillProviderAndKey(
+    key: string,
+    overrides: { name?: string; baseUrl?: string; label?: string } = {},
+  ): Promise<void> {
     await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Draft provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.draft.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Draft key",
+      byId<HTMLInputElement>("platform-provider-setup-name")!,
+      overrides.name ?? "OpenAI Two",
     );
     await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-draft-123456",
+      byId<HTMLInputElement>("platform-provider-setup-baseurl")!,
+      overrides.baseUrl ?? "https://api.new.example/v1",
     );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
+    await setInputValue(
+      byId<HTMLInputElement>("platform-provider-setup-label")!,
+      overrides.label ?? "Primary",
     );
-    await click("Next");
-    await click("Back");
-    expect(
-      (container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement).value,
-    ).toBe("sk-draft-123456");
-    expect(
-      (container.querySelector("#platform-provider-setup-label") as HTMLInputElement).value,
-    ).toBe("Draft key");
-    await click("Back");
-    expect(
-      (container.querySelector("#platform-provider-setup-name") as HTMLInputElement).value,
-    ).toBe("Draft provider");
-    calls.length = 0;
-    await click("Cancel");
-    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
-    expect(button("Add platform provider")).toBeTruthy();
-    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-  });
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-api-key")!, key);
+  }
 
-  it("validates every wizard step before sending a save", async () => {
-    const calls = await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } });
-    await click("Add platform provider");
-    await click("Next");
-    expect(container.textContent).toContain("Enter a provider name.");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Validated provider",
-    );
-    await click("Next");
-    expect(container.textContent).toContain("Enter a base URL for an OpenAI-compatible provider.");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.validated.example/v1",
-    );
-    await click("Next");
-    await click("Next");
-    expect(container.textContent).toContain("Enter a key label.");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Validated key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "short",
-    );
-    await click("Next");
-    expect(container.textContent).toContain("Enter the API key (at least 8 characters).");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-valid-123456",
-    );
-    await click("Next");
-    expect(container.textContent).toContain("Test the key and fetch models before continuing.");
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    await click("Next");
-    expect(container.textContent).toContain("Select or add at least one model.");
-    expect(
-      calls.some(
-        (call) =>
-          call.method === "POST" &&
-          (call.url.endsWith("/api/platform/llm/provider-setups") ||
-            call.url.endsWith("/api/platform/llm/providers") ||
-            call.url.endsWith("/api/platform/llm/credentials")),
-      ),
-    ).toBe(false);
-  });
-
-  it("invalidates a preview when the key changes and surfaces a preview failure", async () => {
-    let rejectPreview: StubResponse | undefined;
-    await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } }, (call) => {
-      if (
-        call.method === "POST" &&
-        call.url.endsWith("/api/platform/llm/provider-setups:preview") &&
-        rejectPreview
-      ) {
-        return rejectPreview;
-      }
-      return undefined;
-    });
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Preview provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.preview.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Preview key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-preview-123456",
-    );
-    rejectPreview = fail(401, "LLM_CREDENTIAL_REJECTED", "bad key");
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: bad key") ?? false,
-    );
-    expect(container.querySelector("#platform-provider-setup-api-key")).not.toBeNull();
-    rejectPreview = undefined;
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    const selectAll = [...container.querySelectorAll("label")].find(
-      (label) => label.textContent?.trim() === "Select all",
-    );
-    await act(async () => {
-      (selectAll?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    await click("Back");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-changed-123456",
-    );
-    await click("Next");
-    expect(container.textContent).toContain("Test the key and fetch models before continuing.");
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    await click("Next");
-    expect(container.textContent).toContain("Select or add at least one model.");
-  });
-
-  it("keeps the selected organization across Refresh and resets the usage filter with the reload", async () => {
-    const calls = await renderPlatform();
-    const orgSelect = container.querySelector("#platform-llm-org") as HTMLSelectElement;
-    expect(orgSelect.value).toBe("org-1");
-
-    await setSelectValue(orgSelect, "org-2");
-    await waitFor(() => orgSelect.value === "org-2");
-    await waitFor(() => calls.some((call) => call.url.includes("/platform/llm/orgs/org-2/policy")));
-
-    // Pick a credential filter on the usage view.
-    const usageSelect = container.querySelector(
-      "#platform-llm-usage-credential",
-    ) as HTMLSelectElement;
-    await setSelectValue(usageSelect, "cred-plat-SECRET");
-    await waitFor(() =>
-      calls.some(
-        (call) =>
-          call.url.includes("/platform/llm/usage") &&
-          call.url.includes("credentialId=cred-plat-SECRET"),
-      ),
-    );
-
-    calls.length = 0;
-    await click("Refresh");
-    // Refresh requests the org the select shows (org-2), not the first org.
-    await waitFor(() => calls.some((call) => call.url.includes("/platform/llm/orgs/org-2/policy")));
-    expect(calls.some((call) => call.url.includes("/platform/llm/orgs/org-1/policy"))).toBe(false);
-    // The reloaded org usage has no credential filter, so the filter select resets.
-    await waitFor(() => orgSelect.value === "org-2");
-    const usageAfter = container.querySelector(
-      "#platform-llm-usage-credential",
-    ) as HTMLSelectElement;
-    expect(usageAfter.value).toBe("");
-  });
-
-  it("hides edit/governance/rotate/test/refresh for revoked keys and offers Enable only for disabled keys", async () => {
-    await renderPlatform({
+  it("renders the platform console with sections, key health, lifecycle labels and no secrets", async () => {
+    const calls = await renderPlatform({
       loaded: {
         credentials: [
           PLATFORM_CREDENTIAL,
@@ -2245,1310 +1867,603 @@ describe("platform LLM console", () => {
         ],
       },
     });
-    const cardFor = (label: string) =>
-      Array.from(container.querySelectorAll("li")).find(
-        (item) => item.textContent?.includes(label) && item.textContent?.includes("••••"),
-      ) as HTMLLIElement | undefined;
-    const buttonLabels = (card: HTMLLIElement | undefined) =>
-      Array.from(card?.querySelectorAll("button") ?? []).map((b) => b.textContent?.trim());
-    const active = buttonLabels(cardFor("Platform key"));
-    expect(active).toEqual(
-      expect.arrayContaining([
-        "Test",
-        "Refresh models",
-        "Disable",
-        "Set default",
-        "Edit",
-        "Governance",
-        "Rotate",
-        "Revoke",
-      ]),
-    );
-    expect(active).not.toContain("Enable");
-    const disabled = buttonLabels(cardFor("Platform standby"));
-    expect(disabled).toEqual(
-      expect.arrayContaining([
-        "Test",
-        "Refresh models",
-        "Enable",
-        "Set default",
-        "Edit",
-        "Governance",
-        "Rotate",
-        "Revoke",
-      ]),
-    );
-    expect(disabled).not.toContain("Disable");
-    const revoked = buttonLabels(cardFor("Platform old"));
-    expect(revoked).toEqual([]);
     const text = container.textContent ?? "";
-    expect(text).toContain("Platform old");
-    expect(text).toContain("Revoked");
+    for (const heading of [
+      "Platform providers",
+      "Platform API keys",
+      "Platform models",
+      "Platform policy",
+      "Per-organization overrides",
+      "Effective policy preview",
+      "Organization usage",
+    ]) {
+      expect(text, heading).toContain(heading);
+    }
+    // Key health summary on the provider card.
+    expect(text).toContain("API keys: 1 Active, 1 Disabled, 1 Revoked");
+    // Lifecycle labels are Disable/Enable; the old Retire/Activate/Governance affordances are gone.
+    expect(buttonCount("Retire")).toBe(0);
+    expect(buttonCount("Activate")).toBe(0);
+    expect(buttonCount("Governance")).toBe(0);
+    // Revoked key card stays as history with the hint, and offers no actions.
+    expect(text).toContain(PLATFORM_LABELS.credentialRevokedHintLabel);
+    // The revoked card (label "Platform old") offers no buttons at all.
+    const revokedCard = [...container.querySelectorAll("li")].find((node) =>
+      node.textContent?.includes("Platform old"),
+    );
+    expect(revokedCard).toBeTruthy();
+    expect(revokedCard!.querySelectorAll("button").length).toBe(0);
+    // Platform internals and secrets are never rendered.
+    expect(text).not.toContain("sk-should-not-render");
+    expect(text).not.toContain("sk-platform-private");
+    expect(calls).toEqual([]);
   });
 
-  it("saves the platform policy with the expected PUT body and reloads the selected org", async () => {
-    const calls = await renderPlatform();
-    calls.length = 0;
-    await click("Save platform policy");
-    const put = calls.find(
-      (call) => call.method === "PUT" && call.url.endsWith("/api/platform/llm/policy"),
-    );
-    expect(put?.body).toMatchObject({
-      defaultModel: { providerId: "prov-plat", modelId: "gpt-a" },
-      defaultCredentialId: "cred-plat-SECRET",
-      allowedModels: [{ providerId: "prov-plat", modelId: "gpt-a" }],
-      hardCaps: { monthlyTokens: 100_000 },
-    });
-    await waitFor(() =>
-      calls.some((call) => call.url.includes("/platform/llm/orgs/org-1/effective-policy")),
-    );
-    await waitFor(() => container.textContent?.includes("Platform policy saved.") ?? false);
-  });
-
-  it("saves an org override with raw userLimits and deletes it after confirmation", async () => {
-    const calls = await renderPlatform(
-      {
-        org: { orgId: "org-1", policy: PLATFORM_ORG_POLICY, effective: EFFECTIVE, loadedAt: 1 },
+  it("shows only enabled models of active providers in the read-only Models table", async () => {
+    const disabledProvider = {
+      ...PLATFORM_PROVIDER,
+      id: "prov-off",
+      name: "Off Provider",
+      status: "disabled" as const,
+    };
+    await renderPlatform({
+      loaded: {
+        providers: [PLATFORM_PROVIDER, disabledProvider],
+        models: [
+          PLATFORM_MODEL,
+          PLATFORM_MODEL_EXTRA,
+          { ...PLATFORM_MODEL, id: "model-off", modelId: "gpt-off", available: false },
+          {
+            ...PLATFORM_MODEL,
+            id: "model-hidden",
+            providerId: "prov-off",
+            modelId: "gpt-hidden",
+            available: true,
+          },
+        ],
       },
+    });
+    const text = container.textContent ?? "";
+    expect(text).toContain("gpt-a");
+    expect(text).toContain("gpt-b");
+    expect(text).not.toContain("gpt-off");
+    expect(text).not.toContain("gpt-hidden");
+    // The disabled provider itself remains on the platform Providers card so it can be enabled.
+    expect(text).toContain("Off Provider");
+    const table = container.querySelector("table");
+    expect(table).not.toBeNull();
+    expect(table!.querySelectorAll("button").length).toBe(0);
+  });
+
+  it("walks the three-step Add platform provider wizard, auto-defaults a single model and commits atomically", async () => {
+    const calls = await renderPlatform();
+    await click("Add platform provider");
+    // Manual entry is collapsed by default.
+    expect(byId("platform-provider-setup-manual-model-id")).toBeNull();
+    await click("Next");
+    expect(container.textContent).toContain(PLATFORM_LABELS.providerSetupProviderNameRequiredLabel);
+    expect(calls.some((call) => call.url.includes("provider-setups:preview"))).toBe(false);
+
+    await fillProviderAndKey(NEW_KEY);
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.endsWith("/api/platform/llm/provider-setups:preview") &&
+          (call.body as { provider?: { name?: string } }).provider?.name === "OpenAI Two",
+      ),
+    ).toBe(true);
+    // The manual block stays collapsed until expanded.
+    expect(byId("platform-provider-setup-manual-model-id")).toBeNull();
+    await act(async () => {
+      const toggle = [...container.querySelectorAll("button")].find((node) =>
+        node.textContent?.startsWith("Manual models"),
+      );
+      toggle!.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(byId("platform-provider-setup-manual-model-id")).not.toBeNull();
+
+    await selectComboboxModel("platform-provider-setup-models", "gpt-new");
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-default-model") !== null);
+    // One selected model becomes the default automatically.
+    const defaultSelect = byId<HTMLSelectElement>("platform-provider-setup-default-model")!;
+    expect(defaultSelect.options[defaultSelect.selectedIndex]?.textContent).toContain("GPT New");
+    // New-provider wizard has no allowlist/trial; expiry defaults to Never; limits are collapsed as Unlimited.
+    expect(byId("platform-provider-setup-restrict")).toBeNull();
+    expect(byId<HTMLSelectElement>("platform-provider-setup-expiry-mode")!.value).toBe("never");
+    expect(container.textContent).toContain("Unlimited");
+    expect(byId("platform-provider-setup-monthlyTokens")).toBeNull();
+
+    await click("Save provider");
+    await waitFor(() =>
+      calls.some(
+        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
+      ),
+    );
+    const save = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
+    )!;
+    expect(save.body).toMatchObject({
+      provider: {
+        name: "OpenAI Two",
+        kind: "openai_compatible",
+        baseUrl: "https://api.new.example/v1",
+      },
+      credential: {
+        label: "Primary",
+        apiKey: NEW_KEY,
+        defaultModel: { modelId: "gpt-new" },
+        modelAllowlist: null,
+      },
+      models: [{ modelId: "gpt-new", displayName: "GPT New", source: "fetched" }],
+    });
+    // The wire schema defaults the explicit verification mode; the UI does not send "skip" here.
+    expect(save.body).toMatchObject({ verification: "required" });
+  });
+
+  it("validates Connect, keeps a preview failure on Connect, and saves the explicit manual fallback with verification skip", async () => {
+    const calls = await renderPlatform({}, (call) =>
+      call.url.endsWith("/provider-setups:preview")
+        ? fail(401, "LLM_CREDENTIAL_REJECTED", "key rejected")
+        : undefined,
+    );
+    await click("Add platform provider");
+    await click("Next");
+    expect(container.textContent).toContain(PLATFORM_LABELS.providerSetupProviderNameRequiredLabel);
+
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-name")!, "OpenAI Two");
+    await setInputValue(
+      byId<HTMLInputElement>("platform-provider-setup-baseurl")!,
+      "https://api.new.example/v1",
+    );
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-label")!, "Primary");
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-api-key")!, "short");
+    await click("Next");
+    expect(container.textContent).toContain(PLATFORM_LABELS.credentialApiKeyInvalidLabel);
+    expect(calls.some((call) => call.url.includes("provider-setups:preview"))).toBe(false);
+
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-api-key")!, NEW_KEY);
+    await click("Next");
+    await waitFor(() => (container.textContent ?? "").includes("key rejected"));
+    // Still on Connect with typed values kept; no Models step yet.
+    expect(byId("platform-provider-setup-name")).not.toBeNull();
+    expect(byId("platform-provider-setup-models")).toBeNull();
+
+    await click(PLATFORM_LABELS.providerSetupSkipVerificationLabel);
+    await waitFor(() => byId("platform-provider-setup-manual-model-id") !== null);
+    expect(container.textContent).toContain(PLATFORM_LABELS.providerSetupSkipVerificationWarning);
+    await setInputValue(
+      byId<HTMLInputElement>("platform-provider-setup-manual-model-id")!,
+      "gpt-manual",
+    );
+    await setInputValue(
+      byId<HTMLInputElement>("platform-provider-setup-manual-display")!,
+      "Manual",
+    );
+    await click(PLATFORM_LABELS.providerSetupManualModelAddLabel);
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-default-model") !== null);
+    await click("Save provider");
+    await waitFor(() =>
+      calls.some(
+        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
+      ),
+    );
+    const save = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
+    )!;
+    expect(save.body).toMatchObject({
+      credential: {
+        label: "Primary",
+        apiKey: NEW_KEY,
+        defaultModel: { modelId: "gpt-manual" },
+        modelAllowlist: null,
+      },
+      models: [{ modelId: "gpt-manual", displayName: "Manual", source: "manual" }],
+      verification: "skip",
+    });
+  });
+
+  it("keeps typed values across Back and closes on Cancel without persisting anything", async () => {
+    const calls = await renderPlatform();
+    await click("Add platform provider");
+    await fillProviderAndKey(NEW_KEY);
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    await click("Back");
+    expect(byId<HTMLInputElement>("platform-provider-setup-name")!.value).toBe("OpenAI Two");
+    expect(byId<HTMLInputElement>("platform-provider-setup-api-key")!.value).toBe(NEW_KEY);
+    await click("Cancel");
+    expect(byId("platform-provider-setup-name")).toBeNull();
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          (call.url.endsWith("/provider-setups") ||
+            call.url.endsWith("/credential-setups") ||
+            call.url.endsWith("/api/platform/llm/credentials")),
+      ),
+    ).toBe(false);
+  });
+
+  it("invalidates the preview when provider fields or the key change and refetches on Next", async () => {
+    const calls = await renderPlatform({}, (call) =>
+      call.url.endsWith("/provider-setups:preview")
+        ? ok({
+            ok: true,
+            credentialVerified: true,
+            verificationMethod: "models-endpoint",
+            baseUrl: "https://api.new.example/v1",
+            latencyMs: 12,
+            models: [{ modelId: "gpt-new", displayName: "GPT New" }],
+          })
+        : undefined,
+    );
+    await click("Add platform provider");
+    await fillProviderAndKey(NEW_KEY);
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    await click("Back");
+    // Next without changes reuses the fetched list (no extra preview call).
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    expect(calls.filter((call) => call.url.includes("provider-setups:preview"))).toHaveLength(1);
+    await click("Back");
+    await setInputValue(
+      byId<HTMLInputElement>("platform-provider-setup-api-key")!,
+      "sk-other-key-987654",
+    );
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    expect(calls.filter((call) => call.url.includes("provider-setups:preview"))).toHaveLength(2);
+    await click("Back");
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-name")!, "OpenAI Three");
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    const previews = calls.filter((call) => call.url.includes("provider-setups:preview"));
+    expect(previews).toHaveLength(3);
+    expect((previews[2]!.body as { provider?: { name?: string } }).provider?.name).toBe(
+      "OpenAI Three",
+    );
+  });
+
+  it("Add key fetches with Next, offers only not-yet-catalogued models and saves a credential setup", async () => {
+    const calls = await renderPlatform({}, (call) =>
+      call.url.endsWith("/provider-setups:preview")
+        ? ok({
+            ok: true,
+            credentialVerified: true,
+            verificationMethod: "models-endpoint",
+            baseUrl: "https://api.openai.com/v1",
+            latencyMs: 9,
+            models: [
+              { modelId: "gpt-a", displayName: "GPT A" },
+              { modelId: "gpt-new", displayName: "GPT New" },
+            ],
+          })
+        : undefined,
+    );
+    await click("Add key");
+    expect(container.textContent).toContain("Provider: OpenAI");
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-label")!, "Second key");
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-api-key")!, NEW_KEY);
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-models") !== null);
+    const preview = calls.find((call) => call.url.includes("provider-setups:preview"))!;
+    expect(preview.body).toMatchObject({ providerId: "prov-plat", apiKey: NEW_KEY });
+    // gpt-a already exists in the catalogue, so only gpt-new is offered.
+    const search = byId<HTMLInputElement>("platform-provider-setup-models")!;
+    await setInputValue(search, "gpt-a");
+    await settle();
+    expect(container.querySelectorAll('[role="option"]').length).toBe(0);
+    await selectComboboxModel("platform-provider-setup-models", "gpt-new");
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-default-model") !== null);
+    // Add key keeps the per-key allowlist over the provider's available catalogue.
+    expect(byId("platform-provider-setup-restrict")).not.toBeNull();
+    await click("Save key");
+    await waitFor(() =>
+      calls.some(
+        (call) =>
+          call.method === "POST" && call.url.endsWith("/api/platform/llm/credential-setups"),
+      ),
+    );
+    const save = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credential-setups"),
+    )!;
+    expect(save.body).toMatchObject({
+      providerId: "prov-plat",
+      credential: {
+        label: "Second key",
+        apiKey: NEW_KEY,
+        defaultModel: null,
+        modelAllowlist: null,
+      },
+      models: [{ modelId: "gpt-new", displayName: "GPT New", source: "fetched" }],
+    });
+  });
+
+  it("Add key with no new models falls back to the plain credential create", async () => {
+    const calls = await renderPlatform();
+    await click("Add key");
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-label")!, "Second key");
+    await setInputValue(byId<HTMLInputElement>("platform-provider-setup-api-key")!, NEW_KEY);
+    await click("Next");
+    await waitFor(() => container.textContent?.includes("No models were returned") ?? false);
+    await click("Next");
+    await waitFor(() => byId("platform-provider-setup-default-model") !== null);
+    await click("Save key");
+    await waitFor(() =>
+      calls.some(
+        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
+      ),
+    );
+    expect(calls.some((call) => call.url.endsWith("/api/platform/llm/credential-setups"))).toBe(
+      false,
+    );
+    const save = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
+    )!;
+    expect(save.body).toMatchObject({ providerId: "prov-plat", funding: "platform" });
+  });
+
+  it("Manage models preselects available catalogue rows, adds chosen fetched models and saves the desired set", async () => {
+    const secondKey = orgCredential({
+      id: "cred-two",
+      providerId: "prov-plat",
+      providerName: "OpenAI",
+      scope: "platform",
+      orgId: null,
+      label: "Second key",
+      funding: "platform",
+      last4: "2222",
+      limits: {},
+      createdAt: "2026-12-24T00:00:00.000Z",
+    });
+    const calls = await renderPlatform(
+      { loaded: { credentials: [PLATFORM_CREDENTIAL, secondKey] } },
       (call) =>
-        call.method === "GET" && call.url.includes("/platform/llm/orgs/org-1/policy")
-          ? ok({ policy: PLATFORM_ORG_POLICY })
+        call.method === "POST" && call.url.includes("/credentials/") && call.url.endsWith("/test")
+          ? ok({
+              ok: true,
+              credentialVerified: true,
+              verificationMethod: "models-endpoint",
+              providerId: "prov-plat",
+              providerKind: "openai_compatible",
+              baseUrl: "https://api.openai.com/v1",
+              latencyMs: 5,
+              models: [
+                { modelId: "gpt-a", displayName: "GPT A" },
+                { modelId: "gpt-b", displayName: "GPT B" },
+                { modelId: "gpt-new", displayName: "GPT New" },
+              ],
+            })
           : undefined,
+    );
+    await click("Manage models");
+    await waitFor(() => byId("platform-manage-models-prov-plat") !== null);
+    // First usable key is used by default, and a key picker appears when several keys are usable.
+    expect(calls.some((call) => call.url.endsWith("/credentials/cred-plat-SECRET/test"))).toBe(
+      true,
+    );
+    const keyPicker = byId<HTMLSelectElement>("platform-manage-key-prov-plat")!;
+    expect([...keyPicker.options].map((option) => option.value)).toEqual([
+      "cred-plat-SECRET",
+      "cred-two",
+    ]);
+    // Available catalogue rows (gpt-a, gpt-b) start checked; add gpt-new and uncheck gpt-b.
+    expect(container.querySelector('button[aria-label="Remove GPT A"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Remove GPT B"]')).not.toBeNull();
+    await selectComboboxModel("platform-manage-models-prov-plat", "gpt-new");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Remove GPT B"]')!.click();
+      await Promise.resolve();
+    });
+    await settle();
+    await click("Save provider");
+    await waitFor(() =>
+      calls.some((call) => call.url.endsWith("/providers/prov-plat/models:manage")),
+    );
+    const save = calls.find((call) => call.url.endsWith("/providers/prov-plat/models:manage"))!;
+    expect(save.body).toMatchObject({
+      availableModelIds: ["gpt-a", "gpt-new"],
+    });
+    const candidates = (save.body as { models: Array<{ modelId: string; source: string }> }).models;
+    expect(candidates.find((row) => row.modelId === "gpt-new")?.source).toBe("fetched");
+  });
+
+  it("Disable and Revoke capture a reason; revoked cards keep history and offer no actions", async () => {
+    vi.stubGlobal(
+      "prompt",
+      vi.fn(() => "paused by test"),
     );
     vi.stubGlobal(
       "confirm",
       vi.fn(() => true),
     );
-
-    await setInputValue(
-      container.querySelector("#platform-org-user-limits") as HTMLTextAreaElement,
-      '{"user-1":{"monthlyTokens":5000}}',
-    );
-    await click("Save override");
-    const put = calls.find(
-      (call) => call.method === "PUT" && call.url.endsWith("/platform/llm/orgs/org-1/policy"),
-    );
-    const putBody = put?.body as Record<string, unknown> | undefined;
-    expect(putBody?.userLimits).toEqual({
-      "user-1": { monthlyTokens: 5000 },
-    });
-    expect(putBody?.enabled).toBe(true);
-    expect(putBody?.reason).toBe("Pilot");
-    await waitFor(() => container.textContent?.includes("Organization override saved.") ?? false);
-
-    await click("Delete override");
-    const del = calls.find(
-      (call) => call.method === "DELETE" && call.url.endsWith("/platform/llm/orgs/org-1/policy"),
-    );
-    expect(del).toBeDefined();
-    await waitFor(() => container.textContent?.includes("Organization override removed.") ?? false);
-  });
-
-  it("passes an invalid nested userLimits through and renders the server 400 with its code", async () => {
-    const calls = await renderPlatform(undefined, (call) => {
-      if (call.method === "PUT" && call.url.includes("/platform/llm/orgs/org-1/policy")) {
-        return fail(400, "VALIDATION_ERROR", "Invalid org override");
-      }
-      return undefined;
-    });
-    await setInputValue(
-      container.querySelector("#platform-org-user-limits") as HTMLTextAreaElement,
-      '{"user-1":{"monthlyTokens":"5000"}}',
-    );
-    await click("Save override");
-    const put = calls.find(
-      (call) => call.method === "PUT" && call.url.endsWith("/platform/llm/orgs/org-1/policy"),
-    );
-    const putBody = put?.body as Record<string, unknown> | undefined;
-    expect(putBody?.userLimits).toEqual({
-      "user-1": { monthlyTokens: "5000" },
-    });
-    await waitFor(
-      () => container.textContent?.includes("VALIDATION_ERROR: Invalid org override") ?? false,
-    );
-  });
-
-  it("adds a platform key from the provider card wizard at the key step and surfaces a server 400", async () => {
-    let rejectCreate: StubResponse | undefined;
-    const providerTwo = { ...PLATFORM_PROVIDER, id: "prov-plat-two", name: "OpenAI Two" };
-    const otherProviderModel = {
-      ...PLATFORM_MODEL,
-      id: "model-other-provider",
-      providerId: "prov-plat-two",
-      modelId: "gpt-other",
-      displayName: "Other Provider Model",
-    };
-    const calls = await renderPlatform(
-      {
-        loaded: {
-          providers: [PLATFORM_PROVIDER, providerTwo],
-          models: [PLATFORM_MODEL, PLATFORM_MODEL_EXTRA, otherProviderModel],
-        },
-      },
-      (call) => {
-        if (
-          call.method === "POST" &&
-          call.url.endsWith("/api/platform/llm/credential-setups") &&
-          rejectCreate
-        ) {
-          return rejectCreate;
-        }
-        return undefined;
-      },
-    );
-    await click("Add key", 0);
-    // Existing provider: the provider step is skipped and the provider is fixed.
-    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
-    expect(container.querySelector("#platform-provider-setup-api-key")).not.toBeNull();
-    expect(container.textContent).toContain("Provider: OpenAI");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Key two",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-platform-123456",
-    );
-    calls.length = 0;
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    const previewCall = calls.find(
-      (call) =>
-        call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups:preview"),
-    );
-    expect(previewCall?.body).toEqual({
-      providerId: "prov-plat",
-      apiKey: "sk-platform-123456",
-    });
-    await click("Next");
-    const wizardPicker = container.querySelector("[data-model-picker]") as HTMLElement;
-    const pickerTexts = [...wizardPicker.querySelectorAll("label")].map(
-      (label) => label.textContent ?? "",
-    );
-    expect(pickerTexts.some((text) => text.includes("GPT A"))).toBe(true);
-    expect(pickerTexts.some((text) => text.includes("GPT B"))).toBe(true);
-    // Provider scoping: another provider's available catalogue row is never offered.
-    expect(pickerTexts.some((text) => text.includes("Other Provider Model"))).toBe(false);
-    const gptARow = [...wizardPicker.querySelectorAll("label")].find((label) =>
-      label.textContent?.includes("GPT A"),
-    );
-    await act(async () => {
-      (gptARow?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const defaultOptionTexts = [...defaultSelect.options].map((option) => option.textContent ?? "");
-    expect(defaultOptionTexts.some((text) => text.includes("GPT A"))).toBe(true);
-    expect(defaultOptionTexts.some((text) => text.includes("GPT B"))).toBe(true);
-    expect(defaultOptionTexts.some((text) => text.includes("Other Provider Model"))).toBe(false);
-    const gptAOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("GPT A"),
-    );
-    await setSelectValue(defaultSelect, gptAOption?.value ?? "");
-    calls.length = 0;
-    await click("Save key");
-    const post = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credential-setups"),
-    );
-    expect(post?.body).toEqual({
-      providerId: "prov-plat",
-      credential: {
-        label: "Key two",
-        apiKey: "sk-platform-123456",
-        trial: false,
-        defaultModel: { modelId: "gpt-a" },
-        modelAllowlist: null,
-      },
-      models: [{ modelId: "gpt-a", displayName: "GPT A", source: "manual" }],
-      verification: "required",
-    });
-    expect(
-      calls.some(
-        (call) =>
-          call.method === "POST" &&
-          (call.url.endsWith("/api/platform/llm/provider-setups") ||
-            call.url.endsWith("/api/platform/llm/credentials") ||
-            call.url.endsWith("/api/platform/llm/providers") ||
-            call.url.endsWith("/api/platform/llm/models")),
-      ),
-    ).toBe(false);
-    await waitFor(() => container.textContent?.includes("Platform API key created.") ?? false);
-    await waitFor(() =>
-      calls.some((call) => call.url.includes("/platform/llm/orgs/org-1/effective-policy")),
-    );
-
-    // The same wizard surfaces a typed server 400 and leaves the draft on screen.
-    rejectCreate = fail(400, "VALIDATION_ERROR", "Invalid platform credential");
-    await click("Add key", 0);
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Key three",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-platform-654321",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    const secondPicker = container.querySelector("[data-model-picker]") as HTMLElement;
-    const secondGptA = [...secondPicker.querySelectorAll("label")].find((label) =>
-      label.textContent?.includes("GPT A"),
-    );
-    await act(async () => {
-      (secondGptA?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    await click("Next");
-    const secondDefault = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const secondOption = [...secondDefault.options].find((option) =>
-      option.textContent?.includes("GPT A"),
-    );
-    await setSelectValue(secondDefault, secondOption?.value ?? "");
-    await click("Save key");
-    await waitFor(
-      () =>
-        container.textContent?.includes("VALIDATION_ERROR: Invalid platform credential") ?? false,
-    );
-    // The wizard stays open on the defaults step so the draft can be retried.
-    expect(container.querySelector("#platform-provider-setup-default-model")).not.toBeNull();
-  });
-
-  it("lets a new provider with an empty preview add manual models and save", async () => {
-    const calls = await renderPlatform(
-      { loaded: { providers: [], credentials: [], models: [] } },
-      (call) => {
-        if (
-          call.method === "POST" &&
-          call.url.endsWith("/api/platform/llm/provider-setups:preview")
-        ) {
-          return ok({
-            ok: true,
-            credentialVerified: true,
-            verificationMethod: "models-endpoint",
-            baseUrl: "https://api.manual.example/v1",
-            latencyMs: 15,
-            models: [],
-          });
-        }
-        return undefined;
-      },
-    );
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Manual Provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.manual.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Manual key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-manual-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 0 models in 15 ms.") ?? false,
-    );
-    await click("Next");
-    expect(container.textContent).toContain(
-      "No models were returned. Add manual models below, or go back and test the key again.",
-    );
-    expect(container.querySelector("#platform-provider-setup-manual-model-id")).not.toBeNull();
-    await click("Next");
-    expect(container.textContent).toContain("Select or add at least one model.");
-    expect(
-      calls.some(
-        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
-      ),
-    ).toBe(false);
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    await setInputValue(manualId, "local-model");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
-      "Local Model",
-    );
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const localOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("Local Model"),
-    );
-    expect(localOption).toBeDefined();
-    await setSelectValue(defaultSelect, localOption?.value ?? "");
-    calls.length = 0;
-    await click("Save provider");
-    const setupCall = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
-    );
-    expect(setupCall?.body).toEqual({
-      provider: {
-        name: "Manual Provider",
-        kind: "openai_compatible",
-        baseUrl: "https://api.manual.example/v1",
-      },
-      credential: {
-        label: "Manual key",
-        apiKey: "sk-manual-123456",
-        trial: false,
-        defaultModel: { modelId: "local-model" },
-        modelAllowlist: null,
-      },
-      models: [{ modelId: "local-model", displayName: "Local Model", source: "manual" }],
-      verification: "required",
-    });
-    await waitFor(() => container.textContent?.includes("Platform provider added.") ?? false);
-  });
-
-  it("offers an explicit unverified manual path after a preview failure and saves with verification skip", async () => {
-    const calls = await renderPlatform(
-      { loaded: { providers: [], credentials: [], models: [] } },
-      (call) => {
-        if (
-          call.method === "POST" &&
-          call.url.endsWith("/api/platform/llm/provider-setups:preview")
-        ) {
-          return fail(401, "LLM_CREDENTIAL_REJECTED", "invalid key");
-        }
-        return undefined;
-      },
-    );
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Offline Provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.offline.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Offline key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-offline-123456",
-    );
-    expect(container.textContent).not.toContain("Continue with manual models (key not verified)");
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: invalid key") ?? false,
-    );
-    expect(container.textContent).toContain("Continue with manual models (key not verified)");
-    await click("Continue with manual models (key not verified)");
-    expect(container.textContent).toContain(
-      "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
-    );
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    expect(manualId).not.toBeNull();
-    const wizard = manualId.closest("div.space-y-3.rounded-md.border") as HTMLElement;
-    expect(wizard.querySelector("[data-model-picker]")).toBeNull();
-    await click("Next");
-    expect(container.textContent).toContain("Select or add at least one model.");
-    await setInputValue(manualId, "offline-model");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
-      "Offline Model",
-    );
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const offlineOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("Offline Model"),
-    );
-    expect(offlineOption).toBeDefined();
-    await setSelectValue(defaultSelect, offlineOption?.value ?? "");
-    calls.length = 0;
-    await click("Save provider");
-    const setupCall = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/provider-setups"),
-    );
-    expect(setupCall?.body).toEqual({
-      provider: {
-        name: "Offline Provider",
-        kind: "openai_compatible",
-        baseUrl: "https://api.offline.example/v1",
-      },
-      credential: {
-        label: "Offline key",
-        apiKey: "sk-offline-123456",
-        trial: false,
-        defaultModel: { modelId: "offline-model" },
-        modelAllowlist: null,
-      },
-      models: [{ modelId: "offline-model", displayName: "Offline Model", source: "manual" }],
-      verification: "skip",
-    });
-    expect(
-      calls.some(
-        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
-      ),
-    ).toBe(false);
-    await waitFor(() => container.textContent?.includes("Platform provider added.") ?? false);
-  });
-
-  it("keeps the unverified manual path across Back and closes cleanly on Cancel", async () => {
-    const calls = await renderPlatform(
-      { loaded: { providers: [], credentials: [], models: [] } },
-      (call) => {
-        if (
-          call.method === "POST" &&
-          call.url.endsWith("/api/platform/llm/provider-setups:preview")
-        ) {
-          return fail(401, "LLM_CREDENTIAL_REJECTED", "invalid key");
-        }
-        return undefined;
-      },
-    );
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Offline Provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.offline.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Offline key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-offline-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: invalid key") ?? false,
-    );
-    await click("Continue with manual models (key not verified)");
-    expect(container.querySelector("#platform-provider-setup-manual-model-id")).not.toBeNull();
-    await click("Back");
-    expect(container.querySelector("#platform-provider-setup-api-key")).not.toBeNull();
-    expect(container.textContent).toContain(
-      "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
-    );
-    await click("Next");
-    expect(container.querySelector("#platform-provider-setup-manual-model-id")).not.toBeNull();
-    calls.length = 0;
-    await click("Cancel");
-    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
-    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-  });
-
-  it("adds a key with manual models and verification skip after a preview failure", async () => {
-    const calls = await renderPlatform(undefined, (call) => {
-      if (
-        call.method === "POST" &&
-        call.url.endsWith("/api/platform/llm/provider-setups:preview")
-      ) {
-        return fail(401, "LLM_CREDENTIAL_REJECTED", "invalid key");
-      }
-      return undefined;
-    });
-    await click("Add key", 0);
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Unverified key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-unverified-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("LLM_CREDENTIAL_REJECTED: invalid key") ?? false,
-    );
-    expect(container.textContent).toContain("Continue with manual models (key not verified)");
-    await click("Continue with manual models (key not verified)");
-    expect(container.textContent).toContain(
-      "Verification is skipped. The key will be saved unverified; test it or refresh models later to verify it.",
-    );
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    const wizard = manualId.closest("div.space-y-3.rounded-md.border") as HTMLElement;
-    expect(wizard.querySelector("[data-model-picker]")).toBeNull();
-    await setInputValue(manualId, "offline-key-model");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
-      "Offline Key Model",
-    );
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const offlineOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("Offline Key Model"),
-    );
-    expect(offlineOption).toBeDefined();
-    await setSelectValue(defaultSelect, offlineOption?.value ?? "");
-    calls.length = 0;
-    await click("Save key");
-    const setupCall = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credential-setups"),
-    );
-    expect(setupCall?.body).toEqual({
-      providerId: "prov-plat",
-      credential: {
-        label: "Unverified key",
-        apiKey: "sk-unverified-123456",
-        trial: false,
-        defaultModel: { modelId: "offline-key-model" },
-        modelAllowlist: null,
-      },
-      models: [
-        { modelId: "offline-key-model", displayName: "Offline Key Model", source: "manual" },
-      ],
-      verification: "skip",
-    });
-    expect(
-      calls.some(
-        (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
-      ),
-    ).toBe(false);
-    await waitFor(() => container.textContent?.includes("Platform API key created.") ?? false);
-  });
-
-  it("rejects a manual model id that matches a selected fetched model", async () => {
-    await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } });
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Duplicate Provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.duplicate.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Duplicate key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-duplicate-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    const wizardPicker = container.querySelector("[data-model-picker]") as HTMLElement;
-    const gptNewRow = [...wizardPicker.querySelectorAll("label")].find((label) =>
-      label.textContent?.includes("GPT New"),
-    );
-    await act(async () => {
-      (gptNewRow?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    await setInputValue(manualId, "gpt-new");
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    expect(container.textContent).toContain(
-      "That model is already selected. Use a unique model ID.",
-    );
-    expect(manualSection.querySelectorAll("li")).toHaveLength(0);
-  });
-
-  it("rejects a manual model id that exists in the provider catalogue, including a disabled row", async () => {
-    await renderPlatform({
-      loaded: { models: [{ ...PLATFORM_MODEL, available: false }] },
-    });
-    await click("Add key", 0);
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Existing key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-existing-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    await setInputValue(manualId, "gpt-a");
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    expect(container.textContent).toContain(
-      "This provider already has that model ID. Enable the existing catalogue row or use a different model ID.",
-    );
-    expect(manualSection.querySelectorAll("li")).toHaveLength(0);
-  });
-
-  it("prunes default and allowlist when a manual model is removed", async () => {
-    await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } });
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Prune Provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.prune.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Prune key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-prune-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    const wizardPicker = container.querySelector("[data-model-picker]") as HTMLElement;
-    const gptARow = [...wizardPicker.querySelectorAll("label")].find((label) =>
-      label.textContent?.includes("GPT A"),
-    );
-    await act(async () => {
-      (gptARow?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    await setInputValue(manualId, "local-model");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
-      "Local Model",
-    );
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const localOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("Local Model"),
-    );
-    await setSelectValue(defaultSelect, localOption?.value ?? "");
-    const restrict = container.querySelector(
-      "#platform-provider-setup-restrict",
-    ) as HTMLInputElement;
-    await act(async () => {
-      restrict.click();
-    });
-    await settle();
-    const allowlistPicker = container.querySelector("[data-model-picker]") as HTMLElement;
-    const allowLocalRow = [...allowlistPicker.querySelectorAll("label")].find((label) =>
-      label.textContent?.includes("Local Model"),
-    );
-    await act(async () => {
-      (allowLocalRow?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    await click("Back");
-    const manualSectionAfter = (
-      container.querySelector("#platform-provider-setup-manual-model-id") as HTMLElement
-    ).closest("div.space-y-2") as HTMLElement;
-    const removeButton = [...manualSectionAfter.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Remove",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      removeButton?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelectAfter = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    expect(defaultSelectAfter.value).toBe("");
-    const optionTextsAfter = [...defaultSelectAfter.options].map(
-      (option) => option.textContent ?? "",
-    );
-    expect(optionTextsAfter.some((text) => text.includes("Local Model"))).toBe(false);
-    const allowlistPickerAfter = container.querySelector("[data-model-picker]") as HTMLElement;
-    expect(allowlistPickerAfter.textContent).not.toContain("Local Model");
-    expect(allowlistPickerAfter.textContent).toContain("0 selected");
-  });
-
-  it("imports preview-fetched and manual models when adding a key to an existing provider", async () => {
-    const calls = await renderPlatform(undefined, (call) => {
-      if (
-        call.method === "POST" &&
-        call.url.endsWith("/api/platform/llm/provider-setups:preview")
-      ) {
-        return ok({
-          ok: true,
-          credentialVerified: true,
-          verificationMethod: "models-endpoint",
-          baseUrl: "https://api.openai.com/v1",
-          latencyMs: 19,
-          models: [
-            { modelId: "gpt-a", displayName: "GPT A" },
-            { modelId: "gpt-new", displayName: "New Fetched" },
-          ],
-        });
-      }
-      return undefined;
-    });
-    await click("Add key", 0);
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Imported key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-platform-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 19 ms.") ?? false,
-    );
-    await click("Next");
-    const wizardPicker = container.querySelector("[data-model-picker]") as HTMLElement;
-    const pickerTexts = [...wizardPicker.querySelectorAll("label")].map(
-      (label) => label.textContent ?? "",
-    );
-    expect(pickerTexts.some((text) => text.includes("GPT B"))).toBe(true);
-    expect(pickerTexts.some((text) => text.includes("New Fetched"))).toBe(true);
-    const newFetchedRow = [...wizardPicker.querySelectorAll("label")].find((label) =>
-      label.textContent?.includes("New Fetched"),
-    );
-    await act(async () => {
-      (newFetchedRow?.querySelector("input") as HTMLInputElement | null)?.click();
-    });
-    await settle();
-    const manualId = container.querySelector(
-      "#platform-provider-setup-manual-model-id",
-    ) as HTMLInputElement;
-    await setInputValue(manualId, "local-key-model");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-manual-display") as HTMLInputElement,
-      "Local Key Model",
-    );
-    const manualSection = manualId.closest("div.space-y-2") as HTMLElement;
-    const addManual = [...manualSection.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Add manual model",
-    ) as HTMLButtonElement | undefined;
-    await act(async () => {
-      addManual?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const defaultTexts = [...defaultSelect.options].map((option) => option.textContent ?? "");
-    expect(defaultTexts.some((text) => text.includes("GPT A"))).toBe(true);
-    expect(defaultTexts.some((text) => text.includes("New Fetched"))).toBe(true);
-    expect(defaultTexts.some((text) => text.includes("Local Key Model"))).toBe(true);
-    const newFetchedOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("New Fetched"),
-    );
-    await setSelectValue(defaultSelect, newFetchedOption?.value ?? "");
-    calls.length = 0;
-    await click("Save key");
-    const setupCall = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credential-setups"),
-    );
-    expect(setupCall?.body).toEqual({
-      providerId: "prov-plat",
-      credential: {
-        label: "Imported key",
-        apiKey: "sk-platform-123456",
-        trial: false,
-        defaultModel: { modelId: "gpt-new" },
-        modelAllowlist: null,
-      },
-      models: [
-        { modelId: "gpt-new", displayName: "New Fetched", source: "fetched" },
-        { modelId: "local-key-model", displayName: "Local Key Model", source: "manual" },
-      ],
-      verification: "required",
-    });
-    expect(
-      calls.some(
-        (call) =>
-          call.method === "POST" &&
-          (call.url.endsWith("/api/platform/llm/credentials") ||
-            call.url.endsWith("/api/platform/llm/provider-setups")),
-      ),
-    ).toBe(false);
-    await waitFor(() => container.textContent?.includes("Platform API key created.") ?? false);
-  });
-
-  it("falls back to createCredential when adding a key with no selected models", async () => {
     const calls = await renderPlatform();
-    await click("Add key", 0);
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Plain key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-platform-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    await click("Next");
-    const defaultSelect = container.querySelector(
-      "#platform-provider-setup-default-model",
-    ) as HTMLSelectElement;
-    const gptAOption = [...defaultSelect.options].find((option) =>
-      option.textContent?.includes("GPT A"),
-    );
-    await setSelectValue(defaultSelect, gptAOption?.value ?? "");
-    calls.length = 0;
-    await click("Save key");
-    const post = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/credentials"),
-    );
-    expect(post?.body).toEqual({
-      providerId: "prov-plat",
-      label: "Plain key",
-      apiKey: "sk-platform-123456",
-      funding: "platform",
-      trial: false,
-      defaultModel: { providerId: "prov-plat", modelId: "gpt-a" },
+    // Provider card Disable is first; the active credential's Disable is second.
+    await click("Disable", 1);
+    const status = calls.find((call) => call.method === "POST" && call.url.endsWith("/status"))!;
+    expect(status.url).toContain("/credentials/cred-plat-SECRET/status");
+    expect(status.body).toMatchObject({
+      status: "disabled",
+      reason: "paused by test",
     });
-    expect(calls.some((call) => call.url.endsWith("/api/platform/llm/credential-setups"))).toBe(
-      false,
-    );
-    await waitFor(() => container.textContent?.includes("Platform API key created.") ?? false);
+    await click("Revoke", 0);
+    const revoke = calls.find((call) => call.method === "POST" && call.url.endsWith("/revoke"))!;
+    expect(revoke.url).toContain("/credentials/cred-plat-SECRET/revoke");
+    expect(revoke.body).toMatchObject({ reason: "paused by test" });
   });
 
-  it("invalidates the preview when the provider name or base URL changes", async () => {
-    await renderPlatform({ loaded: { providers: [], credentials: [], models: [] } });
-    await click("Add platform provider");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Invariant Provider",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.one.example/v1",
-    );
-    await click("Next");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-label") as HTMLInputElement,
-      "Invariant key",
-    );
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-api-key") as HTMLInputElement,
-      "sk-invariant-123456",
-    );
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    await click("Back");
-    await click("Back");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-baseurl") as HTMLInputElement,
-      "https://api.two.example/v1",
-    );
-    await click("Next");
-    expect(container.textContent).not.toContain("Connection test passed");
-    await click("Next");
-    expect(container.textContent).toContain("Test the key and fetch models before continuing.");
-    await click("Test & fetch models");
-    await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 23 ms.") ?? false,
-    );
-    await click("Next");
-    await click("Back");
-    await click("Back");
-    await setInputValue(
-      container.querySelector("#platform-provider-setup-name") as HTMLInputElement,
-      "Renamed Provider",
-    );
-    await click("Next");
-    await click("Next");
-    expect(container.textContent).toContain("Test the key and fetch models before continuing.");
-  });
-
-  it("clears the wizard when Add model or Edit is opened", async () => {
-    await renderPlatform();
-    await click("Add platform provider");
-    expect(container.querySelector("#platform-provider-setup-name")).not.toBeNull();
-    await click("Add model");
-    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
-    expect(container.querySelector("#platform-model-add-id-prov-plat")).not.toBeNull();
-    await click("Add platform provider");
-    expect(container.querySelector("#platform-provider-setup-name")).not.toBeNull();
-    await click("Edit");
-    expect(container.querySelector("#platform-provider-setup-name")).toBeNull();
-    expect(container.querySelector("#platform-provider-name")).not.toBeNull();
-  });
-
-  it("opens the manual model fallback only from a provider card with the provider fixed", async () => {
+  it("saves the platform policy without allowlists and clears the removed legacy fields", async () => {
     const calls = await renderPlatform();
-    expect(container.textContent).not.toContain("Add manual model");
-    await click("Add model");
-    expect(container.textContent).toContain("Add manual model");
-    expect(container.querySelector("#platform-model-add-id-prov-plat")).not.toBeNull();
-    await setInputValue(
-      container.querySelector("#platform-model-add-id-prov-plat") as HTMLInputElement,
-      "manual-one",
-    );
-    await setInputValue(
-      container.querySelector("#platform-model-add-display-prov-plat") as HTMLInputElement,
-      "Manual One",
-    );
-    const form = (
-      container.querySelector("#platform-model-add-id-prov-plat") as HTMLElement
-    ).closest("form") as HTMLFormElement;
-    const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement;
-    calls.length = 0;
-    await act(async () => {
-      submit.click();
-      await Promise.resolve();
-    });
-    await settle();
-    const post = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/platform/llm/models"),
-    );
-    expect(post?.body).toEqual({
-      providerId: "prov-plat",
-      modelId: "manual-one",
-      displayName: "Manual One",
-    });
-    await waitFor(() => container.textContent?.includes("Platform model added.") ?? false);
-    expect(container.querySelector("#platform-model-add-id-prov-plat")).toBeNull();
-  });
-
-  it("D-041 platform parity: pickers/defaults exclude unoffered unavailable rows and preserve stored refs", async () => {
-    const unavailable = {
-      ...PLATFORM_MODEL,
-      id: "model-p-unavail",
-      modelId: "gpt-unavail",
-      displayName: "GPT Unavailable",
-      available: false,
-    };
-    const otherUnavailable = {
-      ...PLATFORM_MODEL,
-      id: "model-p-other",
-      modelId: "gpt-other",
-      displayName: "GPT Other Unavailable",
-      available: false,
-    };
-    const providerTwo = { ...PLATFORM_PROVIDER, id: "prov-plat-two", name: "OpenAI Two" };
-    const otherProviderAvailable = {
-      ...PLATFORM_MODEL,
-      id: "model-p-other-available",
-      providerId: "prov-plat-two",
-      modelId: "gpt-available-other",
-      displayName: "Other Provider Model",
-      available: true,
-    };
-    const modelList = [PLATFORM_MODEL, unavailable, otherUnavailable, otherProviderAvailable];
-    const storedRef = { providerId: "prov-plat", modelId: "gpt-unavail" };
-    const platformCredential = {
-      ...PLATFORM_CREDENTIAL,
-      defaultModel: storedRef,
-      modelAllowlist: [storedRef],
-    };
-    const calls = await renderPlatform(
-      {
-        loaded: {
-          providers: [PLATFORM_PROVIDER, providerTwo],
-          models: modelList,
-          credentials: [platformCredential],
-          policy: {
-            ...PLATFORM_POLICY,
-            defaultModel: storedRef,
-            allowedModels: [storedRef],
-          },
-        },
-      },
-      (call) => {
-        if (call.method === "GET" && call.url.includes("/api/platform/llm/models")) {
-          return ok({ models: modelList });
-        }
-        if (call.method === "GET" && call.url.includes("/api/platform/llm/credentials")) {
-          return ok({ credentials: [platformCredential] });
-        }
-        return undefined;
-      },
-    );
-    // Platform policy default + allowlist.
-    const policyForm = button("Save platform policy").closest("form") as HTMLFormElement;
-    const policyTexts = [...policyForm.querySelectorAll("[data-model-picker] label")].map(
-      (label) => label.textContent ?? "",
-    );
-    expect(policyTexts.some((text) => text.includes("GPT A"))).toBe(true);
-    expect(policyTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
-    expect(policyTexts.some((text) => text.includes("gpt-other"))).toBe(false);
-    // Platform policy pickers stay cross-provider by design.
-    expect(policyTexts.some((text) => text.includes("Other Provider Model"))).toBe(true);
-    const policySelect = policyForm.querySelector(
-      "#platform-policy-default-model",
-    ) as HTMLSelectElement;
-    const policyOptions = [...policySelect.options].map((option) => option.textContent ?? "");
-    expect(policyOptions.some((text) => text.includes("gpt-unavail"))).toBe(true);
-    expect(policyOptions.some((text) => text.includes("gpt-other"))).toBe(false);
-    expect(policyOptions.some((text) => text.includes("Other Provider Model"))).toBe(true);
-    expect(policySelect.value).toBe(JSON.stringify(["prov-plat", "gpt-unavail"]));
+    const text = container.textContent ?? "";
+    for (const heading of [
+      "Platform defaults (fallback route)",
+      "Default limits — all tenants, all providers",
+      "Hard ceilings — nothing may exceed",
+      "Default limits per user (per member, not per tenant)",
+      "Alert threshold",
+    ]) {
+      expect(text).toContain(heading);
+    }
+    expect(text).not.toContain("Restrict platform funding to selected models");
+    expect(text).not.toContain("Restrict platform funding to selected providers");
     await click("Save platform policy");
-    const policyPut = calls.find(
+    const put = calls.find(
       (call) => call.method === "PUT" && call.url.endsWith("/api/platform/llm/policy"),
-    );
-    expect(policyPut?.body).toMatchObject({
-      defaultModel: storedRef,
-      allowedModels: [storedRef],
-    });
+    )!;
+    const body = put.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty("allowedModels");
+    expect(body).not.toHaveProperty("allowedProviders");
+    expect(body.alertThresholds).toBeNull();
+  });
 
-    // Platform key edit picker/default.
-    const credentialCard = [...container.querySelectorAll("li")].find((item) =>
-      item.textContent?.includes("Platform key"),
-    ) as HTMLLIElement;
-    const edit = [...credentialCard.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Edit",
+  it("lists per-organization overrides with Edit and confirmed Delete, and the chooser offers only orgs without one", async () => {
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
     );
-    await act(async () => {
-      edit?.click();
-    });
-    await settle();
-    const credentialTexts = [...credentialCard.querySelectorAll("[data-model-picker] label")].map(
-      (label) => label.textContent ?? "",
-    );
-    expect(credentialTexts.some((text) => text.includes("GPT A"))).toBe(true);
-    expect(credentialTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
-    expect(credentialTexts.some((text) => text.includes("gpt-other"))).toBe(false);
-    // A platform key's default/allowlist pickers are provider-scoped.
-    expect(credentialTexts.some((text) => text.includes("Other Provider Model"))).toBe(false);
-    const credentialSelect = credentialCard.querySelector(
-      "#platform-credential-default-model-cred-plat-SECRET",
-    ) as HTMLSelectElement;
-    const credentialOptions = [...credentialSelect.options].map(
-      (option) => option.textContent ?? "",
-    );
-    expect(credentialOptions.some((text) => text.includes("gpt-unavail"))).toBe(true);
-    expect(credentialOptions.some((text) => text.includes("gpt-other"))).toBe(false);
-    expect(credentialOptions.some((text) => text.includes("Other Provider Model"))).toBe(false);
-    expect(credentialSelect.value).toBe(JSON.stringify(["prov-plat", "gpt-unavail"]));
-    await click("Save key settings");
-    const credentialPatch = calls.find(
+    const calls = await renderPlatform(
+      { loaded: { orgPolicies: [PLATFORM_ORG_POLICY] }, org: null },
       (call) =>
-        call.method === "PATCH" &&
-        call.url.endsWith("/api/platform/llm/credentials/cred-plat-SECRET"),
+        call.method === "GET" && call.url.endsWith("/api/platform/llm/orgs/org-1/policy")
+          ? ok({ policy: PLATFORM_ORG_POLICY })
+          : undefined,
     );
-    expect(credentialPatch?.body).toMatchObject({
-      defaultModel: storedRef,
-      modelAllowlist: [storedRef],
-    });
-  });
-
-  it("D-042: platform Models table searches, filters by provider and pages 25 rows at a time", async () => {
-    const providerTwo = {
-      ...PLATFORM_PROVIDER,
-      id: "prov-plat-two",
-      name: "OpenAI Two",
-    };
-    const orgModels = Array.from({ length: 25 }, (_, index) => ({
-      ...PLATFORM_MODEL,
-      id: `model-long-${index}`,
-      modelId: `long-${String(index).padStart(2, "0")}`,
-      displayName: `Long ${index}`,
-    }));
-    const secondProviderModels = Array.from({ length: 5 }, (_, index) => ({
-      ...PLATFORM_MODEL,
-      id: `model-plat-${index}`,
-      providerId: "prov-plat-two",
-      modelId: `plat-${index}`,
-      displayName: `Plat ${index}`,
-    }));
-    let dropped = false;
-    await renderPlatform(
-      {
-        loaded: {
-          providers: [PLATFORM_PROVIDER, providerTwo],
-          models: [...orgModels, ...secondProviderModels],
-        },
-      },
-      (call) => {
-        if (call.method === "GET" && call.url.includes("/api/platform/llm/models")) {
-          return ok({ models: dropped ? orgModels : [...orgModels, ...secondProviderModels] });
-        }
-        if (call.method === "PATCH" && call.url.endsWith("/api/platform/llm/models/availability")) {
-          return ok(PLATFORM_MODEL);
-        }
-        return undefined;
-      },
-    );
-    const heading = [...container.querySelectorAll("h3")].find(
-      (candidate) => candidate.textContent?.trim() === "Platform models",
-    );
-    const card = heading?.closest("div.rounded-lg") as HTMLElement;
-    expect(card).toBeTruthy();
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(25);
-    expect(card.textContent).toContain("Page 1 of 2");
-    const next = [...card.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent?.trim() === "Next",
-    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("acme");
+    expect(text).toContain("Pilot");
+    expect(text).toContain("Automatic");
+    const orgSelect = byId<HTMLSelectElement>("platform-llm-org")!;
+    expect([...orgSelect.options].map((option) => option.value)).toEqual(["", "org-2"]);
+    const overrideRow = [...container.querySelectorAll("li")].find(
+      (node) => node.textContent?.includes("acme") && node.textContent?.includes("Pilot"),
+    )!;
     await act(async () => {
-      next?.click();
+      [...overrideRow.querySelectorAll("button")]
+        .find((node) => node.textContent?.trim() === "Edit")!
+        .click();
+      await Promise.resolve();
     });
     await settle();
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
-    expect(card.textContent).toContain("Page 2 of 2");
-    expect(card.textContent).toContain("plat-0");
-
-    const providerFilter = card.querySelector('select[aria-label="Provider"]') as HTMLSelectElement;
-    await setSelectValue(providerFilter, "prov-plat-two");
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
-    expect(card.textContent).toContain("plat-0");
-    expect(card.textContent).not.toContain("Page 1 of 2");
-    await setSelectValue(providerFilter, "");
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(25);
-
-    const search = card.querySelector(
-      'input[aria-label="Search models or providers"]',
-    ) as HTMLInputElement;
-    await setInputValue(search, "OpenAI Two");
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
-    expect(card.textContent).toContain("plat-4");
-    await setInputValue(search, "long-24");
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(1);
-    expect(card.textContent).toContain("long-24");
-    await setInputValue(search, "not-a-model");
-    expect(card.textContent).toContain("No models match this search.");
-
-    // A reload that removes the selected provider's models resets the filter to All providers.
-    await setInputValue(search, "");
-    await setSelectValue(providerFilter, "prov-plat-two");
-    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
-    dropped = true;
-    const disable = [...card.querySelectorAll<HTMLButtonElement>("tbody tr button")].find(
-      (candidate) => candidate.textContent?.trim() === "Disable",
+    await waitFor(() =>
+      calls.some(
+        (call) => call.method === "GET" && call.url.endsWith("/api/platform/llm/orgs/org-1/policy"),
+      ),
     );
-    await act(async () => {
-      disable?.click();
-    });
-    await waitFor(() => card.querySelectorAll("tbody tr").length === 25);
-    expect((card.querySelector('select[aria-label="Provider"]') as HTMLSelectElement).value).toBe(
-      "",
+    await waitFor(() => container.textContent?.includes("Funding path") ?? false);
+    await click("Delete override", 0);
+    await waitFor(() =>
+      calls.some(
+        (call) =>
+          call.method === "DELETE" && call.url.endsWith("/api/platform/llm/orgs/org-1/policy"),
+      ),
     );
-    expect(card.textContent).toContain("long-00");
   });
 
-  it("filters the org model picker to the platform allowlist and explains the replacement rule", async () => {
-    await renderPlatform();
+  it("explains the per-org allowlist without the removed platform allowlist and saves the funding path", async () => {
+    const calls = await renderPlatform({
+      loaded: { orgPolicies: [PLATFORM_ORG_POLICY] },
+      org: { orgId: "org-1", policy: PLATFORM_ORG_POLICY, effective: EFFECTIVE, loadedAt: 1 },
+    });
     const text = container.textContent ?? "";
     expect(text).toContain(
-      "A per-organization allowlist replaces the platform allowlist for this organization",
+      "Limit which enabled platform models this organization may use. Off means every enabled platform model is allowed (tenant policy and per-key limits can still narrow).",
     );
-    expect(text).toContain(
-      "A per-organization provider allowlist replaces the platform provider list",
+    expect(text).not.toContain("replaces the platform allowlist");
+    const funding = [...container.querySelectorAll("select")].find((select) =>
+      [...select.options].some((option) => option.textContent === "Force platform-funded"),
     );
-    const restrict = container.querySelector("#platform-org-restrict-models") as HTMLInputElement;
-    await act(async () => {
-      restrict.click();
-    });
-    await settle();
-    const picker = restrict.closest("form")?.querySelector("[data-model-picker]");
-    // Only the platform-allowed model (GPT A) is offered; GPT B is not selectable for the org.
-    const pickerText = picker?.textContent ?? "";
-    expect(pickerText).toContain("GPT A");
-    expect(pickerText).not.toContain("GPT B");
+    expect(funding).toBeTruthy();
+    expect([...funding!.options].map((option) => option.textContent)).toEqual([
+      "Automatic",
+      "Force platform-funded",
+      "Force organization's own keys (BYOK)",
+    ]);
+    await setSelectValue(funding!, "platform");
+    await click("Save override");
+    await waitFor(() =>
+      calls.some(
+        (call) => call.method === "PUT" && call.url.endsWith("/api/platform/llm/orgs/org-1/policy"),
+      ),
+    );
+    const save = calls.find(
+      (call) => call.method === "PUT" && call.url.endsWith("/api/platform/llm/orgs/org-1/policy"),
+    )!;
+    expect(save.body).toMatchObject({ fundingOverride: "platform" });
   });
 
-  it("sets a platform default key through the platform policy PUT", async () => {
-    const calls = await renderPlatform({
-      loaded: {
-        credentials: [PLATFORM_CREDENTIAL, PLATFORM_CREDENTIAL_DISABLED],
+  it("hides the null user bucket from the By-user chart, explains system-only usage, and hides breakdowns with no runs", async () => {
+    const base = {
+      orgId: "org-1",
+      period: "2026-12",
+      credentialId: null,
+      cursors: [null],
+      index: 0,
+      loadedAt: 1,
+      items: [],
+      nextCursor: null,
+    };
+    const systemOnly = {
+      ...base,
+      summary: {
+        orgId: "org-1",
+        period: "2026-12",
+        total: { tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 },
+        byCredential: [{ key: "platform", tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 }],
+        byUser: [{ key: null, tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 }],
+        byModel: [{ key: "gpt-a", tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 }],
+        byFunding: [{ key: "platform", tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 }],
       },
-    });
-    calls.length = 0;
-    // Card 1 is already the default (button disabled); card 2's "Set default" is the enabled one.
-    await click("Set default", 1);
-    const put = calls.find(
-      (call) => call.method === "PUT" && call.url.endsWith("/api/platform/llm/policy"),
-    );
-    expect(put?.body).toEqual({ defaultCredentialId: "cred-plat-disabled" });
-    await waitFor(() => container.textContent?.includes("Default platform key updated.") ?? false);
+    };
+    await renderPlatform({ orgUsage: systemOnly });
+    expect(container.textContent).toContain(PLATFORM_LABELS.usageByUserSystemOnlyLabel);
+    expect(container.textContent).not.toContain(`${PLATFORM_LABELS.usageUnattributedLabel}:`);
+
+    const mixed = {
+      ...base,
+      summary: {
+        ...systemOnly.summary,
+        byUser: [
+          { key: "user-1", tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 },
+          { key: null, tokensIn: 10, tokensOut: 5, tokensTotal: 15, runs: 1 },
+        ],
+      },
+    };
+    await act(async () => root.unmount());
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await renderPlatform({ orgUsage: mixed });
+    expect(container.textContent).toContain("user-1:");
+    expect(container.textContent).not.toContain(`${PLATFORM_LABELS.usageUnattributedLabel}:`);
+
+    const empty = {
+      ...base,
+      summary: {
+        orgId: "org-1",
+        period: "2026-12",
+        total: { tokensIn: 0, tokensOut: 0, tokensTotal: 0, runs: 0 },
+        byCredential: [],
+        byUser: [],
+        byModel: [],
+        byFunding: [],
+      },
+    };
+    await act(async () => root.unmount());
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await renderPlatform({ orgUsage: empty });
+    expect(container.textContent).not.toContain(PLATFORM_LABELS.usageByCredentialLabel);
+    expect(container.textContent).not.toContain(PLATFORM_LABELS.usageByUserLabel);
   });
 });

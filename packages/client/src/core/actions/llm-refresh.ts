@@ -11,9 +11,7 @@ import type { LlmModelRefreshAttempt } from "@noname/contracts";
  */
 
 export type ModelRefreshNotice =
-  | { kind: "queued" }
-  | { kind: "succeeded"; fetched: number; markedUnavailable: number }
-  | { kind: "reconciled" };
+  { kind: "queued" } | { kind: "succeeded"; fetched: number } | { kind: "reconciled" };
 
 export interface ModelRefreshRunner {
   trigger: () => Promise<LlmModelRefreshAttempt>;
@@ -130,7 +128,6 @@ export async function runModelRefresh(runner: ModelRefreshRunner): Promise<void>
     runner.notice({
       kind: "succeeded",
       fetched: attempt.fetched ?? 0,
-      markedUnavailable: attempt.markedUnavailable ?? 0,
     });
     return;
   }

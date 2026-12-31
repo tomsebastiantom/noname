@@ -5,7 +5,6 @@ import {
   LLM_MODEL_IMPORT_MAX,
   llmAlertThresholdsSchema,
   llmCredentialCreateInputSchema,
-  llmCredentialGovernanceInputSchema,
   llmCredentialReasonInputSchema,
   llmCredentialRotateInputSchema,
   llmCredentialStatusActionSchema,
@@ -22,7 +21,6 @@ import {
   llmOrgRouteTable,
   llmOrgUsageQuerySchema,
   llmPath,
-  llmPlatformCredentialGovernanceInputSchema,
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
   llmPlatformRouteTable,
@@ -164,12 +162,7 @@ describe("LLM HTTP contracts", () => {
 
   it("rejects platform governance fields on org-facing patches instead of stripping them", () => {
     // Credential PATCH: governance fields belong to the platform governance/status routes.
-    for (const forbidden of [
-      { funding: "platform" },
-      { trial: true },
-      { expiresAt: "2030-01-01T00:00:00.000Z" },
-      { status: "disabled" },
-    ]) {
+    for (const forbidden of [{ funding: "platform" }, { trial: true }, { status: "disabled" }]) {
       expect(
         llmCredentialUpdateInputSchema.safeParse({ label: "x", ...forbidden }).success,
         JSON.stringify(forbidden),
@@ -226,24 +219,7 @@ describe("LLM HTTP contracts", () => {
     );
   });
 
-  it("splits platform governance (funding/trial/expiry/reason) from the status action", () => {
-    expect(
-      llmPlatformCredentialGovernanceInputSchema.safeParse({
-        funding: "platform",
-        trial: true,
-        expiresAt: "2030-01-01T00:00:00.000Z",
-        disabledReason: null,
-      }).success,
-    ).toBe(true);
-    // Derived from the service governance input with status omitted and strict: status → 400,
-    // unknown fields → 400.
-    expect(
-      llmPlatformCredentialGovernanceInputSchema.safeParse({ status: "disabled" }).success,
-    ).toBe(false);
-    expect(
-      llmPlatformCredentialGovernanceInputSchema.safeParse({ trial: true, extra: 1 }).success,
-    ).toBe(false);
-    // Platform policy / override inputs are strict as well (a typo is a 400, not a silent strip).
+  it("keeps platform policy and override inputs strict (a typo is a 400, not a silent strip)", () => {
     expect(llmPlatformPolicyInputSchema.safeParse({ hardCaps: { monthlyTokens: 1 } }).success).toBe(
       true,
     );
@@ -298,10 +274,6 @@ describe("LLM HTTP contracts", () => {
       credentialStatus: {
         schema: llmCredentialStatusActionSchema,
         valid: { status: "disabled", reason: null },
-      },
-      credentialGovernance: {
-        schema: llmCredentialGovernanceInputSchema,
-        valid: { status: "disabled", funding: "platform", trial: false },
       },
       modelRef: { schema: llmModelRefSchema, valid: { providerId: "prov-1", modelId: "m" } },
       alertThresholds: {

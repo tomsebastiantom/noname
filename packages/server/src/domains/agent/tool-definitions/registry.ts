@@ -1,4 +1,6 @@
 import { ContractError } from "../../../kernel/errors/domain-error";
+import type { AIPipeline } from "../../ai-generation";
+import { bindGenerationActor } from "../generation-actor";
 import {
   FIRST_SLICE_AGENT_TOOL_IDS,
   type FirstSliceAgentToolId,
@@ -43,11 +45,13 @@ export type AgentToolDefinitionFactory = (
 ) => AgentToolDefinition;
 
 /** The per-run half of a propose tool's deps: the sink, the artifact collector and the token meter. */
-function proposalScope(scope: AgentToolScope) {
+function proposalScope(scope: AgentToolScope, aiPipeline: AIPipeline) {
   return {
+    aiPipeline: bindGenerationActor(aiPipeline, scope.runContext),
     artifacts: scope.artifacts,
     tokens: scope.tokens,
     ...(scope.drafts ? { drafts: scope.drafts } : {}),
+    runContext: scope.runContext,
   };
 }
 
@@ -78,26 +82,25 @@ export const LEGACY_AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolDefiniti
   // ---- proposals -------------------------------------------------------------------------------------------------
   generateStateMachineDraft: (deps, scope) =>
     createGenerateStateMachineDraftDefinition(
-      { aiPipeline: deps.aiPipeline, ...proposalScope(scope) },
+      { ...proposalScope(scope, deps.aiPipeline) },
       scope.orgId,
     ),
   generateAudienceDraft: (deps, scope) =>
     createGenerateAudienceDraftDefinition(
       {
-        aiPipeline: deps.aiPipeline,
         activityTypes: deps.reads?.activityTypes ?? null,
-        ...proposalScope(scope),
+        ...proposalScope(scope, deps.aiPipeline),
       },
       scope.orgId,
     ),
   generateTemplateDraft: (deps, scope) =>
     createGenerateTemplateDraftDefinition(
-      { aiPipeline: deps.aiPipeline, documents: deps.documents, ...proposalScope(scope) },
+      { documents: deps.documents, ...proposalScope(scope, deps.aiPipeline) },
       scope.orgId,
     ),
   generateRedirectMapDraft: (deps, scope) =>
     createGenerateRedirectMapDraftDefinition(
-      { aiPipeline: deps.aiPipeline, ...proposalScope(scope) },
+      { ...proposalScope(scope, deps.aiPipeline) },
       scope.orgId,
     ),
   // ---- the untyped/editor path: its two live writes and the legacy integration call -----------------------------

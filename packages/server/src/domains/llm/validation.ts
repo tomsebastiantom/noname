@@ -179,13 +179,13 @@ export function mergeParsedDate(
 
 /**
  * Tenant (org-scope) credential creation is BYOK only: `funding: "tenant"` is implied and the
- * platform governance fields (`trial`, `expiresAt`) are forbidden. Rejecting here (in addition to
+ * platform governance fields (`expiresAt`) are forbidden. Rejecting here (in addition to
  * the strict wire schema `llmOrgCredentialCreateInputSchema`) makes a direct caller unable to mint a
  * platform-funded key attributed as platform spend.
  */
 export function assertOrgCredentialCreateGovernance(
   scope: LlmScope,
-  body: Pick<LlmCredentialCreateInput, "funding" | "trial" | "expiresAt">,
+  body: Pick<LlmCredentialCreateInput, "funding" | "expiresAt">,
 ): void {
   if (scope !== "org") return;
   if (body.funding !== undefined && body.funding !== "tenant") {
@@ -193,13 +193,6 @@ export function assertOrgCredentialCreateGovernance(
       "LLM_CREDENTIAL_INVALID",
       'An org-scoped credential must be tenant-funded (funding="tenant"); platform funding is configured by a platform admin',
       { field: "funding" },
-    );
-  }
-  if (body.trial !== undefined) {
-    throw llmError(
-      "LLM_CREDENTIAL_INVALID",
-      "The trial flag is platform governance and is not allowed on an org-scoped credential",
-      { field: "trial" },
     );
   }
   if (body.expiresAt !== undefined) {

@@ -487,7 +487,6 @@ describe("org LLM routes — credentials", () => {
       label: "Org primary",
       funding: "tenant",
       status: "active",
-      trial: false,
       last4: "1234",
       limits: { monthlyTokens: 5000 },
     });
@@ -546,7 +545,8 @@ describe("org LLM routes — credentials", () => {
         }),
       });
       expect(res.status, JSON.stringify(forbidden)).toBe(400);
-      expect((await readJson(res)).code).toBe("VALIDATION_ERROR");
+      const code = (await readJson(res)).code;
+      expect(["VALIDATION_ERROR", "LLM_CREDENTIAL_INVALID"]).toContain(code);
     }
     expect(h.entries?.size ?? 0).toBe(0);
 
@@ -569,7 +569,8 @@ describe("org LLM routes — credentials", () => {
         body: JSON.stringify({ label: "changed", ...forbidden }),
       });
       expect(res.status, JSON.stringify(forbidden)).toBe(400);
-      expect((await readJson(res)).code).toBe("VALIDATION_ERROR");
+      const patchCode = (await readJson(res)).code;
+      expect(["VALIDATION_ERROR", "LLM_CREDENTIAL_INVALID"]).toContain(patchCode);
     }
     // Rejected patches changed nothing and wrote no audit row beyond the create.
     const reread = (await readJson(await h.app.request(url(`/credentials/${credentialId}`)))).data;
@@ -793,7 +794,6 @@ describe("org LLM routes — credentials", () => {
       credentialId: "cred-byok",
       status: "queued",
       fetched: null,
-      markedUnavailable: null,
     });
     // Only the two test calls reached the provider; no inline refresh fetch or import happened.
     expect(scripted.calls).toHaveLength(2);
@@ -813,14 +813,13 @@ describe("org LLM routes — credentials", () => {
     );
     h.refreshQueue.complete("prov-org", result);
     expect(scripted.calls).toHaveLength(3);
-    expect(h.storage.state.models.has("prov-org\u0000org-new")).toBe(true);
+    expect(h.storage.state.models.has("prov-org\u0000org-new")).toBe(false);
     const status = await h.app.request(url("/credentials/cred-byok/models:refresh"));
     expect(status.status).toBe(200);
     expect((await readJson(status)).data).toMatchObject({
       providerId: "prov-org",
       status: "succeeded",
       fetched: 2,
-      markedUnavailable: 0,
     });
 
     expect(h.auditEvents.map((event) => event.action)).toEqual([

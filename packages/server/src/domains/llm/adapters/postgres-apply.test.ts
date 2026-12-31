@@ -43,7 +43,7 @@ describe("LLM Postgres applyModelFetch (D-044)", () => {
     expect(fake.select).not.toHaveBeenCalled();
   });
 
-  it("retries converge: one upsert+stale statement returns counts and the post-commit rows", async () => {
+  it("retries converge: one metadata-only update statement returns no availability flips and the post-commit rows", async () => {
     const fake = fakeDb([row, { ...row, id: "m2", modelId: "gpt-b" }]);
     fake.execute.mockResolvedValueOnce([{ marked_unavailable: 3, upserted: 2 }]);
     const storage = createPostgresLlmStorage(fake.db);
@@ -54,7 +54,6 @@ describe("LLM Postgres applyModelFetch (D-044)", () => {
     );
     expect(fake.execute).toHaveBeenCalledTimes(1);
     expect(fake.select).toHaveBeenCalledTimes(1);
-    expect(applied.markedUnavailable).toBe(3);
     expect(applied.models.map((entry) => entry.modelId)).toEqual(["gpt-a", "gpt-b"]);
   });
 });

@@ -274,6 +274,7 @@ export const llmCredentialGovernanceSchema = z.object({
   disabledReason: z.string().nullable(),
   disabledAt: z.string().nullable(),
   disabledBy: z.string().nullable(),
+  revokedReason: z.string().nullable(),
   revokedAt: z.string().nullable(),
   revokedBy: z.string().nullable(),
   notes: z.record(z.string(), z.unknown()),
@@ -290,7 +291,6 @@ export const llmCredentialDtoSchema = z.object({
   label: z.string(),
   funding: llmFundingSchema,
   status: llmCredentialStatusSchema,
-  trial: z.boolean(),
   expiresAt: z.string().nullable(),
   modelAllowlist: z.array(llmModelRefSchema).nullable(),
   defaultModel: llmModelRefSchema.nullable(),
@@ -311,7 +311,6 @@ export const llmCredentialCreateInputSchema = z
     label: z.string().trim().min(1).max(LLM_CREDENTIAL_LABEL_MAX_LENGTH),
     apiKey: z.string().trim().min(LLM_API_KEY_MIN_LENGTH).max(LLM_API_KEY_MAX_LENGTH),
     funding: llmFundingSchema.optional(),
-    trial: z.boolean().optional(),
     expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
     modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
     defaultModel: llmModelRefSchema.nullable().optional(),
@@ -323,7 +322,7 @@ export type LlmCredentialCreateInput = z.infer<typeof llmCredentialCreateInputSc
 /**
  * Tenant (org-scope) credential creation: BYOK only.
  *
- * Funding (`tenant` is implied), `trial` and `expiresAt` are platform governance fields and are NOT
+ * Funding (`tenant` is implied) and `expiresAt` are platform governance fields and are NOT
  * on the tenant surface — a tenant cannot mint a platform-funded key or set a trial expiry. The
  * strict object rejects them at the wire boundary; the service rejects them again as defense in
  * depth (a direct caller cannot self-declare `funding: "platform"`).
@@ -342,7 +341,7 @@ export type LlmOrgCredentialCreateInput = z.infer<typeof llmOrgCredentialCreateI
 
 /**
  * Credential metadata edit shared by the org and platform surfaces. Strict: platform governance
- * fields (`funding`, `trial`, `expiresAt`, `status`) are NOT part of this body — an org sending
+ * fields (`funding`, `status`) are NOT part of this body — an org sending
  * them gets a 400 (not a silent strip), and the platform sets them through governance/status.
  * `limits` merges field-by-field with the stored caps; an explicit `null` dimension clears it.
  */
@@ -352,25 +351,11 @@ export const llmCredentialUpdateInputSchema = z
     modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
     defaultModel: llmModelRefSchema.nullable().optional(),
     limits: llmLimitsSchema.optional(),
+    /** Platform governance: explicit expiry (`null` clears → Never). Rejected on the org surface. */
+    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
   })
   .strict();
 export type LlmCredentialUpdateInput = z.infer<typeof llmCredentialUpdateInputSchema>;
-
-/**
- * Platform-admin credential governance (status enable/disable, funding, trial, expiry). Revoke is
- * its own action. This is the L1/service-level shape; the HTTP governance route omits `status`
- * (see `llmPlatformCredentialGovernanceInputSchema`) because status has its own action route.
- */
-export const llmCredentialGovernanceInputSchema = z
-  .object({
-    status: z.enum(["active", "disabled"]).optional(),
-    funding: llmFundingSchema.optional(),
-    trial: z.boolean().optional(),
-    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
-    disabledReason: z.string().trim().max(400).nullable().optional(),
-  })
-  .strict();
-export type LlmCredentialGovernanceInput = z.infer<typeof llmCredentialGovernanceInputSchema>;
 
 export const llmCredentialRotateInputSchema = z
   .object({
@@ -564,7 +549,6 @@ export const llmPlatformProviderSetupCredentialInputSchema = z
   .object({
     label: llmCredentialCreateInputSchema.shape.label,
     apiKey: llmCredentialCreateInputSchema.shape.apiKey,
-    trial: llmCredentialCreateInputSchema.shape.trial,
     expiresAt: llmCredentialCreateInputSchema.shape.expiresAt,
     limits: llmCredentialCreateInputSchema.shape.limits,
     defaultModel: llmProviderSetupModelRefSchema.nullable(),
@@ -617,6 +601,25 @@ export const llmPlatformCredentialSetupSchema = z.object({
 });
 export type LlmPlatformCredentialSetup = z.infer<typeof llmPlatformCredentialSetupSchema>;
 
+/**
+ * Manage models on an existing platform provider: the candidate rows (the fetched listing plus
+ * manual entries the admin entered) and the desired available set (checked = available). The server
+ * diffs against the stored catalogue in one transaction: inserts new selected rows as available,
+ * enables selected existing rows, disables unselected existing rows, never deletes.
+ */
+export const llmPlatformManageModelsInputSchema = z
+  .object({
+    models: z.array(llmPlatformSetupModelInputSchema).max(LLM_MODEL_IMPORT_MAX),
+    availableModelIds: z.array(z.string().trim().min(1).max(200)).max(LLM_MODEL_IMPORT_MAX),
+  })
+  .strict();
+export type LlmPlatformManageModelsInput = z.infer<typeof llmPlatformManageModelsInputSchema>;
+
+export const llmPlatformManageModelsResultSchema = z.object({
+  models: z.array(llmModelDtoSchema),
+});
+export type LlmPlatformManageModelsResult = z.infer<typeof llmPlatformManageModelsResultSchema>;
+
 export const llmModelAvailabilityInputSchema = z
   .object({
     available: z.boolean(),
@@ -645,7 +648,6 @@ export const llmModelRefreshAttemptSchema = z.object({
   status: llmModelRefreshStatusSchema,
   retryable: z.boolean(),
   fetched: z.number().int().nonnegative().nullable(),
-  markedUnavailable: z.number().int().nonnegative().nullable(),
   error: z.string().nullable(),
   acceptedAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
@@ -659,8 +661,6 @@ export type LlmModelRefreshAttempt = z.infer<typeof llmModelRefreshAttemptSchema
 export const llmPlatformPolicyDtoSchema = z.object({
   defaultModel: llmModelRefSchema.nullable(),
   defaultCredentialId: z.string().nullable(),
-  allowedModels: z.array(llmModelRefSchema).nullable(),
-  allowedProviders: z.array(z.string()).nullable(),
   limitDefaults: llmLimitsSchema,
   /** Platform hard ceilings. No override/tenant value may exceed them (min-of-caps enforces it). */
   hardCaps: llmLimitsSchema,
@@ -687,8 +687,6 @@ export const llmPlatformPolicyInputSchema = z
   .object({
     defaultModel: llmModelRefSchema.nullable().optional(),
     defaultCredentialId: z.string().nullable().optional(),
-    allowedModels: z.array(llmModelRefSchema).nullable().optional(),
-    allowedProviders: z.array(z.string()).nullable().optional(),
     limitDefaults: llmLimitsSchema.optional(),
     hardCaps: llmLimitsSchema.optional(),
     userDefaults: llmLimitsSchema.optional(),
@@ -715,6 +713,11 @@ export const llmPlatformOrgPolicyDtoSchema = z.object({
   updatedAt: z.string().nullable(),
 });
 export type LlmPlatformOrgPolicyDto = z.infer<typeof llmPlatformOrgPolicyDtoSchema>;
+
+export const llmPlatformOrgPolicyListSchema = z.object({
+  policies: z.array(llmPlatformOrgPolicyDtoSchema),
+});
+export type LlmPlatformOrgPolicyList = z.infer<typeof llmPlatformOrgPolicyListSchema>;
 
 /**
  * Merge semantics (see platform policy input): omitted fields keep the stored value, explicit `null`
@@ -1085,18 +1088,6 @@ export const llmCredentialStatusActionSchema = z
 export type LlmCredentialStatusAction = z.infer<typeof llmCredentialStatusActionSchema>;
 
 /**
- * Platform credential governance fields (funding/trial/expiry/reason). Derived from the service
- * input with `status` omitted and made strict, so one route owns the status transition and a caller
- * cannot smuggle `status` through governance (or add an unknown field) — both are 400s.
- */
-export const llmPlatformCredentialGovernanceInputSchema = llmCredentialGovernanceInputSchema
-  .omit({ status: true })
-  .strict();
-export type LlmPlatformCredentialGovernanceInput = z.infer<
-  typeof llmPlatformCredentialGovernanceInputSchema
->;
-
-/**
  * Model availability toggle by body, not path: a model id may contain slashes (OpenRouter
  * `openai/gpt-4o`), so it cannot be a URL segment.
  */
@@ -1362,6 +1353,11 @@ export const llmPlatformRouteTable = {
     path: "/api/platform/llm/credential-setups",
     response: llmPlatformCredentialSetupSchema,
   },
+  manageProviderModels: {
+    method: "POST",
+    path: "/api/platform/llm/providers/:providerId/models:manage",
+    response: llmPlatformManageModelsResultSchema,
+  },
   credentials: {
     method: "GET",
     path: "/api/platform/llm/credentials",
@@ -1380,11 +1376,6 @@ export const llmPlatformRouteTable = {
   updateCredential: {
     method: "PATCH",
     path: "/api/platform/llm/credentials/:credentialId",
-    response: llmCredentialDtoSchema,
-  },
-  updateCredentialGovernance: {
-    method: "PATCH",
-    path: "/api/platform/llm/credentials/:credentialId/governance",
     response: llmCredentialDtoSchema,
   },
   setCredentialStatus: {
@@ -1423,16 +1414,6 @@ export const llmPlatformRouteTable = {
     query: llmModelListQuerySchema,
     response: llmModelListDtoSchema,
   },
-  addModel: {
-    method: "POST",
-    path: "/api/platform/llm/models",
-    response: llmModelDtoSchema,
-  },
-  setModelAvailability: {
-    method: "PATCH",
-    path: "/api/platform/llm/models/availability",
-    response: llmModelDtoSchema,
-  },
   policy: {
     method: "GET",
     path: "/api/platform/llm/policy",
@@ -1447,6 +1428,11 @@ export const llmPlatformRouteTable = {
     method: "GET",
     path: "/api/platform/llm/orgs/:orgId/policy",
     response: llmPlatformOrgPolicyEnvelopeSchema,
+  },
+  orgPolicies: {
+    method: "GET",
+    path: "/api/platform/llm/org-policies",
+    response: llmPlatformOrgPolicyListSchema,
   },
   setOrgPolicy: {
     method: "PUT",

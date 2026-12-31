@@ -274,6 +274,13 @@
       "when": 1798653878681,
       "tag": "0038_short_molly_hayes",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798726498775,
+      "tag": "0039_llm_drop_trial_and_platform_allowlists",
+      "breakpoints": true
     }
   ]
 }

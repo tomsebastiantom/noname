@@ -8,7 +8,6 @@ const queued = {
   status: "queued" as const,
   retryable: false,
   fetched: null,
-  markedUnavailable: null,
   error: null,
   acceptedAt: null,
   updatedAt: null,
@@ -17,7 +16,6 @@ const succeeded = {
   ...queued,
   status: "succeeded" as const,
   fetched: 5,
-  markedUnavailable: 1,
 };
 
 describe("client model refresh polling (D-044)", () => {
@@ -40,7 +38,7 @@ describe("client model refresh polling (D-044)", () => {
     });
     expect(read).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(notices.at(-1)).toEqual({ kind: "succeeded", fetched: 5, markedUnavailable: 1 });
+    expect(notices.at(-1)).toEqual({ kind: "succeeded", fetched: 5 });
     expect(retryTelemetry).toHaveBeenCalledWith({
       poll: 1,
       maxPolls: 3,

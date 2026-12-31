@@ -473,29 +473,29 @@ describe("explicit model and credential choices", () => {
     expect(cause?.details).toMatchObject({ model: gptB });
   });
 
-  it("reports the expired override/trial when a model the override had allowed is requested", async () => {
+  it("an expired override does not block an otherwise available model", async () => {
     const expiredOverride = platformOrgPolicy({
       expiresAt: new Date(NOW.getTime() - 1000),
       allowedModels: [gptA, gptB],
     });
     const { selection } = selectionWith({
-      platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA] }),
+      platformPolicy: platformPolicy({ defaultModel: gptA }),
       platformOrgPolicy: expiredOverride,
     });
-    expect(await codeOf(selection.resolveRunSelection({ orgId: "org-1", model: gptB }))).toBe(
-      "LLM_OVERRIDE_EXPIRED",
-    );
+    expect(
+      await codeOf(selection.resolveRunSelection({ orgId: "org-1", model: gptB })),
+    ).toBeUndefined();
     const trialExpired = platformOrgPolicy({
       trialEnd: new Date(NOW.getTime() - 1000),
       allowedModels: [gptA, gptB],
     });
     const { selection: trialSelection } = selectionWith({
-      platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA] }),
+      platformPolicy: platformPolicy({ defaultModel: gptA }),
       platformOrgPolicy: trialExpired,
     });
-    expect(await codeOf(trialSelection.resolveRunSelection({ orgId: "org-1", model: gptB }))).toBe(
-      "LLM_TRIAL_EXPIRED",
-    );
+    expect(
+      await codeOf(trialSelection.resolveRunSelection({ orgId: "org-1", model: gptB })),
+    ).toBeUndefined();
   });
 
   it("uses only the explicitly chosen BYOK credential and never falls back to another key", async () => {
@@ -777,14 +777,14 @@ describe("effective policy DTO", () => {
 describe("composer eligibility", () => {
   it("lists only platform models (no platform credential ids) for a tenant with no BYOK", async () => {
     const { selection } = selectionWith({
-      platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
+      platformPolicy: platformPolicy({ defaultModel: gptA }),
     });
     const eligibility = await selection.getComposerEligibility({ orgId: "org-1" });
     expect(eligibility.blocked).toBeNull();
     expect(eligibility.defaultModel).toEqual(gptA);
     expect(eligibility.defaultCredentialId).toBeNull();
     expect(eligibility.fundingPreference).toBe("platform");
-    expect(eligibility.models.map((entry) => entry.model)).toEqual([claudeA, gptA]);
+    expect(eligibility.models.map((entry) => entry.model)).toEqual([claudeA, gptA, gptB]);
     for (const entry of eligibility.models) {
       expect(entry.funding).toEqual(["platform"]);
       expect(entry.credentialChoices).toEqual([]);
@@ -979,14 +979,16 @@ describe("composer eligibility", () => {
   });
 
   it("reports an invalid default as defaultIssue while explicit models stay selectable (round 2 P2-D)", async () => {
+    const gptC = ref("prov-openai", "gpt-c");
     const { selection } = selectionWith({
-      platformPolicy: platformPolicy({ defaultModel: gptB, allowedModels: [gptA] }),
+      models: [...MODELS, model("prov-openai", "gpt-c", { available: false })],
+      platformPolicy: platformPolicy({ defaultModel: gptC }),
     });
     const eligibility = await selection.getComposerEligibility({ orgId: "org-1" });
     expect(eligibility.defaultModel).toBeNull();
     expect(eligibility.blocked).toBeNull();
     expect(eligibility.defaultIssue).toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED" });
-    expect(eligibility.models.map((entry) => entry.model)).toEqual([gptA]);
+    expect(eligibility.models.map((entry) => entry.model)).toEqual([claudeA, gptA, gptB]);
     // The explicit model in the list is valid even though the saved default is misconfigured.
     const explicit = await selection.resolveRunSelection({ orgId: "org-1", model: gptA });
     expect(explicit.path).toBe("platform");
