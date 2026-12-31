@@ -1,10 +1,10 @@
 # L173 - worker error-observation sink dependency injection + lead stack wiring test
 
-**State:** merged and pushed through the lead service at `b04938de`; wave gate pending; live walk deferred (infrastructure down)
+**State:** code and reviewed docs merged/pushed at `b04938de` (now in `origin/main` `6241c99d`); both wave-gate attempts failed on unrelated load-timeout guards; final ledger merge pending; live walk deferred (infrastructure down)
 **Branch / SHA:** `lane/L173-worker-sink-di` @ `228b3ffa436e0b4de2bc4c040afdf59e7da1176a` (merged as `b04938de3393d31a1275d7a9f4edeea09df7f9cd`; base `b64e1beb`; this ledger update follows)
 **Wave:** follow-up to L168/L169 residuals (worker failure sink global; lead stack-command test only pinned the pure helper)
 **Owns:** `packages/server/src/kernel/runtime/bullmq-workers*.ts`, worker/domain/route/composition wiring listed below, `scripts/lead-core.test.mjs`, `docs/2026-12-31/ADR-L173-WORKER-ERROR-SINK-DI.md`, this ledger
-**Updated:** 2026-12-31T20:19:00Z
+**Updated:** 2026-12-31T22:02:00Z
 
 ## Root cause
 
@@ -66,15 +66,15 @@ production `lead.mjs` -> `runCommand(base, stackCommand(mode))` path that had du
 
 ## In flight
 
-- Wave gate request `myc0bc3h-bd3ba728` queued behind the auto stack-refresh request on generation 70
-  at `6241c99d` (docs-only login lane merged on top of our `b04938de`). No merge or review work
-  remains.
+- Final ledger update (`29b4c6d1`) awaiting a docs-only merge request through the restarted lead
+  service. Wave-gate attempts failed on pre-existing repo-scan guard timeouts under parallel load
+  (details in Gates/Evidence); no lane defect is open. No review work remains.
 
 ## Next
 
-1. Await merged-tree `wave_gate` result (`myc0bc3h-bd3ba728`).
-2. Record the wave result in this ledger; merge the ledger update through the lead service if needed.
-3. Release the L173 worktree reservation and update timeline.
+1. Merge the final ledger update through the lead service.
+2. Release the L173 worktree reservation and update timeline.
+3. Note the wave-gate guard-timeout residual for the coordinator/environment follow-up.
 
 ## Decisions
 
@@ -98,7 +98,7 @@ production `lead.mjs` -> `runCommand(base, stackCommand(mode))` path that had du
 | Format check | `bun run format:check` | 0 | all formatted |
 | Merge profile (lead service, `mybz5gnz-b2db6f3a`) | request `merge` target `228b3ffa`; base `b64e1beb` | 0 | merged/pushed `b04938de`; contracts/typecheck/lint/format exit 0; migration tests 22 pass/0 skip/0 fail; affected tests 6,655 tests / 0 failures / 167 skipped / 26,783 assertions (653,386 ms) |
 | Wave gate (attempt 1) | request `mybzm5sd-8a315032` on `b04938de` | 1 | `verify` test step failed: 10,021 tests / 2 failures / 170 skipped / 47,217 assertions (540.5s); failures are 30s timeouts in pre-existing `duplicate-seams-guard.test.ts` and `encoding-guard.test.ts` |
-| Wave gate (attempt 2) | request `myc0bc3h-bd3ba728` | pending | queued behind stack refresh on `6241c99d` |
+| Wave gate (attempt 2) | request `myc0bc3h-bd3ba728` on `6241c99d` | 1 | `verify` test step failed: 10,022 tests / 1 failure / 170 skipped / 47,217 assertions (283,383 ms); 30s timeout in pre-existing `extensions-fetch-guard.test.ts` |
 
 Affected-test gate attempts on the lane before merge:
 - initial `--head a4af9c41`: 6,487 pass / 167 skip / 1 fail (bootstrap-size guard); fixed by extraction.
@@ -137,6 +137,12 @@ files.
   Both guard files pass isolated on this tree (14/14 in 24.00s; the slow duplicate-seams scan is
   6.8-15.8s warm); the failures are 30s timeouts under full-suite parallel load, not assertions.
   Attempt 2 requested after the stack refresh settled.
+- Wave-gate attempt 2 timed out on a third pre-existing repo-scan guard
+  (`extensions-fetch-guard.test.ts`). The shared stack generation 70 at `6241c99d` was in `failed`
+  (`not ready within 300s: api`), and the lead service process died during the run on an EPERM rename
+  of `requests.json`; I restarted it with `bun run lead start --takeover` (PID 376148, started
+  2026-12-31T22:01:28Z). The wave-gate failure is recorded as a load-timeout residual, not a lane
+  assertion failure.
 
 ## Live walk
 
