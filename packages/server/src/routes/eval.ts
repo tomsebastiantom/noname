@@ -7,6 +7,7 @@ import type { Hono } from "hono";
 import { createEvalDomain } from "../domains/eval";
 import { createEvalResultStore } from "../domains/eval/adapters/redis-results";
 import { listProjectAuthorizations } from "../kernel/auth/zitadel/authorizations";
+import type { ErrorObservationSink } from "../kernel/errors/error-observation";
 import { zitadelProjectIdOrNull } from "../kernel/runtime/zitadel-project-id";
 
 type EvalDeps = Parameters<typeof createEvalDomain>[0];
@@ -25,6 +26,7 @@ export function mountEvalRoutes(
     evidence: EvalDeps["evidence"];
     /** From the composition root's manifest (VER-04): the evaluator runs the vertical's own aggregate runtimes. */
     stateMachines: EvalDeps["stateMachines"];
+    workerErrorSink?: ErrorObservationSink | null;
   },
 ): ReturnType<typeof createEvalDomain> {
   // Runtime-only context for the eval service: capability descriptors + installed extensions. It is a
@@ -62,6 +64,7 @@ export function mountEvalRoutes(
     listRoles: listEvalRoles,
     results: createEvalResultStore(),
     stateMachines: options.stateMachines,
+    workerErrorSink: options.workerErrorSink ?? null,
   });
   app.route("/api/eval", evalDomain.routes);
   return evalDomain;

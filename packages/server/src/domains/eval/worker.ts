@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { evalJobFailures } from "../../kernel/runtime/metrics";
@@ -10,6 +11,7 @@ import type { EvalResultStore } from "./ports";
 
 /** Everything the eval worker needs, owned by the composition root. */
 export type EvalWorkerDeps = {
+  workerErrorSink?: ErrorObservationSink | null;
   evidence: EvidenceService;
   results: EvalResultStore;
   /** The vertical's aggregate definitions, from the composition root's manifest (VER-04). Required so a missing wiring fails to compile. */
@@ -38,6 +40,7 @@ export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | nul
       concurrency: workerConcurrency("EVAL_WORKER_CONCURRENCY", 1),
       lockDuration: 120_000,
     },
+    deps.workerErrorSink ?? null,
   );
 
   // A failed job used to be visible only in Redis; the counter makes "did the sweep run, and did it fail?" answerable

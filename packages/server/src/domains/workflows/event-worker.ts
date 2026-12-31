@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { ConflictError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
@@ -15,6 +16,7 @@ import type { WorkflowService } from "./service";
  */
 export function startWorkflowEventWorker(
   service: WorkflowService,
+  errorSink: ErrorObservationSink | null = null,
 ): Worker<WorkflowQueueJob> | null {
   if (!workersEnabled()) return null;
   const worker = createTracedWorker<WorkflowQueueJob>(
@@ -50,6 +52,7 @@ export function startWorkflowEventWorker(
       removeOnComplete: { count: 1000 },
       removeOnFail: { count: 500 },
     },
+    errorSink,
   );
   return worker;
 }

@@ -317,6 +317,7 @@ export async function createApp(): Promise<Hono> {
     // Late-bound: audiences is created below, and this closure only runs on a broadcast request.
     listAudienceMembers: (orgId, audienceKey, limit) =>
       audiences.service.listActiveMemberUserIds(orgId, audienceKey, new Date(), limit),
+    workerErrorSink: observabilityErrors.service,
   });
 
   const formContact = createFormContactPort(notifications.storage);
@@ -360,6 +361,7 @@ export async function createApp(): Promise<Hono> {
     queue: getAnalyticsQueue(),
     getAudiencePerformance: (filters) => audiences.service.getExperiencePerformance(filters),
     spanStore,
+    workerErrorSink: observabilityErrors.service,
   });
   mountAnalyticsRoutes(app, { analytics, observabilityErrors });
   app.route("/api/observability", observabilityErrors.routes);
@@ -409,6 +411,7 @@ export async function createApp(): Promise<Hono> {
     providerEventRuntime: runtime.engine,
     commerce: commerceStatic,
     db,
+    workerErrorSink: observabilityErrors.service,
   });
 
   const commerce = composeCommerceContribution(commerceStatic, {
@@ -418,7 +421,11 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
-  const llmComposition = createLlmComposition({ db, audit: evidence.service.audit });
+  const llmComposition = createLlmComposition({
+    db,
+    audit: evidence.service.audit,
+    workerErrorSink: observabilityErrors.service,
+  });
   const handlerRunTree = createCapabilityHandlerRunTree({
     db,
     registry: capabilities,
@@ -442,7 +449,11 @@ export async function createApp(): Promise<Hono> {
     origin: () => process.env.PUBLIC_APP_URL ?? "http://localhost:5173",
   });
 
-  const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service }, eventBus.subscribe);
+  const webhooks = mountWebhookRoutes(
+    app,
+    { db, secrets: secrets.service, workerErrorSink: observabilityErrors.service },
+    eventBus.subscribe,
+  );
 
   const publicReadiness = mountPublicStorefront(app, { db, storage, documents: docs });
 
@@ -565,6 +576,7 @@ export async function createApp(): Promise<Hono> {
     documentAccess: storage,
     runTree: handlerRunTree,
     runtimeLimits: runtimeLimits.limiter,
+    workerErrorSink: observabilityErrors.service,
     ...(traceStore ? { traces: traceStore } : {}),
     ...createAgentHooks({
       notify: notifications.service.notify,
@@ -702,6 +714,7 @@ export async function createApp(): Promise<Hono> {
     siteDomain: siteDomains,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
     readiness: publicReadiness,
+    workerErrorSink: observabilityErrors.service,
   });
   app.route("/api/tenants", tenant.routes);
   const extensionRoutes = new Hono();
@@ -720,6 +733,7 @@ export async function createApp(): Promise<Hono> {
     // invite time (site-domain read is settings-authoritative).
     currentSlug: createCurrentSlugResolver(() => siteDomains),
     setPasswordLinks: authMail,
+    workerErrorSink: observabilityErrors.service,
   });
   // G3/L32 — self-serve signup: the public acquisition path drives the *same* provisioning pipeline above.
   mountSignupSurface(app, {
@@ -858,6 +872,7 @@ export async function createApp(): Promise<Hono> {
     agentStep,
     traces: traceStore,
     runtime: runtimeLimits.limiter,
+    workerErrorSink: observabilityErrors.service,
   });
   app.route("/api/workflows", workflows.routes);
 
@@ -902,6 +917,7 @@ export async function createApp(): Promise<Hono> {
     verifyAuditChains,
     digestVariables,
     workflowSweepLimit: WORKFLOW_SWEEP_LIMIT,
+    workerErrorSink: observabilityErrors.service,
   });
 
   mountPlatformTenantRoutes(app, {
@@ -942,6 +958,7 @@ export async function createApp(): Promise<Hono> {
     capabilities,
     tenants: tenant.service,
     evidence: evidence.service,
+    workerErrorSink: observabilityErrors.service,
   });
 
   app.route("/api/auth", auth.routes);
@@ -972,9 +989,16 @@ export async function createApp(): Promise<Hono> {
       Boolean((await secrets.service.resolveCommsCredentials(orgId))?.fromEmail),
   });
 
-  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db, () => {
-    tenantProvisioning.startNotificationTemplateRepairWorker();
-  });
+  await startBackgroundWork(
+    tenantProvisioning.service,
+    schedules,
+    notifications,
+    db,
+    () => {
+      tenantProvisioning.startNotificationTemplateRepairWorker();
+    },
+    observabilityErrors.service,
+  );
 
   return app;
 }

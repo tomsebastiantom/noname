@@ -1,3 +1,4 @@
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
 import type { HandlerRunTree } from "../run-tree/handler";
@@ -337,6 +338,7 @@ export interface WorkflowsDomainOptions {
   runTree?: HandlerRunTree;
   /** AR-F1: shared tenant runtime limiter for the resume sweep. */
   runtime?: Pick<TenantRuntimeLimiter, "acquire">;
+  workerErrorSink?: ErrorObservationSink | null;
 }
 
 /**
@@ -361,7 +363,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.runtime ? { runtime: options.runtime } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
-  const eventWorker = startWorkflowEventWorker(service);
+  const eventWorker = startWorkflowEventWorker(service, options.workerErrorSink ?? null);
   // A provider delivery callback is the external fact an `await` may be waiting on; the subscriber translates it into the
   // event worker's job (the same 202 path the HTTP intake uses), so the webhook never holds an advance.
   if (options.subscribe) {

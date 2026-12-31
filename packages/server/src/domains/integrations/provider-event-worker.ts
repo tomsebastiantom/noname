@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 import type { DomainEventName } from "../../domain-events";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
@@ -24,6 +25,7 @@ export interface ProviderEventWorkerDeps {
   /** The cart's identity and paid state, from the composition root's manifest (VER-04); required, so a missing value cannot silently stop the projection. */
   cart: { stateMachine: string; paidState: string };
   receipts?: ProviderEventReceiptStore;
+  errorSink?: ErrorObservationSink | null;
 }
 
 export function startProviderEventWorker(
@@ -43,6 +45,7 @@ export function startProviderEventWorker(
       removeOnComplete: { count: 1000 },
       removeOnFail: { count: 500 },
     },
+    deps.errorSink ?? null,
   );
 
   return worker;

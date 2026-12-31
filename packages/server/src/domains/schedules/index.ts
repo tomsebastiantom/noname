@@ -1,3 +1,4 @@
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { EvidenceService } from "../evidence/ports";
 import { SCHEDULE_DEFINITIONS, type ScheduleHandler } from "./definitions";
 import { createScheduleRoutes } from "./http/api";
@@ -18,6 +19,7 @@ export function createSchedulesDomain(deps: {
   store: ScheduleStore;
   evidence: EvidenceService;
   handlers: Record<string, ScheduleHandler>;
+  workerErrorSink?: ErrorObservationSink | null;
 }) {
   const service = createScheduleService({
     store: deps.store,
@@ -39,7 +41,7 @@ export function createSchedulesDomain(deps: {
         console.error("[schedules] stale-run cleanup failed", error);
       }
       await registerSchedules(service);
-      startScheduleWorker(service);
+      startScheduleWorker(service, deps.workerErrorSink ?? null);
     },
     definitions: SCHEDULE_DEFINITIONS,
   };

@@ -33,6 +33,7 @@ import {
 import type { Database } from "../drizzle";
 import type { SiteLocaleSettingsService } from "../kernel/documents/ports";
 import { NotFoundError } from "../kernel/errors/domain-error";
+import type { ErrorObservationSink } from "../kernel/errors/error-observation";
 import type { CursorCodec } from "../kernel/http/pagination";
 import { createNotificationTemplateRepairRunStoreForDb } from "./tenant-provisioning-repair";
 
@@ -105,6 +106,7 @@ export function createTenantProvisioning(options: {
   setPasswordLinks: SetPasswordLinks;
   /** Current site slug at invite time (settings), so a renamed tenant's invite mail uses the live host. */
   currentSlug?: (orgId: string) => Promise<string | null>;
+  workerErrorSink?: ErrorObservationSink | null;
 }): ReturnType<typeof createTenantProvisioningDomain> & {
   startNotificationTemplateRepairWorker: () => ReturnType<
     typeof startNotificationTemplateRepairWorker
@@ -229,6 +231,7 @@ export function createTenantProvisioning(options: {
         markFailed: async ({ runId, error }) => {
           await repairRunStore.fail({ runId, error, at: new Date() });
         },
+        errorSink: options.workerErrorSink ?? null,
       }),
   };
 }

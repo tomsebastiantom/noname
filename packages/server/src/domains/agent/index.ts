@@ -1,6 +1,7 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
 import { type AgentPolicies, agentCatalogueEntry } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { projectIdForActingOrg } from "../../kernel/auth/role-grants";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
 import { createZitadelIdentityResolver } from "../../kernel/auth/zitadel/user-directory";
@@ -98,6 +99,7 @@ export interface AgentDomainDeps {
   onReviewRequested?: AgentReviewRequestedHook;
   /** The one-action page publisher's document dependencies (optional so non-page deployments still boot). */
   pagePublish?: AgentPagePublisherDeps;
+  workerErrorSink?: ErrorObservationSink | null;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -298,17 +300,22 @@ export function createAgentDomain(deps: AgentDomainDeps) {
         publisher: pagePublisher,
       })
     : undefined;
-  const worker = startAgentWorker(taskStorage, deps.executor, {
-    // Enforcement point 2 at run start is the per-agent action ceiling; the llm path enforces
-    // selection/admission/usage.
-    ...(deps.tenantSettings ? { budget: { policyForAgentType } } : {}),
-    registryStorage,
-    killSwitch,
-    drafts: draftService,
-    ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
-    ...(deps.llm ? { llm: deps.llm } : {}),
-    ...deps.workerHooks,
-  });
+  const worker = startAgentWorker(
+    taskStorage,
+    deps.executor,
+    {
+      // Enforcement point 2 at run start is the per-agent action ceiling; the llm path enforces
+      // selection/admission/usage.
+      ...(deps.tenantSettings ? { budget: { policyForAgentType } } : {}),
+      registryStorage,
+      killSwitch,
+      drafts: draftService,
+      ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
+      ...(deps.llm ? { llm: deps.llm } : {}),
+      ...deps.workerHooks,
+    },
+    deps.workerErrorSink ?? null,
+  );
 
   return {
     storage: registryStorage,

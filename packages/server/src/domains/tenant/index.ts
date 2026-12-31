@@ -1,4 +1,5 @@
 import type { TenantSettingsService } from "../../kernel/documents/ports";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { PublicSiteReadiness } from "../tenant-registry/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { CatalogBundleStorage } from "./adapters/r2";
@@ -29,6 +30,7 @@ export interface TenantDomainDeps {
   }) => Promise<{ keyId: string; value: string }>;
   /** Public-site readiness for `/resolve/:slug`'s `servable` flag. */
   readiness?: PublicSiteReadiness;
+  workerErrorSink?: ErrorObservationSink | null;
 }
 
 export function createTenantDomain(deps: TenantDomainDeps) {
@@ -49,7 +51,13 @@ export function createTenantDomain(deps: TenantDomainDeps) {
     deps.siteDomain,
     deps.readiness,
   );
-  const worker = startCatalogBuildWorker(storage, buildStore, deps.tenantSettings, deps.signPack);
+  const worker = startCatalogBuildWorker(
+    storage,
+    buildStore,
+    deps.tenantSettings,
+    deps.signPack,
+    deps.workerErrorSink ?? null,
+  );
 
   return { service, routes, worker };
 }

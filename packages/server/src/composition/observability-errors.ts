@@ -9,7 +9,6 @@ import {
   recordHttpErrorOccurrence,
 } from "../kernel/errors/http-error-boundary";
 import { recordHttpError } from "../kernel/http/http-tracing";
-import { registerWorkerErrorObservationSink } from "../kernel/runtime/bullmq-workers";
 
 /**
  * Compose the unified error occurrence path and replace the HTTP error handler in place.
@@ -25,7 +24,6 @@ export function mountObservabilityErrorHandling(app: Hono, db: Database) {
     issues: createPostgresErrorIssueStore(db),
   });
   installHttpErrorBoundary(app, observabilityErrors.service);
-  registerWorkerErrorObservationSink(observabilityErrors.service);
   app.onError((err, c) => {
     recordHttpError(err);
     recordHttpErrorOccurrence(err, c, observabilityErrors.service);

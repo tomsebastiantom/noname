@@ -1,6 +1,7 @@
 import type { CommsProviderName } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import { NotFoundError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
@@ -41,6 +42,7 @@ export function startCommsWorker(
     /** Primary → failover order for the tenant (RFC-COMMS-001 §5.4). Absent = single provider. */
     resolveChain?: (orgId: string) => Promise<CommsProviderName[]>;
     breaker?: Breaker;
+    errorSink?: ErrorObservationSink | null;
   },
   lane: CommsLane,
 ): Worker<CommsJobData> | null {
@@ -148,6 +150,7 @@ export function startCommsWorker(
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },
+    deps.errorSink ?? null,
   );
 
   return worker;

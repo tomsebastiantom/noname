@@ -1,6 +1,7 @@
 import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { type Queue, Worker } from "bullmq";
 import { closeBullmqQueue, getBullmqQueue } from "../../../kernel/runtime/bullmq-queue";
+import type { ErrorObservationSink } from "../../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
 import { createTracedWorker } from "../../../kernel/runtime/bullmq-workers";
@@ -109,6 +110,7 @@ export type NotificationTemplateRepairWorkerDeps = {
   processRun: (context: NotificationTemplateRepairWorkerContext) => Promise<unknown>;
   /** Covers job failures BullMQ records without running the processor again (e.g. stalls). */
   markFailed: (input: { runId: string; error: string }) => Promise<unknown>;
+  errorSink?: ErrorObservationSink | null;
 };
 
 export function startNotificationTemplateRepairWorker(
@@ -135,6 +137,7 @@ export function startNotificationTemplateRepairWorker(
       // cursor instead of failing the job on the first lost worker.
       maxStalledCount: 5,
     },
+    deps.errorSink ?? null,
   );
 
   worker.on("failed", (job, error) => {

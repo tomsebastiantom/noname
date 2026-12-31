@@ -1,6 +1,7 @@
 import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { type Queue, Worker } from "bullmq";
 import { closeBullmqQueue, getBullmqQueue } from "../../../kernel/runtime/bullmq-queue";
+import type { ErrorObservationSink } from "../../../kernel/errors/error-observation";
 import { BULLMQ_QUEUES } from "../../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
 import { createTracedWorker } from "../../../kernel/runtime/bullmq-workers";
@@ -93,7 +94,10 @@ export async function enqueueProvisioning(orgId: string): Promise<void> {
   await enqueueProvisioningOn(getProvisioningQueue(), orgId);
 }
 
-export function startProvisioningWorker(service: ProvisioningService): Worker | null {
+export function startProvisioningWorker(
+  service: ProvisioningService,
+  errorSink: ErrorObservationSink | null = null,
+): Worker | null {
   if (!workersEnabled()) return null;
 
   const worker = createTracedWorker<ProvisioningJobData>(
@@ -105,6 +109,7 @@ export function startProvisioningWorker(service: ProvisioningService): Worker | 
       connection: getRedisConnection(),
       concurrency: workerConcurrency("PROVISIONING_CONCURRENCY", 2),
     },
+    errorSink,
   );
 
   return worker;

@@ -1,7 +1,7 @@
 import { DelayedError, UnrecoverableError } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ErrorObservationSink } from "../errors/error-observation";
-import { registerWorkerErrorObservationSink, runTracedJob } from "./bullmq-workers";
+import { runTracedJob, workerFailureHandler } from "./bullmq-workers";
 
 const SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
@@ -17,7 +17,6 @@ function job(overrides: Record<string, unknown> = {}) {
 }
 
 afterEach(() => {
-  registerWorkerErrorObservationSink(null);
   vi.restoreAllMocks();
 });
 
@@ -86,9 +85,9 @@ describe("worker final-failure boundary", () => {
     expect(onFinalFailure2).not.toHaveBeenCalled();
   });
 
-  it("uses the registered process sink by default exactly once for an unretried failure", async () => {
+  it("uses the injected sink handler exactly once for an unretried failure", async () => {
     const sink: ErrorObservationSink = { recordInBackground: vi.fn() };
-    registerWorkerErrorObservationSink(sink);
+    const onFinalFailure = workerFailureHandler(sink);
     const error = new Error("boom");
 
     await expect(
@@ -98,6 +97,8 @@ describe("worker final-failure boundary", () => {
         async () => {
           throw error;
         },
+        undefined,
+        onFinalFailure,
       ),
     ).rejects.toBe(error);
 
@@ -173,7 +174,7 @@ describe("worker final-failure boundary", () => {
 
   it("does not create platform noise for worker failures without an org", async () => {
     const sink: ErrorObservationSink = { recordInBackground: vi.fn() };
-    registerWorkerErrorObservationSink(sink);
+    const onFinalFailure = workerFailureHandler(sink);
     const failure = new Error("platform job failed");
     await expect(
       runTracedJob(
@@ -182,6 +183,8 @@ describe("worker final-failure boundary", () => {
         async () => {
           throw failure;
         },
+        undefined,
+        onFinalFailure,
       ),
     ).rejects.toBe(failure);
     expect(sink.recordInBackground).not.toHaveBeenCalled();
@@ -189,16 +192,61 @@ describe("worker final-failure boundary", () => {
 
   it("never replaces the job failure with a sink failure", async () => {
     const sinkFailure = new Error("sink down");
-    registerWorkerErrorObservationSink({
+    const onFinalFailure = workerFailureHandler({
       recordInBackground: () => {
         throw sinkFailure;
       },
     });
     const jobFailure = new Error("real job failure");
     await expect(
-      runTracedJob("notifications", job({ opts: { attempts: 1 } }), async () => {
-        throw jobFailure;
-      }),
+      runTracedJob(
+        "notifications",
+        job({ opts: { attempts: 1 } }),
+        async () => {
+          throw jobFailure;
+        },
+        undefined,
+        onFinalFailure,
+      ),
     ).rejects.toBe(jobFailure);
+  });
+
+  it("keeps each worker's injected sink separate instead of sharing one process sink", async () => {
+    const sinkA: ErrorObservationSink = { recordInBackground: vi.fn() };
+    const sinkB: ErrorObservationSink = { recordInBackground: vi.fn() };
+    const failureA = new Error("A failed");
+    const failureB = new Error("B failed");
+
+    await expect(
+      runTracedJob(
+        "notifications",
+        job({ opts: { attempts: 1 } }),
+        async () => {
+          throw failureA;
+        },
+        undefined,
+        workerFailureHandler(sinkA),
+      ),
+    ).rejects.toBe(failureA);
+    await expect(
+      runTracedJob(
+        "email",
+        job({ opts: { attempts: 1 } }),
+        async () => {
+          throw failureB;
+        },
+        undefined,
+        workerFailureHandler(sinkB),
+      ),
+    ).rejects.toBe(failureB);
+
+    expect(sinkA.recordInBackground).toHaveBeenCalledTimes(1);
+    expect(sinkB.recordInBackground).toHaveBeenCalledTimes(1);
+    expect(sinkA.recordInBackground).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "job:notifications/send", message: "A failed" }),
+    );
+    expect(sinkB.recordInBackground).toHaveBeenCalledWith(
+      expect.objectContaining({ route: "job:email/send", message: "B failed" }),
+    );
   });
 });

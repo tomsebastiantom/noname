@@ -1,5 +1,6 @@
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { createTracedWorker } from "../../kernel/runtime/bullmq-workers";
@@ -18,6 +19,7 @@ export function startCatalogBuildWorker(
   buildStore: CatalogBuildStore,
   _tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">,
   _signPack?: PackSigner,
+  errorSink: ErrorObservationSink | null = null,
 ): Worker<CatalogBuildJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -81,6 +83,7 @@ export function startCatalogBuildWorker(
       removeOnComplete: { count: 100 },
       removeOnFail: { count: 100 },
     },
+    errorSink,
   );
 
   return worker;

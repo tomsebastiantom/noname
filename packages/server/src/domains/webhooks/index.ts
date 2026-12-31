@@ -1,3 +1,4 @@
+import type { ErrorObservationSink } from "../../kernel/errors/error-observation";
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
@@ -19,6 +20,7 @@ export interface WebhooksDomainDeps {
   storage: WebhooksStorage;
   secrets: Pick<SecretsService, "putOrgSecret" | "hasOrgSecret" | "getOrgSecret">;
   service?: ReturnType<typeof createWebhooksService>;
+  workerErrorSink?: ErrorObservationSink | null;
 }
 
 export function createWebhooksDomain(deps: WebhooksDomainDeps) {
@@ -34,6 +36,7 @@ export function createWebhooksDomain(deps: WebhooksDomainDeps) {
   const outboundWorker = startWebhookOutboundWorker({
     storage,
     secrets: deps.secrets,
+    errorSink: deps.workerErrorSink ?? null,
   });
   // Registered here, beside the service it forwards: one call site per registration, and the router can never be handed a different service (SRV-C-02).
   registerWebhookOutboundRouter({ webhooks: service, subscribe: deps.subscribe });
