@@ -273,4 +273,8 @@ Owner hotfix/review-policy commit: `33bcff4f` (owner-only manual hotfix runbook,
 dropped, docs-only review only on user request, ratchet test deleted). Pushed to `origin/main`;
 `HEAD == origin/main == 33bcff4f`.
 
-Start from `33bcff4f`.
+Worktree-reservation skill fix commit: `21281abf` (contract §2, core skill pin/plan and overlay now pin
+`bun run env worktree status --json`; `git worktree list` is not the reservation view; `lead status --json` is the
+read-only service view). Pushed to `origin/main`; `HEAD == origin/main == 21281abf`.
+
+Start from `21281abf`.
