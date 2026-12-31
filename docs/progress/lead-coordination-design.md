@@ -178,6 +178,14 @@ pending (service not started; other sessions active). All commits are pushed to 
   step is the test step (not when verify failed at lint/format/typecheck/contracts); JUnit parser deduplicates
   `failedTests` by `file|suite|name`. Parser 5/5, full scripts **230 pass / 0 fail**, fmt/lint clean.
 
+## Coordinator skills + Agent Teams proposal (2026-12-31)
+
+- Added [COORDINATOR-SKILLS-PROPOSAL](../2026-12-31/COORDINATOR-SKILLS-PROPOSAL.md): shared
+  `change-coordinator` core + thin `feature-coordinator` (optional hotfix/debt) playbooks + single
+  `noname-change-coordinator` host overlay; layer ownership/precedence; change-type modes; Agent Teams task-board
+  mapping (assignment only; lead service remains authority); lead plugin/service integration; context-budget /
+  progressive-disclosure rules; migration plan. No skills, AGENTS/contract or code changed by this proposal.
+
 ## Not changed
 
 The documentation commits touched only docs; the service implementation commit `312e0b48` touched `.lead/service.json`,
