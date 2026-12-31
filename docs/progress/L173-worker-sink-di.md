@@ -1,10 +1,10 @@
 # L173 — worker error-observation sink dependency injection + lead stack wiring test
 
-**State:** initial reviews raised P1/P2 findings; fixes implemented and locally verified; delta re-check pending; merge pending
+**State:** initial reviews raised P1/P2 findings; fixes implemented and verified; both delta re-checks PASS; merge pending
 **Branch / SHA:** `lane/L173-worker-sink-di` @ `6f5ee4150614f0bd98c6dd4e055b20f1e870c9ab` (last code/test/ADR fix commit; base `origin/main` `b64e1beb`; the docs commit on this branch contains this ledger)
 **Wave:** follow-up to L168/L169 residuals (worker failure sink global; lead stack-command test only pinned the pure helper)
 **Owns:** `packages/server/src/kernel/runtime/bullmq-workers*.ts`, worker/domain/route/composition wiring listed below, `scripts/lead-core.test.mjs`, `docs/2026-12-31/ADR-L173-WORKER-ERROR-SINK-DI.md`, this ledger
-**Updated:** 2026-12-31T19:30:00Z
+**Updated:** 2026-12-31T19:50:00Z
 
 ## Root cause
 
@@ -61,16 +61,17 @@ production `lead.mjs` -> `runCommand(base, stackCommand(mode))` path that had du
   - Standards S-3 P3 / Spec F3 P2: guards not labelled -> labelled in test, ADR and ledger.
   - Spec F4 P3: stale observability-errors comment -> updated.
   - Spec F5 P3: ledger stale -> this update.
+- Delta re-checks on `82b50ccf`: Standards/Architecture **PASS** (S-1, S-2, S-3 closed, no new
+  findings); Spec **PASS** (F1-F5 closed, no new findings).
 - ADR decision record: `docs/2026-12-31/ADR-L173-WORKER-ERROR-SINK-DI.md`.
 
 ## In flight
 
-- Delta re-check by Standards and Spec reviewers on the fix commit (pinned new SHA); then request
-  merge through the lead service.
+- Request merge through the lead service; resolve merge-gate issues if any.
 
 ## Next
 
-1. Await delta re-check; if clean, request lead-service merge of the lane HEAD.
+1. Request lead-service merge of the lane HEAD (`82b50ccf` + this docs commit).
 2. Resolve merge-gate issues if any; run merged-tree `wave_gate`.
 3. Record wave-gate result, release the L173 worktree reservation, update timeline.
 
@@ -94,7 +95,9 @@ production `lead.mjs` -> `runCommand(base, stackCommand(mode))` path that had du
 | Lint | `bun run lint` | 0 | 1 pre-existing warning in `DocumentHistoryPanel.tsx` |
 | Contracts | `bun run check:contracts` | 0 | routes 468, responders 446, validated 375 |
 | Format check | `bun run format:check` | 0 | all 3,368 files formatted |
-| Affected-test gate (initial) | `bun --no-env-file scripts/gate-affected-tests.mjs --base b64e1beb --head a4af9c41` | 1 | 6,487 pass / 167 skip / 1 fail (bootstrap-size guard); fixed by extraction; rerun pending on final HEAD |
+| Affected-test gate (initial) | `bun --no-env-file scripts/gate-affected-tests.mjs --base b64e1beb --head a4af9c41` | 1 | 6,487 pass / 167 skip / 1 fail (bootstrap-size guard); fixed by extraction |
+| Affected-test gate (rerun 1) | same, `--head 82b50ccf` | 1 | 6,487 pass / 167 skip / 1 fail: `dev-cli.test.mjs > failed --no-kill start...` 30s timeout; file passed 5/5 isolated on the same tree |
+| Affected-test gate (rerun 2) | same, `--head 82b50ccf` | 1 | 6,485 pass / 167 skip / 3 fail: `dev-cli.test.mjs > CLI status...` 30s timeout + `http-tracing-preloaded.test.ts` two 30s timeouts; both files passed 7/7 isolated on the same tree (10.31s) |
 
 Note: `bun run check:surface` is not part of the merge/wave gate; a manual run exits 1 on pre-existing
 over-budget counts (transactions-in-adapters 12/11, ports-over-120 23/19) and lists none of this lane's
@@ -112,6 +115,20 @@ files.
   because `workerFailureHandler` does not exist there.
 - Bootstrap ratchet: `bootstrap.ts` 974 split lines (`bootstrap-size.test.ts` 2/2 pass).
 - Review baseline: `a4af9c41` initial reviews; fix commit `6f5ee415` (+ docs on top).
+- Affected-test timeouts: every timed-out file (`scripts/dev-cli.test.mjs`,
+  `packages/server/src/http-tracing-preloaded.test.ts`) passed in isolation on `82b50ccf`; the lane
+  touches neither test nor its subject code. The parallel run overlapped a failed shared stack
+  (`state: failed`, generation 68 at `b64e1beb`, error `not ready within 300s: api`), so these are
+  recorded as load-sensitive timeouts, not lane evidence. The lead-service merge gate reruns affected
+  tests; any repeat will be diagnosed from its gate log.
+
+## Live walk
+
+**Skipped/deferred — infrastructure down.** The shared stack is in `state: failed` at `b64e1beb`
+(generation 68, `not ready within 300s: api`) and the owner instructed to skip the live walk until
+infra is back. This lane changes only platform-internal worker wiring and a lead-service test; no
+HTTP/user-facing surface changed. Walk evidence is therefore not claimed; the walk is queued for the
+environment owner once the stack is healthy.
 
 ## Blockers
 
@@ -119,7 +136,6 @@ files.
 
 ## Resume here
 
-> Branch `lane/L173-worker-sink-di` @ `6f5ee415` (code/test/ADR fix commit; docs on top). Next: run delta
-> re-check by Standards and Spec on the new HEAD (`bun --no-env-file scripts/gate-affected-tests.mjs
-> --base b64e1beb --head HEAD` to refresh the affected-test gate), then request lead-service merge of
-> the lane HEAD and run the merged-tree `wave_gate`.
+> Branch `lane/L173-worker-sink-di` @ `82b50ccf` (reviews clean; this docs commit on top). Next: request
+> lead-service merge of the lane HEAD, then run the merged-tree `wave_gate` and record its result. Live
+> walk remains deferred until the shared stack is healthy.

@@ -100,3 +100,6 @@ Smaller patches considered and rejected:
 - `packages/server/src/bootstrap.ts`: creates `worker` from `observabilityErrors.service` and uses it
   for all 12 worker-owning factories. File stays under the `bootstrap-size` line ratchet (`<=985`).
 - `packages/server/src/composition/observability-errors.ts`: registration call removed.
+- `scripts/lead-core.test.mjs`: production `stack_refresh` test through `lead serve --once`;
+  intentionally passes on the parent and is labelled as a regression guard (the production
+  `stackCommand`/`runCommand` wiring was already fixed by L169; the new test pins it).
