@@ -276,6 +276,7 @@ test(
       assert.equal(verify.result.failedStep, "lint");
       assert.ok(verify.result.diagnostics.includes("packages/x.ts: error"));
       assert.match(verify.error, /verify → lint/);
+      assert.doesNotMatch(verify.error, /JUnit report/);
       assert.ok(existsSync(verify.result.gateResultFile));
     } finally {
       rmSync(dir, { recursive: true, force: true });

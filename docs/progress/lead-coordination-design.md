@@ -173,6 +173,10 @@ pending (service not started; other sessions active). All commits are pushed to 
   notifications; no XML or text parsing; plugin text-parser prototype stays removed.
 - Residual: push-right enforcement/break-glass, session-cwd routing, live cutover/walk (service not started;
   other active sessions). `scripts/dev.mjs` and the build script were not changed in this round.
+- Review follow-up: `gateFailureDetails` carries top-level `logFile`/`logError`/`junitFile`/`gateResultFile`
+  on failed `request.result`; `gateErrorMessage` only mentions a missing JUnit report when the actual failed
+  step is the test step (not when verify failed at lint/format/typecheck/contracts); JUnit parser deduplicates
+  `failedTests` by `file|suite|name`. Parser 5/5, full scripts **230 pass / 0 fail**, fmt/lint clean.
 
 ## Not changed
 

@@ -55,6 +55,18 @@ test("JUnit parser accepts a valid empty report and nested top-level testcases",
   assert.equal(flat.totals.tests, 1);
 });
 
+test("JUnit parser deduplicates failed tests by file, suite and name", () => {
+  const duplicate = `<testsuites tests="2" failures="2" skipped="0" assertions="2" time="0"><testsuite name="unit">
+    <testcase name="same" classname="unit" file="a.test.ts"><failure message="first" /></testcase>
+    <testcase name="same" classname="unit" file="a.test.ts"><failure message="second" /></testcase>
+  </testsuite></testsuites>`;
+  const parsed = parseJunitXml(duplicate);
+  assert.equal(parsed.status, "parsed");
+  assert.equal(parsed.totals.failures, 2);
+  assert.equal(parsed.failedTests.length, 1);
+  assert.equal(parsed.failedTests[0].name, "same");
+});
+
 test("JUnit parser marks empty, malformed and unclosed reports invalid", () => {
   assert.equal(parseJunitXml("").status, "invalid");
   assert.equal(parseJunitXml("<not-testsuites />").status, "invalid");

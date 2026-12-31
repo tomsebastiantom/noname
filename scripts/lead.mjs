@@ -826,7 +826,16 @@ function gateErrorMessage(profileName, step, details, rawOutput) {
       : step.name;
   const parts = [`gate profile ${profileName} failed at ${where} (exit ${details.exitCode})`];
   if (details.missingReport) parts.push(details.missingReport);
-  if (step.junit && details.junit && details.junit.status !== "parsed") {
+  const wrapperFailedStep =
+    details.gateReport?.status === "parsed" ? details.gateReport.failedStep : null;
+  const failedAtTest = wrapperFailedStep === null ? true : wrapperFailedStep === "test";
+  if (
+    step.junit &&
+    details.junit &&
+    details.junit.status !== "parsed" &&
+    !details.missingReport &&
+    failedAtTest
+  ) {
     parts.push(
       `JUnit report ${details.junit.status}${details.junit.error ? `: ${details.junit.error}` : ""}`,
     );

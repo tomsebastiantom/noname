@@ -101,7 +101,14 @@ export function parseJunitXml(xml) {
     assertions: numberOr(rootAttrs.assertions, computedAssertions),
     timeMs: Math.round(numberOr(rootAttrs.time, 0) * 1000),
   };
-  return { status: "parsed", totals, failedTests };
+  const seen = new Set();
+  const uniqueFailedTests = failedTests.filter((test) => {
+    const key = `${test.file ?? ""}|${test.suite ?? ""}|${test.name ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { status: "parsed", totals, failedTests: uniqueFailedTests };
 }
 
 /**
