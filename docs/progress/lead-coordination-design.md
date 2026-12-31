@@ -261,7 +261,11 @@ Structured gate-results implementation commit: `8495d23d` (JUnit wrappers, canon
 plugin item.
 
 Coordinator skills migration commit: `30ba9036` (new skills/playbooks/references, old skills deleted, AGENTS
-bootstrap, self-contained contract with precedence, implemented proposal, ratchet test). Pushed to `origin/main`;
-`HEAD == origin/main == 30ba9036`.
+bootstrap, self-contained contract with precedence, implemented proposal; ratchet test later removed by the owner).
+Pushed to `origin/main`.
 
-Start from `30ba9036`.
+Owner hotfix/review-policy commit: `33bcff4f` (owner-only manual hotfix runbook, hotfix skill removed, break-glass
+dropped, docs-only review only on user request, ratchet test deleted). Pushed to `origin/main`;
+`HEAD == origin/main == 33bcff4f`.
+
+Start from `33bcff4f`.
