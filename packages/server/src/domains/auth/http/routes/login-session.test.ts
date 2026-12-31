@@ -129,9 +129,13 @@ async function decryptFromCookieHeader(setCookies: string[]) {
 
 describe("auth origin completed-login session cookie", () => {
   let savedKeys: string | undefined;
+  let savedIdle: string | undefined;
+  let savedAbsolute: string | undefined;
 
   beforeEach(() => {
     savedKeys = process.env.SESSION_COOKIE_KEYS;
+    savedIdle = process.env.SESSION_IDLE_SECONDS;
+    savedAbsolute = process.env.SESSION_ABSOLUTE_SECONDS;
     process.env.SESSION_COOKIE_KEYS = JSON.stringify({
       current: { kid: KID, key: KEY_B64 },
       previous: { kid: "k-previous", key: Buffer.alloc(32, 3).toString("base64") },
@@ -141,6 +145,10 @@ describe("auth origin completed-login session cookie", () => {
   afterEach(() => {
     if (savedKeys === undefined) delete process.env.SESSION_COOKIE_KEYS;
     else process.env.SESSION_COOKIE_KEYS = savedKeys;
+    if (savedIdle === undefined) delete process.env.SESSION_IDLE_SECONDS;
+    else process.env.SESSION_IDLE_SECONDS = savedIdle;
+    if (savedAbsolute === undefined) delete process.env.SESSION_ABSOLUTE_SECONDS;
+    else process.env.SESSION_ABSOLUTE_SECONDS = savedAbsolute;
   });
 
   it("password login sets the encrypted __Host cookie and returns identity only", async () => {
@@ -246,5 +254,24 @@ describe("auth origin completed-login session cookie", () => {
     const response = await routes.request(loginRequest("/yogastore/login", loginBody()));
     expect(response.status).toBe(503);
     expect(setCookiesOf(response)).toEqual([]);
+  });
+
+  it("fails closed with 503 when SESSION_IDLE_SECONDS or SESSION_ABSOLUTE_SECONDS is invalid", async () => {
+    for (const [name, value] of [
+      ["SESSION_IDLE_SECONDS", "12x"],
+      ["SESSION_ABSOLUTE_SECONDS", "0"],
+    ] as const) {
+      const previous = process.env[name];
+      process.env[name] = value;
+      try {
+        const { routes } = makeApp();
+        const response = await routes.request(loginRequest("/yogastore/login", loginBody()));
+        expect(response.status).toBe(503);
+        expect(setCookiesOf(response)).toEqual([]);
+      } finally {
+        if (previous === undefined) delete process.env[name];
+        else process.env[name] = previous;
+      }
+    }
   });
 });

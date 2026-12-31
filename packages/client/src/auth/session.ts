@@ -1,3 +1,4 @@
+import { readCsrfCookie } from "@noname/auth/session-cookie";
 import { appLocationHref, getAppLocation } from "../platform/app-navigation";
 import { appHref } from "../platform/app-url-state";
 
@@ -7,7 +8,7 @@ import { appHref } from "../platform/app-url-state";
  * The session is an encrypted HttpOnly cookie (`__Host-nn_session`) owned by the edge BFF; browser JavaScript
  * never stores, reads or sends an access/refresh token. These helpers keep only:
  * - the latest `/session` identity in memory for presentational callers (collab names, observability attribution);
- * - the readable CSRF companion cookie (`__Host-nn_csrf`) echoed on API requests;
+ * - the readable CSRF companion cookie echoed on API requests (read through the shared browser-safe reader);
  * - a non-sensitive session hint (the CSRF cookie is present) for "should this page read `/session`" decisions.
  */
 
@@ -30,11 +31,10 @@ export function recordSessionIdentity(identity: SessionIdentitySnapshot): void {
   };
 }
 
-/** The CSRF token from `__Host-nn_csrf`, or null when no session cookie companion exists. */
+/** The CSRF token from the companion cookie, or null when no session cookie companion exists. */
 export function csrfToken(): string | null {
   if (typeof document === "undefined") return null;
-  const match = document.cookie.match(/(?:^|;\s*)__Host-nn_csrf=([^;]+)/);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  return readCsrfCookie(document.cookie);
 }
 
 /** Non-sensitive session hint: the CSRF companion cookie is present. */

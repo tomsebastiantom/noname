@@ -10,8 +10,10 @@
  * not decrypt there even though `__Host-` only constrains where a browser sends it.
  */
 
-export const SESSION_COOKIE_NAME = "__Host-nn_session";
-export const SESSION_CSRF_COOKIE_NAME = "__Host-nn_csrf";
+import { SESSION_COOKIE_NAME, SESSION_CSRF_COOKIE_NAME } from "./browser-cookie";
+import { sessionDeadlineOf } from "./policy";
+
+export { SESSION_COOKIE_NAME, SESSION_CSRF_COOKIE_NAME, readCsrfCookie } from "./browser-cookie";
 export const SESSION_COOKIE_SURFACE = "web";
 export const SESSION_COOKIE_VERSION = 1;
 
@@ -390,17 +392,11 @@ function presentedChunkIndexes(cookieHeader: string | undefined): number[] {
   return indexes.filter((index) => Number.isFinite(index));
 }
 
-/** Value of the readable CSRF companion cookie, or null. */
-export function readCsrfCookie(cookieHeader: string | undefined): string | null {
-  const value = splitCookies(cookieHeader).get(SESSION_CSRF_COOKIE_NAME);
-  return value && value.trim() ? value.trim() : null;
-}
-
 /**
  * Build the `Set-Cookie` headers for a session:
  * - `__Host-nn_session` (+ numbered chunks when the ciphertext exceeds one cookie), HttpOnly, Secure,
  *   SameSite=Lax, Path=/, no Domain;
- * - `__Host-nn_csrf` companion (readable by same-origin script so it can echo the token in a header), and
+ * - the readable CSRF companion (so same-origin script can echo the token in a header), and
  * - clearing headers for numbered chunks a previous larger cookie left behind.
  */
 export function buildSessionSetCookieHeaders(
@@ -438,10 +434,6 @@ export function buildSessionClearCookieHeaders(presentedCookieHeader?: string): 
 
 /** Cookie Max-Age from the payload's own deadlines (idle, refresh cap and absolute). */
 export function sessionCookieMaxAgeSeconds(payload: SessionCookieData, now: number): number {
-  const deadline = Math.min(
-    payload.idleExpiresAt,
-    payload.absoluteExpiresAt,
-    payload.refreshExpiresAt,
-  );
+  const deadline = sessionDeadlineOf(payload);
   return Math.max(0, Math.floor((deadline - now) / 1000));
 }

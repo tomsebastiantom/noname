@@ -1,14 +1,14 @@
 import { authAccountRouteTable } from "@noname/contracts";
-import { requireStoreSlug } from "./org";
 import { clearSession, csrfToken, hasSessionHint } from "./session";
 
 /**
  * Per-browser session recovery for the encrypted-cookie session.
  *
- * The edge BFF refreshes near-expiry tokens transparently. When a request still answers 401 (a raced rotation, a
- * replica with no shared state, or a genuinely dead refresh token), every tab in this browser coordinates through
- * one Web Locks critical section and one dedicated refresh endpoint. Losing requests retry once with the newest
- * cookie; only a true failure (refresh 401) logs out, and a transient ZITADEL failure (503) keeps the cookie.
+ * A normal request near expiry answers the retryable `session_refresh_required` 401; the edge never calls ZITADEL
+ * on an ordinary request. Every tab in this browser coordinates through one Web Locks critical section and the one
+ * dedicated refresh endpoint, then retries once with the newest cookie. Only an explicit 401
+ * `session_refresh_failed` is a true failure that logs out; every other non-2xx (403/429/5xx/network) is a
+ * transient failure that keeps the cookie and does not revoke.
  */
 
 export type SessionRefreshOutcome = "refreshed" | "invalid" | "transient";
@@ -23,7 +23,7 @@ const PUBLIC_AUTH_PATHS: readonly RegExp[] = [
   /^\/api\/auth\/[^/]+\/mfa\/verify$/,
   /^\/api\/auth\/[^/]+\/idp\/[^/]+\/start$/,
   /^\/api\/auth\/session\/refresh$/,
-  /^\/api\/auth\/[^/]+\/logout$/,
+  /^\/api\/auth\/logout$/,
   /^\/api\/signup(?:\/|$)/,
   /^\/api\/tenants\//,
   /^\/api\/flags\/(?:public|stream|evaluate)/,
@@ -62,8 +62,17 @@ async function requestRefresh(): Promise<SessionRefreshOutcome> {
       body: "{}",
     });
     if (response.ok) return "refreshed";
-    if (response.status === 503) return "transient";
-    return "invalid";
+    let code: string | null = null;
+    try {
+      const body = (await response.json()) as { code?: unknown };
+      if (typeof body.code === "string") code = body.code;
+    } catch {
+      // Non-JSON failure body: the status alone cannot prove a dead refresh token.
+    }
+    // Only the explicit invalid-refresh answer is a logout signal. 401 without that code, 403 (CSRF/origin),
+    // 429 and every 5xx/network failure are transient so the cookie is kept and no revocation is attempted.
+    if (response.status === 401 && code === "session_refresh_failed") return "invalid";
+    return "transient";
   } catch {
     return "transient";
   }
@@ -81,25 +90,17 @@ export function refreshSessionOnce(): Promise<SessionRefreshOutcome> {
 }
 
 async function postServerLogout(): Promise<boolean> {
-  let slug: string;
-  try {
-    slug = requireStoreSlug();
-  } catch {
-    return false;
-  }
   const headers = new Headers({ "Content-Type": "application/json" });
   const csrf = csrfToken();
   if (csrf) headers.set("x-csrf-token", csrf);
   try {
-    const response = await fetch(
-      authAccountRouteTable.logout.path.replace(":orgId", encodeURIComponent(slug)),
-      {
-        method: "POST",
-        headers,
-        credentials: "same-origin",
-        body: "{}",
-      },
-    );
+    // Org-independent: logout must clear the host-only cookie on localhost/unknown hosts with no tenant slug.
+    const response = await fetch(authAccountRouteTable.logout.path, {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      body: "{}",
+    });
     return response.ok;
   } catch {
     return false;

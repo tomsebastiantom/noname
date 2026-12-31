@@ -86,7 +86,7 @@ export const authAccountRouteTable = {
     path: "/api/auth/:orgId/mfa/verify",
     response: loginIdentitySchema,
   },
-  logout: { method: "POST", path: "/api/auth/:orgId/logout", response: z.object({}) },
+  logout: { method: "POST", path: "/api/auth/logout", response: z.object({}) },
   sessionRefresh: {
     method: "POST",
     path: "/api/auth/session/refresh",

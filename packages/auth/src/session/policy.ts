@@ -51,6 +51,35 @@ export function sessionAccessExpiresAt(now: number, expiresInSeconds: number): n
   return now + expiresInSeconds * 1000;
 }
 
+/** The nearest enforced session deadline (idle, absolute or refresh cap), epoch milliseconds. */
+export function sessionDeadlineOf(
+  payload: Pick<SessionCookieData, "idleExpiresAt" | "absoluteExpiresAt" | "refreshExpiresAt">,
+): number {
+  return Math.min(payload.idleExpiresAt, payload.absoluteExpiresAt, payload.refreshExpiresAt);
+}
+
+/**
+ * Strict positive-integer env parser shared by the auth origin and the edge. A blank value means "use the
+ * default"; a present-but-invalid value (`0`, `-1`, `12abc`, `1.5`) throws — configuration must fail closed,
+ * never silently fall back to a different lifetime than the operator wrote.
+ */
+export function parsePositiveIntEnv(
+  raw: string | undefined,
+  fallback: number,
+  name: string,
+): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new Error(`${name} must be a positive whole number`);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`${name} is outside the safe integer range`);
+  }
+  return parsed;
+}
+
 /** Slide the idle deadline by the original idle window, capped by the absolute deadline. */
 export function touchSession(payload: SessionCookieData, now: number): SessionCookieData {
   const idleWindowMs = Math.max(payload.idleExpiresAt - payload.lastSeenAt, 1);

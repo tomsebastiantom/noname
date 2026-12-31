@@ -17,8 +17,10 @@ import {
   type SessionCookieData,
 } from "./cookie-codec";
 import {
+  parsePositiveIntEnv,
   sessionAccessExpiresAt,
   sessionDeadlines,
+  sessionDeadlineOf,
   sessionNeedsRefresh,
   sessionNeedsTouch,
   touchSession,
@@ -340,5 +342,15 @@ describe("session policy", () => {
     expect(sessionNeedsRefresh(payload(), NOW, 120_000)).toBe(false);
     expect(sessionNeedsTouch(payload(), NOW + 299_999, 300_000)).toBe(false);
     expect(sessionNeedsTouch(payload(), NOW + 300_000, 300_000)).toBe(true);
+  });
+
+  it("uses one strict positive-integer env parser and fails closed on bad values", () => {
+    expect(parsePositiveIntEnv(undefined, 120, "X")).toBe(120);
+    expect(parsePositiveIntEnv("  ", 120, "X")).toBe(120);
+    expect(parsePositiveIntEnv("300", 120, "X")).toBe(300);
+    for (const bad of ["0", "-1", "12abc", "1.5", "1e3"]) {
+      expect(() => parsePositiveIntEnv(bad, 120, "X")).toThrow(/positive whole number/);
+    }
+    expect(sessionDeadlineOf(payload())).toBe(NOW + 43_200_000);
   });
 });

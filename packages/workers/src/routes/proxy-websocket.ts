@@ -17,6 +17,11 @@ export function isCollabLayoutWsWithTicket(url: URL): boolean {
   return url.pathname === "/api/collab/layout/ws" && url.searchParams.has("collab_ticket");
 }
 
+/** True for the collab WebSocket endpoints (with or without a ticket): ticket-only, never cookie-Bearer auth. */
+export function isCollabWsPath(pathname: string): boolean {
+  return pathname === "/api/collab/layout/ws" || pathname.startsWith("/api/collab/richtext/ws/");
+}
+
 export function isCollabRichTextWsWithTicket(url: URL): boolean {
   return (
     url.pathname.startsWith("/api/collab/richtext/ws/") && url.searchParams.has("collab_ticket")

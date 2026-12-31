@@ -1,11 +1,14 @@
 /**
  * Edge BFF session token handler (the sole decrypt/refresh/reissue owner).
  *
- * The browser holds one encrypted `__Host-nn_session` cookie. This module authenticates it with the shared
- * runtime-neutral codec, verifies the decrypted ZITADEL access token for identity/roles, refreshes it server-side
- * when it is near expiry, and re-encrypts the rotated payload on the response. Failed refreshes never clear the
- * cookie: an invalid refresh token answers 401 (the client decides when to log out) and a transient ZITADEL
- * failure answers 503. Nothing here logs a key, cookie value, token or decrypted payload.
+ * The browser holds one encrypted `__Host-nn_session` cookie. Normal requests authenticate it with the shared
+ * runtime-neutral codec, verify the decrypted ZITADEL access token for identity/roles, and may slide the idle
+ * deadline locally (never calling ZITADEL). A near-expiry token answers the retryable 401
+ * `session_refresh_required`; `POST /api/auth/session/refresh` (under the client's per-browser Web Locks section)
+ * is the ONLY code path that calls ZITADEL with the rotating refresh token, and it carries the rotated Set-Cookie
+ * on every response path after rotation. Invalid refresh answers 401 `session_refresh_failed` without clearing;
+ * transient ZITADEL/config failure answers 503 keeping the cookie. Nothing here logs a key, cookie, token or
+ * decrypted payload.
  */
 
 import {
@@ -16,16 +19,19 @@ import {
   DEFAULT_SESSION_TOUCH_INTERVAL_SECONDS,
   encryptSessionCookieData,
   normalizeSessionHost,
+  parsePositiveIntEnv,
   parseSessionCookieKeys,
   readSessionCookieHeader,
   sessionAccessExpiresAt,
   sessionCookieMaxAgeSeconds,
+  sessionDeadlineOf,
   sessionNeedsRefresh,
   sessionNeedsTouch,
   touchSession,
   type SessionKeyring,
   type SessionCookieData,
 } from "@noname/auth";
+import { authAccountRouteTable } from "@noname/contracts";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { parseAccessToken } from "./auth";
 import { csrfHeaderMatches, originRefusalReason, requestPublicHost } from "./origin-guard";
@@ -34,6 +40,8 @@ import type { EdgeContext, Env } from "./types";
 export type EdgeSessionOutcome =
   | { kind: "none" }
   | { kind: "invalid"; reason: string; detail?: string }
+  | { kind: "refresh_required" }
+  | { kind: "config_error"; detail: string }
   | { kind: "transient"; detail: string }
   | {
       kind: "ok";
@@ -41,7 +49,6 @@ export type EdgeSessionOutcome =
       context: EdgeContext;
       accessToken: string;
       setCookies: string[];
-      refreshed: boolean;
     };
 
 const keyringCache = new Map<string, SessionKeyring>();
@@ -56,31 +63,27 @@ function keyringFor(env: Env): SessionKeyring {
   return keyring;
 }
 
-function secondsEnv(value: string | undefined, fallback: number): number {
-  if (!value?.trim()) return fallback;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-export function sessionRefreshLeewayMs(env: Env): number {
-  return (
-    secondsEnv(env.SESSION_REFRESH_LEEWAY_SECONDS, DEFAULT_SESSION_REFRESH_LEEWAY_SECONDS) * 1000
+/**
+ * Strict timing configuration shared by normal requests and the refresh endpoint. Both values are validated even
+ * when only one is used so a bad deployment value fails closed (503) instead of silently using another window.
+ */
+function sessionTiming(env: Env): { leewayMs: number; touchIntervalMs: number } {
+  const leewaySeconds = parsePositiveIntEnv(
+    env.SESSION_REFRESH_LEEWAY_SECONDS,
+    DEFAULT_SESSION_REFRESH_LEEWAY_SECONDS,
+    "SESSION_REFRESH_LEEWAY_SECONDS",
   );
-}
-
-export function sessionTouchIntervalMs(env: Env): number {
-  return (
-    secondsEnv(env.SESSION_TOUCH_INTERVAL_SECONDS, DEFAULT_SESSION_TOUCH_INTERVAL_SECONDS) * 1000
+  const touchSeconds = parsePositiveIntEnv(
+    env.SESSION_TOUCH_INTERVAL_SECONDS,
+    DEFAULT_SESSION_TOUCH_INTERVAL_SECONDS,
+    "SESSION_TOUCH_INTERVAL_SECONDS",
   );
+  return { leewayMs: leewaySeconds * 1000, touchIntervalMs: touchSeconds * 1000 };
 }
 
 /** Host the cookie is bound to: the browser-facing `Host` header. */
 export function sessionCookieHost(request: Request): string {
   return normalizeSessionHost(requestPublicHost(request));
-}
-
-export function sessionDeadlineOf(payload: SessionCookieData): number {
-  return Math.min(payload.idleExpiresAt, payload.absoluteExpiresAt, payload.refreshExpiresAt);
 }
 
 type RefreshOutcome =
@@ -179,9 +182,10 @@ async function setCookiesFor(
 }
 
 /**
- * Resolve the session cookie on an incoming request. Expiry is evaluated from the authenticated payload; a
- * near-expiry access token is refreshed once here. Set-Cookie headers returned on success are applied to the
- * response by the proxy (refresh or an idle-deadline slide), never emitted on a failure path.
+ * Resolve the session cookie on a normal incoming request. Expiry is evaluated from the authenticated payload.
+ * A near-expiry access token returns `refresh_required` (retryable 401, no ZITADEL call, no clearing); only an
+ * idle-deadline slide (touch) reissues the cookie locally. Set-Cookie headers returned on success are applied to
+ * the response by the proxy.
  */
 export async function resolveEdgeSession(
   request: Request,
@@ -217,37 +221,32 @@ export async function resolveEdgeSession(
     return { kind: "invalid", reason: decoded.reason };
   }
 
-  let payload = decoded.payload;
-  let refreshed = false;
-  const setCookies: string[] = [];
-  if (sessionNeedsRefresh(payload, now, sessionRefreshLeewayMs(env))) {
-    const refresh = await refreshAtZitadel(env, payload);
-    if (refresh.kind === "transient") return { kind: "transient", detail: refresh.detail };
-    if (refresh.kind === "invalid") {
-      return { kind: "invalid", reason: "refresh_failed", detail: refresh.detail };
-    }
-    payload = {
-      ...touchSession(payload, now),
-      accessToken: refresh.accessToken,
-      accessExpiresAt: sessionAccessExpiresAt(now, refresh.expiresIn),
-      refreshToken: refresh.refreshToken,
+  let timing: { leewayMs: number; touchIntervalMs: number };
+  try {
+    timing = sessionTiming(env);
+  } catch (cause) {
+    return {
+      kind: "config_error",
+      detail: cause instanceof Error ? cause.message : "session timing configuration is invalid",
     };
-    refreshed = true;
-    try {
-      setCookies.push(...(await setCookiesFor(request, env, payload, now)));
-    } catch (cause) {
-      return {
-        kind: "transient",
-        detail: cause instanceof Error ? cause.message : "session re-encryption failed",
-      };
-    }
-  } else if (sessionNeedsTouch(payload, now, sessionTouchIntervalMs(env))) {
+  }
+
+  let payload = decoded.payload;
+  // Normal requests NEVER call ZITADEL: a near-expiry token is a retryable 401 that sends the browser through
+  // the single refresh endpoint under Web Locks. That makes one component/one locked call the only refresh caller,
+  // so two parallel requests can never spend the same rotating refresh token at ZITADEL.
+  if (sessionNeedsRefresh(payload, now, timing.leewayMs)) {
+    return { kind: "refresh_required" };
+  }
+
+  const setCookies: string[] = [];
+  if (sessionNeedsTouch(payload, now, timing.touchIntervalMs)) {
     payload = touchSession(payload, now);
     try {
       setCookies.push(...(await setCookiesFor(request, env, payload, now)));
     } catch (cause) {
       return {
-        kind: "transient",
+        kind: "config_error",
         detail: cause instanceof Error ? cause.message : "session re-encryption failed",
       };
     }
@@ -269,7 +268,6 @@ export async function resolveEdgeSession(
     context: verified.context,
     accessToken: payload.accessToken,
     setCookies,
-    refreshed,
   };
 }
 
@@ -316,8 +314,9 @@ function noStoreJson(body: unknown, status: number, setCookies: string[] = []): 
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-export const SESSION_REFRESH_PATH = "/api/auth/session/refresh";
-export const LOGOUT_PATH_RE = /^\/api\/auth\/[^/]+\/logout$/;
+/** Paths come from the contracts route table — the edge and the browser call the same descriptors. */
+export const SESSION_REFRESH_PATH = authAccountRouteTable.sessionRefresh.path;
+export const LOGOUT_PATH = authAccountRouteTable.logout.path;
 
 /**
  * Dedicated refresh endpoint: the client's Web Locks critical section calls this when a request answers 401, then
@@ -335,7 +334,10 @@ export async function handleSessionRefreshEndpoint(
   const cookieHeader = request.headers.get("cookie") ?? undefined;
   const read = readSessionCookieHeader(cookieHeader);
   if (read.kind !== "ok" || !read.value) {
-    return noStoreJson({ error: "Authentication required", code: "session_invalid" }, 401);
+    return noStoreJson(
+      { error: "Session could not be refreshed", code: "session_refresh_failed" },
+      401,
+    );
   }
   let keyring: SessionKeyring;
   try {
@@ -353,18 +355,50 @@ export async function handleSessionRefreshEndpoint(
   try {
     host = sessionCookieHost(request);
   } catch {
-    return noStoreJson({ error: "Authentication required", code: "session_invalid" }, 401);
+    return noStoreJson(
+      { error: "Session could not be refreshed", code: "session_refresh_failed" },
+      401,
+    );
   }
   const decoded = await decryptSessionCookie(read.value, keyring, { host, now });
   if (!decoded.ok) {
-    return noStoreJson({ error: "Authentication required", code: "session_invalid" }, 401);
+    return noStoreJson(
+      { error: "Session could not be refreshed", code: "session_refresh_failed" },
+      401,
+    );
   }
   const payload = decoded.payload;
   if (!csrfHeaderMatches(request, payload.csrf)) {
     return noStoreJson({ error: "CSRF token missing or invalid" }, 403);
   }
-  if (!sessionNeedsRefresh(payload, now, sessionRefreshLeewayMs(env))) {
-    return noStoreJson({ data: { refreshed: false, expiresAt: sessionDeadlineOf(payload) } }, 200);
+  let timing: { leewayMs: number; touchIntervalMs: number };
+  try {
+    timing = sessionTiming(env);
+  } catch (cause) {
+    return noStoreJson(
+      {
+        error: cause instanceof Error ? cause.message : "Session configuration error",
+        code: "session_config",
+      },
+      503,
+    );
+  }
+  if (!sessionNeedsRefresh(payload, now, timing.leewayMs)) {
+    // Another tab already rotated the cookie: when the fresh access token verifies, return without calling ZITADEL.
+    // An invalid token may still have a usable refresh token, so it falls through to the single refresh call.
+    const verified = await parseAccessToken(payload.accessToken, env);
+    if (verified.kind === "ok") {
+      return noStoreJson(
+        { data: { refreshed: false, expiresAt: sessionDeadlineOf(payload) } },
+        200,
+      );
+    }
+    if (verified.kind === "invalid" && verified.reason === "verification_error") {
+      return noStoreJson(
+        { error: "Session refresh temporarily unavailable", code: "session_refresh_unavailable" },
+        503,
+      );
+    }
   }
   const refresh = await refreshAtZitadel(env, payload);
   if (refresh.kind === "transient") {
@@ -399,6 +433,33 @@ export async function handleSessionRefreshEndpoint(
         code: "session_config",
       },
       503,
+    );
+  }
+  // From here on the refresh token at ZITADEL has been rotated. EVERY response path must carry the rotated cookie
+  // so the browser never drops a refresh token that ZITADEL already consumed/rotated (401/503 included).
+  const verified = await parseAccessToken(next.accessToken, env);
+  if (verified.kind === "invalid") {
+    if (verified.reason === "verification_error") {
+      return noStoreJson(
+        {
+          error: "Session refresh temporarily unavailable",
+          code: "session_refresh_unavailable",
+        },
+        503,
+        setCookies,
+      );
+    }
+    return noStoreJson(
+      { error: "Session could not be refreshed", code: "session_refresh_failed" },
+      401,
+      setCookies,
+    );
+  }
+  if (verified.kind !== "ok") {
+    return noStoreJson(
+      { error: "Session could not be refreshed", code: "session_refresh_failed" },
+      401,
+      setCookies,
     );
   }
   return noStoreJson(

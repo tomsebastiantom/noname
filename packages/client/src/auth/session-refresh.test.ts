@@ -8,8 +8,6 @@ import {
 } from "./session-refresh";
 import { recordSessionIdentity, sessionUserId } from "./session";
 
-vi.mock("./org", () => ({ requireStoreSlug: () => "yogastore" }));
-
 function clearCookies() {
   document.cookie = "__Host-nn_csrf=; Path=/; Secure; Max-Age=0";
   document.cookie = "__Host-nn_session=; Path=/; Max-Age=0";
@@ -39,6 +37,7 @@ describe("session recovery coordination", () => {
     expect(shouldCoordinateSessionRecovery("/api/auth/yogastore/login", "http://store.test")).toBe(
       false,
     );
+    expect(shouldCoordinateSessionRecovery("/api/auth/logout", "http://store.test")).toBe(false);
     expect(shouldCoordinateSessionRecovery("/api/auth/yogastore/config", "http://store.test")).toBe(
       false,
     );
@@ -74,23 +73,38 @@ describe("session recovery coordination", () => {
     await expect(second).resolves.toBe("refreshed");
   });
 
-  it("separates an invalid refresh (401) from a transient failure (503)", async () => {
+  it("treats only an explicit 401 session_refresh_failed as invalid; all other failures are transient", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("{}", { status: 401 })),
+      vi.fn(async () =>
+        Response.json(
+          { error: "Session could not be refreshed", code: "session_refresh_failed" },
+          { status: 401 },
+        ),
+      ),
     );
     await expect(refreshSessionOnce()).resolves.toBe("invalid");
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("{}", { status: 503 })),
-    );
-    await expect(refreshSessionOnce()).resolves.toBe("transient");
+    for (const [status, body] of [
+      [401, { error: "Session invalid", code: "session_invalid" }],
+      [403, { error: "CSRF token missing or invalid" }],
+      [429, { error: "rate limited" }],
+      [500, { error: "boom" }],
+      [502, { error: "bad gateway" }],
+      [503, { error: "temporarily unavailable" }],
+    ] as const) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json(body, { status })),
+      );
+      await expect(refreshSessionOnce()).resolves.toBe("transient");
+    }
   });
 
-  it("single-flights logout and clears the in-memory identity", async () => {
+  it("single-flights org-independent logout on localhost (no tenant slug) and clears in-memory identity", async () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
+    expect(window.location.hostname).toBe("localhost");
 
     const first = terminateBrowserSession();
     const second = terminateBrowserSession();
@@ -98,7 +112,7 @@ describe("session recovery coordination", () => {
     await expect(second).resolves.toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/auth/yogastore/logout");
+    expect(url).toBe("/api/auth/logout");
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-1");
     expect(sessionUserId()).toBeNull();

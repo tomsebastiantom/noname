@@ -1,16 +1,17 @@
 /**
  * Cookie-session helpers for extensions.
  *
- * Extensions run in the same document as the host and must not depend on `@noname/auth` or the client package.
- * The browser holds the HttpOnly `__Host-nn_session` cookie; the readable `__Host-nn_csrf` companion is the CSRF
- * token echoed on unsafe cookie-auth requests. No extension reads or writes an access token.
+ * Extensions run in the same document as the host and must not depend on the client package. The cookie names
+ * and the tiny CSRF reader come from the dependency-free `@noname/auth/session-cookie` subpath so they have one
+ * home with the codec and client.
+ * The browser holds the HttpOnly session cookie; the readable CSRF companion is the token echoed on unsafe
+ * cookie-auth requests. No extension reads or writes an access token.
  */
-const CSRF_COOKIE = "__Host-nn_csrf";
+import { readCsrfCookie } from "@noname/auth/session-cookie";
 
 export function sessionCsrfToken(): string | null {
   if (typeof document === "undefined") return null;
-  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${CSRF_COOKIE}=([^;]+)`));
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  return readCsrfCookie(document.cookie);
 }
 
 /** Non-sensitive session hint: the CSRF companion cookie exists only alongside a session cookie. */

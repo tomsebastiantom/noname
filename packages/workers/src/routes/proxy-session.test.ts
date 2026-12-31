@@ -1,9 +1,7 @@
 import {
-  decryptSessionCookie,
   encodeSessionCookieChunks,
   encryptSessionCookieData,
   parseSessionCookieKeys,
-  readSessionCookieHeader,
   SESSION_CSRF_COOKIE_NAME,
   sessionAccessExpiresAt,
   sessionDeadlines,
@@ -121,6 +119,13 @@ function setCookiesOf(response: Response): string[] {
     : [response.headers.get("set-cookie") ?? ""].filter(Boolean);
 }
 
+function cookieHeaderFromSetCookies(cookies: string[]): string {
+  return cookies
+    .map((value) => value.split(";")[0]?.trim())
+    .filter((value): value is string => Boolean(value))
+    .join("; ");
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(parseAccessToken).mockResolvedValue({ kind: "ok", context: edgeContext() });
@@ -193,6 +198,50 @@ describe("encrypted session cookie at the edge", () => {
     expect(headers.has("Authorization")).toBe(false);
     expect(headers.has("Cookie")).toBe(false);
     expect(parseAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("forwards a valid session cookie's notifications stream request without any Authorization (no ticket)", async () => {
+    const now = Date.now();
+    const fetchMock = originFetchMock(() =>
+      Response.json({ error: "Authentication required" }, { status: 401 }),
+    );
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      `${ORIGIN}/api/notifications/stream`,
+      { headers: { Cookie: await cookieHeaderFor(payload(now)), Host: HOST } },
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    const headers = forwardedHeaders(fetchMock);
+    expect(headers.has("Authorization")).toBe(false);
+    expect(headers.has("Cookie")).toBe(false);
+  });
+
+  it("forwards a valid session cookie's collab WebSocket upgrade without cookie-derived Authorization", async () => {
+    const now = Date.now();
+    const fetchMock = originFetchMock(() =>
+      Response.json({ error: "invalid ticket" }, { status: 401 }),
+    );
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      `${ORIGIN}/api/collab/layout/ws`,
+      {
+        headers: {
+          Cookie: await cookieHeaderFor(payload(now)),
+          Host: HOST,
+          Origin: ORIGIN,
+          Upgrade: "websocket",
+          Connection: "Upgrade",
+          "sec-websocket-key": "abc",
+          "sec-websocket-version": "13",
+        },
+      },
+      env,
+    );
+    expect(response.status).toBe(401);
+    expect(callTo(fetchMock, "collab/layout/ws")).toBeDefined();
+    expect(forwardedHeaders(fetchMock).has("Authorization")).toBe(false);
   });
 
   it("requires exact Origin and the CSRF header on unsafe cookie-authenticated requests", async () => {
@@ -318,11 +367,32 @@ describe("encrypted session cookie at the edge", () => {
   });
 });
 
-describe("server-side refresh, rotation and failure semantics", () => {
-  it("refreshes a near-expiry access token at ZITADEL, rotates the cookie and forwards the new Bearer", async () => {
+describe("single refresh authority: normal requests never call ZITADEL", () => {
+  it("two concurrent near-expiry normal requests return session_refresh_required, call no token endpoint and clear no cookie", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
+    const fetchMock = originFetchMock();
+    const app = createApiProxyRoutes();
+    const [first, second] = await Promise.all([
+      app.request(`${ORIGIN}/api/documents/a`, { headers: { Cookie: cookie, Host: HOST } }, env),
+      app.request(`${ORIGIN}/api/documents/b`, { headers: { Cookie: cookie, Host: HOST } }, env),
+    ]);
+
+    for (const response of [first, second]) {
+      expect(response.status).toBe(401);
+      expect(setCookiesOf(response)).toEqual([]);
+      const body = (await response.json()) as { code?: string };
+      expect(body.code).toBe("session_refresh_required");
+    }
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
+    expect(callTo(fetchMock, "origin.test")).toBeUndefined();
+  });
+
+  it("slides the idle deadline (touch) without calling ZITADEL", async () => {
     const now = Date.now();
     const p = payload(now, {
-      accessExpiresAt: now + 10_000,
+      lastSeenAt: now - 301_000,
+      idleExpiresAt: now + 43_200_000 - 301_000,
     });
     const fetchMock = originFetchMock();
     const app = createApiProxyRoutes();
@@ -333,89 +403,43 @@ describe("server-side refresh, rotation and failure semantics", () => {
     );
 
     expect(response.status).toBe(200);
-    const tokenCall = callTo(fetchMock, `${ISSUER}/oauth/v2/token`);
-    expect(tokenCall).toBeDefined();
-    const tokenBody = String(tokenCall?.[1]?.body);
-    expect(tokenBody).toContain("grant_type=refresh_token");
-    expect(tokenBody).toContain("refresh_token=refresh-token-1");
-    expect(tokenBody).toContain("client_id=public-client-id");
-
-    const headers = forwardedHeaders(fetchMock);
-    expect(headers.get("Authorization")).toBe("Bearer access-token-2");
-
-    const cookies = setCookiesOf(response);
-    const sessionSetCookie = cookies.find((value) => value.startsWith("__Host-nn_session="));
-    expect(sessionSetCookie).toBeDefined();
-    const cookieHeader = sessionSetCookie!.split(";")[0]!;
-    const reassembled = readSessionCookieHeader(cookieHeader);
-    expect(reassembled.kind).toBe("ok");
-    const decrypted = await decryptSessionCookie(
-      reassembled.kind === "ok" ? (reassembled.value ?? "") : "",
-      KEYRING,
-      { host: HOST, now },
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
+    expect(setCookiesOf(response).some((value) => value.startsWith("__Host-nn_session="))).toBe(
+      true,
     );
-    expect(decrypted.ok).toBe(true);
-    if (decrypted.ok) {
-      expect(decrypted.payload.accessToken).toBe("access-token-2");
-      expect(decrypted.payload.refreshToken).toBe("refresh-token-2");
-      expect(decrypted.payload.absoluteExpiresAt).toBe(p.absoluteExpiresAt);
+  });
+
+  it("fails closed with 503 when SESSION_REFRESH_LEEWAY_SECONDS or SESSION_TOUCH_INTERVAL_SECONDS is invalid", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now));
+    const fetchMock = originFetchMock();
+    const app = createApiProxyRoutes();
+    for (const badEnv of [
+      { ...env, SESSION_REFRESH_LEEWAY_SECONDS: "abc" },
+      { ...env, SESSION_TOUCH_INTERVAL_SECONDS: "0" },
+    ]) {
+      const response = await app.request(
+        `${ORIGIN}/api/documents/page`,
+        { headers: { Cookie: cookie, Host: HOST } },
+        badEnv as Env,
+      );
+      expect(response.status).toBe(503);
+      expect(((await response.json()) as { code?: string }).code).toBe("session_config");
     }
-  });
-
-  it("returns 503 and keeps the browser cookie on a transient ZITADEL refresh failure", async () => {
-    const now = Date.now();
-    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
-    const fetchMock = originFetchMock(() => Response.json({ data: {} }));
-    const app = createApiProxyRoutes();
-    vi.mocked(fetchMock).mockImplementation(async (input: RequestInfo | URL) => {
-      if (String(input).startsWith(`${ISSUER}/oauth/v2/token`)) {
-        return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
-      }
-      return Response.json({ data: {} });
-    });
-
-    const response = await app.request(
-      `${ORIGIN}/api/documents/page`,
-      { headers: { Cookie: cookie, Host: HOST } },
-      env,
-    );
-    expect(response.status).toBe(503);
-    expect(setCookiesOf(response)).toEqual([]);
-    expect(callTo(fetchMock, "origin.test")).toBeUndefined();
-  });
-
-  it("returns 401 without clearing the cookie when the refresh token is rejected", async () => {
-    const now = Date.now();
-    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
-    const fetchMock = originFetchMock(() => Response.json({ data: {} }));
-    const app = createApiProxyRoutes();
-    vi.mocked(fetchMock).mockImplementation(async (input: RequestInfo | URL) => {
-      if (String(input).startsWith(`${ISSUER}/oauth/v2/token`)) {
-        return Response.json({ error: "invalid_grant" }, { status: 400 });
-      }
-      return Response.json({ data: {} });
-    });
-
-    const response = await app.request(
-      `${ORIGIN}/api/documents/page`,
-      { headers: { Cookie: cookie, Host: HOST } },
-      env,
-    );
-    expect(response.status).toBe(401);
-    expect(setCookiesOf(response)).toEqual([]);
-    const body = (await response.json()) as { code?: string };
-    expect(body.code).toBe("refresh_failed");
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
   });
 });
 
 describe("dedicated session refresh endpoint", () => {
-  it("rotates and sets the cookie, and leaves the cookie alone on invalid/transient failures", async () => {
+  it("rotates once at ZITADEL and sets the cookie; a second call with the rotated non-near cookie does not call ZITADEL", async () => {
     const now = Date.now();
     const p = payload(now, { accessExpiresAt: now + 10_000 });
     const cookie = await cookieHeaderFor(p);
     const app = createApiProxyRoutes();
-
     const fetchMock = originFetchMock();
+    const tokenCalls = () =>
+      fetchMock.mock.calls.filter((call) => String(call[0]).startsWith(`${ISSUER}/oauth/v2/token`));
+
     const ok = await app.request(
       `${ORIGIN}/api/auth/session/refresh`,
       {
@@ -428,15 +452,68 @@ describe("dedicated session refresh endpoint", () => {
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as { data?: { refreshed?: boolean } };
     expect(body.data?.refreshed).toBe(true);
-    expect(setCookiesOf(ok).some((value) => value.startsWith("__Host-nn_session="))).toBe(true);
-    expect(callTo(fetchMock, "origin.test")).toBeUndefined();
+    const rotatedCookies = setCookiesOf(ok);
+    expect(rotatedCookies.some((value) => value.startsWith("__Host-nn_session="))).toBe(true);
+    expect(tokenCalls()).toHaveLength(1);
+    const tokenBody = String(tokenCalls()[0]?.[1]?.body);
+    expect(tokenBody).toContain("grant_type=refresh_token");
+    expect(tokenBody).toContain("refresh_token=refresh-token-1");
+    expect(tokenBody).toContain("client_id=public-client-id");
 
-    const missingCsrf = await app.request(
+    const second = await app.request(
       `${ORIGIN}/api/auth/session/refresh`,
-      { method: "POST", headers: { Cookie: cookie, Host: HOST, Origin: ORIGIN }, body: "{}" },
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeaderFromSetCookies(rotatedCookies),
+          Host: HOST,
+          Origin: ORIGIN,
+          "x-csrf-token": "csrf-token-1",
+        },
+        body: "{}",
+      },
       env,
     );
-    expect(missingCsrf.status).toBe(403);
+    expect(second.status).toBe(200);
+    expect(((await second.json()) as { data?: { refreshed?: boolean } }).data?.refreshed).toBe(
+      false,
+    );
+    expect(tokenCalls()).toHaveLength(1);
+    expect(setCookiesOf(second)).toEqual([]);
+    expect(callTo(fetchMock, "origin.test")).toBeUndefined();
+  });
+
+  it("keeps the rotated Set-Cookie when the refreshed access token fails verification", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
+    const app = createApiProxyRoutes();
+    const fetchMock = originFetchMock();
+    vi.mocked(parseAccessToken).mockResolvedValueOnce({
+      kind: "invalid",
+      reason: "invalid_token",
+      detail: "bad signature",
+    });
+
+    const response = await app.request(
+      `${ORIGIN}/api/auth/session/refresh`,
+      {
+        method: "POST",
+        headers: { Cookie: cookie, Host: HOST, Origin: ORIGIN, "x-csrf-token": "csrf-token-1" },
+        body: "{}",
+      },
+      env,
+    );
+    expect(((await response.json()) as { code?: string }).code).toBe("session_refresh_failed");
+    const cookies = setCookiesOf(response);
+    expect(cookies.some((value) => value.startsWith("__Host-nn_session="))).toBe(true);
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeDefined();
+  });
+
+  it("leaves the cookie alone on invalid refresh token and transient ZITADEL failure", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
+    const app = createApiProxyRoutes();
+    const fetchMock = originFetchMock();
 
     vi.mocked(fetchMock).mockImplementation(async (input: RequestInfo | URL) => {
       if (String(input).startsWith(`${ISSUER}/oauth/v2/token`)) {
@@ -455,11 +532,10 @@ describe("dedicated session refresh endpoint", () => {
     );
     expect(invalid.status).toBe(401);
     expect(setCookiesOf(invalid)).toEqual([]);
+    expect(((await invalid.json()) as { code?: string }).code).toBe("session_refresh_failed");
 
     vi.mocked(fetchMock).mockImplementation(async (input: RequestInfo | URL) => {
-      if (String(input).startsWith(`${ISSUER}/oauth/v2/token`)) {
-        throw new Error("network down");
-      }
+      if (String(input).startsWith(`${ISSUER}/oauth/v2/token`)) throw new Error("network down");
       return Response.json({ data: {} });
     });
     const transient = await app.request(
@@ -474,19 +550,52 @@ describe("dedicated session refresh endpoint", () => {
     expect(transient.status).toBe(503);
     expect(setCookiesOf(transient)).toEqual([]);
   });
-});
 
-describe("logout", () => {
-  it("revokes the refresh token at ZITADEL and clears the session and CSRF cookies", async () => {
+  it("rejects a missing CSRF header and fails closed on invalid timing env", async () => {
     const now = Date.now();
-    const cookie = await cookieHeaderFor(payload(now));
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
     const fetchMock = originFetchMock();
     const app = createApiProxyRoutes();
-    const response = await app.request(
-      `${ORIGIN}/api/auth/org-1/logout`,
+
+    const missingCsrf = await app.request(
+      `${ORIGIN}/api/auth/session/refresh`,
+      { method: "POST", headers: { Cookie: cookie, Host: HOST, Origin: ORIGIN }, body: "{}" },
+      env,
+    );
+    expect(missingCsrf.status).toBe(403);
+
+    const badEnv = { ...env, SESSION_TOUCH_INTERVAL_SECONDS: "12x" } as Env;
+    const bad = await app.request(
+      `${ORIGIN}/api/auth/session/refresh`,
       {
         method: "POST",
         headers: { Cookie: cookie, Host: HOST, Origin: ORIGIN, "x-csrf-token": "csrf-token-1" },
+        body: "{}",
+      },
+      badEnv,
+    );
+    expect(bad.status).toBe(503);
+    expect(((await bad.json()) as { code?: string }).code).toBe("session_config");
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
+  });
+});
+
+describe("logout", () => {
+  it("is org-independent: on localhost with no tenant slug it revokes and clears the session and CSRF cookies", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now), "localhost");
+    const fetchMock = originFetchMock();
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://localhost/api/auth/logout",
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Host: "localhost",
+          Origin: "http://localhost",
+          "x-csrf-token": "csrf-token-1",
+        },
         body: "{}",
       },
       env,
@@ -517,14 +626,14 @@ describe("logout", () => {
     const app = createApiProxyRoutes();
 
     const noOrigin = await app.request(
-      `${ORIGIN}/api/auth/org-1/logout`,
+      `${ORIGIN}/api/auth/logout`,
       { method: "POST", headers: { Cookie: cookie, Host: HOST }, body: "{}" },
       env,
     );
     expect(noOrigin.status).toBe(403);
 
     const noCsrf = await app.request(
-      `${ORIGIN}/api/auth/org-1/logout`,
+      `${ORIGIN}/api/auth/logout`,
       { method: "POST", headers: { Cookie: cookie, Host: HOST, Origin: ORIGIN }, body: "{}" },
       env,
     );

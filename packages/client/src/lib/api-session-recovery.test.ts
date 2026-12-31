@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiAuthError, apiFetchDataParsed, type ResponseSchema } from "./api";
 import { SESSION_REFRESH_ACTION_PATH } from "../auth/session-refresh";
 
-vi.mock("../auth/org", () => ({ requireStoreSlug: () => "yogastore" }));
-
 const schema: ResponseSchema<{ ok: boolean }> = {
   parse(value: unknown) {
     const data = value as { ok?: unknown };
@@ -30,10 +28,18 @@ function scriptedFetch(steps: Step[]) {
 
 beforeEach(() => {
   document.cookie = "__Host-nn_csrf=csrf-1; Path=/; Secure";
+  let lockTail: Promise<unknown> = Promise.resolve();
   Object.defineProperty(window.navigator, "locks", {
     configurable: true,
     value: {
-      request: (_name: string, work: () => Promise<unknown>) => Promise.resolve(work()),
+      request: (_name: string, work: () => Promise<unknown>) => {
+        const result = lockTail.then(() => work());
+        lockTail = result.then(
+          () => undefined,
+          () => undefined,
+        );
+        return result;
+      },
     },
   });
   window.history.replaceState({}, "", "/login");
@@ -68,7 +74,10 @@ describe("client session recovery on 401", () => {
   it("logs out and does not retry the original when the refresh token is rejected", async () => {
     const script = scriptedFetch([
       { status: 401, body: { error: "Unauthorized", code: "UNAUTHORIZED" } },
-      { status: 401, body: { error: "Session could not be refreshed" } },
+      {
+        status: 401,
+        body: { error: "Session could not be refreshed", code: "session_refresh_failed" },
+      },
       { status: 200, body: { data: { revoked: true } } },
     ]);
 
@@ -78,7 +87,7 @@ describe("client session recovery on 401", () => {
     expect(script.calls.map((call) => call.url)).toEqual([
       "/api/documents/page",
       SESSION_REFRESH_ACTION_PATH,
-      "/api/auth/yogastore/logout",
+      "/api/auth/logout",
     ]);
   });
 
@@ -97,14 +106,36 @@ describe("client session recovery on 401", () => {
       "/api/documents/page",
       SESSION_REFRESH_ACTION_PATH,
       "/api/documents/page",
-      "/api/auth/yogastore/logout",
+      "/api/auth/logout",
     ]);
   });
 
-  it("keeps the cookie and surfaces a 503 without logout on a transient refresh failure", async () => {
+  it("keeps the cookie and does not log out on 403/429/500/502/503 refresh failures", async () => {
+    for (const status of [403, 429, 500, 502, 503]) {
+      const script = scriptedFetch([
+        {
+          status: 401,
+          body: { error: "Session refresh required", code: "session_refresh_required" },
+        },
+        { status, body: { error: "Session refresh temporarily unavailable" } },
+      ]);
+
+      await expect(apiFetchDataParsed("/api/documents/page", schema)).rejects.toMatchObject({
+        code: "SESSION_REFRESH_UNAVAILABLE",
+        status: 503,
+      });
+      expect(script.calls.map((call) => call.url)).toEqual([
+        "/api/documents/page",
+        SESSION_REFRESH_ACTION_PATH,
+      ]);
+      expect(document.cookie).toContain("__Host-nn_csrf=csrf-1");
+    }
+  });
+
+  it("does not log out when the refresh endpoint answers 401 without session_refresh_failed", async () => {
     const script = scriptedFetch([
       { status: 401, body: { error: "Unauthorized" } },
-      { status: 503, body: { error: "Session refresh temporarily unavailable" } },
+      { status: 401, body: { error: "Session invalid", code: "session_invalid" } },
     ]);
 
     await expect(apiFetchDataParsed("/api/documents/page", schema)).rejects.toMatchObject({
@@ -115,6 +146,40 @@ describe("client session recovery on 401", () => {
       "/api/documents/page",
       SESSION_REFRESH_ACTION_PATH,
     ]);
+  });
+
+  it("two concurrent near-expiry requests share one locked refresh and both recover", async () => {
+    const attempts = new Map<string, number>();
+    let refreshCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === SESSION_REFRESH_ACTION_PATH) {
+        refreshCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return Response.json({ data: { refreshed: true } }, { status: 200 });
+      }
+      const attempt = (attempts.get(url) ?? 0) + 1;
+      attempts.set(url, attempt);
+      if (attempt === 1) {
+        return Response.json(
+          { error: "Session refresh required", code: "session_refresh_required" },
+          { status: 401 },
+        );
+      }
+      return Response.json({ data: { ok: true } }, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [first, second] = await Promise.all([
+      apiFetchDataParsed("/api/documents/a", schema),
+      apiFetchDataParsed("/api/documents/b", schema),
+    ]);
+
+    expect(first).toEqual({ ok: true });
+    expect(second).toEqual({ ok: true });
+    expect(refreshCalls).toBe(1);
+    expect(attempts.get("/api/documents/a")).toBe(2);
+    expect(attempts.get("/api/documents/b")).toBe(2);
   });
 
   it("does not coordinate refresh for a public login 401", async () => {

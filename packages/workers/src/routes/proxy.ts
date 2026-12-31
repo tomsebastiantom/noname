@@ -9,8 +9,10 @@ import {
   isVerticalRole,
   primaryRoleFromKeys,
   roleKeysGrantedInOrg,
+  sessionDeadlineOf,
   type SessionCookieData,
 } from "@noname/auth";
+import { notificationStreamPath } from "@noname/contracts";
 import { fetchWithTimeout } from "@noname/http";
 import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
@@ -26,7 +28,7 @@ import { logLine, requestContextOf } from "../request-context";
 import {
   handleLogoutEndpoint,
   handleSessionRefreshEndpoint,
-  LOGOUT_PATH_RE,
+  LOGOUT_PATH,
   resolveEdgeSession,
   SESSION_REFRESH_PATH,
 } from "../session";
@@ -36,6 +38,7 @@ import { authFlowUpstreamTimeoutMs } from "./auth-flow-timeout";
 import { forwardedCookieHeader } from "./cookie-forward";
 import { refusesCrossSitePreviewMutation } from "./preview-exit-guard";
 import {
+  isCollabWsPath,
   isCollabWsWithTicket,
   isWebSocketUpgrade,
   proxyWebSocketToOrigin,
@@ -230,7 +233,7 @@ export function createApiProxyRoutes() {
       if (method === "POST" && pathname === SESSION_REFRESH_PATH) {
         return await handleSessionRefreshEndpoint(rawRequest, c.env);
       }
-      if (method === "POST" && LOGOUT_PATH_RE.test(pathname)) {
+      if (method === "POST" && pathname === LOGOUT_PATH) {
         return await handleLogoutEndpoint(rawRequest, c.env);
       }
 
@@ -257,7 +260,10 @@ export function createApiProxyRoutes() {
       const target = `${apiOrigin}${pathname}${search}`;
       const routePolicy = policyFor(method, pathname);
       const unsafe = isUnsafeMethod(method);
-      const forwardsToken = forwardsCredential(method, pathname) && !ticketLane;
+      // Notifications SSE and collab WebSocket are ticket-only transports: never inject a cookie-derived Bearer
+      // there, with or without a ticket, regardless of what `forwardsCredential` says for the path.
+      const ticketOnlyPath = pathname === notificationStreamPath || isCollabWsPath(pathname);
+      const forwardsToken = forwardsCredential(method, pathname) && !ticketLane && !ticketOnlyPath;
 
       /**
        * `GET /api/tenants/resolve/:slug` is a **public tenant lookup**: the login page calls it before it has any
@@ -287,6 +293,14 @@ export function createApiProxyRoutes() {
       let sessionPayload: SessionCookieData | null = null;
       let sessionSetCookies: string[] = [];
 
+      if (sessionOutcome.kind === "config_error") {
+        logLine(requestContextOf(c), {
+          level: "warn",
+          message: "session configuration invalid",
+          error: sessionOutcome.detail,
+        });
+        return c.json({ error: "Session configuration is invalid", code: "session_config" }, 503);
+      }
       if (sessionOutcome.kind === "transient") {
         logLine(requestContextOf(c), {
           level: "warn",
@@ -297,6 +311,18 @@ export function createApiProxyRoutes() {
           { error: "Session refresh temporarily unavailable", code: "session_refresh_unavailable" },
           503,
         );
+      }
+      if (sessionOutcome.kind === "refresh_required") {
+        const anonymousAllowed = optionalAuth && routePolicy?.anonymousOnInvalidCredential === true;
+        if (!anonymousAllowed && (editMode || optionalAuth || !isPublic)) {
+          // Retryable: the client's Web Locks section calls the single refresh endpoint and retries once.
+          return c.json(
+            { error: "Session refresh required", code: "session_refresh_required" },
+            401,
+          );
+        }
+        // Anonymous public lanes (SDK ingest) and origin-decided public credential lanes proceed without a
+        // Bearer; the origin answers 401 if the request needs an authenticated actor.
       }
       if (sessionOutcome.kind === "invalid") {
         const anonymousAllowed = optionalAuth && routePolicy?.anonymousOnInvalidCredential === true;
@@ -446,16 +472,7 @@ export function createApiProxyRoutes() {
       if (sessionPayload) {
         // Session expiry metadata for `/session`: the deadline is derived from the authenticated cookie here and
         // forwarded as a non-authority header (it never grants access; the edge already authenticated the request).
-        headers.set(
-          "x-session-expires-at",
-          String(
-            Math.min(
-              sessionPayload.idleExpiresAt,
-              sessionPayload.absoluteExpiresAt,
-              sessionPayload.refreshExpiresAt,
-            ),
-          ),
-        );
+        headers.set("x-session-expires-at", String(sessionDeadlineOf(sessionPayload)));
       }
       /**
        * Only the cookies the origin reads (see `cookie-forward.ts`). The origin owns cookie-backed data

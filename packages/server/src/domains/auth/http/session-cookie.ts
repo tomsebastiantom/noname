@@ -4,6 +4,7 @@ import {
   DEFAULT_SESSION_IDLE_SECONDS,
   encryptSessionCookieData,
   normalizeSessionHost,
+  parsePositiveIntEnv,
   parseSessionCookieKeys,
   randomSessionToken,
   sessionAccessExpiresAt,
@@ -24,17 +25,6 @@ import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
  * BFF is the sole decrypt/refresh/reissue owner, so only one component ever calls ZITADEL with a refresh token.
  */
 
-function positiveSeconds(value: string | undefined, fallback: number): number {
-  if (!value?.trim()) return fallback;
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new ServiceUnavailableError(
-      "SESSION_IDLE_SECONDS and SESSION_ABSOLUTE_SECONDS must be positive whole seconds",
-    );
-  }
-  return parsed;
-}
-
 function sessionKeyringFromEnv(): SessionKeyring {
   try {
     return parseSessionCookieKeys(process.env.SESSION_COOKIE_KEYS);
@@ -46,11 +36,31 @@ function sessionKeyringFromEnv(): SessionKeyring {
 }
 
 function idleSeconds(): number {
-  return positiveSeconds(process.env.SESSION_IDLE_SECONDS, DEFAULT_SESSION_IDLE_SECONDS);
+  try {
+    return parsePositiveIntEnv(
+      process.env.SESSION_IDLE_SECONDS,
+      DEFAULT_SESSION_IDLE_SECONDS,
+      "SESSION_IDLE_SECONDS",
+    );
+  } catch (error) {
+    throw new ServiceUnavailableError(
+      error instanceof Error ? error.message : "SESSION_IDLE_SECONDS is invalid",
+    );
+  }
 }
 
 function absoluteSeconds(): number {
-  return positiveSeconds(process.env.SESSION_ABSOLUTE_SECONDS, DEFAULT_SESSION_ABSOLUTE_SECONDS);
+  try {
+    return parsePositiveIntEnv(
+      process.env.SESSION_ABSOLUTE_SECONDS,
+      DEFAULT_SESSION_ABSOLUTE_SECONDS,
+      "SESSION_ABSOLUTE_SECONDS",
+    );
+  } catch (error) {
+    throw new ServiceUnavailableError(
+      error instanceof Error ? error.message : "SESSION_ABSOLUTE_SECONDS is invalid",
+    );
+  }
 }
 
 /** The browser-facing host the cookie is bound to: edge-forwarded public host first, then the Host header. */
