@@ -53,7 +53,6 @@ import {
   parseJsonObject,
   parseModelKey,
   providerKindText,
-  providerModelChoices,
   providerNameFor,
   providerStatusText,
   toDateTimeLocal,
@@ -344,9 +343,6 @@ function ProviderSetupWizard({
     : [];
   const providerCatalogue = availableModelChoices(providerCatalogueRows);
   const providerCatalogueIds = new Set(providerCatalogueRows.map((model) => model.modelId));
-  const providerAvailableIds = new Set(
-    providerCatalogueRows.filter((model) => model.available).map((model) => model.modelId),
-  );
   const draftProviderName = name.trim() || labels.providerAddProviderLabel;
   const choicesProviderId = existingProvider?.id ?? DRAFT_PROVIDER_ID;
   const choicesProviders = isNew
@@ -1129,7 +1125,6 @@ function ManageModelsPanel({
     } else {
       setFetchError(testResult.error ?? "");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testResult, keyId]);
   const updateSelected = (keys: string[]) => {
     setSelectedIds(
@@ -2466,7 +2461,7 @@ function OrgOverrideForm({
               .map((credential) => {
                 const usable =
                   credential.status === "active" &&
-                  (!credential.expiresAt || new Date(credential.expiresAt).getTime() > Date.now());
+                  (!credential.expiresAt || Date.now() < new Date(credential.expiresAt).getTime());
                 return (
                   <label key={credential.id} className="flex items-center gap-2 text-sm">
                     <input

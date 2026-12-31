@@ -69,13 +69,6 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** postgres-js returns a RowList (array-like); drizzle's `execute` surfaces it directly. */
-function rawRows(result: unknown): Record<string, unknown>[] {
-  if (Array.isArray(result)) return result as Record<string, unknown>[];
-  const rows = (result as { rows?: unknown }).rows;
-  return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
-}
-
 function asGovernance(value: unknown): LlmCredentialGovernanceRecord {
   const record = asRecord(value);
   const result: LlmCredentialGovernanceRecord = {};
