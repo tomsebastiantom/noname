@@ -314,15 +314,15 @@ export function createApiProxyRoutes() {
       }
       if (sessionOutcome.kind === "refresh_required") {
         const anonymousAllowed = optionalAuth && routePolicy?.anonymousOnInvalidCredential === true;
-        if (!anonymousAllowed && (editMode || optionalAuth || !isPublic)) {
-          // Retryable: the client's Web Locks section calls the single refresh endpoint and retries once.
+        if (!anonymousAllowed) {
+          // Retryable whenever the presented cookie's Bearer would be used — protected, optional-auth and public
+          // capability/workflow lanes alike. The shared client helper refreshes once under Web Locks and retries;
+          // only routes explicitly marked anonymousOnInvalidCredential keep their anonymous behavior.
           return c.json(
             { error: "Session refresh required", code: "session_refresh_required" },
             401,
           );
         }
-        // Anonymous public lanes (SDK ingest) and origin-decided public credential lanes proceed without a
-        // Bearer; the origin answers 401 if the request needs an authenticated actor.
       }
       if (sessionOutcome.kind === "invalid") {
         const anonymousAllowed = optionalAuth && routePolicy?.anonymousOnInvalidCredential === true;

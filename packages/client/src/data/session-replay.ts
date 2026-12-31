@@ -1,7 +1,9 @@
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import { analyticsReplayRouteTable } from "@noname/contracts";
 import { sessionsAdminLabels } from "@noname/layout-defaults";
 import type { z } from "zod";
 import { apiHeaders } from "../auth/session";
+import { clientSessionRecoveryOptions } from "../auth/session-refresh";
 import { apiFetchDataParsed } from "../lib/api";
 
 /**
@@ -45,9 +47,11 @@ function chunkUrl(storageKey: string): string {
 export async function fetchReplayChunk(storageKey: string): Promise<ReplayChunkLoad> {
   let response: Response;
   try {
-    response = await fetch(chunkUrl(storageKey), {
-      headers: apiHeaders() as Record<string, string>,
-    });
+    response = await fetchWithSessionRecovery(
+      chunkUrl(storageKey),
+      { headers: apiHeaders() as Record<string, string> },
+      clientSessionRecoveryOptions(),
+    );
   } catch (error) {
     return {
       state: "error",

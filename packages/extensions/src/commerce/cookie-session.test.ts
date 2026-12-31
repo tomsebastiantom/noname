@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getOrStartCart } from "./cart";
+import { getCart, getOrStartCart } from "./cart";
 import { fetchCommerceOrders } from "./orders-admin-api";
 
 function storage(seed: Record<string, string> = {}) {
@@ -22,6 +22,13 @@ function cartResponse() {
     }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
+}
+
+function stubSessionRuntime(cookie = "__Host-nn_csrf=ext-csrf") {
+  vi.stubGlobal("document", { cookie });
+  vi.stubGlobal("navigator", {
+    locks: { request: (_name: string, work: () => Promise<unknown>) => Promise.resolve(work()) },
+  });
 }
 
 beforeEach(() => {
@@ -78,5 +85,88 @@ describe("extension cookie-session transport", () => {
     expect(headers.get("x-publishable-key")).toBe("store-key");
     expect(headers.has("Authorization")).toBe(false);
     expect(headers.has("x-csrf-token")).toBe(false);
+  });
+
+  it("refreshes once and retries an orders capability call after a retryable near-expiry 401", async () => {
+    stubSessionRuntime();
+    let orderCalls = 0;
+    let refreshCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/auth/session/refresh") {
+        refreshCalls += 1;
+        expect(new Headers(init?.headers).get("x-csrf-token")).toBe("ext-csrf");
+        return Response.json({ data: { refreshed: true } }, { status: 200 });
+      }
+      orderCalls += 1;
+      if (orderCalls === 1) {
+        return Response.json(
+          { error: "Session refresh required", code: "session_refresh_required" },
+          { status: 401 },
+        );
+      }
+      return Response.json({ data: { items: [], nextCursor: null } }, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchCommerceOrders({ search: "order-1" })).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    expect(orderCalls).toBe(2);
+    expect(refreshCalls).toBe(1);
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      "/api/capabilities/commerce.orders.search",
+      "/api/auth/session/refresh",
+      "/api/capabilities/commerce.orders.search",
+    ]);
+    for (const call of fetchMock.mock.calls) {
+      expect(new Headers((call[1] as RequestInit).headers).has("Authorization")).toBe(false);
+    }
+  });
+
+  it("refreshes once and retries cart reads without clearing cart state on the retryable 401", async () => {
+    stubSessionRuntime("__Host-nn_csrf=cart-csrf");
+    const state = storage({ "noname:cart_instance_id": "cart-1" });
+    vi.stubGlobal("sessionStorage", state);
+    let cartCalls = 0;
+    let refreshCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/auth/session/refresh") {
+        refreshCalls += 1;
+        return Response.json({ data: { refreshed: true } }, { status: 200 });
+      }
+      cartCalls += 1;
+      if (cartCalls === 1) {
+        return Response.json(
+          { error: "Session refresh required", code: "session_refresh_required" },
+          { status: 401 },
+        );
+      }
+      return Response.json(
+        {
+          data: {
+            id: "cart-1",
+            currentState: "active",
+            context: { items: [], total: 0, currency: "cad" },
+          },
+        },
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const cart = await getCart();
+
+    expect(cart.id).toBe("cart-1");
+    expect(cartCalls).toBe(2);
+    expect(refreshCalls).toBe(1);
+    expect(state.getItem("noname:cart_instance_id")).toBe("cart-1");
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      "/api/runtime/cart/cart-1",
+      "/api/auth/session/refresh",
+      "/api/runtime/cart/cart-1",
+    ]);
   });
 });

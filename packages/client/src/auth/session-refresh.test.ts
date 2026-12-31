@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fetchWithSessionRecovery,
   refreshSessionOnce,
   shouldCoordinateSessionRecovery,
+} from "@noname/auth/session-recovery";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clientSessionRecoveryOptions,
   SESSION_REFRESH_ACTION_PATH,
   terminateBrowserSession,
 } from "./session-refresh";
@@ -16,6 +20,7 @@ function clearCookies() {
 beforeEach(() => {
   clearCookies();
   document.cookie = "__Host-nn_csrf=csrf-1; Path=/; Secure";
+  window.history.replaceState({}, "", "/login");
   Object.defineProperty(window.navigator, "locks", {
     configurable: true,
     value: {
@@ -60,8 +65,8 @@ describe("session recovery coordination", () => {
     const fetchMock = vi.fn(() => pending);
     vi.stubGlobal("fetch", fetchMock);
 
-    const first = refreshSessionOnce();
-    const second = refreshSessionOnce();
+    const first = refreshSessionOnce({ refreshPath: SESSION_REFRESH_ACTION_PATH });
+    const second = refreshSessionOnce({ refreshPath: SESSION_REFRESH_ACTION_PATH });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(SESSION_REFRESH_ACTION_PATH);
@@ -83,7 +88,9 @@ describe("session recovery coordination", () => {
         ),
       ),
     );
-    await expect(refreshSessionOnce()).resolves.toBe("invalid");
+    await expect(refreshSessionOnce({ refreshPath: SESSION_REFRESH_ACTION_PATH })).resolves.toBe(
+      "invalid",
+    );
 
     for (const [status, body] of [
       [401, { error: "Session invalid", code: "session_invalid" }],
@@ -97,7 +104,9 @@ describe("session recovery coordination", () => {
         "fetch",
         vi.fn(async () => Response.json(body, { status })),
       );
-      await expect(refreshSessionOnce()).resolves.toBe("transient");
+      await expect(refreshSessionOnce({ refreshPath: SESSION_REFRESH_ACTION_PATH })).resolves.toBe(
+        "transient",
+      );
     }
   });
 
@@ -116,5 +125,33 @@ describe("session recovery coordination", () => {
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-1");
     expect(sessionUserId()).toBeNull();
+  });
+
+  it("client options use the shared helper and log out once on an explicit invalid refresh", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === SESSION_REFRESH_ACTION_PATH) {
+        return Response.json(
+          { error: "Session could not be refreshed", code: "session_refresh_failed" },
+          { status: 401 },
+        );
+      }
+      if (url === "/api/auth/logout") return Response.json({ data: { revoked: true } });
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await fetchWithSessionRecovery(
+      "/api/documents/page",
+      {},
+      clientSessionRecoveryOptions(),
+    );
+
+    expect(response.status).toBe(401);
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      "/api/documents/page",
+      SESSION_REFRESH_ACTION_PATH,
+      "/api/auth/logout",
+    ]);
   });
 });

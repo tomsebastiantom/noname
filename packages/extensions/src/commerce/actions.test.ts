@@ -254,7 +254,18 @@ describe("Commerce Orders capability API", () => {
   });
 
   it.each([401, 403])("maps %s responses to a permission-oriented error", async (status) => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status, json: vi.fn() }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (status === 401 && String(input) === "/api/auth/session/refresh") {
+          return Response.json(
+            { error: "Session could not be refreshed", code: "session_refresh_failed" },
+            { status: 401 },
+          );
+        }
+        return Response.json({ error: "denied" }, { status });
+      }),
+    );
     await expect(fetchCommerceOrders()).rejects.toBeInstanceOf(CommerceOrdersPermissionError);
   });
 });

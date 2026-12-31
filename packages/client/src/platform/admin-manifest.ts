@@ -1,4 +1,5 @@
 import type { Spec } from "@json-render/core";
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import {
   ADMIN_PROFILE_MENU_ID,
   ADMIN_SIDEBAR_MENU_ID,
@@ -13,9 +14,10 @@ import {
   adminManifestSchema,
   resolveMenuLinkLabel,
 } from "@noname/contracts";
-import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
+import { HTTP_BUDGETS } from "@noname/http";
 import { useSyncExternalStore } from "react";
 import { apiHeaders } from "../auth/session";
+import { clientSessionRecoveryOptions } from "../auth/session-refresh";
 import { assertAdminPanelSpec } from "./admin-layout";
 import {
   type AdminPanelCapabilityAccess,
@@ -111,10 +113,10 @@ export async function loadAdminManifest(options: { fresh?: boolean } = {}): Prom
   const raw = (async (): Promise<AdminManifest> => {
     let res: Response;
     try {
-      res = await fetchWithTimeout(
+      res = await fetchWithSessionRecovery(
         ADMIN_MANIFEST_PATH,
         { headers: apiHeaders() },
-        HTTP_BUDGETS.prefetch,
+        clientSessionRecoveryOptions({ timeoutMs: HTTP_BUDGETS.prefetch }),
       );
     } catch (cause) {
       const error = new AdminManifestError(

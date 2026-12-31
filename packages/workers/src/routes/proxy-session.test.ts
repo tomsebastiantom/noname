@@ -428,6 +428,83 @@ describe("single refresh authority: normal requests never call ZITADEL", () => {
     }
     expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
   });
+
+  it("returns session_refresh_required for near-expiry optional-auth capability lanes (checkout)", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
+    const fetchMock = originFetchMock();
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      `${ORIGIN}/api/capabilities/commerce.checkout`,
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Host: HOST,
+          Origin: ORIGIN,
+          "x-csrf-token": "csrf-token-1",
+        },
+        body: JSON.stringify({ input: {} }),
+      },
+      env,
+    );
+    expect(response.status).toBe(401);
+    expect(((await response.json()) as { code?: string }).code).toBe("session_refresh_required");
+    expect(setCookiesOf(response)).toEqual([]);
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
+    expect(callTo(fetchMock, "origin.test")).toBeUndefined();
+  });
+
+  it("returns session_refresh_required for a public capability lane instead of silently dropping the Bearer", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
+    const fetchMock = originFetchMock();
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      `${ORIGIN}/api/capabilities/commerce.orders.search`,
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Host: HOST,
+          Origin: ORIGIN,
+          "x-csrf-token": "csrf-token-1",
+        },
+        body: JSON.stringify({ input: {} }),
+      },
+      env,
+    );
+    expect(response.status).toBe(401);
+    expect(((await response.json()) as { code?: string }).code).toBe("session_refresh_required");
+    expect(setCookiesOf(response)).toEqual([]);
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
+    expect(callTo(fetchMock, "origin.test")).toBeUndefined();
+  });
+
+  it("keeps anonymous optional-auth behavior for routes explicitly marked anonymousOnInvalidCredential", async () => {
+    const now = Date.now();
+    const cookie = await cookieHeaderFor(payload(now, { accessExpiresAt: now + 10_000 }));
+    const fetchMock = originFetchMock();
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      `${ORIGIN}/api/analytics/track`,
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          Host: HOST,
+          Origin: ORIGIN,
+          "x-csrf-token": "csrf-token-1",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ events: [] }),
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(callTo(fetchMock, `${ISSUER}/oauth/v2/token`)).toBeUndefined();
+    expect(forwardedHeaders(fetchMock).has("Authorization")).toBe(false);
+  });
 });
 
 describe("dedicated session refresh endpoint", () => {

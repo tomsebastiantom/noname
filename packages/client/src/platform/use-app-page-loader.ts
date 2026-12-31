@@ -1,5 +1,6 @@
 import type { Spec } from "@json-render/core";
 import type { ComponentRegistry } from "@json-render/react";
+import { fetchWithSessionRecovery } from "@noname/auth/session-recovery";
 import {
   EDGE_EXPERIENCE_RENDERED_PATH,
   edgeSchemaPath,
@@ -18,6 +19,7 @@ import {
   LOGIN_EVENT,
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
+import { clientSessionRecoveryOptions } from "../auth/session-refresh";
 import { invalidateSessionSnapshot, readSessionSnapshot } from "../auth/session-snapshot";
 import { type AuthSessionStatus, sessionCanDraft } from "../auth/team-users";
 import {
@@ -592,10 +594,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       });
     };
 
-    const specPromise = fetchWithTimeout(
+    const specPromise = fetchWithSessionRecovery(
       schemaUrl(storeSlug, schemaQuery),
       { headers: schemaHeaders },
-      HTTP_BUDGETS.prefetch,
+      clientSessionRecoveryOptions({ timeoutMs: HTTP_BUDGETS.prefetch }),
     ).then(async (res) => {
       onSpecResponse(res.status);
       if (res.status === 401) throw new ApiAuthError();
@@ -617,10 +619,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         // A prefetch that ran out of budget is retried once: the edge being slow once is not the page being broken.
         specPromise.catch((error: unknown) => {
           if (!isAbortError(error)) throw error;
-          return fetchWithTimeout(
+          return fetchWithSessionRecovery(
             schemaUrl(storeSlug, schemaQuery),
             { headers: schemaHeaders },
-            HTTP_BUDGETS.prefetch,
+            clientSessionRecoveryOptions({ timeoutMs: HTTP_BUDGETS.prefetch }),
           ).then(async (res) => {
             // Same 401/403 handling as the first attempt: the retry is a second chance at the fetch, not a different
             // contract.
@@ -790,14 +792,14 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         const renderHeaders = new Headers(schemaHeaders);
         renderHeaders.set("Content-Type", "application/json");
         window.requestAnimationFrame(() => {
-          void fetchWithTimeout(
+          void fetchWithSessionRecovery(
             EDGE_EXPERIENCE_RENDERED_PATH,
             {
               method: "POST",
               headers: renderHeaders,
               body: JSON.stringify({ decisionId: experience.decisionId }),
             },
-            5_000,
+            clientSessionRecoveryOptions({ timeoutMs: 5_000 }),
           ).catch(() => undefined);
         });
       }
