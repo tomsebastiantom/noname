@@ -237,6 +237,11 @@ live stack/DB operation was run. Evidence above comes from read-only inspection 
   changes get the required review; docs-only changes need no review unless the user (owner) asks (then one
   reviewer). Code review is unchanged.
 - Owner removed `scripts/active-instructions.test.mjs` (no ratchet test needed); no replacement guard.
+- Worktree-discovery gap found by session `session-35acf912-426d-4f31-aa58-45e40083ffb4`: contract/overlay had the
+  never-reuse-an-active-lane rule, but no read-only reservation check, so it had to grep the scripts. Contract §2,
+  the core skill's pin/plan steps and the overlay now pin `bun run env worktree status --json`; `git worktree list`
+  is explicitly the directory view, not reservations, and `bun run lead status --json` is the read-only service view
+  (`--write-doc` only when the generated view is needed). That session had not reserved or reused any worktree yet.
 - `bun run docs:check` passes; no service, plugin, product code, stack or DB change in this round.
 
 ## Resume

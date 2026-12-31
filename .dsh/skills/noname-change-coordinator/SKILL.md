@@ -22,11 +22,13 @@ in `scripts/README.md` and `.lead/service.json`; method/templates live in the `c
 | Debt input | `D-nnn` row/theme in `docs/progress/discoveries.md` |
 | Walk evidence | `docs/<date>/WALK-<row>.md` or the task-specified path; generated view `docs/progress/LIVE-WALKS.md` |
 | State/status | service state `.dsh/control/lead/` (untracked); generated `docs/progress/COORDINATION-STATUS.md` |
-| Worktrees | `C:\Workspace\noname-lane-L<N>`; reuse before creating, ≤3 reserved (`bun run env worktree acquire <lane> --path <dir> --branch <branch> --owner <agent-id> --run <run-id>` / release); one worktree = one active lane/branch; retarget only a merged/released slot: `git fetch origin; git checkout -B lane/L<N> origin/main; git reset --hard origin/main`. Never share/delete an active or unmerged lane. Gate checkout `../noname-gate` is service infrastructure, not a lane slot. |
+| Worktrees | `bun run env worktree status --json` is the read-only reservation check (cap, active entries, paths); `git worktree list` also shows old/released directories, so never infer reservations from it. Paths `C:\Workspace\noname-lane-L<N>`; reuse before creating, ≤3 reserved (`bun run env worktree acquire <lane> --path <dir> --branch <branch> --owner <agent-id> --run <run-id>` / release); one worktree = one active lane/branch; never reuse a reserved/active lane or worktree; retarget only a merged/released slot: `git fetch origin; git checkout -B lane/L<N> origin/main; git reset --hard origin/main`. Never share/delete an active or unmerged lane. Gate checkout `../noname-gate` is service infrastructure, not a lane slot. |
 
 ## Lead service / plugin entry points
 
 ```powershell
+bun run env worktree status --json      # read-only: active lane reservations cap/paths (not git worktree list)
+bun run lead status --json               # read-only service/host/queue/stack state
 bun run lead status --write-doc          # service/host ownership, stack, queue, walk window, maintenance/heartbeat, lanes
 bun run lead request --kind merge --payload '{"branch":"lane/L<N>"}' --owner <agent-id> --run <run-id> --requester <session-id> --json
 bun run lead request --kind wave_gate --json

@@ -55,9 +55,11 @@ not runtime reading.
   and the gated push; it serves and resets only from a verified clean `origin/main` checkout. A second lead or
   worker only owns its lane worktree/branch, submits requests, or runs analysis-only work.
 - **Worktrees.** Cap is 3 lane slots, reserved and released through the host's worktree reservation command (the
-  overlay pins syntax). One worktree = one active lane/branch; never share or delete an active/unmerged lane;
-  retarget only a merged/released slot. The service's gate checkout is infrastructure, not a lane slot. Lane
-  sessions run in their own worktree; subagents inherit the caller's directory.
+  overlay pins syntax and the read-only reservation check). Read active reservations before choosing a slot;
+  `git worktree list` is not the reservation view (it also lists old/released directories). One worktree = one
+  active lane/branch; never share, reuse or delete an active/unmerged lane; retarget only a merged/released slot.
+  The service's gate checkout is infrastructure, not a lane slot. Lane sessions run in their own worktree;
+  subagents inherit the caller's directory.
 - **Generated views are never hand-edited.** `docs/progress/COORDINATION-STATUS.md` (service, host ownership,
   stack, queue, walk window, maintenance/heartbeat, active lanes) and `docs/progress/LIVE-WALKS.md` (walk queue and
   evidence) are generated. A lane writes only its own progress file on its branch; `coordinator.md` and

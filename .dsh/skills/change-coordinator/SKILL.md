@@ -33,10 +33,13 @@ for Noname). The contract is binding; a conflicting skill is a defect and the co
 ## 2. Core loop
 
 1. **Pin inputs:** read AGENTS/contract/this playbook/overlay; pin the work item (RFC/row, incident or discovery),
-   base SHA, owned paths and existing worktree/service state. Run the host overlay's status command
-   (`bun run lead status --write-doc`) and `git rev-parse origin/main`; never resume stale state.
+   base SHA, owned paths and existing worktree/service state. Run `bun run lead status --json` (or the overlay's
+   `lead status --write-doc` when the generated view is needed), the read-only worktree reservation check
+   (`bun run env worktree status --json`; `git worktree list` also shows old/released directories, not
+   reservations), and `git rev-parse origin/main`; never resume stale state.
 2. **Plan lanes by write scope:** group disjoint paths; one lane at a time for shared contracts/registries/migrations;
-   order dependencies explicitly. Keep at most the contract's worktree cap (3), one active lane per worktree.
+   order dependencies explicitly. Keep at most the contract's worktree cap (3), one active lane per worktree; from
+   the reservation check, never reuse a reserved/active lane or worktree; reuse only a merged/released slot.
    Create Agent Teams tasks (owner, write scope, `blocked_by`) or lane briefs; record old/new worktree mapping.
    Readiness never starts a teammate — use `send_message` and `wait_agent` for required results.
 3. **Dispatch workers:** fresh lane workers (or a solo run) work in their own worktree with the lane brief template
