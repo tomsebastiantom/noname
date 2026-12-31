@@ -146,6 +146,34 @@ pending (service not started; other sessions active). All commits are pushed to 
   (`failedStep`, `failedTests`, `diagnostics`, `logFile`) and plugin display-only contract; artifacts under
   `.dsh/control/lead/logs/<request>/<attempt>/`, never in the gate checkout or plugin repo.
 
+## Structured gate results (2026-12-30, follow-up)
+
+- Implemented per [RFC-STRUCTURED-GATE-RESULTS](../2026-12-30/RFC-STRUCTURED-GATE-RESULTS.md):
+  - `scripts/gate-test-runner.mjs` + `scripts/run-gate-tests.mjs` (JUnit reporter only when `LEAD_JUNIT_FILE`
+    is set, exact path, parent dir, preserved args/env/stdio/exit), `gate-affected-tests.mjs` uses the helper
+    and writes a valid empty JUnit report for a docs-only/no-target diff; `package.json test` and the
+    `.lead/service.json` migration step use the wrapper.
+  - `scripts/gate-verify.mjs` is now `package.json verify` (contracts → lint → format → typecheck → test,
+    fail-fast), writes protocol-1 step summary to `LEAD_GATE_RESULT_FILE` (failedStep, diagnostics, step
+    exit codes, junitFile) with the same behavior when env is unset.
+  - `scripts/junit-report.mjs` focused parser (totals, failed file/suite/name/message, skipped, entities,
+    invalid/unclosed/empty, missing file).
+  - `scripts/lead.mjs` (on top of the other session's full-log capture): step metadata `junit` /
+    `gateResult`; per-request/attempt artifact paths under
+    `.dsh/control/lead/logs/<request>/<attempt>/artifact-NN-<step>.{junit.xml,result.json}`; child env paths;
+    parses JUnit + verify result; stores compact `failedStep`, `failedTests`, `totals`, `diagnostics`,
+    `junitAvailable`, `junit` / `gateReport`, `logFile`, `junitFile`, `gateResultFile` in `gateResults`,
+    failed `request.result` and `request.journal`; exit 0 with required report missing/invalid fails closed;
+    verify wrapper failure attributes `verify → lint` etc.; merge-train outcomes carry structured details.
+- Tests: `bun test scripts/junit-report.test.mjs scripts/gate-test-runner.test.mjs scripts/gate-verify.test.mjs
+  --timeout=180000` — 11 pass / 0 fail; `bun test scripts/lead-core.test.mjs --timeout=240000` — 16 pass /
+  0 fail; full `bun run test:scripts` — **229 pass / 0 fail** across 11 files; `bun run docs:check` exit 0
+  (60 pages, 0 errors); `bun fmt --check` + `bun lint` on all changed scripts clean.
+- Still for the plugin session: render compact structured fields in `lead_wait` errors / completion
+  notifications; no XML or text parsing; plugin text-parser prototype stays removed.
+- Residual: push-right enforcement/break-glass, session-cwd routing, live cutover/walk (service not started;
+  other active sessions). `scripts/dev.mjs` and the build script were not changed in this round.
+
 ## Not changed
 
 The documentation commits touched only docs; the service implementation commit `312e0b48` touched `.lead/service.json`,

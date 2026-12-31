@@ -97,6 +97,11 @@ unavailable/not-running, `4` on protocol mismatch. No secrets in argv or logs. T
   never the caller's. For `request`/`cancel`, pass `owner`/`run` from the plugin's configured identity if non-empty,
   else from the calling session/agent (e.g. owner = agent name or session id, run = session id); always send
   `requester` = session id. `status`/`wait` need no caller identity. Never use an implicit shared `lead`.
+- **Structured gate failures:** `request.result` for gate/merge/`wave_gate` requests may carry
+  `failedStep`, `failedTests` (`[{ file, suite, name, message }]`), `totals`, `diagnostics` (string list),
+  `junitAvailable`, `junit` / `gateReport` typed `parsed|missing|invalid`, `logFile`, `junitFile`,
+  `gateResultFile`, `missingReport`, and `gateResults`. `lead_wait` errors and notifications should render
+  these compact fields; the plugin must not parse JUnit XML or text logs and must not read artifact files.
 
 ### 3.1 Host-plugin service supervision (minimal, chosen model)
 

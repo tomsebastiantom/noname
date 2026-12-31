@@ -1,6 +1,8 @@
 # RFC — structured gate results: JUnit, verify wrapper, and lead-service parsing
 
-**Status:** accepted design 2026-12-30; implementation in progress. Complements
+**Status:** implemented 2026-12-30 on the Noname side (test wrappers, verify wrapper, JUnit parser,
+lead-service integration and tests); DSH-plugin rendering of the compact fields belongs to the plugin session.
+Complements
 [STACK-KEEPER-AND-INTEGRATION-COORDINATOR](STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md),
 [REVIEW-POLICY-AND-TEMPLATE](REVIEW-POLICY-AND-TEMPLATE.md),
 [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) and
@@ -178,6 +180,13 @@ text output, or duplicate report paths. It renders:
 `lead_status` / `lead_wait` errors and completion notifications use the same fields. The earlier plugin
 text-parser prototype was removed; parsing belongs exclusively to the lead service.
 
+Service-side shape available to the plugin on `request.result`:
+`failedStep`, `failedTests` (`[{ file, suite, name, message }]`), `totals`
+(`{ tests, failures, skipped, assertions, timeMs }`), `diagnostics` (string list for non-test failures),
+`junitAvailable`, `junit` / `gateReport` (typed `parsed|missing|invalid` plus their file), `logFile`,
+`junitFile`, `gateResultFile`, `missingReport`, and the per-step `gateResults` array. `request.journal`
+carries the same compact fields plus `lastLogFile` / `logFiles`.
+
 ## 8. Alternatives considered
 
 - **Plugin reads JUnit / parses text logs:** rejected — breaks the generic thin plugin, needs local-file access
@@ -194,22 +203,30 @@ text-parser prototype was removed; parsing belongs exclusively to the lead servi
 - **Run all verify steps after a failure:** rejected as default — `&&` semantics/fail-fast; a `--keep-going`
   option can exist for manual diagnosis only.
 
-## 9. Implementation and test plan
+## 9. Implementation and tests
 
-- Add `scripts/gate-test-runner.mjs` helper + `scripts/run-gate-tests.mjs` wrapper; update `package.json`
-  `test`, `gate-affected-tests.mjs`, and `.lead/service.json` migration step to use it.
-- Add `scripts/gate-verify.mjs`; `package.json` `verify` points at it; wave profile uses it (build remains the
-  next step).
-- Add a pure JUnit parser + tests: passing/failing/skipped cases, nested suites, XML entities, malformed XML,
-  missing file, empty report, totals, unique failed-test keys.
-- Lead service: per-step `junit`/`gateResult` metadata, artifact path allocation under
-  `.dsh/control/lead/logs/<request>/<attempt>/`, child env, log capture, parser integration, request/journal/
-  result fields, missing/invalid decision table, verify wrapper JSON parsing; tests for env-unset/enabled
-  paths, exact XML path, exit code unchanged, all three test invocation paths, verify wrapper step attribution,
-  early lint failure without XML, test failure with failed files, parser invalid/missing, no-log-truncation,
-  batch/gate cache still working.
-- Plugin (other session): render compact fields in `lead_wait` errors and notifications; no XML/text parsing.
-- Docs: this RFC, gate-profiles section in the design doc, progress ledger; update plugin RFC if fields change.
+Implemented in Noname:
+
+- `scripts/gate-test-runner.mjs` helper + `scripts/run-gate-tests.mjs` wrapper; `package.json` `test` and the
+  `.lead/service.json` migration step use the wrapper; `scripts/gate-affected-tests.mjs` uses the helper and
+  writes a valid empty report when no tests are selected.
+- `scripts/gate-verify.mjs` is the canonical `package.json verify` runner (contracts → lint → format →
+  typecheck → test, fail-fast); it writes the protocol-1 step summary at `LEAD_GATE_RESULT_FILE` when set.
+- `scripts/junit-report.mjs` parses Bun JUnit XML (totals, nested suites, failed file/suite/name/message,
+  skipped, entities, malformed/unclosed/empty invalid, missing file) with focused tests.
+- `scripts/lead.mjs`: step metadata `junit` / `gateResult`; per-request/attempt artifact allocation under
+  `.dsh/control/lead/logs/<request>/<attempt>/artifact-NN-<step>.{junit.xml,result.json}`; child env
+  `LEAD_JUNIT_FILE` / `LEAD_GATE_RESULT_FILE`; full log capture; JUnit + verify-summary parsing; compact
+  fields in `gateResults`, `request.result`, `request.journal`; missing/invalid report handling (exit 0 with a
+  required report missing fails closed); verify-wrapper step attribution (`verify → lint`, diagnostics);
+  merge-train outcomes carry `failedTests`/diagnostics.
+- Tests cover env-unset/enabled wrapper behavior, exact XML path with spaces, pass/fail exit codes, empty
+  affected report, verify step attribution on lint/test failure, parser invalid/missing, service JUnit
+  pass/fail/missing/verify-result handling, and all prior service/walk/merge-train tests.
+
+Deferred to the plugin session: render compact fields in `lead_wait` errors and completion notifications
+(no XML/text parsing). Design docs updated: this RFC, `STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md`,
+`RFC-GENERIC-DSH-LEAD-PLUGIN.md`, progress ledger.
 
 ## 10. Non-goals
 

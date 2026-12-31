@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -198,6 +198,85 @@ test(
       // Non-main branch is refused.
       git(root, ["checkout", "-b", "lane/feature"]);
       assert.throws(() => refreshMainCheckout(root), /must be on main/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "structured gate results: parsed JUnit for pass/fail, missing report fails closed, verify result attributes step",
+  { timeout: 180_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      const PASS_XML =
+        '<testsuites name="bun test" tests="1" assertions="1" failures="0" skipped="0" time="0.01"><testsuite name="unit"><testcase name="ok" classname="unit" file="ok.test.ts" assertions="1" /></testsuite></testsuites>';
+      const FAIL_XML =
+        '<testsuites name="bun test" tests="1" assertions="1" failures="1" skipped="0" time="0.01"><testsuite name="unit"><testcase name="bad" classname="unit" file="bad.test.ts" assertions="1"><failure type="AssertionError" message="expected 2 received 1" /></testcase></testsuite></testsuites>';
+      const junitStep = (xml, exitCode) => {
+        const code = `const fs=require("node:fs"); const p=process.env.LEAD_JUNIT_FILE; if(!p) process.exit(2); fs.mkdirSync(require("node:path").dirname(p),{"recursive":true}); fs.writeFileSync(p, ${JSON.stringify(xml)}); console.log("ran unit tests"); process.exit(${exitCode});`;
+        return {
+          name: "unit tests",
+          command: ["bun", "-e", code],
+          junit: true,
+        };
+      };
+      const runWave = (step, envConfig = {}) => {
+        writeConfig(
+          root,
+          stubConfig({
+            gate: { checkout: "../gate", setup: [], profiles: { wave: { steps: [step] } } },
+            ...envConfig,
+          }),
+        );
+        const request = JSON.parse(lead(root, ["request", "--kind", "wave_gate", "--json"]).stdout);
+        assert.equal(lead(root, ["serve", "--once"]).status, 0);
+        return JSON.parse(lead(root, ["wait", request.request.id, "--json"]).stdout).request;
+      };
+
+      const pass = runWave(junitStep(PASS_XML, 0));
+      assert.equal(pass.status, "done");
+      assert.equal(pass.result.gates[0].junit.status, "parsed");
+      assert.equal(pass.result.gates[0].junit.totals.tests, 1);
+      assert.equal(pass.result.gates[0].junit.failedTests.length, 0);
+      assert.ok(existsSync(pass.result.gates[0].logFile));
+      assert.match(readFileSync(pass.result.gates[0].logFile, "utf8"), /ran unit tests/);
+
+      const fail = runWave(junitStep(FAIL_XML, 1));
+      assert.equal(fail.status, "failed");
+      assert.equal(fail.result.failedStep, "unit tests");
+      assert.equal(fail.result.failedTests[0].name, "bad");
+      assert.equal(fail.result.failedTests[0].file, "bad.test.ts");
+      assert.equal(fail.result.junitAvailable, true);
+      assert.ok(existsSync(fail.result.logFile));
+
+      const missing = runWave({
+        name: "unit tests",
+        command: ["bun", "-e", "process.exit(0)"],
+        junit: true,
+      });
+      assert.equal(missing.status, "failed");
+      assert.match(missing.error, /required JUnit report missing/);
+      assert.equal(
+        missing.result.missingReport,
+        "required JUnit report missing: JUnit file was not created",
+      );
+      assert.equal(missing.result.junitAvailable, false);
+      assert.equal(missing.result.junit.status, "missing");
+
+      const verifyCode = `const fs=require("node:fs"); const p=process.env.LEAD_GATE_RESULT_FILE; if(!p) process.exit(2); fs.mkdirSync(require("node:path").dirname(p),{"recursive":true}); fs.writeFileSync(p, JSON.stringify({protocol:1,steps:[{name:"contracts",exitCode:0,durationMs:1},{name:"lint",exitCode:1,durationMs:2}],failedStep:"lint",failedExitCode:1,diagnostics:["packages/x.ts: error"],junitFile:process.env.LEAD_JUNIT_FILE??null})); console.log("verify failed"); process.exit(1);`;
+      const verify = runWave({
+        name: "verify",
+        command: ["bun", "-e", verifyCode],
+        junit: true,
+        gateResult: true,
+      });
+      assert.equal(verify.status, "failed");
+      assert.equal(verify.result.failedStep, "lint");
+      assert.ok(verify.result.diagnostics.includes("packages/x.ts: error"));
+      assert.match(verify.error, /verify → lint/);
+      assert.ok(existsSync(verify.result.gateResultFile));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -489,6 +568,8 @@ test(
       assert.equal(done.request.status, "done");
       assert.equal(done.request.result.mode, "ensure");
       assert.equal(done.request.result.stack.generation, 7);
+      assert.ok(done.request.result.logFile, "stack command records its full log path");
+      assert.match(readFileSync(done.request.result.logFile, "utf8"), /"generation":7/);
 
       const reset = JSON.parse(lead(root, ["request", "--kind", "stack_reset", "--json"]).stdout);
       assert.equal(lead(root, ["serve", "--once"]).status, 0);
@@ -554,6 +635,9 @@ test(
       assert.equal(doneA.request.result.batchSize, 2);
       assert.equal(doneA.request.result.mergedSha, doneB.request.result.mergedSha);
       assert.equal(doneA.request.result.gates.length, 1);
+      assert.ok(doneA.request.result.gates[0].logFile, "gate step records its full log path");
+      assert.match(readFileSync(doneA.request.result.gates[0].logFile, "utf8"), /# exitCode: 0/);
+      assert.equal(doneA.request.journal.logFiles.length, 1);
       assert.equal(
         git(origin, ["rev-parse", "refs/heads/main"]).stdout.trim(),
         doneA.request.result.mergedSha,
@@ -605,8 +689,56 @@ test(
       assert.equal(doneGood.request.result.batchSize, 1);
       assert.equal(doneBad.request.status, "failed");
       assert.match(doneBad.request.error, /gate profile merge failed/);
+      const failedGate = doneBad.request.journal.gateResults.at(-1);
+      assert.ok(failedGate.logFile, "failed gate step records its full log path");
+      assert.match(readFileSync(failedGate.logFile, "utf8"), /# exitCode: 1/);
+      assert.ok(doneBad.request.journal.logFiles.includes(failedGate.logFile));
       assert.equal(git(origin, ["cat-file", "-e", "refs/heads/main:good.txt"]).status, 0);
       assert.notEqual(git(origin, ["cat-file", "-e", "refs/heads/main:bad.txt"], true).status, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "action failures keep complete stdout and stderr logs beyond the error tail",
+  { timeout: 120_000 },
+  () => {
+    const { dir, root } = initWithOrigin();
+    try {
+      mkdirSync(join(root, ".dsh"), { recursive: true });
+      writeFileSync(
+        join(root, ".dsh", "noisy.mjs"),
+        [
+          "process.stdout.write('STDOUT-START-' + 'x'.repeat(12000) + '-STDOUT-END');",
+          "process.stderr.write('STDERR-START-' + 'y'.repeat(9000) + '-STDERR-END');",
+          "process.exit(7);",
+          "",
+        ].join("\n"),
+      );
+      writeConfig(
+        root,
+        stubConfig({
+          actions: {
+            noisy: { command: ["bun", ".dsh/noisy.mjs"] },
+          },
+        }),
+      );
+      const created = JSON.parse(lead(root, ["request", "--kind", "noisy", "--json"]).stdout);
+      assert.equal(lead(root, ["serve", "--once"]).status, 0);
+      const failed = JSON.parse(lead(root, ["wait", created.request.id, "--json"]).stdout);
+      assert.equal(failed.request.status, "failed");
+      assert.match(failed.request.error, /action noisy failed \(exit 7\)/);
+      const logFile = failed.request.journal.lastLogFile;
+      assert.ok(logFile, "failed command records its last log path");
+      assert.ok(failed.request.journal.logFiles.includes(logFile));
+      const text = readFileSync(logFile, "utf8");
+      assert.match(text, /STDOUT-START-/);
+      assert.match(text, /-STDOUT-END/);
+      assert.match(text, /STDERR-START-/);
+      assert.match(text, /-STDERR-END/);
+      assert.ok(text.length > 20000, "full output is retained rather than the 4 KB error tail");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

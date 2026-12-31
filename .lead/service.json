@@ -23,20 +23,41 @@
           ["bun", "run", "typecheck"],
           ["bun", "run", "lint"],
           ["bun", "run", "format:check"],
-          [
-            "bun",
-            "--no-env-file",
-            "test",
-            "--timeout=30000",
-            "packages/server/src/migration-index-safety.test.ts",
-            "packages/server/src/migration-journal.test.ts"
-          ],
-          ["bun", "scripts/gate-affected-tests.mjs", "--base", "${base}", "--head", "${head}"]
+          {
+            "name": "migration tests",
+            "command": [
+              "bun",
+              "scripts/run-gate-tests.mjs",
+              "--no-env-file",
+              "test",
+              "--timeout=30000",
+              "packages/server/src/migration-index-safety.test.ts",
+              "packages/server/src/migration-journal.test.ts"
+            ],
+            "junit": true
+          },
+          {
+            "name": "affected tests",
+            "command": [
+              "bun",
+              "scripts/gate-affected-tests.mjs",
+              "--base",
+              "${base}",
+              "--head",
+              "${head}"
+            ],
+            "junit": true
+          }
         ]
       },
       "wave": {
         "steps": [
-          ["bun", "run", "verify"],
+          {
+            "name": "verify",
+            "command": ["bun", "run", "verify"],
+            "junit": true,
+            "gateResult": true
+          },
           ["bun", "run", "build"]
         ]
       }

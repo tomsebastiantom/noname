@@ -50,6 +50,7 @@ import {
   summary,
   withStore,
 } from "./lead-core.mjs";
+import { readJunitReport } from "./junit-report.mjs";
 
 const SCRIPT_FILE = fileURLToPath(import.meta.url);
 const SCRIPT_ROOT = resolve(dirname(SCRIPT_FILE), "..");
@@ -143,6 +144,7 @@ const STATE_DIR = resolve(HOST_ROOT, config.stateDir);
 const REQUESTS_FILE = join(STATE_DIR, "requests.json");
 const PID_FILE = join(STATE_DIR, "service.pid");
 const LOG_FILE = join(STATE_DIR, "service.log");
+const RUN_LOG_DIR = join(STATE_DIR, "logs");
 const CONTROL_FILE = join(HOST_ROOT, ".dsh", "control", "leases.json");
 const STACK_FILE = join(HOST_ROOT, ".dsh", "run", "stack.json");
 const WALKS_FILE = join(HOST_ROOT, ".dsh", "control", "walks.json");
@@ -160,6 +162,126 @@ const tail = (text, limit = 4000) => {
   const value = String(text ?? "");
   return value.length > limit ? `…${value.slice(-limit)}` : value;
 };
+
+let ACTIVE_COMMAND_LOG = null;
+
+function logSlug(command) {
+  return (
+    command
+      .slice(0, 3)
+      .map(String)
+      .join(" ")
+      .replace(/[^A-Za-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80) || "command"
+  );
+}
+
+function beginRequestLog(requestId, attempt = 1) {
+  const safeId = String(requestId ?? "request").replace(/[^A-Za-z0-9._-]/g, "_");
+  const safeAttempt = Number.isInteger(attempt) && attempt > 0 ? attempt : 1;
+  const active = {
+    requestId: safeId,
+    attempt: safeAttempt,
+    dir: join(RUN_LOG_DIR, safeId, String(safeAttempt)),
+    sequence: 0,
+    files: [],
+    artifactSequence: 0,
+    artifacts: [],
+  };
+  ACTIVE_COMMAND_LOG = active;
+  return active;
+}
+
+function endRequestLog() {
+  const active = ACTIVE_COMMAND_LOG;
+  ACTIVE_COMMAND_LOG = null;
+  return active;
+}
+
+function allocateCommandLog(command) {
+  const active = ACTIVE_COMMAND_LOG;
+  if (!active) return null;
+  active.sequence += 1;
+  const file = join(
+    active.dir,
+    `${String(active.sequence).padStart(2, "0")}-${logSlug(command)}.log`,
+  );
+  try {
+    mkdirSync(active.dir, { recursive: true });
+    active.files.push(file);
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+function allocateGateArtifact(stepName, extension) {
+  const active = ACTIVE_COMMAND_LOG;
+  if (!active) return null;
+  active.artifactSequence += 1;
+  const safeStep =
+    String(stepName ?? "step")
+      .replace(/[^A-Za-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "step";
+  const file = join(
+    active.dir,
+    `artifact-${String(active.artifactSequence).padStart(2, "0")}-${safeStep}.${extension}`,
+  );
+  try {
+    mkdirSync(active.dir, { recursive: true });
+    active.artifacts.push(file);
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+function readGateResultReport(file) {
+  if (!file) return { status: "missing", file: null, error: "no gate-result path was supplied" };
+  if (!existsSync(file)) {
+    return { status: "missing", file, error: "gate result file was not created" };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    return { status: "invalid", file, error: error?.message ?? String(error) };
+  }
+  if (!parsed || typeof parsed !== "object" || parsed.protocol !== 1) {
+    return { status: "invalid", file, error: "gate result file has no protocol 1 object" };
+  }
+  return { status: "parsed", file, ...parsed };
+}
+
+function writeCommandLog(file, command, cwd, startedAt, finishedAt, result, rawStdout, rawStderr) {
+  const active = ACTIVE_COMMAND_LOG;
+  const lines = [
+    "# lead command log",
+    `# request: ${active?.requestId ?? ""}`,
+    `# attempt: ${active?.attempt ?? ""}`,
+    `# command: ${JSON.stringify(command)}`,
+    `# cwd: ${cwd}`,
+    `# startedAt: ${startedAt}`,
+    `# finishedAt: ${finishedAt}`,
+    `# exitCode: ${result.status ?? "null"}`,
+    `# signal: ${result.signal ?? "null"}`,
+    `# timedOut: ${result.error?.code === "ETIMEDOUT"}`,
+    `# captureError: ${result.error?.message ?? ""}`,
+    "--- stdout ---",
+    rawStdout,
+    "--- stderr ---",
+    rawStderr,
+    "",
+  ];
+  try {
+    writeFileSync(file, lines.join("\n"));
+    return "";
+  } catch (error) {
+    return error?.message ?? String(error);
+  }
+}
 const flag = (name) => rawArgs.includes(name);
 function value(name, fallback = null) {
   const index = rawArgs.indexOf(name);
@@ -491,23 +613,95 @@ function runCommand(
     throw protocolError("service action has no command", 3);
   }
   const executable = command[0] === "bun" ? BUN : command[0];
-  const result = spawnSync(executable, [...command.slice(1), ...args], {
-    cwd,
-    encoding: "utf8",
-    env: serviceChildEnv(extraEnv),
-    maxBuffer: 20 * 1024 * 1024,
-    timeout: timeoutMs > 0 ? timeoutMs : undefined,
-  });
+  const startedAt = new Date().toISOString();
+  const logFile = allocateCommandLog(command);
+  const argv = [...command.slice(1), ...args];
+  let result;
+  let rawStdout = "";
+  let rawStderr = "";
+  let spawned = false;
+  if (logFile) {
+    const stdoutFile = `${logFile}.stdout.tmp`;
+    const stderrFile = `${logFile}.stderr.tmp`;
+    let stdoutFd;
+    let stderrFd;
+    try {
+      stdoutFd = openSync(stdoutFile, "w");
+      stderrFd = openSync(stderrFile, "w");
+      result = spawnSync(executable, argv, {
+        cwd,
+        env: serviceChildEnv(extraEnv),
+        stdio: ["ignore", stdoutFd, stderrFd],
+        timeout: timeoutMs > 0 ? timeoutMs : undefined,
+      });
+      spawned = true;
+    } catch {
+      /* fall back to captured-pipe execution below */
+    } finally {
+      if (stdoutFd !== undefined) closeSync(stdoutFd);
+      if (stderrFd !== undefined) closeSync(stderrFd);
+    }
+    if (spawned) {
+      try {
+        rawStdout = readFileSync(stdoutFile, "utf8");
+        rawStderr = readFileSync(stderrFile, "utf8");
+      } catch {
+        /* leave the command result intact even if reading the capture fails */
+      }
+      try {
+        unlinkSync(stdoutFile);
+      } catch {
+        /* temporary capture file */
+      }
+      try {
+        unlinkSync(stderrFile);
+      } catch {
+        /* temporary capture file */
+      }
+    }
+  }
+  if (!spawned) {
+    result = spawnSync(executable, argv, {
+      cwd,
+      encoding: "utf8",
+      env: serviceChildEnv(extraEnv),
+      maxBuffer: 20 * 1024 * 1024,
+      timeout: timeoutMs > 0 ? timeoutMs : undefined,
+    });
+    rawStdout = result.stdout ?? "";
+    rawStderr = result.stderr ?? result.error?.message ?? "";
+  }
+  if (!rawStderr && result.error?.message) rawStderr = result.error.message;
+  const finishedAt = new Date().toISOString();
+  const logError = logFile
+    ? writeCommandLog(
+        logFile,
+        [executable, ...command.slice(1), ...args],
+        cwd,
+        startedAt,
+        finishedAt,
+        result,
+        rawStdout,
+        rawStderr,
+      )
+    : "";
   return {
     exitCode: result.status ?? 1,
-    stdout: (result.stdout ?? "").trim(),
-    stderr: (result.stderr ?? result.error?.message ?? "").trim(),
+    stdout: rawStdout.trim(),
+    stderr: rawStderr.trim(),
+    ...(logFile ? { logFile } : {}),
+    ...(logError ? { logError } : {}),
   };
 }
 function assertCommand(command, label) {
   if (command.exitCode !== 0) {
     const detail = tail(command.stderr || command.stdout);
-    throw new Error(`${label} failed (exit ${command.exitCode})${detail ? `: ${detail}` : ""}`);
+    const error = new Error(
+      `${label} failed (exit ${command.exitCode})${detail ? `: ${detail}` : ""}`,
+    );
+    if (command.logFile) error.logFile = command.logFile;
+    if (command.logError) error.logError = command.logError;
+    throw error;
   }
   return command;
 }
@@ -603,6 +797,52 @@ function prepareGateCheckout(gatePath) {
   });
   return { sha, treeSha: (tree.stdout ?? "").trim() };
 }
+function gateFailureDetails(profileName, vars, step, stepResult, missingReason = null) {
+  const gateReport = stepResult.gateReport?.status === "parsed" ? stepResult.gateReport : null;
+  const failedStep = gateReport?.failedStep ?? step.name;
+  return {
+    profile: profileName,
+    treeSha: vars.tree,
+    step: step.name,
+    failedStep,
+    exitCode: stepResult.exitCode,
+    failedTests: stepResult.junit?.status === "parsed" ? stepResult.junit.failedTests : null,
+    totals: stepResult.junit?.status === "parsed" ? stepResult.junit.totals : null,
+    diagnostics: gateReport?.diagnostics ?? null,
+    junitAvailable: stepResult.junit?.status === "parsed",
+    junit: stepResult.junit ?? null,
+    gateReport: stepResult.gateReport ?? null,
+    logFile: stepResult.logFile ?? null,
+    logError: stepResult.logError ?? null,
+    junitFile: stepResult.junitFile ?? null,
+    gateResultFile: stepResult.gateResultFile ?? null,
+    ...(missingReason ? { missingReport: missingReason } : {}),
+  };
+}
+function gateErrorMessage(profileName, step, details, rawOutput) {
+  const where =
+    details.failedStep && details.failedStep !== step.name
+      ? `${step.name} → ${details.failedStep}`
+      : step.name;
+  const parts = [`gate profile ${profileName} failed at ${where} (exit ${details.exitCode})`];
+  if (details.missingReport) parts.push(details.missingReport);
+  if (step.junit && details.junit && details.junit.status !== "parsed") {
+    parts.push(
+      `JUnit report ${details.junit.status}${details.junit.error ? `: ${details.junit.error}` : ""}`,
+    );
+  }
+  if (details.failedTests?.length) {
+    const names = details.failedTests
+      .slice(0, 3)
+      .map((test) => `${test.file ?? test.suite ?? "?"} > ${test.name}`)
+      .join("; ");
+    parts.push(`${details.failedTests.length} failed test(s): ${names}`);
+  }
+  const diagnostic = details.diagnostics?.[0];
+  if (diagnostic) parts.push(diagnostic);
+  else if (!details.failedTests?.length && rawOutput) parts.push(tail(rawOutput, 500));
+  return parts.join(" — ");
+}
 function runGateProfile(profileName, gatePath, vars, checkpoint) {
   const profile = config.gate?.profiles?.[profileName];
   if (!profile) {
@@ -617,6 +857,8 @@ function runGateProfile(profileName, gatePath, vars, checkpoint) {
     return {
       name,
       command: command.map((arg) => expandGateArg(String(arg), vars)),
+      junit: Boolean(step.junit),
+      gateResult: Boolean(step.gateResult),
     };
   });
   const configHash = createHash("sha256")
@@ -643,20 +885,53 @@ function runGateProfile(profileName, gatePath, vars, checkpoint) {
   const results = [];
   for (const step of steps) {
     checkpoint("gates", { profile: profileName, treeSha: vars.tree, gateResults: results });
+    const junitFile = step.junit ? allocateGateArtifact(step.name, "junit.xml") : null;
+    const gateResultFile = step.gateResult ? allocateGateArtifact(step.name, "result.json") : null;
+    const extraEnv = {};
+    if (junitFile) extraEnv.LEAD_JUNIT_FILE = junitFile;
+    if (gateResultFile) extraEnv.LEAD_GATE_RESULT_FILE = gateResultFile;
     const result = runCommand(
       step.command,
       [],
-      {},
+      extraEnv,
       config.gate?.stepTimeoutMs ?? config.merge?.gateTimeoutMs ?? 0,
       gatePath,
     );
-    results.push({ name: step.name, command: step.command.join(" "), exitCode: result.exitCode });
+    const junit = step.junit ? readJunitReport(junitFile) : { status: "not-requested", file: null };
+    const gateReport = step.gateResult
+      ? readGateResultReport(gateResultFile)
+      : { status: "not-requested" };
+    const stepResult = {
+      name: step.name,
+      command: step.command.join(" "),
+      exitCode: result.exitCode,
+      ...(result.logFile ? { logFile: result.logFile } : {}),
+      ...(result.logError ? { logError: result.logError } : {}),
+      ...(junitFile ? { junitFile } : {}),
+      ...(gateResultFile ? { gateResultFile } : {}),
+      junit,
+      gateReport,
+    };
+    results.push(stepResult);
     checkpoint("gates", { profile: profileName, treeSha: vars.tree, gateResults: results });
-    if (result.exitCode !== 0) {
+    let missingReason = null;
+    if (result.exitCode === 0) {
+      if (step.junit && junit.status !== "parsed") {
+        missingReason = `required JUnit report ${junit.status}${junit.error ? `: ${junit.error}` : ""}`;
+      } else if (step.gateResult && gateReport.status !== "parsed") {
+        missingReason = `required verify result ${gateReport.status}${gateReport.error ? `: ${gateReport.error}` : ""}`;
+      }
+    }
+    if (result.exitCode !== 0 || missingReason) {
+      const details = gateFailureDetails(profileName, vars, step, stepResult, missingReason);
+      details.gateResults = results;
       const error = new Error(
-        `gate profile ${profileName} failed: ${step.name} (exit ${result.exitCode}): ${tail(result.stderr || result.stdout)}`,
+        gateErrorMessage(profileName, step, details, result.stderr || result.stdout),
       );
+      error.details = details;
       error.gateResults = results;
+      if (result.logFile) error.logFile = result.logFile;
+      if (result.logError) error.logError = result.logError;
       throw error;
     }
   }
@@ -692,6 +967,9 @@ function runStack(mode) {
   return {
     mode,
     exitCode: command.exitCode,
+    ...(command.logFile ? { logFile: command.logFile } : {}),
+    ...(command.logError ? { logError: command.logError } : {}),
+    ...(parsed?.logFile ? { stackLogFile: parsed.logFile } : {}),
     stack: parsed
       ? {
           state: parsed.stack?.state ?? parsed.state ?? null,
@@ -830,7 +1108,10 @@ function handleMergeBatch(requests) {
     } catch (error) {
       gitIn(gatePath, ["reset", "--hard", base]);
       if (merged.length === 1) {
-        setOutcome(merged[0].request, "failed", { error: error.message });
+        setOutcome(merged[0].request, "failed", {
+          error: error.message,
+          ...(error.details ? { result: error.details } : {}),
+        });
         return;
       }
       const mid = Math.ceil(merged.length / 2);
@@ -915,7 +1196,12 @@ function handleWalkRequest(request) {
   } catch {
     parsed = null;
   }
-  return { walk: parsed, exitCode: result.exitCode };
+  return {
+    walk: parsed,
+    exitCode: result.exitCode,
+    ...(result.logFile ? { logFile: result.logFile } : {}),
+    ...(result.logError ? { logError: result.logError } : {}),
+  };
 }
 
 function handleWalkClaim(request) {
@@ -979,7 +1265,12 @@ function handleWalkClaim(request) {
     expiresAt: new Date(now + ttlMs).toISOString(),
   };
   writeWalkWindow(window);
-  return { walkWindow: window, claim: parsed };
+  return {
+    walkWindow: window,
+    claim: parsed,
+    ...(result.logFile ? { logFile: result.logFile } : {}),
+    ...(result.logError ? { logError: result.logError } : {}),
+  };
 }
 
 function handleWalkComplete(request) {
@@ -1041,7 +1332,12 @@ function handleWalkComplete(request) {
     throw new Error("walk complete returned non-JSON output");
   }
   clearWalkWindow();
-  return { walkWindowClosed: true, complete: parsed };
+  return {
+    walkWindowClosed: true,
+    complete: parsed,
+    ...(command.logFile ? { logFile: command.logFile } : {}),
+    ...(command.logError ? { logError: command.logError } : {}),
+  };
 }
 
 function handleAction(request) {
@@ -1068,7 +1364,13 @@ function handleAction(request) {
     }),
     `action ${request.kind}`,
   );
-  return { exitCode: result.exitCode, stdout: tail(result.stdout), stderr: tail(result.stderr) };
+  return {
+    exitCode: result.exitCode,
+    stdout: tail(result.stdout),
+    stderr: tail(result.stderr),
+    ...(result.logFile ? { logFile: result.logFile } : {}),
+    ...(result.logError ? { logError: result.logError } : {}),
+  };
 }
 
 function runRequest(request, checkpoint) {
@@ -1098,6 +1400,34 @@ const WALK_EXCLUSIVE_KINDS = new Set([
   "stack_reset",
 ]);
 
+function failureJournalPatch(error) {
+  const patch = {};
+  if (error?.logFile) patch.lastLogFile = error.logFile;
+  if (error?.logError) patch.lastLogError = error.logError;
+  if (Array.isArray(error?.gateResults)) patch.gateResults = error.gateResults;
+  if (error?.details) Object.assign(patch, detailsJournalPatch(error.details));
+  return patch;
+}
+function detailsJournalPatch(details) {
+  if (!details || typeof details !== "object") return {};
+  const patch = {};
+  for (const key of [
+    "failedStep",
+    "failedTests",
+    "totals",
+    "diagnostics",
+    "junitAvailable",
+    "junitFile",
+    "gateResultFile",
+    "junit",
+    "gateReport",
+    "missingReport",
+  ]) {
+    if (details[key] !== undefined) patch[key] = details[key];
+  }
+  return patch;
+}
+
 function processOne() {
   const walkActive = Boolean(readWalkWindow());
   const eligible = walkActive ? (request) => !WALK_EXCLUSIVE_KINDS.has(request.kind) : null;
@@ -1113,61 +1443,99 @@ function processOne() {
         batch.push(next);
       }
     });
-    let outcomes;
+    const active = beginRequestLog(batch[0].id, batch[0].attempts ?? 1);
     try {
-      outcomes = handleMergeBatch(batch);
-    } catch (error) {
-      outcomes = batch.map((item) => ({
-        id: item.id,
-        status: "failed",
-        error: error?.message ?? String(error),
-      }));
+      let outcomes;
+      try {
+        outcomes = handleMergeBatch(batch);
+      } catch (error) {
+        const journalPatch = failureJournalPatch(error);
+        outcomes = batch.map((item) => ({
+          id: item.id,
+          status: "failed",
+          error: error?.message ?? String(error),
+          journal: journalPatch,
+          ...(error?.details ? { result: error.details } : {}),
+        }));
+      }
+      let refreshed = false;
+      for (const outcome of outcomes) {
+        const source = batch.find((item) => item.id === outcome.id);
+        const journalPatch = {
+          ...(outcome.journal ?? {}),
+          ...(outcome.result ? detailsJournalPatch(outcome.result) : {}),
+          ...(active.files.length > 0 ? { logFiles: active.files } : {}),
+        };
+        if (source && Object.keys(journalPatch).length > 0) {
+          checkpointRequest(
+            source,
+            outcome.status === "done" ? "finalizing" : outcome.status,
+            journalPatch,
+          );
+        }
+        withStore(REQUESTS_FILE, (store) =>
+          complete(store, outcome.id, {
+            status: outcome.status,
+            result: outcome.result ?? null,
+            error: outcome.error ?? null,
+            now: Date.now(),
+          }),
+        );
+        appendServiceLog(
+          `[${new Date().toISOString()}] ${outcome.id} ${source?.kind ?? "merge"} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`,
+        );
+        if (outcome.status === "done") refreshed = true;
+      }
+      if (refreshed && config.merge?.autoStackRefresh !== false) {
+        withStore(REQUESTS_FILE, (store) =>
+          enqueue(store, {
+            kind: "stack_refresh",
+            payload: {},
+            owner: IDENTITY.owner,
+            run: IDENTITY.run,
+            requester: "lead-service",
+            allowedKinds: ALLOWED_KINDS,
+          }),
+        );
+      }
+      return true;
+    } finally {
+      endRequestLog();
     }
-    let refreshed = false;
-    for (const outcome of outcomes) {
-      const source = batch.find((item) => item.id === outcome.id);
-      withStore(REQUESTS_FILE, (store) =>
-        complete(store, outcome.id, {
-          status: outcome.status,
-          result: outcome.result ?? null,
-          error: outcome.error ?? null,
-          now: Date.now(),
-        }),
-      );
-      appendServiceLog(
-        `[${new Date().toISOString()}] ${outcome.id} ${source?.kind ?? "merge"} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`,
-      );
-      if (outcome.status === "done") refreshed = true;
-    }
-    if (refreshed && config.merge?.autoStackRefresh !== false) {
-      withStore(REQUESTS_FILE, (store) =>
-        enqueue(store, {
-          kind: "stack_refresh",
-          payload: {},
-          owner: IDENTITY.owner,
-          run: IDENTITY.run,
-          requester: "lead-service",
-          allowedKinds: ALLOWED_KINDS,
-        }),
-      );
-    }
-    return true;
   }
-  let outcome = null;
+  const active = beginRequestLog(request.id, request.attempts ?? 1);
   try {
-    const checkpoint = (phase, journalPatch) => checkpointRequest(request, phase, journalPatch);
-    const result = runRequest(request, checkpoint);
-    outcome = { status: "done", result };
-  } catch (error) {
-    outcome = {
-      status: error?.blocked ? "blocked" : "failed",
-      error: error?.message ?? String(error),
-    };
+    let outcome = null;
+    try {
+      const checkpoint = (phase, journalPatch) => checkpointRequest(request, phase, journalPatch);
+      const result = runRequest(request, checkpoint);
+      outcome = { status: "done", result };
+      if (active.files.length > 0) {
+        checkpointRequest(request, "finalizing", { logFiles: active.files });
+      }
+    } catch (error) {
+      const journalPatch = {
+        ...failureJournalPatch(error),
+        ...(active.files.length > 0 ? { logFiles: active.files } : {}),
+      };
+      if (Object.keys(journalPatch).length > 0) {
+        checkpointRequest(request, error?.blocked ? "blocked" : "failed", journalPatch);
+      }
+      outcome = {
+        status: error?.blocked ? "blocked" : "failed",
+        error: error?.message ?? String(error),
+        ...(error?.details ? { result: error.details } : {}),
+      };
+    }
+    withStore(REQUESTS_FILE, (store) =>
+      complete(store, request.id, { ...outcome, now: Date.now() }),
+    );
+    const line = `[${new Date().toISOString()}] ${request.id} ${request.kind} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`;
+    appendServiceLog(line);
+    return true;
+  } finally {
+    endRequestLog();
   }
-  withStore(REQUESTS_FILE, (store) => complete(store, request.id, { ...outcome, now: Date.now() }));
-  const line = `[${new Date().toISOString()}] ${request.id} ${request.kind} ${outcome.status}${outcome.error ? `: ${outcome.error}` : ""}`;
-  appendServiceLog(line);
-  return true;
 }
 
 function appendServiceLog(line) {

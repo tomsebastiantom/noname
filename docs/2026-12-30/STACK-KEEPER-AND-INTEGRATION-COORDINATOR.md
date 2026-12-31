@@ -227,6 +227,15 @@ supervisors (detached stack service).
   during a walk; the single service loop is the one heavy-gate slot. Merge requests carry no full `verify`.
   Structured gate/JUnit failure reporting, the verify wrapper and artifact-path contract are specified in
   [RFC-STRUCTURED-GATE-RESULTS](RFC-STRUCTURED-GATE-RESULTS.md).
+- Structured gate results implemented: `scripts/gate-verify.mjs` is the canonical `bun run verify` chain
+  (contracts → lint → format → typecheck → test) and writes `LEAD_GATE_RESULT_FILE` JSON with failed step +
+  diagnostics; `scripts/run-gate-tests.mjs` (shared `gate-test-runner.mjs` helper) adds Bun's native JUnit
+  reporter only when the service sets `LEAD_JUNIT_FILE`; `gate-affected-tests.mjs` honors the same env and
+  writes a valid zero-test report for a docs-only diff; `.lead/service.json` marks test/verify steps; the lead
+  service allocates per-request/attempt artifact paths under `.dsh/control/lead/logs/...`, parses JUnit with
+  `scripts/junit-report.mjs`, and stores compact `failedStep`/`failedTests`/`totals`/`diagnostics`/`logFile`
+  fields in gate results and failed request results. Missing/invalid required reports fail closed; plugin
+  rendering is a plugin-session follow-up.
 - Not implemented here: the generic DSH plugin itself and its lifecycle supervision/`lead_status` requester pass
   (RFC §2.2/§3.1/§5 handed to the creator-permission agent), push-right enforcement (remote hook / scoped
   credential — until then single-integrator is still protocol-fenced), DSH session-cwd routing. Live dev-stack
