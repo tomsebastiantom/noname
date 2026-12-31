@@ -1,7 +1,9 @@
 # L174 - independent skills: splitting-large-functions and progress-cleanup
 
-**State:** skills added in the lane; docs checks and cleanup-script smoke tests green; merge pending
-**Branch / base:** `lane/L174-independent-skills` @ `0e2ee5e8ecd41310582baefeb0d03440fa192c99` (worktree
+**State:** both skills merged and pushed to `origin/main` at `e1660c77a5b33632b807c0dfb06e1f22f8a751d4`
+(request `myc4ldsd-baf6513b`); final ledger closure merge follows
+**Branch / base:** `lane/L174-independent-skills` @ `512a719dd953e6754f4901d87727adf6f9696158` (merged as
+`e1660c77a5b33632b807c0dfb06e1f22f8a751d4`; base `0e2ee5e8ecd41310582baefeb0d03440fa192c99`; worktree
 `C:\Workspace\noname-lane-L71`, reservation `L174-independent-skills`)
 **Owns:** `.dsh/skills/splitting-large-functions/`, `.dsh/skills/progress-cleanup/`, `.gitignore`, this ledger
 
@@ -63,11 +65,13 @@ No cleanup was applied to the ledger in this change; that is a separate task.
 | Cleanup script scan | `bun .dsh/skills/progress-cleanup/scripts/cleanup.mjs scan` | 0 | 1,930 lines, 99 blocks, 180 open-word lines, 30 lane files; wrote `scan.md` and skeleton `plan.json` in ignored `.dsh/scratch/progress-cleanup/` |
 | Cleanup script check | `bun .dsh/skills/progress-cleanup/scripts/cleanup.mjs check` | 1 | expected 25 problems on the skeleton plan (TODO sections/items); no crash |
 | Whitespace | `git diff --check` | 0 | clean |
+| Merge profile | `merge` request `myc4ldsd-baf6513b` for `lane/L174-independent-skills` | 0 | merged/pushed `e1660c77` (base `0e2ee5e8`, batch size 1, `pushed: true`); contracts/typecheck/lint/format exit 0; migration tests 22 pass / 0 fail / 172 assertions; affected tests 0 (docs-only diff) |
+| DSH discovery | session skill catalog after merge | n/a | lists both `progress-cleanup` and `splitting-large-functions` |
 
 No product code changed; docs-only/skills change needs no review unless the owner asks. No full gates, build or
 live walk for this change.
 
 ## Resume
 
-**Next action:** submit `lane/L174-independent-skills` as a `merge` request to the lead service, wait for the
-merge result, confirm `origin/main` contains the commit, then release the L174 worktree reservation.
+**Next action:** none for the skills: they are merged and pushed at `e1660c77` and load in the DSH skill catalog.
+This docs-only ledger closure is the last merge; release the L174 worktree reservation after it lands.
