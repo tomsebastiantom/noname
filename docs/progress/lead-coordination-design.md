@@ -185,6 +185,11 @@ pending (service not started; other sessions active). All commits are pushed to 
   `noname-change-coordinator` host overlay; layer ownership/precedence; change-type modes; Agent Teams task-board
   mapping (assignment only; lead service remains authority); lead plugin/service integration; context-budget /
   progressive-disclosure rules; migration plan. No skills, AGENTS/contract or code changed by this proposal.
+- Proposal rewritten 2026-12-31 to the final placement: dated 2026-12-30 docs are historical only (no active
+  AGENTS/contract/skill links); AGENTS.md becomes a short bootstrap + context budget; contract owns binding rules
+  and the no-legacy precedence sentence; operational procedure/templates move into
+  `change-coordinator` + `references/`, thin feature/hotfix/debt playbooks, and the `noname-change-coordinator`
+  overlay; lead service/plugin and Agent Teams remain authority vs assignment layers.
 
 ## Not changed
 

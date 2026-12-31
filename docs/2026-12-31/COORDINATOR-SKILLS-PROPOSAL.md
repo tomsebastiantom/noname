@@ -1,190 +1,184 @@
-# Proposal — shared coordinator skills, Agent Teams, and the lead service
+# Proposal — shared coordinator skills, single-source rules, Agent Teams and lead service
 
-**Status:** proposal 2026-12-31; documentation only. No skill, code or contract was renamed/edited by this doc.
-**Owner intent:** keep one shared coordination core across all change types instead of repeating procedures in
-small skill docs; give feature work, hotfixes and platform debt thin playbooks that reference the core; coordinate
-correctly with [AGENTS.md](../../AGENTS.md), [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md), DSH Agent
-Teams and the lead plugin/service; keep context use small by progressive disclosure.
+**Status:** proposal 2026-12-31 (rewritten to the final placement idea). Documentation only; no skill, code,
+AGENTS.md or contract file has been changed. This file replaces the earlier draft in this path.
 
-## 1. Why the current skill shape is not right
+**Owner intent:** one current operating model. Stop repeating rules across AGENTS.md, the contract, skills and
+small dated docs. Put each fact in one canonical place; runtime instructions must live where the agent actually
+loads them (`AGENTS.md`, the contract, `.dsh/skills`), not in working RFCs created during a discussion. Keep context
+small by progressive disclosure and use Agent Teams/lead plugin correctly.
 
-Today `.dsh/skills/backlog-coordinator` and `.dsh/skills/noname-backlog-coordinator` are large, partly duplicate
-and partly stale:
-
-- They describe the old session-held lease model, reviewers running gates, manual merges/tags, full gate only at
-  the wave boundary, and run-state-as-lock. [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) now assigns
-  ownership to the **lead service**, gates/merge to the **lead service merge train + gate profiles**, walk to a
-  **requester-bound window**, and review to
-  [REVIEW-POLICY-AND-TEMPLATE](../2026-12-30/REVIEW-POLICY-AND-TEMPLATE.md).
-- Their name says “backlog”, but the work is feature/RFC delivery (and sometimes hotfix/debt/docs). A backlog is
-  only one possible input.
-- The generic skill is repeated in the host overlay and both restate contract rules, so every rule change needs
-  multiple edits and drift is visible already.
-- Neither the contract nor AGENTS.md mentions these skills or Agent Teams, so loaded skills can silently conflict
-  with the binding contract.
-- They do not describe how a coordinator should use DSH **Agent Teams** or the lead plugin/service together.
-
-## 2. Proposed topology: one core, thin playbooks, one host overlay
+## 1. Decision — the active runtime chain
 
 ```
-Binding rules (unchanged source of truth)
-  AGENTS.md (workspace bootstrap)
-  docs/AGENT-OPERATING-CONTRACT.md
-  docs/2026-12-30/REVIEW-POLICY-AND-TEMPLATE.md
-  docs/2026-12-30/REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md
-  docs/2026-12-30/STATUS-DOC-OWNERSHIP.md
-  docs/2026-12-30/STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md
-  docs/2026-12-30/RFC-STRUCTURED-GATE-RESULTS.md
-
-Shared coordination core (generic; no host paths/commands/stack)
-  .dsh/skills/change-coordinator/SKILL.md
-
-Work-type playbooks (thin differences only)
-  .dsh/skills/feature-coordinator/SKILL.md    # RFC/backlog feature delivery
-  .dsh/skills/hotfix-coordinator/SKILL.md     # incident/repro + owner-authorized fix (optional)
-  .dsh/skills/debt-coordinator/SKILL.md       # discoveries/duplication slices (optional)
-
-One Noname host overlay (shared by all modes)
-  .dsh/skills/noname-change-coordinator/SKILL.md
+AGENTS.md (very short workspace bootstrap + context budget + skill-loading instructions)
+   ↓
+AGENT-OPERATING-CONTRACT.md (binding rules; current policies inlined; precedence sentence)
+   ↓
+.dsh/skills/change-coordinator/SKILL.md              shared generic procedure (no host facts)
+   + .dsh/skills/change-coordinator/references/*.md  loaded only when the current phase needs them
+   ↓
+.dsh/skills/feature-coordinator/SKILL.md              thin feature/RFC playbook (deltas only)
+   (.dsh/skills/hotfix-coordinator/... and debt-coordinator/... optional thin playbooks)
+   ↓
+.dsh/skills/noname-change-coordinator/SKILL.md       one Noname host overlay (local facts only)
+   ↓
+Lead service (authority/execution)  ←  DSH Host plugin (tools, notifications, lifecycle supervision)
+   and DSH Agent Teams (optional work assignment only)
 ```
 
-`backlog-coordinator` → `change-coordinator` and `noname-backlog-coordinator` → `noname-change-coordinator` are
-replaced names for the generic core/host overlay. `feature-coordinator` is the feature/RFC playbook. Hotfix and
-debt are separate playbooks only if they remain thin; docs/analysis stay modes inside the core. No compatibility
-aliases: old skill directories/references are removed in the same docs change.
+**Dated working docs (`docs/2026-12-30/*` created during the design discussions) are historical evidence, not
+runtime instructions.** No active AGENTS/contract/skill link should require reading them. Their operational content
+is absorbed into the contract or the skills/references; the dated docs remain in git as decision record.
 
-## 3. Ownership by layer (what must not be repeated)
+## 2. Why the current shape needs the rewrite
 
-| Layer | Owns | Must not repeat |
+- `.dsh/skills/backlog-coordinator` and `noname-backlog-coordinator` are large, partly duplicated and partly stale:
+  session-held lease acquisition, reviewers running gates, manual merge/tag/push, full gate only per wave, run state
+  as a lock, `env reset` as the reset path.
+- “Backlog” names only one input; the work is feature/RFC delivery plus hotfix, debt, docs and analysis.
+- Rules are repeated in the contract, AGENTS, generic skill and overlay; changing one rule means editing several
+  places and drift is already visible.
+- Working dated docs from the discussion have become de-facto required reading; they are not loaded instructions
+  and should not be chased by agents doing work.
+- Neither AGENTS nor the contract mentions coordinator skills or Agent Teams; the skills ignore the lead plugin/
+  service.
+
+## 3. Single-source placement (one fact has one owner)
+
+| Fact / content | Canonical home (the only place it is written) | Everywhere else |
 |---|---|---|
-| AGENTS.md | workspace bootstrap, state-on-disk/scratch/context pointers, where to read next | coordination procedure, policy detail |
-| Contract + dated docs | binding authority: autonomy, no compatibility/legacy, review rules, residual register, status ownership, gates/evidence, owner-only actions | skill/team mechanics |
-| `change-coordinator` core | **how** coordination works: modes, one lead-service owner, request kinds, lane/worktree lifecycle, Agent Teams task mapping, review→merge→wave_gate→walk sequence, evidence/closure, precedence | host paths, stack accounts, per-work-type ceremony, command lists |
-| Feature/Hotfix/Debt playbooks | **only deltas**: starting evidence, lane sizing, review depth/risk, required gates/walk, closure artifacts | core mechanics, contract rules, host specifics |
-| `noname-change-coordinator` overlay | host-specific pinned inputs, paths, stack/accounts, worktree dirs, service commands, traps, per-mode input paths | policy text, generic procedure |
-| Lead service/docs | actual authority/commands/limits/artifact locations | coordination prose |
+| Binding rules: autonomy, no compatibility/legacy/backfill, decisions, ownership boundaries, review rule, residual rule, status ownership rule, gates/evidence, DoD, forbidden | `docs/AGENT-OPERATING-CONTRACT.md` (self-contained; no required dated-policy links) | link/reference only |
+| Precedence: skills/playbooks/Agent Teams are templates/assignment only; a conflicting skill is a defect | one sentence in the contract | skills say “follow the contract first”; no restatement |
+| Universal coordination procedure: modes/roles, request order, lane/worktree lifecycle, Team-task mapping, phases, closure | `.dsh/skills/change-coordinator/SKILL.md` | playbooks add deltas only; contract does not restate procedure |
+| Review template/checklists, residual classification/theme/sweep details, status-doc writer table, gate/JUnit field & artifact reference, lane-brief template | files under `.dsh/skills/change-coordinator/references/` (loaded at the phase that needs them) | contract carries only the binding rule; playbooks link |
+| Feature/hotfix/debt essentials: start evidence, lane sizing, review depth/risk, required gates/walk, closure artifacts | thin `feature-coordinator` / optional `hotfix-coordinator` / `debt-coordinator` skills | reference core only |
+| Noname local facts: pinned inputs, paths, worktree roots, stack hosts/ports/accounts/traps, local command entry points | `.dsh/skills/noname-change-coordinator/SKILL.md` | generic core/playbooks stay host-neutral |
+| Lead service authority-boundary description (owner of stack/DB/`main`/gates/walks) | contract (one statement) + `STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md` as design record | skills/overlay point to service commands/authority; no copied procedure |
+| Actual lead commands/config/artifacts and structured result fields | `.lead/service.json`, `scripts/README.md`, `scripts/lead.mjs` behaviour | overlay lists only the entry commands/pinned facts; links for detail |
+| Lead plugin tool/protocol semantics | `RFC-GENERIC-DSH-LEAD-PLUGIN.md` + plugin README | core skill reference describes usage once; no copy in contract/AGENTS |
+| Agent Teams runtime semantics (task claim, write scopes, blocked_by, readiness does not wake, wait/send) | DSH Agent Teams docs + one concise usage section in the core | one boundary line in contract; not repeated elsewhere |
+| Context budget / delegation rules (paths not dumps, scratch, subagent vs fork) | `AGENTS.md` | skills link; contract does not copy |
+| Product/architecture specs (RFCs, package boundaries, infra runbook) | their own existing docs | not coordination runtime unless the task needs that product spec |
 
-**Precedence:** contract + dated policies > host overlay's factual specifics > core procedure > playbook delta. A
-playbook/overlay may specialize but never weaken the contract, review policy, residual rules or ownership.
-Every playbook starts with: “Read AGENTS.md and the contract first; load `change-coordinator` and the host overlay;
-this file adds only these deltas.” DSH does not auto-load referenced skills, so the instruction must be explicit.
+## 4. What AGENTS.md should be
 
-## 4. Change-type playbooks (why several modes are justified)
+A short bootstrap, not a second contract or skill:
 
-| Mode | Starts from | Coordination deltas |
+- “Read `docs/AGENT-OPERATING-CONTRACT.md` before the first change; it is binding.”
+- Skill loading: coordinator = `change-coordinator` + the relevant playbook + `noname-change-coordinator`; lane
+  worker = its task brief/progress file; reviewer = review policy/template + pinned diff/SHA. Do not load every
+  skill or dated design doc.
+- Context budget/delegation: paths not dumps; scratch under `.dsh/scratch/<run-id>/`; generated views and compact
+  failure fields on demand; `subagent`/teammates for task+files, `fork` only when conversation reasoning is needed.
+
+**Remove from AGENTS.md when implementing** the duplicated Change policy, the Worktrees/ownership block and the
+state-on-disk details that the contract already owns. AGENTS should only point to them.
+
+## 5. What the contract should be
+
+The binding source for rules, self-contained on operational policy; no required links to the working dated docs.
+Add exactly one precedence/boundary sentence, worded so it does not suggest keeping an old path:
+
+> Skills, playbooks and Agent Teams task boards are workflow/assignment templates only. They have no authority
+> over stack, database, `main`, gates or walks and must not contradict this contract or its current policies. A
+> conflicting skill is a defect: update or remove it. There is no legacy fallback to superseded instructions.
+
+Do not add a “Skills and Agent Teams” explanation paragraph full of mechanics to the contract; the how-to lives in
+the core skill.
+
+## 6. What moves out of the dated 2026-12-30 docs
+
+- `REVIEW-POLICY-AND-TEMPLATE.md` → binding headline in the contract (lane Standards incl. DDD checklist + Spec;
+  docs-only one reviewer; fixes delta; no repeat dual review on merged tree; integration-delta only when the merge
+  changed code; reviewers read-only); template/checklists move into `change-coordinator/references/review.md`.
+- `REVIEW-RESIDUAL-AND-DUPLICATION-REGISTER.md` → one short binding rule in the contract (accepted P2/P3 gets a
+  D-row before close; new duplication/legacy is fixed in-lane; pre-existing platform-wide is registered/swept/
+  ratcheted); classification/theme/sweep detail moves into `change-coordinator/references/residuals.md`.
+- `STATUS-DOC-OWNERSHIP.md` → binding writer rule in the contract (generated `COORDINATION-STATUS.md` and
+  `LIVE-WALKS.md` never hand-edited; lane ledger only on branch; coordinator/discoveries integrator-owned; no hand
+  status commits to main); writer table moves into `change-coordinator/references/status-docs.md`.
+- `STACK-KEEPER-AND-INTEGRATION-COORDINATOR.md` → runtime procedure (merge train/gate profiles/`wave_gate`/ensure/
+  pause/drain/walk window/request kinds) moves into core/references and the host overlay's command entry points;
+  contract keeps “lead service owns shared resources; sessions never own/operate stack/DB/main directly”.
+  The dated doc remains the design rationale/record.
+- `RFC-STRUCTURED-GATE-RESULTS.md` → runtime fields (`failedStep`, `failedTests`, `totals`, `diagnostics`,
+  `logFile`, `junitAvailable`, missing/invalid rules) and artifact path convention move into
+  `change-coordinator/references/structured-results.md`; RFC stays a developer/implementation spec only, not
+  required coordinator reading.
+- `RFC-GENERIC-DSH-LEAD-PLUGIN.md` remains the plugin implementer spec; the core/overlay carries only the entry
+  commands/tool usage once.
+- These dated files stay in git as historical/decision evidence; no active AGENTS/contract/skill links to them.
+  Genuine runbooks (e.g. remote infra runbook, package boundaries) remain where they are for the tasks needing them.
+
+## 7. Change-type playbooks (deltas only)
+
+| Mode | Starts from | Deltas over the core |
 |---|---|---|
-| Feature | RFC/backlog row/campaign plan | full lane plan, lane review per policy, merge train, `wave_gate`, live walk, wave closure |
-| Hotfix | reproduction/incident + owner authorization | one small urgent lane, root cause + parent-failing test, targeted review, service merge profile, verify the fix live; incident record; no RFC |
-| Debt | `discoveries.md` row with owner+target or theme sweep | dedicated platform-debt slice, review/tests, merge train, `wave_gate`; live walk only if a user surface changed |
-| Docs/tooling | the need/issue | one reviewer (docs), scoped checks, merge train; no product walk |
+| Feature | RFC / backlog row / campaign plan | full lane plan, lane review per contract, merge train, `wave_gate`, live walk, wave closure |
+| Hotfix | reproduction/incident + owner authorization | one small urgent lane, root-cause + parent-failing test, targeted review, service merge profile, verify fix live; incident record; no RFC; priority/break-glass still pending in service |
+| Debt | `discoveries.md` row (owner+target) or theme sweep | dedicated platform-debt slice, review/tests, merge train, `wave_gate`; live walk only if a user surface changes |
+| Docs/tooling | the issue/need | one reviewer, scoped checks, merge train; no product walk |
 | Analysis | question | read-only; no service requests, no gates, no merge |
 
-All modes still obey the contract: no compatibility/legacy/backfill, root cause, evidence, no direct `main` push,
-service-mediated merge/stack/walk, and honest residuals. Hotfix priority and break-glass are not implemented yet
-(service queue is FIFO; remote ruleset/owner break-glass pending), so the hotfix playbook must say so rather than
-pretend urgency exists.
+All modes obey the contract; playbooks never restate it. Each playbook begins: “Read AGENTS.md and the contract;
+load `change-coordinator` and `noname-change-coordinator`; this file adds only these deltas.”
 
-## 5. How it fits current AGENTS.md / contract
+## 8. Agent Teams and lead service — division of control
 
-- **AGENTS.md** stays the bootstrap: read the contract before the first change, state on disk, scratch, context
-  budget, ownership/worktree summary. Add one short pointer (when implementing this proposal) that coordinator work
-  loads the core + the relevant playbook + `noname-change-coordinator`; no duplication of procedure.
-- **AGENT-OPERATING-CONTRACT.md** stays binding and concise (146 lines). Add a short “Skills and Agent Teams”
-  paragraph when implementing: skills/playbooks are workflow templates; the contract/lead service remain authority;
-  Agent Teams/task boards assign work and dependencies but own no stack/DB/`main`/gate/walk; when a skill conflicts
-  with the contract, the contract wins. Do not paste skill mechanics into the contract.
-- **Existing dated policies** (review, residual, status, gate/RFC) stay referenced; playbooks link them rather than
-  restating them.
-- **Host overlay** (`noname-change-coordinator`) pins `BACKLOG/PLAN/LEDGER_DIR/UI_CMD/WALK_DIR/STATE` for Noname and
-  the lead-service commands/stack/traps. `STATE`/run files remain evidence only; live ownership is the lead service
-  (`lead status --json`).
+- **Agent Teams task board** = work assignment: owner teammate, `write_scopes` (advisory), `blocked_by`
+  dependencies, root can reassign, teammates claim ready tasks; readiness does not start owners (use
+  `send_message`); root `wait_agent`s for required teammates. Task state is not evidence that shared operations
+  ran. It owns no stack/DB/`main`/gate/walk authority.
+- **Lead service** = sole authority/execution: stack/DB/`main`, merge train + gate profiles, `wave_gate`, stack
+  ensure/refresh/reset, walk window, logs/JUnit, crash recovery. It is a detached Bun process in Noname
+  (`bun scripts/lead.mjs serve`), supervised by the DSH Host plugin (`ensure` timer, reattach on reload).
+- **Plugin** = session tools (`lead_status`, `lead_request`, `lead_wait`, `lead_cancel`, `lead_projects`), async
+  notifications/no-poll, supervision; renders compact structured fields (`failedStep`, `failedTests`, `diagnostics`,
+  `logFile`, etc.); never reads XML/text logs.
+- **Coordinator/Team Lead** = operator of the service: creates Team lane/review tasks with disjoint write scopes
+  and dependencies, reserves ≤3 worktrees, dispatches workers, submits merge/`wave_gate` requests, claims walks in
+  a window, records evidence/closure. It is not a lease holder; a second lead is a requester/worker, never a second
+  integrator.
+- **Lane/reviewer teammates** = use only their worktree/task; no manual merge/push/stack/walk; reviewers are
+  read-only and do not run gates.
 
-## 6. How Agent Teams fits (optional work-assignment runtime)
+## 9. Context-budget rules
 
-DSH Agent Teams provides a shared task board and teammates: task owner, `write_scopes` (advisory, not a lock),
-`blocked_by` dependencies, root can reassign to itself/continuable descendants, teammates claim ready tasks
-themselves; **task readiness never starts an owner** (root uses `send_message`), and the root must `wait_agent`
-for required teammates before final. It does not replace the skill or the lead service.
+1. **Load only what is needed:** every session = AGENTS (short) + contract; coordinator = core + one playbook +
+   overlay; worker = contract + task brief/ledger; reviewer = review template + pinned diff/SHA. Open references
+   only at the phase that needs them. Do not load dated design docs or all skills.
+2. **Keep the core short** (~80–120 lines) and playbooks tiny (~20–35 lines); detailed templates/recipes live in
+   `references/` and are fetched on demand. The overlay is host facts/links only.
+3. **Paths, not dumps:** Team tasks/worker briefs reference RFC/row/ledger/commit paths; never paste files or long
+   command output. Scratch lives in `.dsh/scratch/<run-id>/`.
+4. **Generated/structured on demand:** `COORDINATION-STATUS.md`, `LIVE-WALKS.md`, `lead_status`, request results
+   `failedTests`/`diagnostics`; full logs are paths read only when needed. Do not keep duplicate status in Team
+   tasks, chat or hand-written docs.
+5. **Delegation:** fresh workers/teammates for task+files (`subagent`/Agent Teams); `fork` only when the child needs
+   this conversation’s reasoning. Team Lead waits with notifications/`wait_agent`, not polls.
+6. **No hand status:** lanes write only their lane ledger on branch; coordinator/discoveries integrator-owned;
+   generated views never edited.
 
-Use Team tasks for **work assignment only**:
+## 10. Migration plan (after approval; docs/skills only)
 
-- Lane task: owner teammate, write scope = its reserved worktree/branch, blocked_by dependencies (e.g. schema
-  contract lane before consumers), reference to the RFC/row and progress ledger.
-- Review task: assigned to a different teammate, blocked_by the lane commit, read-only scope, references review
-  policy/template; no gate execution by the reviewer.
-- Task completion = implementation + scoped gates + review findings closed + merge request submitted (or for a
-  review task, verdict recorded). Merge/gate/walk success is tracked by the **lead-service request**, not the Team
-  task status.
-- Team Lead = coordinator/operator, not a lease holder. Teammates never merge/push `main`, start/stop/reset stack,
-  or claim walks directly. Multiple leads remain requesters/workers, not second integrators.
-- Team board and lead-service queue are separate ledgers: board = who does what/where/order; queue = serialized
-  shared-resource execution. Do not copy queue state into Team tasks.
-- Without Agent Teams, the same core works with fresh subagent workers and lane tasks in the progress/plan files;
-  Agent Teams is optional, most useful with several parallel lanes/teammates, not worth ceremony for solo/hotfix.
-
-## 7. How the lead plugin/service fits
-
-- **Lead service** (`bun scripts/lead.mjs serve`, supervised by the DSH Host plugin via `ensure`) is the only
-  authority for stack/DB/`main`, merge train, gate profiles, `wave_gate`, walks, logs/JUnit.
-- **Plugin tools** (`lead_status`, `lead_request`, `lead_wait`, `lead_cancel`, `lead_projects`) are the session
-  surface: request `merge`, `wave_gate`, `stack_ensure|refresh|reset`, `walk_request|claim|complete`; the plugin
-  notifies/watches async completions (no polling); structured gate failures (`failedStep`, `failedTests`,
-  `diagnostics`, `logFile`, etc.) are rendered from `request.result` — plugin never parses XML/text logs.
-- Coordinator/Team Lead uses the service for every shared operation; workers use it only to submit requests; the
-  service runs gates/waves/stack/reset/walks under `main == origin/main` and the merge train/gate profiles.
-- Team Lead is not the integrator of last resort: if the service is down, restart it (`lead start --takeover` only
-  for a recorded handoff; same-identity restart resumes ownership) or use the future owner break-glass path — never
-  bypass the service for `main`.
-- Worktree reservations (3 slots) stay lane-owned; the gate checkout is service infrastructure, not a lane slot.
-
-## 8. Context-budget rules (avoid using up the window)
-
-- **One fact in one place:** contract/policies own rules, overlay owns host facts, core owns procedure, playbooks
-  own deltas. Skills link; they do not copy commands, paths, limits or policy text.
-- **Load only the layers needed:** coordinator = AGENTS + contract + core + one playbook + overlay; worker = AGENTS
-  + contract + its task brief/ledger + review template if reviewing; do not load every skill or dated decision.
-- **Progressive disclosure:** core/playbook say “open these paths only when this phase needs them” (e.g.
-  review policy at review time, residual register at capture time, RFC/row at task start). Keep the core short
-  (target ~80–120 lines) and each playbook ~20–35 lines; detailed recipes stay in linked docs.
-- **Tasks and prompts carry paths, not dumps:** Team task descriptions/worker prompts reference RFC/row/ledger
-  paths; no pasted files or command dumps; scratch/output stays in `.dsh/scratch/<run-id>/`.
-- **Team Lead dispatches fresh workers**; use `subagent`/teammates for independent task+files, `fork` only when
-  child needs this conversation's reasoning. Keep chat as transport; progress/decisions/evidence go on disk.
-- **Generated views, not manual status prose:** `lead_status` / `COORDINATION-STATUS.md` / `LIVE-WALKS.md` /
-  request results are read on demand; service sends compact `failedTests`/`diagnostics`; full logs are paths read
-  only when needed. Do not duplicate queue state in Team tasks/docs.
-- **No polling:** the plugin's async notify/watcher handles completion; workers wait via `wait_agent`/notifications
-  and use `send_message` to wake owners because Team task readiness does not start anyone.
-
-## 9. Coordinator flow (feature example)
-
-1. Pin inputs (AGENTS/contract/core/playbook/overlay; RFC/row; base SHA; `lead status --json` / `lead_projects`).
-2. Decompose into disjoint lanes; reserve ≤3 worktrees; create Team tasks (lane, owner, write scope, blocked_by)
-   and review tasks; send messages/wait for required teammates.
-3. Workers implement in their worktree, scoped gates/tests, ledger on branch; reviewers read commit per policy;
-   findings fixed/delta; residuals get D-rows.
-4. Coordinator submits `lead request --kind merge` per lane (or batch); service merge train runs merge profile in
-   gate checkout, pushes atomically, splits/bounces conflicts; team tasks record request id/merged SHA.
-5. After the wave, submit `lead request --kind wave_gate` (full verify + build once); then live walk via
-   `walk_claim`/`walk_complete` at the merged SHA; record evidence/closure in the coordinator ledger, generated
-   views and (if used) Team tasks.
-6. Stop service only when closing the host (`lead stop`); release worktree reservations; archive/clean scratch.
-
-## 10. Migration when approved (later, docs/skills only)
-
-- Create `change-coordinator`, `feature-coordinator`, optional `hotfix-coordinator`/`debt-coordinator`, and
-  `noname-change-coordinator`; remove old `backlog-coordinator`/`noname-backlog-coordinator` dirs and all references
-  (AGENTS/contract/README/docs/skill descriptions) in one change; no alias.
-- Add one short “Skills and Agent Teams” paragraph to AGENTS/contract; keep details in this proposal/core.
-- Pin the precedence/loading instructions in each playbook; add a docs/ratchet check for old skill names/removed
-  commands (`env lease acquire`, manual `git merge` instructions, etc.).
-- Verify profile skill catalog/recompose and fresh-session invocation of `/change-coordinator`,
-  `/feature-coordinator`, `/noname-change-coordinator`; run `docs:check` and `bun run test:scripts`.
-- Open decisions: whether hotfix/debt are separate skills or modes in core; exact agent slash names; whether
-  `noname-feature-coordinator` is an extra thin overlay or only `noname-change-coordinator`; hotfix priority /
-  break-glass policy.
+1. Create `.dsh/skills/change-coordinator/SKILL.md` + `references/{review,residuals,status-docs,structured-results,
+   lane-brief,team-tasks}.md`; create `feature-coordinator` and optional `hotfix-coordinator`/`debt-coordinator`
+   thin playbooks; create `noname-change-coordinator` overlay. Remove `backlog-coordinator` and
+   `noname-backlog-coordinator` directories; no aliases.
+2. Rewrite AGENTS.md to the short bootstrap + context budget + skill loading (remove duplicated change policy/
+   worktrees/state details).
+3. Inline the binding operational rules into the contract (review headline, residual rule, status ownership, lead
+   service authority, gate/evidence) and add the precedence sentence above; no required dated-doc links.
+4. Update README/docs/progress references to the new skill names; add a ratchet checking old skill names and removed
+   commands (`env lease acquire`, manual merge lines) do not reappear in active AGENTS/contract/skills.
+5. Verify: `docs:check`, `bun run test:scripts`, profile skill catalog/recompose, fresh-session loading of
+   `/change-coordinator`, `/feature-coordinator`, `/noname-change-coordinator`.
+6. Open decisions: separate hotfix/debt skills vs modes inside core; whether `noname-feature-coordinator` is an
+   extra overlay; hotfix priority/break-glass policy (service queue currently FIFO; remote ruleset/credential and
+   owner break-glass pending).
 
 ## 11. Not changed now
 
-No skill directories renamed, no AGENTS/contract edits, no Agent Teams tasks created, no lead service changes.
-This document is the proposal; implementation is a later docs/skill change.
+No skill directory/content changes, no AGENTS/contract edits, no Agent Teams tasks, no lead service code changes.
+This document is the proposal/decision record for the later docs/skills migration.
